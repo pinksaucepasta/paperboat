@@ -347,3 +347,58 @@ func TestAttachSaysWhereAnOwnEdgeAnswers(t *testing.T) {
 		session = own.Binding.SessionID
 	}
 }
+
+// The pair of a new workspace is a guess until a machine of it has measured the regions. Its first report places the workspace, and the
+// same answer already names the carriers there; a later report leaves the pair to the sweep.
+func TestFirstReportPlacesTheWorkspace(t *testing.T) {
+	f := newRegionFixture(t)
+	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
+	regions := map[string]string{f.node: f.ra, f.backupNode: f.rb}
+	for _, name := range []string{"c", "d"} {
+		regions[f.addNode(t, name, "r"+name+"_"+f.prefix)] = "r" + name + "_" + f.prefix
+	}
+	for node := range regions {
+		f.exec(t, `UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.1',public_ingress_verified_at=now() WHERE id=$1`, node)
+	}
+	pair := func() (regions []string) {
+		t.Helper()
+		if err := f.database.Pool().QueryRow(f.ctx, `SELECT regions FROM workspace_edge_sets WHERE scope_id=$1`, f.account).Scan(&regions); err != nil {
+			t.Fatal(err)
+		}
+		return regions
+	}
+	_, out := f.attach(t)
+	guessed := pair()
+	report := func(near ...string) {
+		f.request.EdgeLatency = nil
+		for _, c := range out.EdgeCandidates {
+			rtt := int64(300)
+			if i := slices.Index(near, c.Region); i >= 0 {
+				rtt = int64(5 + 20*i)
+			}
+			f.request.EdgeLatency = append(f.request.EdgeLatency, runtimewire.EdgeLatency{NodeID: c.NodeID, ProcessEpoch: c.ProcessEpoch, RTTMilliseconds: rtt})
+		}
+	}
+	var near []string
+	for _, c := range out.EdgeCandidates {
+		if regions[c.NodeID] != "" && !slices.Contains(guessed, c.Region) && len(near) < 2 {
+			near = append(near, c.Region)
+		}
+	}
+	if len(near) != 2 {
+		t.Fatalf("a new machine has to measure every region: %+v, pair %v", out.EdgeCandidates, guessed)
+	}
+	report(near...)
+	nodes, _ := f.attach(t)
+	if got := pair(); !slices.Equal(got, near) {
+		t.Fatalf("pair %v after the first report, want %v", got, near)
+	}
+	if len(nodes) != 2 || regions[nodes[0]] != near[0] || regions[nodes[1]] != near[1] {
+		t.Fatalf("carriers %v, want one in each of %v", nodes, near)
+	}
+	report(near[1], guessed[0])
+	f.attach(t)
+	if got := pair(); !slices.Equal(got, near) {
+		t.Fatalf("a later report moved the pair at once: %v", got)
+	}
+}

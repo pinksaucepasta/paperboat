@@ -3,6 +3,8 @@ package selfhost
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"os"
 	"strings"
 	"testing"
@@ -143,6 +145,20 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 
 	// 3. managed -> self-hosted: both domains keep pointing at the workspace's one name; machines are woken.
 	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='198.51.100.7',state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_verified_at=now(),public_ingress_ipv4='198.51.100.7' WHERE id=$1`, installation.NodeID)
+	// Asked before, the change names the web tunnel without a domain of its own, and nothing is changed by asking, also not while tunnels run.
+	bare := "flip_bare_" + stamp
+	bareEndpoint := testutil.EndpointID("flip-bare:" + stamp)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'no domain','active',$3,$4,$5,'actor')`, bare, owner, bareEndpoint, "https://"+testutil.EndpointLabel(bareEndpoint)+".example.test", machine)
+	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES('web_'||$1,$1,'web','http','managed','bare.example.test','http','127.0.0.1:3000','actor','actor')`, bare)
+	asked, err := service.PreviewEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "self_hosted", "", "")
+	if err != nil || len(asked.NewAddresses) != 0 || len(asked.NeedDomain) != 1 || asked.NeedDomain[0].ID != bare {
+		t.Fatalf("preview of own nodes: %+v %v", asked, err)
+	}
+	if mode, _ := service.PoolScoped(ctx, owner, "tunnel", Scope{}); mode.Mode != "managed-only" {
+		t.Fatalf("a preview changed the pool: %+v", mode)
+	}
+	exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, bare)
+	exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, bare)
 	if _, err = service.SetPool(ctx, owner, "tunnel", selfHosted); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +169,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	}
 
 	// 4. self-hosted -> managed through a pair.
-	// The stopped tunnel's public port is another tunnel's on Paperboat's edges: refused with the port and the tunnel named.
+	// The stopped tunnel's public port is another tunnel's on Paperboat's edges: it gets a free one, and the answer says which.
 	other, otherTunnel := "flip_other_"+stamp, "flip_ot_"+stamp
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, other)
 	otherMachine := testutil.PublicationMachine(t, store.SQL(), other)
@@ -164,24 +180,34 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	}
 	// Held in both regions: a pool change picks the workspace's first region by its id, which is random here.
 	exec(`INSERT INTO paperboat.tunnel_public_ports(port,tunnel_id,owner,pool) SELECT 29011,$1,'account:'||$2,r FROM unnest(ARRAY[$3,$4]) r ON CONFLICT DO NOTHING`, otherTunnel, other, r1, r2)
-	var invalid *InvalidPairError
-	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); !errors.As(err, &invalid) || !strings.Contains(invalid.Message, `Public port 29011 of tunnel "api tunnel"`) {
-		t.Fatalf("flip onto a taken port: %v", err)
-	}
-	if _, err = service.SetPool(ctx, owner, "tunnel", Policy{Mode: "managed-only"}); !errors.As(err, &invalid) {
-		t.Fatalf("pool flip onto a taken port: %v", err)
-	}
-	exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, otherTunnel)
-	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); !errors.As(err, &invalid) {
-		t.Fatalf("flip onto a port released a moment ago: %v", err)
-	}
-	exec(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1`, otherTunnel)
-	exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, otherTunnel)
 	t.Cleanup(func() {
-		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, owner)
+		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnel_public_ports WHERE owner IN ('account:'||$1,'account:'||$2)`, owner, other)
 	})
-	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); err != nil {
+	port := func(id string) (port int) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT public_tcp_port FROM paperboat.tunnel_routes WHERE id='tcp_'||$1`, id).Scan(&port); err != nil {
+			t.Fatal(err)
+		}
+		return port
+	}
+	asked, err = service.PreviewEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2)
+	if err != nil || len(asked.NewAddresses) != 1 || asked.NewAddresses[0].NewRegion != "Flip "+r1 || asked.NewAddresses[0].NewAddress != "" || len(asked.NeedDomain) != 0 || port(tunnel) != 29011 {
+		t.Fatalf("preview of Paperboat's nodes: %+v %v, port %d", asked, err, port(tunnel))
+	}
+	change, err := service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2)
+	if err != nil {
 		t.Fatal(err)
+	}
+	moved := port(tunnel)
+	if moved == 29011 || moved < edgeports.PublicTCPMin || moved > edgeports.PublicTCPMax || port(otherTunnel) != 29011 {
+		t.Fatalf("ports after the flip: %d, and the other tunnel's %d", moved, port(otherTunnel))
+	}
+	if len(change.NewAddresses) != 1 || change.NewAddresses[0].Name != "api tunnel" || !strings.HasSuffix(change.NewAddresses[0].OldAddress, ":29011") || !strings.HasSuffix(change.NewAddresses[0].NewAddress, fmt.Sprintf(":%d", moved)) || change.NewAddresses[0].Protocol != "tcp" {
+		t.Fatalf("the flip says: %+v, port %d", change.TunnelChanges, moved)
+	}
+	var held int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND released_at IS NULL AND (port<>$2 OR pool<>$3)`, tunnel, moved, r1).Scan(&held); err != nil || held != 0 {
+		t.Fatalf("%d claims beside the new number's: %v", held, err)
 	}
 	unchanged("the flip to managed")
 	// A pair that keeps the mode changes no domain.

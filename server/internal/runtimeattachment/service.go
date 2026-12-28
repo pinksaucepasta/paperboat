@@ -104,6 +104,11 @@ func (s *Service) Attach(ctx context.Context, proof carrierauth.MachineProof, re
 	if err := s.ensureEdgeSet(ctx, proof); err != nil {
 		return out, err
 	}
+	if len(request.EdgeLatency) > 0 {
+		if err := s.placeByFirstReport(ctx, proof, request.EdgeLatency); err != nil {
+			return out, err
+		}
+	}
 	diagnostics.Stage(ctx, "attach_edge_set")
 	// READ COMMITTED with explicit row locks (NetBird's model, management/server/store): every read the attach decides on
 	// is either locked (the machine and route FOR UPDATE, its account and environment FOR SHARE, its own carrier rows FOR
@@ -197,10 +202,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		if err != nil {
 			return err
 		}
-		scope := edgeset.Scope{Kind: "account", ID: proof.UserID, Account: proof.UserID}
-		if teamID.Valid {
-			scope.Kind, scope.ID = "team", teamID.String
-		}
+		scope := machineScope(proof, teamID)
 		if err := edgeset.EnsureTx(ctx, tx, scope, time.Now().UTC()); err != nil {
 			return err
 		}
@@ -925,10 +927,7 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 	if err != nil || exists {
 		return err
 	}
-	scope := edgeset.Scope{Kind: "account", ID: proof.UserID, Account: proof.UserID}
-	if team.Valid {
-		scope.Kind, scope.ID = "team", team.String
-	}
+	scope := machineScope(proof, team)
 	unlock, err := edgeSetBuilders.Lock(ctx, scope.Kind+":"+scope.ID)
 	if err != nil {
 		return err
@@ -937,6 +936,67 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 	return s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return edgeset.EnsureTx(ctx, tx, scope, time.Now().UTC())
 	})
+}
+
+// placeByFirstReport chooses the workspace's pair by the first times one of its machines measured. A machine measures every region it may
+// use before it opens a carrier and reports the times when it asks again, so the pair it then gets is no guess; one that could not
+// measure goes on with the assigned pair until its first report.
+func (s *Service) placeByFirstReport(ctx context.Context, proof carrierauth.MachineProof, samples []runtimewire.EdgeLatency) error {
+	var team sql.NullString
+	err := s.DB.SQL().QueryRowContext(ctx, `SELECT owner_team_id FROM user_machines WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL`, proof.MachineID, proof.UserID).Scan(&team)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // the attach transaction reports the machine
+	}
+	if err != nil {
+		return err
+	}
+	scope := machineScope(proof, team)
+	if measured, err := edgeset.Measured(ctx, s.DB.Pool(), scope); err != nil || measured {
+		return err
+	}
+	unlock, err := edgeSetBuilders.Lock(ctx, scope.Kind+":"+scope.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if measured, err := edgeset.Measured(ctx, s.DB.Pool(), scope); err != nil || measured {
+		return err
+	}
+	now := time.Now().UTC()
+	if err = s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		candidates, err := edgeplacement.Candidates(ctx, tx, proof.MachineID, proof.UserID, team, now)
+		if err != nil {
+			return err
+		}
+		return machinelatency.SaveEdgesTx(ctx, tx, proof.MachineID, samples, candidates, now)
+	}); errors.Is(err, machinelatency.ErrInvalid) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	rtt, err := edgeset.ReadLatency(ctx, s.DB.Pool(), scope, now)
+	if err != nil {
+		return err
+	}
+	if err = s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := edgeset.LockWorkspace(ctx, tx, scope); err != nil {
+			return err
+		}
+		_, err := edgeset.PlaceMeasured(ctx, tx, scope, rtt, now)
+		return err
+	}); err != nil {
+		return err
+	}
+	edgeset.DrainWakesLogged(ctx, s.DB)
+	return nil
+}
+
+// machineScope is the workspace of a machine: its team's or its owner's own.
+func machineScope(proof carrierauth.MachineProof, team sql.NullString) edgeset.Scope {
+	if team.Valid {
+		return edgeset.Scope{Kind: "team", ID: team.String, Account: proof.UserID}
+	}
+	return edgeset.Scope{Kind: "account", ID: proof.UserID, Account: proof.UserID}
 }
 
 // edgeEndpoints are the carrier URLs of one edge: h2 and h3 at its carrier endpoint, then, for an edge with a published

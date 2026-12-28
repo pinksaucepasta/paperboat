@@ -69,11 +69,17 @@ AND paperboat.node_workspace_edge_candidate(n.id,$2,$3)`
 // samples would otherwise exhaust Postgres's predicate-lock memory and fail writes to those machines
 // (a revoke). The ranking is advisory, so a stale or empty one only changes which edges fill free places.
 func ReconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time) (bool, error) {
-	return reconcileScope(ctx, tx, scope, rtt, now, "")
+	return reconcileScope(ctx, tx, scope, rtt, now, "", false)
 }
 
-// reconcileScope is ReconcileScope treating region drop (if not empty) as gone: neither retained nor usable.
-func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time, drop string) (bool, error) {
+// PlaceMeasured chooses the workspace's pair again from its machines' first measurements: until then nothing was known, so the pair they
+// find is a guess that has no claim to stay. A pair a person picked is kept.
+func PlaceMeasured(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time) (bool, error) {
+	return reconcileScope(ctx, tx, scope, rtt, now, "", true)
+}
+
+// reconcileScope is ReconcileScope treating region drop (if not empty) as gone: neither retained nor usable. afresh: PlaceMeasured.
+func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time, drop string, afresh bool) (bool, error) {
 	if scope.ID == "" || scope.Account == "" || (scope.Kind != "account" && scope.Kind != "team") {
 		return false, errors.New("edge set scope is invalid")
 	}
@@ -122,7 +128,9 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 	}
 	keep := current
 	if exists && currentMode == mode && !chosen {
-		keep = Rebalance(current, rtt, usable, Size)
+		if keep = Rebalance(current, rtt, usable, Size); afresh && len(rtt) > 0 {
+			keep = nil
+		}
 	}
 	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
 	if !chosen || currentMode != mode {
@@ -147,15 +155,29 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 // outside its pair are measured too. Only nodes of the workspace's kind count: an own region may have the name of one of
 // Paperboat's, whose relays the machine measures as well. An even count takes the lower middle value.
 const latencySQL = `SELECT region,percentile_disc(0.5) WITHIN GROUP (ORDER BY best) FROM (
- SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
+ SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM ` + measuredFrom + `
  CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(l.node_id,$1,$2) AS region) x
- WHERE x.region IS NOT NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-  AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
+ WHERE x.region IS NOT NULL AND ` + measuredBy + `
   AND l.measured_at>$3::timestamptz-make_interval(secs=>$4::float8)
-  AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=l.node_id AND i.scope_kind<>'global')
-   =EXISTS(SELECT 1 FROM selfhost_pool_policies p WHERE p.capability='tunnel' AND p.scope_kind=$1 AND p.scope_id=$2 AND p.mode='self-hosted-only')
  GROUP BY x.region,l.machine_id) per_machine
 GROUP BY region`
+
+// measuredFrom and measuredBy are the samples of the live machines of the workspace of kind $1 and id $2, to nodes of the kind it uses.
+const (
+	measuredFrom = `machine_node_latency l JOIN user_machines m ON m.id=l.machine_id`
+	measuredBy   = `m.deleted_at IS NULL AND m.revoked_at IS NULL
+  AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
+  AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=l.node_id AND i.scope_kind<>'global')
+   =EXISTS(SELECT 1 FROM selfhost_pool_policies p WHERE p.capability='tunnel' AND p.scope_kind=$1 AND p.scope_id=$2 AND p.mode='self-hosted-only')`
+)
+
+// Measured reports whether a machine of the workspace has ever measured an edge of the kind it uses.
+func Measured(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, scope Scope) (measured bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+measuredFrom+` WHERE l.role='edge' AND `+measuredBy+`)`, scope.Kind, scope.ID).Scan(&measured)
+	return measured, err
+}
 
 // ReadLatency reads the ranking outside the reconcile transaction (a plain read on the pool or any
 // read-committed handle), never inside the serializable one.

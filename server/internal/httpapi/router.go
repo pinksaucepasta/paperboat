@@ -446,6 +446,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, edgePairGet(opts.Selfhost.Service)))))
 				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
+				mux.Handle("POST /v1/edges/pair/preview", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPreview(opts.Selfhost.Service))))))
 			}
 			// Regions are console-only: a browser session, never an API token (a token's workspace binding is not checked here).
 			regionWrite := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, account))

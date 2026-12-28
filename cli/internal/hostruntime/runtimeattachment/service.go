@@ -447,6 +447,7 @@ func (s *Service) run(ctx context.Context) {
 		response, err := s.fetch(checkCtx, "", "")
 		var probeErr error
 		if err == nil && len(response.EdgeCandidates) != 0 && (s.lastProbe.IsZero() || time.Since(s.lastProbe) >= 30*time.Second) {
+			first := s.lastProbe.IsZero()
 			measurements, probeFailure := edgeplacement.Probe(checkCtx, response.EdgeCandidates, s.probeDial)
 			s.lastProbe = time.Now()
 			s.latency = edgeLatencies(measurements)
@@ -470,14 +471,18 @@ func (s *Service) run(ctx context.Context) {
 				}
 				measurements = eligible
 			}
+			// The first times are reported before a carrier is opened: the server places a new workspace by them.
+			report := first && len(s.latency) != 0
 			if probeErr == nil && len(measurements) != 0 {
 				selected, selectErr := s.selector.Select(s.lastProbe, measurements)
 				if selectErr != nil {
 					err = classifyFailure(selectErr, "reconciliation", "service_failed")
 				} else if s.preference == nil || *s.preference != selected {
-					s.preference = &selected
-					response, err = s.fetch(checkCtx, "", "")
+					s.preference, report = &selected, true
 				}
+			}
+			if err == nil && report {
+				response, err = s.fetch(checkCtx, "", "")
 			}
 		}
 		answered := err == nil

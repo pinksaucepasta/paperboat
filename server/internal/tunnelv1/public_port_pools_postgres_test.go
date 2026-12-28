@@ -143,11 +143,9 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 		t.Fatalf("pools: a %q, b %q, team %q", a, b, team)
 	}
 
-	// The number is taken where a tunnel would move: the change is refused, says why and changes nothing.
-	for what, err := range map[string]error{"to Paperboat's edges": p.edges("account", p.a, "managed-only"), "onto the team's server": p.edges("account", p.a, "self-hosted-only", p.teamServer)} {
-		if !portRefused(err) || !strings.Contains(err.Error(), fmt.Sprintf("Public port %d of tunnel %q", port, p.ta)) {
-			t.Fatalf("%s: %v", what, err)
-		}
+	// The number is taken on another server of the same kind: the change is refused, says why and changes nothing.
+	if err := p.edges("account", p.a, "self-hosted-only", p.teamServer); !portRefused(err) || !strings.Contains(err.Error(), fmt.Sprintf("Public port %d of tunnel %q", port, p.ta)) {
+		t.Fatalf("onto the team's server: %v", err)
 	}
 	if got := p.pools(p.ta, port); got != "account:"+p.a+":" {
 		t.Fatalf("a refused change moved the claim: %q", got)
@@ -244,8 +242,13 @@ func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 		}
 		claim, move := both(func() error { return p.route(fmt.Sprintf("rte_pool_rm%d_%s", round, p.suffix), p.ta, 28200) },
 			func() error { return p.edges("account", p.a, "managed-only") })
-		if (claim == nil) == (move == nil) || !portRefused(errors.Join(claim, move)) {
+		// The move is never refused; the claim is when it comes after the move.
+		if move != nil || claim != nil && !portRefused(claim) {
 			t.Fatalf("round %d: a claim and a move onto the same number: %v / %v", round, claim, move)
+		}
+		var shared int
+		if err := p.database.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM (SELECT 1 FROM paperboat.tunnel_routes WHERE tunnel_id IN ($1,$2) AND protocol='tcp' GROUP BY public_tcp_port HAVING count(DISTINCT tunnel_id)>1) x`, p.ta, p.tb).Scan(&shared); err != nil || shared != 0 {
+			t.Fatalf("round %d: two tunnels share %d numbers: %v", round, shared, err)
 		}
 	}
 }
@@ -271,7 +274,7 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 		}
 	}
 	// Paperboat's edges: the primary region, never a chosen one.
-	refused(choose(p.ta, p.r2), "only among your own edges")
+	refused(choose(p.ta, p.r2), "chosen automatically")
 	if got := entry(p.ta); got != (EntryRegion{}) {
 		t.Fatalf("a tunnel without public ports has a region: %+v", got)
 	}
@@ -290,6 +293,8 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 	if err := p.edges("team", p.team, "self-hosted-only", p.teamServer, secondServer); err != nil {
 		t.Fatal(err)
 	}
+	refused(choose(p.tteam, "Lab"), "chosen automatically") // the closest regions, which nobody picked
+	p.must(`UPDATE paperboat.workspace_edge_sets SET chosen=true WHERE scope_kind='team' AND scope_id=$1`, p.team)
 	refused(choose(p.tteam, "Nowhere"), "Choose one of: Lab, "+p.own)
 	other := "tun_pool_t2_" + p.suffix
 	p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id)

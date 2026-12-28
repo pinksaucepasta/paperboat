@@ -8,6 +8,7 @@ import (
 	"net"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -118,26 +119,31 @@ func (s *Selector) reset() {
 	s.consecutive = 0
 }
 
+// connect opens and closes a TCP connection and returns when its setup began: after the name was looked up, which takes as long as the
+// resolver does and says nothing about the region.
+func connect(ctx context.Context, address string) (start time.Time, err error) {
+	var once sync.Once
+	dialer := &net.Dialer{Control: func(string, string, syscall.RawConn) error {
+		once.Do(func() { start = time.Now() })
+		return nil
+	}}
+	connection, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return time.Time{}, err
+	}
+	_ = connection.Close()
+	return start, nil
+}
+
 // Probe measures the machine's TCP setup time to the published carrier port.
 // A later authenticated carrier handshake still verifies the exact edge key.
-// Eight concurrent one-second probes bound work even with 32 candidates.
+// All of them (at most 32) are measured at the same time, for at most one second, so a new machine waits no longer than that.
 func Probe(ctx context.Context, candidates []Candidate, dial func(context.Context, string) error) ([]Measurement, error) {
 	if ctx == nil || len(candidates) == 0 || len(candidates) > MaximumCandidates {
 		return nil, ErrInvalid
 	}
-	if dial == nil {
-		dialer := &net.Dialer{Timeout: time.Second}
-		dial = func(ctx context.Context, address string) error {
-			connection, err := dialer.DialContext(ctx, "tcp", address)
-			if err == nil {
-				_ = connection.Close()
-			}
-			return err
-		}
-	}
 	var mu sync.Mutex
 	var wait sync.WaitGroup
-	semaphore := make(chan struct{}, 8)
 	measurements := make([]Measurement, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.NodeID == "" || candidate.ProcessEpoch == "" {
@@ -151,15 +157,19 @@ func Probe(ctx context.Context, candidates []Candidate, dial func(context.Contex
 		if err := ctx.Err(); err != nil {
 			break
 		}
-		semaphore <- struct{}{}
 		wait.Add(1)
 		go func(candidate Candidate) {
 			defer wait.Done()
-			defer func() { <-semaphore }()
 			probeCtx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
 			start := time.Now()
-			if dial(probeCtx, candidate.ProbeAddress) != nil || probeCtx.Err() != nil {
+			var err error
+			if dial != nil {
+				err = dial(probeCtx, candidate.ProbeAddress)
+			} else {
+				start, err = connect(probeCtx, candidate.ProbeAddress)
+			}
+			if err != nil || probeCtx.Err() != nil {
 				return
 			}
 			rtt := time.Since(start)

@@ -93,7 +93,7 @@ func readStoredPair(ctx context.Context, tx *db.Tx, ws edgeset.Scope) (pair stor
 	return pair, err
 }
 
-// TunnelRegion is one region of a workspace's own edges its TCP and UDP tunnels can come in on.
+// TunnelRegion is one of the two own regions a person picked for the workspace, which a new TCP or UDP tunnel can name.
 type TunnelRegion struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -111,7 +111,7 @@ type TunnelRegions struct {
 	DefaultHostname string `json:"default_hostname"`
 }
 
-// OwnTunnelRegions lists the workspace's own, the primary one first; none while it uses Paperboat's edges. base is the tunnel
+// OwnTunnelRegions lists them, the primary one first; none while Paperboat chooses the region of a tunnel. base is the tunnel
 // base domain.
 func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scope, base string) (TunnelRegions, error) {
 	ws, err := s.pairScope(ctx, actor, scope, false)
@@ -122,7 +122,7 @@ func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scop
 	if err = s.database.Pool().QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1,$2,d.id,d.own,$3),'') FROM paperboat.default_tunnel_region_v1($1,$2) d`, ws.Kind, ws.ID, base).Scan(&out.DefaultHostname); err != nil {
 		return TunnelRegions{}, err
 	}
-	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
+	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.pickable_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
 	if err != nil {
 		return TunnelRegions{}, err
 	}
@@ -221,9 +221,25 @@ ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws), ws.Kind, ws.ID
 // that placement consults, and the tunnels topic that makes its machines look again. Switching between
 // Paperboat's regions and its own servers is refused while tunnels run (LivePublicationsError), as the
 // pool is. Errors name regions, never nodes.
-func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePair, error) {
+func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePairChange, error) {
+	return s.changeEdgePair(ctx, actor, scope, kind, primary, fallback, false)
+}
+
+// PreviewEdgePair is what SetEdgePair would do to the workspace's tunnels, the running ones too: the same change, rolled back. New
+// addresses are left out, because the port numbers are only chosen when the change is made.
+func (s *Service) PreviewEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (TunnelChanges, error) {
+	change, err := s.changeEdgePair(ctx, actor, scope, kind, primary, fallback, true)
+	for i := range change.NewAddresses {
+		change.NewAddresses[i].NewAddress = ""
+	}
+	return change.TunnelChanges, err
+}
+
+var errPreview = errors.New("only a preview")
+
+func (s *Service) changeEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string, preview bool) (EdgePairChange, error) {
 	if kind != "managed" && kind != "self_hosted" {
-		return EdgePair{}, &InvalidPairError{"kind must be managed or self_hosted."}
+		return EdgePairChange{}, &InvalidPairError{"kind must be managed or self_hosted."}
 	}
 	regions := []string{}
 	for _, region := range []string{primary, fallback} {
@@ -232,44 +248,64 @@ func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, ki
 		}
 	}
 	if primary == "" && fallback != "" {
-		return EdgePair{}, &InvalidPairError{"fallback_region needs a primary_region."}
+		return EdgePairChange{}, &InvalidPairError{"fallback_region needs a primary_region."}
 	}
 	for _, region := range regions {
 		if !validRegion(region) {
-			return EdgePair{}, &InvalidPairError{"primary_region and fallback_region must be region names."}
+			return EdgePairChange{}, &InvalidPairError{"primary_region and fallback_region must be region names."}
 		}
 	}
 	if primary != "" && primary == fallback {
-		return EdgePair{}, &InvalidPairError{"Choose two different regions."}
+		return EdgePairChange{}, &InvalidPairError{"Choose two different regions."}
 	}
 	ws, err := s.pairScope(ctx, actor, scope, true)
 	if err != nil {
-		return EdgePair{}, err
+		return EdgePairChange{}, err
 	}
 	// Read before the transaction, as ReconcileScope asks; the times are those of the kind in use now.
 	rtt, err := edgeset.ReadLatency(ctx, s.database.Pool(), ws, s.now().UTC())
 	if err != nil {
-		return EdgePair{}, err
+		return EdgePairChange{}, err
 	}
 	var pair storedPair
-	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (storeErr error) {
-		if storeErr = s.storePair(ctx, tx, actor, ws, kind, regions, rtt); storeErr == nil {
-			pair, storeErr = readStoredPair(ctx, tx, ws)
+	var changes TunnelChanges
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		before, err := publicAddresses(ctx, tx, ws)
+		if err != nil {
+			return err
 		}
-		return storeErr
+		var mode string
+		if err = tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)`, ws.Account, workspaceTeam(ws)).Scan(&mode); err != nil {
+			return err
+		}
+		if err = s.storePair(ctx, tx, actor, ws, kind, regions, rtt, preview); err != nil {
+			return err
+		}
+		if changes, err = tunnelChanges(ctx, tx, ws, before, mode == "managed-only"); err != nil {
+			return err
+		}
+		if preview {
+			return errPreview
+		}
+		pair, err = readStoredPair(ctx, tx, ws)
+		return err
 	})
+	if preview && errors.Is(err, errPreview) {
+		return EdgePairChange{TunnelChanges: changes}, nil
+	}
 	if err != nil {
-		return EdgePair{}, portTaken(err) // refused at the commit
+		return EdgePairChange{}, portTaken(err)
 	}
 	// The pair is stored; a failed wake-up only leaves machines to see it when their attachment next refreshes.
 	edgeset.DrainWakesLogged(ctx, s.database)
-	return s.readPair(ctx, actor, ws, pair)
+	read, err := s.readPair(ctx, actor, ws, pair)
+	return EdgePairChange{EdgePair: read, TunnelChanges: changes}, err
 }
 
 // storePair writes the policy, the pair and (for the workspace's own servers) the pool, in this order: the pair
 // is stored before anything resolves edges (repointing the domains, judging the regions), because those go
 // through node_workspace_edge_eligible, which follows the stored pair.
-func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edgeset.Scope, kind string, regions []string, rtt map[string]int) error {
+func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edgeset.Scope, kind string, regions []string, rtt map[string]int, preview bool) error {
 	now := s.now().UTC()
 	// The same lock the pool policy takes, so a pool change and a pair change never interleave.
 	if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
@@ -287,7 +323,7 @@ func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edg
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)`, ws.Account, team).Scan(&current); err != nil {
 		return err
 	}
-	if current != mode {
+	if current != mode && !preview {
 		if err := refuseLiveEdgeChange(ctx, tx, ws.Account, team); err != nil {
 			return err
 		}

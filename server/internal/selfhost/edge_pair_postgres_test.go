@@ -142,7 +142,7 @@ func (f *pairFixture) set(actor string, scope Scope, kind, primary, fallback str
 	if err != nil {
 		f.t.Fatalf("SetEdgePair(%s, %s, %s): %v", kind, primary, fallback, err)
 	}
-	return pair
+	return pair.EdgePair
 }
 
 func (f *pairFixture) stored(scope Scope) (mode string, regions []string, generation int64) {

@@ -98,7 +98,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 	"regions_domains": {
 		Read:   []string{"GET /v1/edges", "GET /v1/edges/pair", "GET /v1/regions/own", "GET /v1/relays", "GET /v1/domains", "GET /v1/domains/{domain_id}"},
-		Change: []string{"PUT /v1/edges/pair", "POST /v1/domains", "DELETE /v1/domains/{domain_id}", "POST /v1/domains/{domain_id}/check"},
+		Change: []string{"PUT /v1/edges/pair", "POST /v1/edges/pair/preview", "POST /v1/domains", "DELETE /v1/domains/{domain_id}", "POST /v1/domains/{domain_id}/check"},
 	},
 }
 
