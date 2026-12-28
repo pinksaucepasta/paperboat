@@ -3,6 +3,7 @@ import { sampleFor } from "@/lib/api-sample"
 import {
   changeServer,
   liveOf,
+  previewEdgePair,
   saveEdgePair,
   savePool,
   scopeOf,
@@ -70,7 +71,16 @@ test("switching stops what the server names, each its own way, and asks again un
             next.map((item) => JSON.parse(item)),
             3,
           )
-        : json(200, { data: { kind: "self_hosted", automatic: false, primary: region("r1"), fallback: region("r2") } })
+        : json(200, {
+            data: {
+              kind: "self_hosted",
+              automatic: false,
+              primary: region("r1"),
+              fallback: region("r2"),
+              new_addresses: [],
+              need_domain: [],
+            },
+          })
     }
     if (call.startsWith("GET tunnels/")) return json(200, { data: tunnel("active") })
     if (call === "POST tunnels/t1/pause") return json(200, { data: tunnel("paused") })
@@ -135,6 +145,34 @@ test("automatic edge pairs omit regions and relay pool changes send only the mod
     'PUT selfhost/pools/relay?scope_kind=account {"mode":"self-hosted-only"}',
     'PUT selfhost/pools/relay?scope_kind=account {"mode":"managed-only"}',
   ])
+})
+
+test("previewEdgePair posts the same body and returns new_addresses and need_domain", async () => {
+  const sent: string[] = []
+  const expected = {
+    new_addresses: [
+      {
+        id: "t1",
+        name: "game",
+        protocol: "udp",
+        old_region: "fsn1",
+        new_region: "home",
+        old_address: "fsn1.example.test:25565",
+      },
+    ],
+    need_domain: [{ id: "t2", name: "api tunnel" }],
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      "http://console.test",
+    )
+    sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")}${url.search} ${init?.body ?? ""}`)
+    return json(200, { data: expected })
+  }) as typeof fetch
+  const preview = await previewEdgePair("personal", { kind: "self_hosted" })
+  expect(preview).toEqual(expected)
+  expect(sent).toEqual(['POST edges/pair/preview?workspace=personal {"kind":"self_hosted"}'])
 })
 
 test("the ufw line names every port once per protocol", () => {

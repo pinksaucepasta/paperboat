@@ -1575,7 +1575,6 @@ function answer(path, url, scenario, wrote) {
                 online: true,
                 primary: false,
               },
-              { id: "reg_nyc", name: "New York", hostname: "", online: false, primary: false },
             ],
     }
   if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {

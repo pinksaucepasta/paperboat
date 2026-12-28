@@ -243,10 +243,10 @@ export function useRegion(name: string, on: boolean) {
   const workspace = useWorkspace()?.id ?? ""
   const { regions = [] } = useQuery({ ...ownRegionsQuery(workspace), enabled: on && Boolean(workspace) }).data ?? {}
   const [chosen, choose] = useShellState<string | undefined>(`tunnels/port-service.tsx:region:${name}`, undefined)
-  const several = on && regions.length > 1
+  const visible = on && regions.length > 0
   return {
-    regions: several ? regions : [],
-    chosen: several ? chosen : undefined,
+    regions: visible ? regions : [],
+    chosen: visible ? chosen : undefined,
     choose,
   }
 }

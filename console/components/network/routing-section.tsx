@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
@@ -8,6 +8,7 @@ import {
   edgePairQuery,
   liveOf,
   poolQuery,
+  previewEdgePair,
   refreshNetwork,
   regionsQuery,
   saveEdgePair,
@@ -15,7 +16,9 @@ import {
   scopeOf,
   switchEdgesStoppingLive,
   type EdgePair,
+  type EdgePairChange,
   type LiveItem,
+  type NewAddress,
   type PairRegion,
   type Pool,
   type Region,
@@ -24,7 +27,7 @@ import { useFeature } from "@/lib/features"
 import { useShellState } from "@/lib/use-shell-state"
 import { Choice } from "@/components/choice"
 import { Section, SettingRow } from "@/components/section"
-import { StopAndSwitch, SwitchedEdges } from "@/components/network/switch-edges"
+import { StopAndSwitch, SwitchPreview, SwitchedEdges } from "@/components/network/switch-edges"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -300,15 +303,30 @@ function ChangeTunnelsDialog({
           serving.length === regions.length &&
           regions.every((id, index) => serving[index] === id)
   const ready = !unchanged && (from === "paperboat" || options.length > 0)
-  const [switched, setSwitched] = useState<LiveItem[]>()
+  const selected = choice()
+  const switchingKind = ready && selected.kind !== current?.kind
+  const [switched, setSwitched] = useState<{ stopped: LiveItem[]; newAddresses: NewAddress[] }>()
+  const preview = useQuery({
+    queryKey: ["edges", "pair", "preview", workspace, selected.kind, selected.primaryRegion, selected.fallbackRegion],
+    queryFn: ({ signal }) => previewEdgePair(workspace, selected, signal),
+    enabled: switchingKind && !switched,
+    staleTime: 0,
+    retry: false,
+  })
   // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
-  const changed = (pair: EdgePair, stopped: LiveItem[]) => {
+  const changed = (result: EdgePairChange, stopped: LiveItem[]) => {
+    const pair: EdgePair = {
+      kind: result.kind,
+      automatic: result.automatic,
+      primary: result.primary,
+      ...(result.fallback && { fallback: result.fallback }),
+    }
     queryClient.setQueryData(edgePairQuery(workspace).queryKey, pair)
     queryClient.invalidateQueries({ queryKey: ["tunnels"] })
-    if (choice().kind === current?.kind) {
+    if (selected.kind === current?.kind) {
       toast.success("Regions changed")
       onClose()
-    } else setSwitched(stopped)
+    } else setSwitched({ stopped, newAddresses: result.new_addresses ?? [] })
   }
   const save = useMutation({
     mutationFn: () => saveEdgePair(workspace, choice()),
@@ -339,8 +357,9 @@ function ChangeTunnelsDialog({
           </DialogHeader>
           <SwitchedEdges
             workspace={workspace}
-            stopped={switched}
-            toOwnServers={choice().kind === "self_hosted"}
+            stopped={switched.stopped}
+            newAddresses={switched.newAddresses}
+            toOwnServers={selected.kind === "self_hosted"}
             onClose={onClose}
           />
         </DialogContent>
@@ -360,7 +379,7 @@ function ChangeTunnelsDialog({
       }}
       busy={busy}
       saving={save.isPending}
-      saveDisabled={!ready || Boolean(live?.items.length)}
+      saveDisabled={!ready || Boolean(live?.items.length) || (switchingKind && preview.isPending)}
       error={failed && !liveOf(failed) ? failed : undefined}
       extra={
         live && live.items.length > 0 ? (
@@ -411,6 +430,14 @@ function ChangeTunnelsDialog({
             </p>
           )}
         </>
+      )}
+      {switchingKind && (
+        <SwitchPreview
+          preview={preview.data}
+          loading={preview.isPending}
+          error={preview.error}
+          toOwnServers={selected.kind === "self_hosted"}
+        />
       )}
     </RoutingDialog>
   )

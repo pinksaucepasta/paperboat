@@ -34,8 +34,28 @@ const state = {
     { id: "tunnel_p1", name: "calm-otter-41", temporary: true },
     { id: "tn1", name: "api tunnel" },
   ],
+  newAddresses: [
+    {
+      id: "tn_game",
+      name: "game server",
+      protocol: "udp",
+      old_region: "fsn1",
+      new_region: "home",
+      old_address: "fsn1.example.test:25565",
+    },
+    {
+      id: "tn_db",
+      name: "postgres",
+      protocol: "tcp",
+      old_region: "fsn1",
+      new_region: "home",
+      old_address: "fsn1.example.test:5432",
+    },
+  ],
+  needDomain: [{ id: "tn1", name: "api tunnel" }],
   stopped: [],
   asked: 0,
+  previewed: 0,
   saved: undefined,
   down: "none", // or "home": the first own region
   backup: true,
@@ -85,6 +105,10 @@ await context.route("**/api/v1/**", async (route) => {
           }
         : ownPair(),
     )
+  if (path === "edges/pair/preview" && method === "POST") {
+    state.previewed++
+    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain })
+  }
   if (path === "edges/pair" && method === "PUT") {
     state.asked++
     state.saved = request.postData()
@@ -101,7 +125,14 @@ await context.route("**/api/v1/**", async (route) => {
         }),
       })
     state.kind = "self_hosted"
-    return ok(route, ownPair())
+    return ok(route, {
+      ...ownPair(),
+      new_addresses: [
+        { ...state.newAddresses[0], new_address: "home.apps.example.test:25565" },
+        { ...state.newAddresses[1], new_address: "" },
+      ],
+      need_domain: state.needDomain,
+    })
   }
   if (path === "workspaces")
     return ok(route, {
@@ -192,6 +223,24 @@ try {
   )
   await pick(/^Backup region, optional:/, /Backup site/)
   log(await dialog.getByText(/Both regions serve your tunnels/).isVisible(), "with a backup region both serve")
+  await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
+  log(state.previewed > 0, "preview is called when switching between global and own nodes")
+  log(
+    await dialog.getByText(/On your own nodes, a TCP or UDP tunnel uses/).isVisible(),
+    "explains own-node TCP/UDP address format",
+  )
+  log(
+    await dialog.getByText("The new address is only known after you switch.").isVisible(),
+    "says new address is only known after switching",
+  )
+  log(
+    await dialog
+      .getByRole("list", { name: "Web tunnels that need your own domain" })
+      .getByText("api tunnel")
+      .isVisible(),
+    "lists web tunnels that need their own domain",
+  )
+  if (process.env.SHOT_PREVIEW) await page.screenshot({ path: process.env.SHOT_PREVIEW })
   await dialog.getByRole("button", { name: "Save" }).click()
 
   await dialog.getByText("have to stop before you switch").waitFor()
@@ -233,6 +282,15 @@ try {
   log(
     await dialog.getByText(/Resume the paused tunnels and create the ended ones again/).isVisible(),
     "tells to resume the paused and create the ended again",
+  )
+  const newAddrs = dialog.getByRole("list", { name: "New tunnel addresses" })
+  await newAddrs.waitFor()
+  const newAddrsText = await newAddrs.innerText()
+  log(
+    newAddrsText.includes("home.apps.example.test:25565") &&
+      newAddrsText.includes("The address appears once the node's address is checked."),
+    "shows new addresses and explains when one is still empty",
+    newAddrsText.replace(/\s+/g, " "),
   )
   log(await dialog.getByText(/tunnels need your own domain/).isVisible(), "tells that own servers need your own domain")
   log(await dialog.getByText(/Your DNS records stay the same/).isVisible(), "says DNS records stay the same")

@@ -197,6 +197,20 @@ export const regionState = (region: Region): RegionState =>
 export type PairRegion = Data<"/v1/edges/pair">["primary"]
 export type EdgePair = Data<"/v1/edges/pair">
 export type PairKind = EdgePair["kind"]
+export type NewAddress = {
+  id: string
+  name: string
+  protocol: string
+  old_region: string
+  new_region: string
+  old_address?: string
+  new_address?: string
+}
+export type TunnelChanges = {
+  new_addresses: NewAddress[]
+  need_domain: LiveItem[]
+}
+export type EdgePairChange = EdgePair & TunnelChanges
 
 /**
  * The workspace's pair of regions (where its tunnels are served); null while none is
@@ -219,11 +233,22 @@ export const edgePairQuery = (workspace: string) =>
 /** What to save: Paperboat (`managed`) or your own (`self_hosted`); without regions the server keeps the closest two. */
 export type PairChoice = { kind: PairKind; primaryRegion?: string; fallbackRegion?: string }
 
+const pairBody = (choice: PairChoice) => ({
+  kind: choice.kind,
+  ...(choice.primaryRegion && { primary_region: choice.primaryRegion }),
+  ...(choice.fallbackRegion && { fallback_region: choice.fallbackRegion }),
+})
+
 export const saveEdgePair = (workspace: string, choice: PairChoice) =>
-  write<EdgePair>(`edges/pair?${new URLSearchParams({ workspace })}`, "PUT", {
-    kind: choice.kind,
-    ...(choice.primaryRegion && { primary_region: choice.primaryRegion }),
-    ...(choice.fallbackRegion && { fallback_region: choice.fallbackRegion }),
+  write<EdgePairChange>(`edges/pair?${new URLSearchParams({ workspace })}`, "PUT", pairBody(choice))
+
+/** Previews what changing the workspace's region pair does to its tunnels without saving anything. */
+export const previewEdgePair = (workspace: string, choice: PairChoice, signal?: AbortSignal) =>
+  api<TunnelChanges>(`edges/pair/preview?${new URLSearchParams({ workspace })}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(pairBody(choice)),
+    signal,
   })
 
 /** A tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
