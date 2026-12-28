@@ -118,7 +118,7 @@ func TestPostgresStoredRejectsPhoneSessionBoundToMachine(t *testing.T) {
  VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, session, f.sender)
 	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, phone, f.sender, session)
 	in := f.input()
-	in.SourceMachineID, in.DestinationMachineID = phone, mine
+	in.DestinationMachineID = mine
 	r, err := f.s.Create(f.ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +131,15 @@ func TestPostgresStoredRejectsPhoneSessionBoundToMachine(t *testing.T) {
 	if err := f.s.StoredUploaded(f.ctx, f.sender, r.RequestID); err != nil {
 		t.Fatal(err)
 	}
+	// Point the stored send at an unbound phone session: storedParties authorizes it while user_machine_id IS NULL.
+	f.exec(`UPDATE paperboat.team_inbox_requests SET source_machine_id=$2 WHERE request_id=$1`, r.RequestID, phone)
+	page, err := f.s.StoredDeliverable(f.ctx, mine)
+	if err != nil || len(page.Transfers) != 1 {
+		t.Fatalf("stored send from unbound phone session should be deliverable: %+v, %v", page, err)
+	}
 	// Bind the session to a machine after upload; storedParties must no longer authorize it.
 	f.exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, f.source)
-	page, err := f.s.StoredDeliverable(f.ctx, mine)
+	page, err = f.s.StoredDeliverable(f.ctx, mine)
 	if err != nil || len(page.Transfers) != 0 {
 		t.Fatalf("stored send from phone session bound to machine remained deliverable: %+v, %v", page, err)
 	}
