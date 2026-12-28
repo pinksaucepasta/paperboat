@@ -20,7 +20,7 @@ import {
 import { changeTeamMachine, moveMachine, teamMachinesQuery } from "@/lib/teams"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -352,26 +352,21 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
         {loading ? (
           <Skeleton className="h-8 w-full" />
         ) : (
-          <NativeSelect
+          <SimpleSelect
             id="share-machine-machine"
-            value={machine?.id ?? ""}
+            name="machine"
+            value={machine?.id ?? null}
+            placeholder="Choose a machine"
             disabled={share.isPending}
-            onChange={(event) => {
-              setChosen(event.target.value)
+            onValueChange={(next) => {
+              setChosen(next)
               share.reset()
             }}
-          >
-            {!machine && (
-              <option value="" disabled>
-                Choose a machine
-              </option>
-            )}
-            {yours?.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.online ? entry.alias : `${entry.alias} (offline)`}
-              </option>
-            ))}
-          </NativeSelect>
+            options={(yours ?? []).map((entry) => ({
+              value: entry.id,
+              label: entry.online ? entry.alias : `${entry.alias} (offline)`,
+            }))}
+          />
         )}
         {move ? (
           <p className="text-xs text-muted-foreground">

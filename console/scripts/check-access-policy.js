@@ -89,9 +89,10 @@
   tab("Test").click()
   // The Test form is the one holding the "who" field (other forms can come first on the page).
   const form = await until(() => document.querySelector("#test-who")?.closest("form"))
-  const who = document.querySelector("#test-who")?.value
-  const target = document.querySelector("#test-target")?.value
-  const action = document.querySelector("#test-action")?.value
+  const valueOf = (name) => document.querySelector(`input[name="${name}"]`)?.value ?? ""
+  const who = valueOf("who")
+  const target = valueOf("target")
+  const action = valueOf("action")
   if (form && who && target) {
     button(form, (t) => t === "Test").click()
     const shown = await until(() => document.querySelector("[data-decision]"))

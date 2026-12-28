@@ -8,7 +8,7 @@ import { configRepositoriesQuery, configRuleQuery } from "@/lib/config-sync"
 import { CommandBlock } from "@/components/command-block"
 import { ConnectDialog } from "@/components/config/repositories"
 import { LoadError } from "@/components/load-error"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -61,13 +61,13 @@ export function StartSync({ machine }: { machine: Machine }) {
   return (
     <div className="flex w-full flex-col gap-2">
       {items.length > 1 && (
-        <NativeSelect aria-label="Repository" value={selected.id} onChange={(event) => setChosen(event.target.value)}>
-          {items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.display_name || item.external_ref}
-            </option>
-          ))}
-        </NativeSelect>
+        <SimpleSelect
+          aria-label="Repository"
+          name="repository"
+          value={selected.id}
+          onValueChange={setChosen}
+          options={items.map((item) => ({ value: item.id, label: item.display_name || item.external_ref }))}
+        />
       )}
       <ApplyCommand machine={machine.alias} repository={name} />
     </div>

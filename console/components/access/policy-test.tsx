@@ -15,7 +15,7 @@ import {
 } from "@/lib/policy"
 import { recipesQuery } from "@/lib/recipes"
 import { FieldName } from "@/components/fields"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -97,34 +97,37 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
       >
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-who">Who</FieldLabel>
-          <NativeSelect id="test-who" value={who} onChange={(event) => setSrc(event.target.value)}>
-            {users.map((user) => (
-              <option key={user} value={user}>
-                {personName(policy.names, user)}
-              </option>
-            ))}
-          </NativeSelect>
+          <SimpleSelect
+            id="test-who"
+            name="who"
+            value={who || null}
+            disabled={users.length === 0}
+            onValueChange={setSrc}
+            options={users.map((user) => ({ value: user, label: personName(policy.names, user) }))}
+          />
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-target">Where</FieldLabel>
-          <NativeSelect id="test-target" value={where} onChange={(event) => setDst(event.target.value)}>
-            {targets.length === 0 && <option value="">Nothing to test yet</option>}
-            {targets.map((target) => (
-              <option key={target} value={target}>
-                {target.replace(/^machine:/, "")}
-              </option>
-            ))}
-          </NativeSelect>
+          <SimpleSelect
+            id="test-target"
+            name="target"
+            value={where || null}
+            placeholder="Nothing to test yet"
+            disabled={targets.length === 0}
+            onValueChange={setDst}
+            options={targets.map((target) => ({ value: target, label: target.replace(/^machine:/, "") }))}
+          />
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-action">Action</FieldLabel>
-          <NativeSelect id="test-action" value={chosen} onChange={(event) => setAction(event.target.value)}>
-            {actions.map((id) => (
-              <option key={id} value={id}>
-                {actionLabels[id] ?? id}
-              </option>
-            ))}
-          </NativeSelect>
+          <SimpleSelect
+            id="test-action"
+            name="action"
+            value={chosen || null}
+            disabled={actions.length === 0}
+            onValueChange={setAction}
+            options={actions.map((id) => ({ value: id, label: actionLabels[id] ?? id }))}
+          />
         </Field>
         {chosen === "private_access" && (
           <Field className="gap-1.5">
@@ -146,14 +149,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldName htmlFor="test-token" optional>
               API token
             </FieldName>
-            <NativeSelect id="test-token" value={token} onChange={(event) => setToken(event.target.value)}>
-              <option value="">None</option>
-              {live.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <SimpleSelect
+              id="test-token"
+              name="token"
+              value={token || "none"}
+              onValueChange={(next) => setToken(next === "none" ? "" : next)}
+              options={[{ value: "none", label: "None" }, ...live.map((t) => ({ value: t.id, label: t.name }))]}
+            />
             {tokens.hasNextPage && (
               <Button
                 type="button"
@@ -172,14 +174,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldName htmlFor="test-recipe" optional>
               Recipe
             </FieldName>
-            <NativeSelect id="test-recipe" value={recipe} onChange={(event) => setRecipe(event.target.value)}>
-              <option value="">None</option>
-              {recipes.map((r) => (
-                <option key={r.id} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <SimpleSelect
+              id="test-recipe"
+              name="recipe"
+              value={recipe || "none"}
+              onValueChange={(next) => setRecipe(next === "none" ? "" : next)}
+              options={[{ value: "none", label: "None" }, ...recipes.map((r) => ({ value: r.name, label: r.name }))]}
+            />
           </Field>
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">

@@ -4,7 +4,7 @@ import { UserIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
@@ -196,14 +196,19 @@ export function AccessForm({
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <NativeSelect id="machine-access-audience" value={account} onChange={(event) => setAccount(event.target.value)}>
-          <option value="">Everyone in the team</option>
-          {people.map((member) => (
-            <option key={member.account_id} value={member.account_id}>
-              {names.get(member.account_id)}
-            </option>
-          ))}
-        </NativeSelect>
+        <SimpleSelect
+          id="machine-access-audience"
+          name="audience"
+          value={account || "all"}
+          onValueChange={(next) => setAccount(next === "all" ? "" : next)}
+          options={[
+            { value: "all", label: "Everyone in the team" },
+            ...people.map((member) => ({
+              value: member.account_id,
+              label: names.get(member.account_id) ?? member.account_id,
+            })),
+          ]}
+        />
         {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>
       <ul className="flex flex-col gap-3">

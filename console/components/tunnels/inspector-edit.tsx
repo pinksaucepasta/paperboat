@@ -7,7 +7,7 @@ import { headerEdits, headerLines, pathOf, type ReplayEdit } from "@/lib/inspect
 import { InspectorError } from "@/lib/inspector/channel"
 import type { Capture } from "@/lib/inspector/feed"
 import { ErrorMessage } from "@/components/error-reference"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import type { Replay } from "@/components/tunnels/inspector-detail"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -65,15 +65,13 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
           <div className="flex gap-2">
             <Field className="w-28 shrink-0 gap-1.5">
               <FieldLabel htmlFor="replay-method">Method</FieldLabel>
-              <NativeSelect
+              <SimpleSelect
                 id="replay-method"
+                name="method"
                 value={draft.method}
-                onChange={(event) => set({ method: event.target.value })}
-              >
-                {METHODS.map((method) => (
-                  <option key={method}>{method}</option>
-                ))}
-              </NativeSelect>
+                onValueChange={(next) => set({ method: next })}
+                options={METHODS.map((method) => ({ value: method, label: method }))}
+              />
             </Field>
             <Field className="min-w-0 flex-1 gap-1.5">
               <FieldLabel htmlFor="replay-path">Path and query</FieldLabel>
