@@ -112,6 +112,7 @@ type Mesh struct {
 	stop       context.CancelFunc
 	wg         sync.WaitGroup
 	links      map[Source]*link // per peer process
+	draining   map[*link]bool   // replaced ones and losing duplicates that still serve their visitors
 	companions map[companionKey]*companion
 	// inbound counts the forwarded visitors each peer node has open here over all its links (serveForward): MaxStreamsPerPeer
 	// bounds the node, not one link, or a duplicate or replacement link would give it the cap again.
@@ -191,7 +192,7 @@ func New(cfg Config) (*Mesh, error) {
 	if cfg.ByWorkspace { // no watch keeps the names while the server is away: they last as long as the peers do
 		seedTTL = max(seedTTL, cfg.MaxPeerStale)
 	}
-	m := &Mesh{cfg: cfg, dir: NewDirectory(seedTTL, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, companions: map[companionKey]*companion{}, inbound: map[string]*atomic.Int64{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}, shared: map[*sharedForward]struct{}{}}
+	m := &Mesh{cfg: cfg, dir: NewDirectory(seedTTL, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, draining: map[*link]bool{}, companions: map[companionKey]*companion{}, inbound: map[string]*atomic.Int64{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}, shared: map[*sharedForward]struct{}{}}
 	empty, _ := nodemesh.NewPeerSet(nil)
 	m.peers.Store(&empty)
 	return m, nil
