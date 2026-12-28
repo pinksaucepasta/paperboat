@@ -41575,15 +41575,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
+            /** @description check_queue_full: the publishing machine already has as many devices waiting for a port check as it takes. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description rate_limited: too many checks asked by this person or of this machine; Retry-After says when. */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };

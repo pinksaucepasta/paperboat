@@ -21,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
-	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -61,9 +60,6 @@ type Service struct {
 	// Lease is how long a stored snapshot stays valid without a new report (the server sets LeaseFor). An unchanged
 	// report renews it only once less than half is left. Zero means SnapshotLifetime.
 	Lease time.Duration
-	// PortChecksByPerson and PortChecksByMachine bound the port checks one person asks for and one machine is asked
-	// for; nil allows all.
-	PortChecksByPerson, PortChecksByMachine *ratelimit.Limiter
 }
 
 // LeaseFor is the snapshot lease for a server that marks a silent machine offline after offlineAfter. Listing and
