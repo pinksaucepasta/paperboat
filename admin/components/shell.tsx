@@ -43,6 +43,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar
+        tag="Admin"
         navigation={<Navigation role={me.data.role} features={me.data.features} pathname={pathname} />}
         userMenu={<OperatorMenu operator={me.data} />}
       />

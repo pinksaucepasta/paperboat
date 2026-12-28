@@ -56,6 +56,11 @@ func pagesFile(own *settings.File, server map[string]string) (*settings.File, er
 // pageSettings are the settings of the console and the admin panel, as NAME=value lines.
 func pageSettings(file *settings.File) (map[string][]byte, error) {
 	pages := map[string][]byte{"console": {}, "admin": {}}
+	if file.Get(installation.StripeDashboard) == "" { // only our own cloud sells; the pages of any other server look different
+		for page := range pages {
+			pages[page] = []byte("PAPERBOAT_SELF_HOSTED=true\n")
+		}
+	}
 	for _, s := range pageSettingNames {
 		value, err := file.Value(s.setting)
 		if err != nil {

@@ -41,3 +41,12 @@ test("the browser script holds the settings and no value can leave its string", 
   new Function("window", script)(window)
   expect(window.__PB_CONFIG__).toEqual({ sentryDsn: "</script>\u2028\u2029" })
 })
+
+test("a self-hosted server marks the page, our cloud does not", () => {
+  const mark = (raw?: string) => {
+    const document = { documentElement: { dataset: {} as Record<string, string> } }
+    new Function("window", "document", configScript(configFromEnv({ PAPERBOAT_SELF_HOSTED: raw })))({}, document)
+    return document.documentElement.dataset.selfHosted
+  }
+  expect([mark("true"), mark("no"), mark()]).toEqual(["", undefined, undefined])
+})

@@ -273,6 +273,20 @@
   }
 }
 
+/* The sidebar header of a self-hosted server: the opposite of the theme instead of our cloud's blue, with the same lines. */
+html[data-self-hosted] [data-slot="sidebar-header"].brand-bar {
+  background: var(--foreground);
+  background-clip: padding-box;
+  color: var(--background);
+
+  & stop {
+    stop-color: currentColor;
+  }
+}
+html.dark[data-self-hosted] [data-slot="sidebar-header"].brand-bar::before {
+  filter: invert(1);
+}
+
 /* wterm ships as a floating card; in the console the terminal fills its pane. Colours come from
    the theme's variables (lib/terminal/themes.ts), set inline on the same element. */
 .terminal-host.wterm {
