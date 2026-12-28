@@ -203,12 +203,17 @@ func TestOwnRegionOutsideThePairIsMeasured(t *testing.T) {
 	if len(got) != 3 || got[f.node].MeasureOnly || got[f.backupNode].MeasureOnly || !got[near].MeasureOnly {
 		t.Fatalf("candidates %+v, want the two held nodes and %s to measure only", got, near)
 	}
+	report := func(nearest int64) {
+		f.request.EdgeLatency = nil
+		for node, ms := range map[string]int64{f.node: 20, f.backupNode: 200, near: nearest} {
+			f.request.EdgeLatency = append(f.request.EdgeLatency, runtimewire.EdgeLatency{NodeID: node, ProcessEpoch: got[node].ProcessEpoch, RTTMilliseconds: ms})
+		}
+		measured()
+	}
+	report(900) // the first times place the workspace at once (TestFirstReportPlacesTheWorkspace); later ones wait for the sweep
 	f.exec(t, `UPDATE workspace_edge_sets SET assigned_at=now()-interval '1 minute' WHERE scope_id=$1`, f.account)
 	f.request.EdgePreference = &runtimewire.EdgePreference{PrimaryNodeID: near, PrimaryProcessEpoch: got[near].ProcessEpoch}
-	for node, ms := range map[string]int64{f.node: 20, f.backupNode: 200, near: 5} {
-		f.request.EdgeLatency = append(f.request.EdgeLatency, runtimewire.EdgeLatency{NodeID: node, ProcessEpoch: got[node].ProcessEpoch, RTTMilliseconds: ms})
-	}
-	measured()
+	report(5)
 	if n := f.text(t, `SELECT count(*)::text FROM machine_edge_placements WHERE machine_id=$1`, f.machine); n != "0" {
 		t.Fatal("a node to measure only was taken as the preferred one")
 	}

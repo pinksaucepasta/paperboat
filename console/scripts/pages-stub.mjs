@@ -1815,9 +1815,15 @@ function change(method, path, body) {
       }
     const scheme = body.origin.scheme
     const udp = scheme === "udp"
-    // Every port of a region is under the region's one name; one of your own regions without its DNS record has its IP address.
+    // Every port of a region is under the region's one name (<region>.<own domain> on own nodes).
     if ("own_domain" in body) return { refused: 400, code: "invalid_request", message: "Unknown field own_domain." }
-    const region = { reg_ams: "203.0.113.7", reg_del: "[2001:db8:85a3:8d3:1319:8a2e:370:7348]" }[body.region]
+    if ((body.origin.scheme === "tcp" || body.origin.scheme === "udp") && body.origin.address.endsWith(":25573"))
+      return {
+        refused: 409,
+        code: "tunnel_domain_required",
+        message: "TCP and UDP tunnels on your own nodes need a domain of your own. Add one on the Domains page first.",
+      }
+    const region = { reg_ams: "ams.apps.example.test", reg_del: "del.apps.example.test" }[body.region]
     const host = region ?? `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
     if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return {

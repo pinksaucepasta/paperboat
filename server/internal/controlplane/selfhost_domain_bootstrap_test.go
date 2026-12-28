@@ -103,7 +103,7 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,endpoint_host,tls_spki_sha256,public_ingress_ipv4,public_ingress_verified_at)
  VALUES($1,'default','1.0','other_epoch','ready',true,now(),'other','other',ARRAY['edge'],ARRAY['http2','http3'],0,now(),now()+interval '1 hour',$1||'.example.test',$2,'93.184.216.36',now())`, otherNode, f.configHash)
 	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- VALUES($1,$2,decode(md5($1)||md5($1),'hex'),$3,'ciphertext','other node','tunnel','account',$4,$1,true)`, otherInst, otherNode, f.configHash, otherAccount)
+ VALUES($1,$2,decode(md5($1)||md5($1),'hex'),decode(md5($2)||md5($2),'hex'),'ciphertext','other node','tunnel','account',$3,$1,true)`, otherInst, otherNode, otherAccount)
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2])`, otherAccount, otherInst)
 	t.Cleanup(func() {
 		bg := context.Background()

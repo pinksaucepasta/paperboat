@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // On the Free plan a public HTTP tunnel route stays public at the edge, which gates it: its viewer policy may
@@ -175,6 +176,21 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		t.Fatal("revoked grant still lifts the gate")
 	}
 
+	// Own edges serve a tunnel at the workspace's own domain only, never at the shared name.
+	atOwnDomain := func(f *fixture) {
+		t.Helper()
+		shared := f.host
+		f.host = strings.ReplaceAll(f.tunnel, "_", "-") + ".example.test"
+		exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,certificate_reference,certificate_expires_at,caa_state,conflict_state,workspace_domain_id)
+VALUES('dom_'||$1,$2,$1,$3,$4,'exact','x','x','managed','ready','cert',now()+interval '30 days','ready','clear',$5)`, f.tunnel, f.owner, f.route, f.host, testutil.VerifiedWorkspaceDomain(t, store.SQL(), f.owner, "", f.host))
+		if e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			_, err := resolveResource(ctx, tx, shared, "tunnel", f.tunnel, f.route, now)
+			return err
+		}); e == nil {
+			t.Fatal("a tunnel on own edges is opened at its shared name")
+		}
+	}
+
 	// Free, on the owner's own edges: exempt, fully public (a policy may say "public").
 	selfHosted := mk("selfhost", false)
 	node := "node_ng_" + suffix
@@ -186,6 +202,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
 	})
+	atOwnDomain(&selfHosted)
 	if g, mode := gated(selfHosted); g || mode != "public" {
 		t.Fatalf("free self-hosted route: gated=%v mode=%q, want fully public", g, mode)
 	}
@@ -203,6 +220,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1`, paidSelf.owner)
 	})
+	atOwnDomain(&paidSelf)
 	if g, mode := gated(paidSelf); g || mode != "public" {
 		t.Fatalf("paid self-hosted route: gated=%v mode=%q", g, mode)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 type testBandwidthDebiter struct{ calls int }
@@ -101,15 +102,26 @@ func TestSelfhostUsageCannotChargeOrNameOtherResources(t *testing.T) {
 		if scope == "team" {
 			exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, scopeID, f.accountID)
 			exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, scopeID, f.accountID)
+			exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('team',$1,'tunnel','self-hosted-only',ARRAY[$2])`, scopeID, installation)
 			t.Cleanup(func() {
+				store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='team' AND scope_id=$1`, scopeID)
 				store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE team_id=$1`, scopeID)
 				store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=$1`, scopeID)
 			})
 		}
 		exec(`UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3 WHERE id=$1`, installation, scope, scopeID)
+		if scope == "team" {
+			if _, err := service.authorizeSelfhostUsage(ctx, request); !errors.Is(err, ErrUsageSignature) {
+				t.Fatalf("team installation accepted personal tunnel route: err=%v", err)
+			}
+			testutil.MoveTunnel(t, store.SQL(), f.tunnelID, scopeID)
+		}
 		exempt, err := service.authorizeSelfhostUsage(ctx, request)
 		if err != nil || exempt != (scope != "global") {
 			t.Fatalf("usage classification %s exempt=%v err=%v", scope, exempt, err)
+		}
+		if scope == "team" {
+			testutil.MoveTunnel(t, store.SQL(), f.tunnelID, "")
 		}
 	}
 	request.OperationID += "_other"

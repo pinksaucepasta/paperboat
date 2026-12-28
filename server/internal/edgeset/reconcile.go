@@ -132,7 +132,11 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 			keep = nil
 		}
 	}
-	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
+	size := Size
+	if chosen && currentMode == mode && mode == "self-hosted-only" && len(current) > 0 {
+		size = min(Size, len(current)) // a person who picked one own region has one; the other servers are there for something else
+	}
+	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, size)
 	if !chosen || currentMode != mode {
 		pair = nearestFirst(pair, rtt)
 	}
@@ -312,7 +316,7 @@ WHERE (s.kind,s.id)>($1,$2) AND (
  OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE NOT ` + node(func(region string) string {
 		return region + "=member.region AND " + retainsRegion("$5", "$6")
 	}) + `)
- OR (cardinality(e.regions)<$4 AND ` + node(func(region string) string {
+ OR (cardinality(e.regions)<$4 AND NOT (e.chosen AND e.mode='self-hosted-only') AND ` + node(func(region string) string {
 		return usableEdge("$5") + " AND " + region + "<>ALL(e.regions)"
 	}) + `)` + rebalance + `)
 ORDER BY s.kind,s.id LIMIT $3`

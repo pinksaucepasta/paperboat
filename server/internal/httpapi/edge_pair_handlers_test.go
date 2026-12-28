@@ -66,7 +66,7 @@ func TestEdgePairRoutesBindAccountAndWorkspace(t *testing.T) {
 	if response.Code != http.StatusOK || stub.scope != (selfhost.Scope{Kind: "team", ID: "acme"}) || stub.kind != "self_hosted" || stub.primary != "a" || stub.fallback != "b" {
 		t.Fatalf("team put: code=%d scope=%+v %q %q %q", response.Code, stub.scope, stub.kind, stub.primary, stub.fallback)
 	}
-	changes := `"new_addresses":[{"id":"t1","name":"game","protocol":"udp","old_region":"Frankfurt","new_region":"Garage","old_address":"eu.example.test:21000"}],"need_domain":[{"id":"t2","name":"site"}],"not_served":null`
+	changes := `"new_addresses":[{"id":"t1","name":"game","protocol":"udp","old_region":"Frankfurt","new_region":"Garage","old_address":"eu.example.test:21000"}],"need_domain":[{"id":"t2","name":"site"}],"not_served":[]`
 	if !strings.Contains(response.Body.String(), `"kind":"managed"`) || !strings.Contains(response.Body.String(), changes) {
 		t.Fatalf("the change says what happened to the tunnels: %s", response.Body.String())
 	}
