@@ -362,19 +362,76 @@ func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	if err := d.validate(t.Context(), free); !errors.Is(err, admission.ErrRevoked) {
 		t.Fatalf("a deny added later kept the flow: %v", err)
 	}
-	// A denied name known before stays closed while DNS fails, and does not cost the other hosts.
+	// A denied name known before stays closed while DNS fails. Its last answer opens the other hosts only while it is fresh:
+	// the name may lead to any of them by now.
 	answer.denied = []string{"db.example.test"}
-	d.deniedNames["db.example.test"] = deniedName{addrs: d.deniedNames["db.example.test"].addrs}
 	delete(dns, "db.example.test")
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.71:443")); err != nil {
+		t.Fatalf("another host while the last answer is fresh: %v", err)
+	}
+	d.deniedNames["db.example.test"] = deniedName{addrs: d.deniedNames["db.example.test"].addrs}
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.50:443")); !errors.Is(err, server.ErrPrivateTargetDenied) {
 		t.Fatalf("denied name while DNS fails: %v", err)
 	}
-	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.71:443")); err != nil {
-		t.Fatalf("another host while DNS fails: %v", err)
+	for range 2 { // a failed lookup makes the old answer no newer
+		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.72:443")); err == nil {
+			t.Fatal("dialed another host on an answer that is too old")
+		}
 	}
 	// What cannot be looked up now refuses instead of guessing.
 	answer.denied = []string{"unknown.example.test"}
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.70:443")); err == nil {
 		t.Fatal("dialed while a denied name could not be resolved")
+	}
+}
+
+// The server away for longer than an admission lasts does not make the machine forget what a running flow is connected to:
+// a deny that comes after it, by name, still ends the flow. When the flow ends, so does the record.
+func TestLANDialRemembersARunningFlowThroughAnOutage(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "host", target: "nas.example.test"}
+	d := lanTestDialer(answer, map[string][]string{"nas.example.test": {"192.168.1.50"}, "db.example.test": {"192.168.1.50"}}, &dialed)
+	binding := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:22")
+	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
+	if err := d.validate(t.Context(), binding); err != nil {
+		t.Fatal(err)
+	}
+	flow, end := context.WithCancel(t.Context())
+	defer end()
+	if _, err := d.Dial(flow, binding); err != nil {
+		t.Fatal(err)
+	}
+	expire := func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		scope := d.scopes[key]
+		scope.until = time.Now().Add(-time.Minute)
+		d.scopes[key] = scope
+	}
+	other := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:80") // its admission sweeps what expired
+	expire()
+	if err := d.validate(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	answer.denied = []string{"db.example.test"}
+	if err := d.validate(t.Context(), binding); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("a deny by name after an outage kept the flow: %v", err)
+	}
+	end()
+	answer.denied = nil
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		expire()
+		if err := d.validate(t.Context(), other); err != nil {
+			t.Fatal(err)
+		}
+		d.mu.Lock()
+		scope, kept := d.scopes[key]
+		d.mu.Unlock()
+		if !kept {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still kept after the flow ended: %+v", scope)
+		}
 	}
 }

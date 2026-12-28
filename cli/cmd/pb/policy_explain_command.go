@@ -101,6 +101,9 @@ func printExplanation(w io.Writer, explanation api.PolicyExplanation) error {
 		fmt.Fprintln(writer, "SUBJECT\tTARGET\tACTION\tPORTS\tREASON\tRULES")
 		for _, row := range table.rows {
 			ports, rules := row.Ports, strings.Join(row.Rules, ",")
+			if len(row.Except) > 0 {
+				row.Target += " except " + strings.Join(row.Except, ", ")
+			}
 			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", row.Subject, row.Target, row.Action, dashIfEmpty(ports), row.Reason, dashIfEmpty(rules))
 		}
 		if err := writer.Flush(); err != nil {

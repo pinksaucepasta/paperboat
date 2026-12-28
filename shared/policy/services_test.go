@@ -425,6 +425,59 @@ func TestAddressRulesAreStoredAndCompared(t *testing.T) {
 	}
 }
 
+// A deny on a Device closes its IP to whoever has the network: the changes and what somebody can do say so.
+func TestADeniedDeviceIsLeftOutOfItsNetwork(t *testing.T) {
+	inv := lanInventory()
+	const allow = `{"src": ["user:bo@example.test"], "dst": ["service:web1/lan"], "allow": ["private_access"]}`
+	before := mustCompile(t, `{"allow_private_access": true, "rules": [`+allow+`]}`, inv)
+	c := mustCompile(t, `{"allow_private_access": true, "rules": [`+allow+`,
+	 {"src": ["user:bo@example.test", "user:cy@example.test"], "dst": ["service:web1/cam"], "deny": ["private_access"], "ports": [22]},
+	 {"src": ["user:bo@example.test"], "dst": ["service:web1/lan/192.168.31.0/28"], "deny": ["private_access"]}]}`, inv)
+	except := func(c Compiled, account string) []string {
+		for _, a := range c.WhatCan(account) {
+			if a.Target == "service:web1/lan" {
+				return a.Except
+			}
+		}
+		t.Fatalf("%s: the network is not listed", account)
+		return nil
+	}
+	if got := except(c, "bo"); !slices.Equal(got, []string{"service:web1/lan/192.168.31.0/28", "service:web1/cam 22"}) {
+		t.Errorf("bo reaches the network except %q", got)
+	}
+	if got := except(c, "cy"); !slices.Equal(got, []string{"service:web1/cam 22"}) { // who published it
+		t.Errorf("cy reaches the network except %q", got)
+	}
+	if got := except(before, "bo"); got != nil {
+		t.Errorf("nothing is denied, except %q", got)
+	}
+	var lost []string
+	for _, x := range Changes(before, c) {
+		if strings.HasPrefix(x.Target, "service:web1/lan") {
+			lost = append(lost, x.Change+" "+x.Subject+" "+x.Target+" "+x.Ports)
+		}
+	}
+	for _, want := range []string{"lost user:bo@example.test service:web1/lan/192.168.31.50 1-65535", "gained user:bo@example.test service:web1/lan/192.168.31.50 1-21,23-65535",
+		"lost user:bo@example.test service:web1/lan/192.168.31.0/28 1-65535", "lost user:cy@example.test service:web1/lan/192.168.31.50 1-65535"} {
+		if !slices.Contains(lost, want) {
+			t.Errorf("the changes leave out %q: %q", want, lost)
+		}
+	}
+}
+
+// What the server stores of a scope without ports is what DecideToken explains.
+func TestScopesWithoutPortsStoreTheDefault(t *testing.T) {
+	c := mustCompile(t, `{"tags": {"tag:ci": ["machine:runner"]}}`, team())
+	for dst, want := range map[string]string{"machine:db1": "80,443,1024-65535", "machine:*": "80,443,1024-65535", "tag:ci": "80,443,1024-65535", "service:db1/nas": "1-65535"} {
+		scope := []ScopeEntry{{Dst: []string{dst}, Allow: []string{"private_access"}}}
+		rows, errs := c.TokenScopeRows(scope)
+		grants, _ := c.compileScope(scope, false)
+		if len(errs) > 0 || portsLabel(rows[0].Ports) != want || portsLabel(grants[0].Ports) != want {
+			t.Errorf("%s: %v, stored %v, explained %v, want %s", dst, errs, rows, grants, want)
+		}
+	}
+}
+
 func TestAddressesInScopes(t *testing.T) {
 	inv := lanInventory()
 	inv.Tokens = []Token{{ID: "t1", Creator: "cy", Scope: []ScopeEntry{{Dst: []string{"service:web1/lan/192.168.31.50"}, Allow: []string{"private_access"}}}}}

@@ -114,19 +114,15 @@ func (c Compiled) TokenScopeRows(scope []ScopeEntry) ([]Row, Errors) {
 }
 
 // ScopeRows is the enforcement form of a recipe's reach, like Store for rules: machines by
-// ID, tags and every machine by name. A scope narrows; an entry without ports covers every port
-// of private_access (the creator's own ports still apply).
+// ID, tags and every machine by name. A scope narrows; an entry without ports covers for
+// private_access what an allow rule without them does (the creator's own ports still apply).
 func (c Compiled) ScopeRows(scope []ScopeEntry) ([]Row, Errors) {
 	if errs := c.ValidateScope(scope); len(errs) > 0 {
 		return nil, errs
 	}
 	var out []Row
 	for i, e := range scope {
-		r := Rule{Src: []string{"*"}, Dst: e.Dst, Allow: e.Allow, Ports: e.Ports}
-		if r.Ports == nil {
-			r.Ports = allPorts
-		}
-		for _, row := range symbolicRows(c.x, i, r) {
+		for _, row := range symbolicRows(c.x, i, Rule{Src: []string{"*"}, Dst: e.Dst, Allow: e.Allow, Ports: e.Ports}) {
 			row.SubjectKind, row.SubjectID = "recipe", ""
 			out = append(out, row)
 		}

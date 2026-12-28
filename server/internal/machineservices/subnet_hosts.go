@@ -210,11 +210,8 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		if prefix, e := netip.ParsePrefix(c.target); e != nil || !prefix.Contains(host) {
 			return ErrNotInSubnet
 		}
-		var allowed bool
-		if e = tx.QueryRowContext(ctx, `SELECT paperboat.machine_management_allowed($1,$2) OR paperboat.viewer_reaches_service($1,$3,$4)`, actor, c.machine, id, host.String()).Scan(&allowed); e != nil {
+		if e = requireSubnetAddressTx(ctx, tx, actor, c.machine, id, host.String()); e != nil {
 			return e
-		} else if !allowed {
-			return ErrDenied
 		}
 		added, e := addSubnetHostsTx(ctx, tx, id, []wire.Neighbor{{IP: host.String()}}, false)
 		if e != nil {
@@ -243,8 +240,9 @@ func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, ip string,
 	var allowed bool
 	var found wire.SubnetHost
 	e := tx.QueryRowContext(ctx, `SELECT target,host(address),coalesce(ports,''),name,a.allowed FROM paperboat.machine_port_names n
- CROSS JOIN LATERAL (SELECT paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id) AS allowed) a
- WHERE machine_id=$1 AND kind='host' AND target=$2 ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor).
+ CROSS JOIN LATERAL (SELECT (paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id))
+  AND ($4::text IS NULL OR paperboat.api_token_scope_sees_item($4,'service',n.id)) AS allowed) a
+ WHERE machine_id=$1 AND kind='host' AND target=$2 ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor, auth.ScopedToken(ctx)).
 		Scan(&found.IP, &found.Address, &found.Ports, &found.Name, &allowed)
 	switch {
 	case machineServiceRowMissing(e):
@@ -255,6 +253,20 @@ func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, ip string,
 		*out = found
 	}
 	return e
+}
+
+// requireSubnetAddressTx: a found device is used by who may reach that IP of the subnet or manages its machine, and with a
+// scoped API token only when its scope covers the IP. Else ErrDenied, whether or not there is a device.
+func requireSubnetAddressTx(ctx context.Context, tx *sql.Tx, actor, machine, service, ip string) error {
+	var allowed bool
+	if e := tx.QueryRowContext(ctx, `SELECT (paperboat.machine_management_allowed($1,$2) OR paperboat.viewer_reaches_service($1,$3,$4))
+ AND ($5::text IS NULL OR paperboat.api_token_scope_allows_service($5,$3,NULL,$4))`, actor, machine, service, ip, auth.ScopedToken(ctx)).Scan(&allowed); e != nil {
+		return e
+	}
+	if !allowed {
+		return ErrDenied
+	}
+	return nil
 }
 
 // subnetForUseTx is a subnet service of the selected workspace the actor may reach or manage.

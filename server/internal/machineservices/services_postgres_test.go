@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
@@ -1116,6 +1117,57 @@ func TestASubnetListsOnlyReachedAddressesOnPostgres(t *testing.T) {
 	sees("a range denied", "10.0.0.5 10.0.0.6")
 	sees("a device moved into it", "10.0.0.6", "10.0.0.9", cam, "10.0.0.6", nas)
 	sees("and out again", "10.0.0.6 10.0.0.20", "10.0.0.20", cam, "10.0.0.6", nas)
+	// A deny on a Device that was there, which names no address of the subnet itself.
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
+ SELECT id,1,true,'account',$2,'service','pn_gone','private_access',int4range(1,65536),$3,'host','10.0.0.6' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, f.machine)
+	sees("a Device denied", "10.0.0.20")
+}
+
+// Asking for a check of a device, or for its address, needs the right to its own IP: by a rule, and by the scope of the
+// API token that asks, also when its creator manages the machine.
+func TestASubnetsDeviceNeedsItsOwnAddressAllowedOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	lab, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, ip := range []string{"10.0.0.5", "10.0.0.6"} {
+		if _, e := f.s.AddSubnetHost(f.ctx, f.owner, f.teamScope, lab.ID, ip); e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_range)
+ SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'subnet','10.0.0.0/24','10.0.0.5' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, lab.ID, f.machine)
+	token := "tok_" + f.machine
+	f.exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,$3,'ci',sha256(convert_to($1::text,'UTF8')),'[{"dst":["service:*"],"allow":["private_access"]}]',now()+interval '1 day')`, token, f.owner, f.team)
+	f.exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports,service_range) VALUES($1,0,'service',$2,'private_access','[1,65535]','10.0.0.5')`, token, lab.ID)
+	for name, by := range map[string]struct {
+		ctx   context.Context
+		actor string
+	}{"a rule on one IP": {f.ctx, f.member}, "a manager's token for one IP": {auth.WithScopedToken(f.ctx, token), f.owner}} {
+		f.exec(`UPDATE paperboat.machine_subnet_hosts SET ports_full_requested_at=NULL,ports_full_at=NULL WHERE service_id=$1`, lab.ID)
+		if e := f.s.RequestPortCheck(by.ctx, by.actor, f.teamScope, lab.ID, "10.0.0.6"); !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("%s: a check of another device: %v", name, e)
+		}
+		if e := f.s.RequestPortCheck(by.ctx, by.actor, f.teamScope, lab.ID, "10.0.0.99"); !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("%s: tells which addresses have a device: %v", name, e)
+		}
+		if e := f.s.RequestPortCheck(by.ctx, by.actor, f.teamScope, lab.ID, "10.0.0.5"); e != nil {
+			t.Errorf("%s: a check of its own device: %v", name, e)
+		}
+		if got, e := f.s.AddSubnetHost(by.ctx, by.actor, f.teamScope, lab.ID, "10.0.0.6"); !errors.Is(e, machineservices.ErrDenied) || got != (wire.SubnetHost{}) {
+			t.Errorf("%s: another device's address: %+v %v", name, got, e)
+		}
+		if got, e := f.s.AddSubnetHost(by.ctx, by.actor, f.teamScope, lab.ID, "10.0.0.5"); e != nil || got.IP != "10.0.0.5" {
+			t.Errorf("%s: its own device's address: %+v %v", name, got, e)
+		}
+		if page, e := f.s.ListServices(by.ctx, by.actor, f.teamScope, machineservices.ServiceQuery{Limit: 50}); e != nil || len(page.Items) != 1 || page.Items[0].HostCount != 1 {
+			t.Errorf("%s: %+v %v, want one device counted", name, page.Items, e)
+		}
+	}
 }
 
 // One list of short names per workspace: the database refuses a machine the name of a service and a service that of a

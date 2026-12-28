@@ -18329,6 +18329,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "except": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

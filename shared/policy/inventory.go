@@ -127,7 +127,7 @@ func rangeHolds(outer, inner string) bool {
 // rangeProblem says why a rule cannot name r inside s, "" when it can.
 func (s Service) rangeProblem(r string) string {
 	if s.Kind != "subnet" {
-		return "only a Network has addresses to name; name this " + map[string]string{"host": "Device", "port": "App"}[s.Kind] + " alone"
+		return "only a Network has addresses to name; name this " + map[string]string{"host": "Device", "port": "App", "host_port": "App"}[s.Kind] + " alone"
 	}
 	inner, err := netip.ParsePrefix(r)
 	want := inner.Masked().String()

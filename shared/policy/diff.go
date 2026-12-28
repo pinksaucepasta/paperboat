@@ -11,6 +11,9 @@ type Access struct {
 	Ports   string   `json:"ports,omitempty"` // "80,443,1024-65535", "22,5432"
 	Reason  string   `json:"reason"`          // owner or rule
 	Rules   []string `json:"rules,omitempty"`
+	// Except are what denies close inside a published network (WhatCan): "service:web1/cam", with ports when it is only
+	// some of Ports ("service:web1/cam 22").
+	Except []string `json:"except,omitempty"`
 }
 
 // Change is one access gained or lost by a policy change.
@@ -85,9 +88,69 @@ func Changes(before, after Compiled) []Change {
 	return out
 }
 
-// addressChanges are the ports gained and lost at addresses of a network that a deny names, without those in listed.
+// deniesInside are account's denies about a part of the service t: addresses of it that a rule names, or something else
+// published on the same machine whose target is in it. Each is a grant on that part of t.
+func (c Compiled) deniesInside(account string, t Target) (out []Grant) {
+	s := c.x.serviceIDs[t.ID]
+	if t.Kind != "service" || s.Kind != "subnet" {
+		return nil
+	}
+	whole := s.within(t.Range)
+	for _, o := range c.x.byMachineSvc[s.MachineID] {
+		for _, g := range findGrants(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess) {
+			part := o.within(g.Target.Range)
+			if o.ID == s.ID && g.Target.Range == "" || !whole.closes(part) {
+				continue
+			}
+			if o.Kind == "host_port" {
+				g.Ports = subtractPorts(g.Ports, subtractPorts(allPorts, []PortRange{{From: o.Port, To: o.Port}}))
+			}
+			g.Target.ID, g.Target.Range = s.ID, part.Target
+			if len(g.Ports) > 0 {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
+// exceptions names what denies close inside t, which is open on the ports open.
+func (c Compiled) exceptions(account string, t Target, open []PortRange) (out []string) {
+	s := c.x.serviceIDs[t.ID]
+	for _, g := range c.deniesInside(account, t) {
+		closed := subtractPorts(open, subtractPorts(open, g.Ports))
+		if len(closed) == 0 {
+			continue
+		}
+		label := c.x.targetLabel(g.Target)
+		for _, o := range c.x.byMachineSvc[s.MachineID] {
+			if o.Kind == "host" && !o.Gone && o.Target == g.Target.Range {
+				label = c.x.targetLabel(Target{Kind: "service", ID: o.ID})
+			}
+		}
+		if !slices.Equal(closed, mergePorts(open)) {
+			label += " " + portsLabel(closed)
+		}
+		if !slices.Contains(out, label) {
+			out = append(out, label)
+		}
+	}
+	return out
+}
+
+// addressChanges are the ports gained and lost at addresses of a network that a deny closes, without those in listed.
 func addressChanges(before, after Compiled, listed []Grant) (out []Change) {
-	denies := slices.Concat(before.Denies, after.Denies)
+	var denies []Grant
+	for _, c := range []Compiled{before, after} {
+		for _, s := range c.x.inv.Services {
+			if s.Kind != "subnet" {
+				continue
+			}
+			for _, m := range c.x.inv.Members {
+				denies = append(denies, c.deniesInside(m.AccountID, Target{Kind: "service", ID: s.ID})...)
+			}
+		}
+	}
 	slices.SortFunc(denies, func(a, b Grant) int {
 		if grantLess(a, b) {
 			return -1
@@ -99,7 +162,7 @@ func addressChanges(before, after Compiled, listed []Grant) (out []Change) {
 	})
 	same := func(a, b Grant) bool { return a.Account == b.Account && a.Target == b.Target }
 	for _, g := range slices.CompactFunc(denies, same) {
-		if g.Target.Range == "" || slices.ContainsFunc(listed, func(l Grant) bool { return same(l, g) }) {
+		if slices.ContainsFunc(listed, func(l Grant) bool { return same(l, g) }) {
 			continue
 		}
 		b, a := before.openPorts(g.Account, g.Target), after.openPorts(g.Account, g.Target)
@@ -127,7 +190,7 @@ func (c Compiled) openPorts(account string, t Target) string {
 	} else if c.AllowPrivateAccess {
 		open = ports(c.matching(c.Allows, account, t, ActionPrivateAccess))
 	}
-	return portsLabel(subtractPorts(open, ports(c.matching(c.Denies, account, t, ActionPrivateAccess))))
+	return portsLabel(subtractPorts(open, ports(append(c.matching(c.Denies, account, t, ActionPrivateAccess), c.sameTargetDenies(account, t, 0)...))))
 }
 
 // ownerPorts labels the ports the owner keeps for private access on their machine: every port minus their denies.
@@ -179,12 +242,14 @@ func (c Compiled) WhatCan(account string) []Access {
 	}
 	for _, s := range c.x.inv.Services {
 		if t := (Target{Kind: "service", ID: s.ID}); !s.Gone && c.Decide(account, t, ActionPrivateAccess, 0).Reason == "owner" {
-			out = append(out, Access{Subject: c.x.userLabel(account), Target: c.x.targetLabel(t), Action: ActionPrivateAccess, Reason: "owner"})
+			out = append(out, Access{Subject: c.x.userLabel(account), Target: c.x.targetLabel(t), Action: ActionPrivateAccess, Reason: "owner", Except: c.exceptions(account, t, allPorts)})
 		}
 	}
 	for _, g := range c.Enforced() {
 		if g.Account == account && !(g.Target.Kind == "machine" && slices.Contains(c.x.byMachineID[g.Target.ID].Off, g.Action)) {
-			out = append(out, c.access(g))
+			a := c.access(g)
+			a.Except = c.exceptions(account, g.Target, g.Ports)
+			out = append(out, a)
 		}
 	}
 	return out

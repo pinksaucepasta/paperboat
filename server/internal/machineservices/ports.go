@@ -218,7 +218,7 @@ func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope work
 		if e != nil || addr.Zone() != "" {
 			return wire.ErrInvalid
 		}
-		ip = addr.String()
+		ip = addr.Unmap().String()
 	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
@@ -232,6 +232,11 @@ func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope work
 		}
 		if !c.reachable {
 			if e = requireServiceManagerTx(ctx, tx, actor, scope, c); e != nil {
+				return e
+			}
+		}
+		if c.kind == wire.KindSubnet && ip != "" {
+			if e = requireSubnetAddressTx(ctx, tx, actor, c.machine, id, ip); e != nil {
 				return e
 			}
 		}
