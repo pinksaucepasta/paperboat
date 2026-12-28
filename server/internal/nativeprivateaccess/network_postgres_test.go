@@ -590,9 +590,10 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 		t.Helper()
 		resolver.Flows.Wait()
 		var out []string
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(concat_ws(' ',consumer,reason,coalesce(target,'-')) ORDER BY id),'[]'::json) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id=$2`, machine, ws).Scan(jsonInto{&out}); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(concat_ws(' ',consumer,reason,coalesce(target,'-'))),'[]'::json) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id=$2`, machine, ws).Scan(jsonInto{&out}); err != nil {
 			t.Fatal(err)
 		}
+		slices.Sort(out) // written off the asking path, so in no set order
 		return out
 	}
 	resetLogs := func() { exec(`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine) }
@@ -681,6 +682,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 		}
 	}
 	wantA := []string{"private_tcp outside_token_scope 445", "private_tcp outside_token_scope nas:445", "private_tcp outside_recipe_reach 445", "private_tcp outside_recipe_reach nas:445"}
+	slices.Sort(wantA)
 	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); !slices.Equal(gotA, wantA) || len(gotB) != 0 || len(gotOwn) != 0 {
 		t.Fatalf("scope refusal logs: teamA=%v (want %v) teamB=%v own=%v", gotA, wantA, gotB, gotOwn)
 	}
