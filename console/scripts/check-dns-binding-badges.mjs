@@ -383,10 +383,16 @@ try {
       const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
       check(`${s}/domains list: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
       const routingText = squash(await panel.$eval("[data-dns-record=routing]", (e) => e.innerText))
-      check(`${s}/domains list: points at own name`, routingText.includes("CNAME") && routingText.includes(OWN_TARGET), routingText)
+      check(
+        `${s}/domains list: points at own name`,
+        routingText.includes("CNAME") && routingText.includes(OWN_TARGET),
+        routingText,
+      )
     }
     if (s === "ownwaiting") {
-      const shownNote = await panel.$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "")
+      const shownNote = await panel
+        .$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " "))
+        .catch(() => "")
       check(`${s}/domains list: shows the routing note`, shownNote === WAITING_NOTE, shownNote)
     }
     await context.close()
