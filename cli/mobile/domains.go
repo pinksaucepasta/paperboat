@@ -201,10 +201,4 @@ func (n shownNames) show(row map[string]any) {
 	if host, ok := row["dnsName"].(string); ok {
 		row["dnsName"] = n.BrowserHost(host)
 	}
-	services, _ := row["services"].([]map[string]any)
-	for _, service := range services {
-		if host, ok := service["host"].(string); ok {
-			service["host"] = n.BrowserHost(host)
-		}
-	}
 }

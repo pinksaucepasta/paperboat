@@ -128,8 +128,7 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
                   when m.terminalReady)
                 (t, m),
         ];
-        return AnimatedSize(
-          duration: Motion.of(context, Motion.short4),
+        return MotionSize(
           alignment: Alignment.topCenter,
           child: open.isEmpty
               ? const SizedBox(width: double.infinity)

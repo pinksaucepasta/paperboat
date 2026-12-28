@@ -40,8 +40,9 @@ failed=0
 # step NAME: the heading of a step, with the free disk (the cli job filled its 100 GiB disk twice: no space left on device)
 step() { printf '\n=== %s ===\n' "$*"; df -h / "$HOME" 2>/dev/null | awk 'NR>1 && !seen[$1]++ {printf "disk: %s free of %s (%s used) on %s\n", $4, $2, $5, $6}'; }
 # check cmd...: a step that must not stop the others
-check() { "$@" || failed=1; }
-in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
+red="" # what failed, named again in the last lines: CircleCI cuts the head off a long log
+check() { "$@" || { red+="$*"$'\n'; failed=1; }; }
+in_dir() { (cd "$1" && shift && "$@") || { red+="$*"$'\n'; failed=1; }; } # in_dir DIR cmd...: check, in another directory
 
 install_go() { # exactly .go-version's Go on every runner: CircleCI's image ships another one (tools/go-ensure.sh)
   local gobin; gobin=$("$root/tools/go-ensure.sh") || exit 1
@@ -559,4 +560,5 @@ case $job in
   *) echo "ci-job: unknown job '$job'" >&2; exit 2 ;;
 esac
 junit_results
+[ -z "$red" ] || printf '\nci-job: FAILED:\n%s' "$red"
 exit $failed
