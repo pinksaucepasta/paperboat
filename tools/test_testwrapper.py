@@ -58,6 +58,11 @@ func TestFlakySub(t *testing.T) {
 	})
 }''',
     'broken': 'func TestAlwaysFails(t *testing.T) { ran(t, "TestAlwaysFails"); t.Fatal("always") }',
+    'changing': '''func TestChangingFailure(t *testing.T) {
+	ran(t, "TestChangingFailure")
+	b, _ := os.ReadFile(os.Getenv("MARKERS") + "/ran-TestChangingFailure")
+	t.Fatalf("failure %d", len(b))
+}''',
     # The panic ends the binary: TestAfterPanic never runs the first time, so no rerun can clear the package.
     'panics': '''func TestPanics(t *testing.T) {
 	if once(t, "panic") {
@@ -145,12 +150,29 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(sorted(r['test'] for r in records), ['example.test/fake/flaky.TestFlaky', 'example.test/fake/flaky.TestFlakySub'])
         self.assertIn('first-run failure', next(r for r in records if r['test'].endswith('.TestFlaky'))['output'])
 
-    def test_a_test_that_never_passes_fails_the_run_after_its_retries(self):
+    def test_a_test_that_never_passes_stops_after_three_equal_failures(self):
         code, output = self.wrap('./broken', './flaky')
         self.assertEqual(code, 1, output)
-        self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 3 retries)', output)
+        self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 2 retries)', output)
         self.assertIn('FLAKY: example.test/fake/flaky.TestFlaky ', output)
-        self.assertEqual(self.runs('TestAlwaysFails'), 4, 'the first run and 3 retries')
+        self.assertEqual(self.runs('TestAlwaysFails'), 3, 'the first run and 2 equal retries')
+
+    def test_failure_key_ignores_timestamps_and_durations(self):
+        sys.dont_write_bytecode = True
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+        # Different-length prefixes (as when OUTPUT_KEPT slices long goose output at a shifted offset) still match.
+        a = 'truncated-prefix-a\n' + 'x\n' * 20 + '2026/12/28 06:00:59 OK   1215.sql (3.39ms)\n    a_test.go:10: boom\n--- FAIL: TestX (15.07s)\n'
+        b = 'b\n' + 'x\n' * 20 + '2026/12/28 06:01:15 OK   1215.sql (14.02ms)\n    a_test.go:10: boom\n--- FAIL: TestX (14.84s)\n'
+        self.assertEqual(wrapper.failure_key(a), wrapper.failure_key(b))
+
+    def test_changing_failures_retry_up_to_max_retries(self):
+        code, output = self.wrap('./changing')
+        self.assertEqual(code, 1, output)
+        self.assertIn('FAILED: example.test/fake/changing.TestChangingFailure (failed, and failed or did not run on 3 retries)', output)
+        self.assertEqual(self.runs('TestChangingFailure'), 4, 'the first run and 3 retries')
 
     def test_zero_max_retries_fails_a_failing_test_without_running_it_again(self):  # the e2e job: a retry cannot fit CircleCI's 60 min
         code, output = self.wrap('./broken', env_extra={'PB_TESTWRAPPER_MAX_RETRIES': '0'})

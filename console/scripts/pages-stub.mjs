@@ -1041,7 +1041,7 @@ function asRole(role, path, data) {
   return data
 }
 
-function answer(path, url, scenario, wrote) {
+function answer(path, url, scenario, wrote, workspace = "personal") {
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1232,13 +1232,13 @@ function answer(path, url, scenario, wrote) {
     }
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
-      return paged(
+      const ownOnly = (url.searchParams.get("workspace") ?? workspace) === "personal"
+      const rows = (
         closed
           ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id)
-          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id),
-        url,
-        "sessions",
-      )
+          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id)
+      ).filter((row) => !ownOnly || row.owner_account === me.id)
+      return paged(rows, url, "sessions")
     }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
@@ -2053,9 +2053,10 @@ export const server = createServer((request, response) => {
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
-    const plain = answer(path, url, scenario, wrote)
+    const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
+    const plain = answer(path, url, scenario, wrote, workspace)
     const data =
-      plain && !wrote && teamRoles.includes(scenario) && !/pb-workspace=personal/.test(request.headers.cookie ?? "")
+      plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)
         : plain
     if (data?.refused)

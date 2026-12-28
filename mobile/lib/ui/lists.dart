@@ -138,7 +138,6 @@ class TerminalsList extends StatelessWidget {
         ),
         fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
         toItem: (t) {
-          final seen = t.lastActiveAt;
           final (state, tone) = terminalState(
             t.state,
             machine ?? models.machines.byId(t.machineId),
@@ -146,7 +145,6 @@ class TerminalsList extends StatelessWidget {
           final note = [
             ?t.activity,
             if (t.shared) 'Shared',
-            if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · ');
           return ListItem(
             title: t.label,

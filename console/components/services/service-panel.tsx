@@ -403,7 +403,7 @@ function Wake({ service, offline }: { service: Service; offline: boolean }) {
 
 /** What became of the last wake: the publishing machine checks whether the device came on. */
 function WakeResult({ service }: { service: Service }) {
-  const { state, error } = service.wake ?? {}
+  const { state } = service.wake ?? {}
   if (!state) return null
   return (
     <div role="status" className="flex flex-col gap-2">
@@ -415,14 +415,9 @@ function WakeResult({ service }: { service: Service }) {
       )}
       {state === "on" && <p>{service.name} is on.</p>}
       {state === "not_sent" && (
-        <>
-          <p>{service.machine_alias} could not send the wake packet.</p>
-          {error && (
-            <p className="break-words text-muted-foreground" data-sentence>
-              {error}
-            </p>
-          )}
-        </>
+        <p data-sentence>
+          {service.machine_alias} could not send the wake packet. Try again, or check its log for details.
+        </p>
       )}
       {state === "no_answer" && (
         <>
