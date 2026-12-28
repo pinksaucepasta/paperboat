@@ -150,14 +150,7 @@ class VpnCard extends StatelessWidget {
             horizontal: Space.x4,
             vertical: Space.x2,
           ),
-          // Not with a zero duration: AnimatedSize then throws when the height changes.
-          child: Motion.reduced(context)
-              ? column
-              : AnimatedSize(
-                  duration: Motion.short4,
-                  alignment: Alignment.topCenter,
-                  child: column,
-                ),
+          child: MotionSize(alignment: Alignment.topCenter, child: column),
         );
       },
     );

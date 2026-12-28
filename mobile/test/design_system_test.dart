@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   // What a screen must not do, and the shared thing that does it.
   final rules = <RegExp, String>{
+    RegExp(r'\bAnimatedSize\b'):
+        'it throws with animations off: use MotionSize (lib/theme/motion.dart)',
     RegExp(r'\bAnimationController\b'): 'its own animation: use an implicit animation, or a widget in lib/widgets',
     RegExp(r'\bPageRouteBuilder\b|\bPageTransitionSwitcher\b'): 'its own transition: routes take the theme\'s PageTransitionsTheme; screens swap through ScreenSwitcher',
     RegExp(r'(?<![A-Za-z])Skeleton\('): 'its own skeleton: use AsyncContent/DelayedSkeleton with a row skeleton from lib/widgets/row_skeletons.dart',
