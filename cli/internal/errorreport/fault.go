@@ -153,6 +153,18 @@ func (r *Reporter) CaptureFailure(ctx context.Context, component, operation, sta
 	return f
 }
 
+// CaptureLasting is CaptureFailure for a failure that has gone on for several attempts: it is sent even when its cause
+// is an expected one (a timeout, a failed name lookup), because that it does not end is the fault.
+func (r *Reporter) CaptureLasting(ctx context.Context, component, operation, stage, code string, err error) Fault {
+	ctx = r.ambient(ctx)
+	fault := ProjectFault(ctx, component, operation, stage, code, err)
+	if diagnosticlog.QuietFailure(err) {
+		return fault
+	}
+	fault, _ = r.captureFault(ctx, fault, true, true)
+	return fault
+}
+
 // CaptureSetupFailure is CaptureFailure for the terminal failure of an install, sign-in or pairing command: it is
 // sent as an exception even when it was classified as a refusal, because the user was given its support reference to
 // share and support must be able to find it (2026.12.01.1 macOS: support_e53725b7 had no event at all).

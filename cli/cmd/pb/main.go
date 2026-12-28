@@ -42,6 +42,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -60,6 +61,7 @@ func main() {
 	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
 		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
 	}
+	dnscap.Install()                                                 // a dead first DNS server costs one lookup, not every one
 	httptransport.UseForDefaultTransport()                           // plain clients (sign-in among them) use the OS proxy and PAC too
 	httptransport.SetRouteSource(routeSource(statedir.Privileged())) // pb, the daemon and its workers are all this binary
 	startCPUProfile()

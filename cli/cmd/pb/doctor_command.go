@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
@@ -380,6 +381,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	}
 	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
+	probes = append(probes, doctorDependenciesOf(command.Context()).network(command, snapshot)...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
@@ -925,7 +927,7 @@ func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(conte
 		check.Summary = "Local browser names are not set up on this computer."
 		return check
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second) // a dead first DNS server alone costs 3 to 5 s
 	defer cancel()
 	name := "dns-check." + domain
 	addresses, err := lookup(ctx, name)
@@ -945,6 +947,9 @@ func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(conte
 		return check
 	}
 	check.Summary = "Local browser names under " + domain + " do not resolve here (no internet DNS?): " + err.Error() + "."
+	if dead := dnscap.SilentServers(); len(dead) > 0 {
+		check.Summary = silentDNSServers(dead) + " Local browser names under " + domain + " do not resolve here."
+	}
 	check.Recovery = "Check this computer's internet DNS, or use the machine's address from `pb resolve <machine>`. Machine access with pb does not use these names."
 	check.Fix = "pb resolve <machine>"
 	return check

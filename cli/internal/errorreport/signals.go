@@ -689,6 +689,7 @@ func UserAgent() string { return "paperboat/" + buildinfo.Version }
 var paperboatTransport = sync.OnceValue(func() http.RoundTripper {
 	config := httptransport.DevelopmentConfig()
 	config.UserAgent = UserAgent()
+	config.CacheDNS = true
 	if transport, err := httptransport.New(config); err == nil {
 		return transport
 	}
