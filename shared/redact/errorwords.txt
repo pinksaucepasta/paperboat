@@ -1153,6 +1153,7 @@ check
 check-in
 check_failed
 check_ports
+check_queue_full
 check_repository_access
 check_status
 checked
@@ -3090,6 +3091,7 @@ host_output_next
 host_output_received
 host_override
 host_path_binding
+host_port
 host_public
 host_read
 host_ready
@@ -3929,6 +3931,7 @@ local_transport_unavailable
 localapi
 localappdata
 localdaemon
+localhost
 localmachine
 localsystem
 localtestroot
@@ -4022,6 +4025,8 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_discovery_report_burst
+machine_discovery_report_per_minute
 machine_domains
 machine_down
 machine_edge_unavailable
@@ -4480,6 +4485,7 @@ mtls
 mtls_credential_reference
 mtu
 much
+multicast
 multiple
 must
 mutable
@@ -4509,6 +4515,7 @@ namespace
 namespaces
 naming
 narrow
+nas
 nat
 nat_mapping_ipv4
 nat_mapping_ipv6
@@ -4952,6 +4959,7 @@ organization_id
 origin
 origin_address
 origin_binding
+origin_blocked
 origin_blocked_expired
 origin_certificate_changed
 origin_connect_failed
@@ -5770,6 +5778,7 @@ private_tcp_access_heartbeat
 private_tcp_access_request
 private_udp
 privateaccess
+privatedomain
 privateproxyconfig
 privatetunnelproxy
 privileged
@@ -5954,6 +5963,7 @@ published_at
 published_revision
 published_service_id
 publisher
+publishes
 publishing
 pull
 pull-only
@@ -7812,6 +7822,7 @@ taking
 target
 target_account
 target_address
+target_blocked
 target_config_generation
 target_connect
 target_connector_process_generation
@@ -7830,6 +7841,7 @@ target_route_id
 target_rps
 target_scheme
 target_session_attrs
+target_taken
 target_update
 target_version
 targets

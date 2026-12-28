@@ -4,8 +4,11 @@ import { AppWindowIcon, DesktopIcon, ShareNetworkIcon, SignpostIcon, type Icon }
 import type { ServiceKind } from "@/lib/services"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
-/** What the Services table lists: the server's three kinds of service, and the machines offered as exit nodes. */
-export type ServiceType = ServiceKind | "exit"
+/** What the Services table lists: the kinds of service as people know them, and the machines offered as exit nodes. */
+export type ServiceType = Exclude<ServiceKind, "host_port"> | "exit"
+
+/** An app is an app, on the machine or on another device. */
+export const serviceType = (kind: ServiceKind): ServiceType => (kind === "host_port" ? "port" : kind)
 
 /** One name and icon for each, in the table, its filter, the dialog and the panels. */
 export const serviceTypes: Record<ServiceType, { label: string; icon: Icon }> = {

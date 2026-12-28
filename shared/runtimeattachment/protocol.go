@@ -59,13 +59,15 @@ const HostTunnelOriginHealthPath = HostTunnelsPath + "/origin-health"
 const MaximumOriginHealthRoutes = 256
 
 // OriginHealthRoute is one route's origin state. State is "reachable" or "unreachable"; Code names
-// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop or certificate_changed;
+// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked;
 // a reachable one has none, or udp_over_tcp.
 type OriginHealthRoute struct {
 	TunnelID string `json:"tunnel_id"`
 	RouteID  string `json:"route_id"`
 	State    string `json:"state"`
 	Code     string `json:"code,omitempty"`
+	// CertificatePin ("sha256:<hex>") is the certificate behind code tls, when the app showed one nobody vouches for.
+	CertificatePin string `json:"certificate_pin,omitempty"`
 }
 
 type OriginHealthRequest struct {
@@ -88,6 +90,8 @@ type EngineTunnel struct {
 	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// ClosedRoutes are routes of the snapshot the machine must not serve now: their published service is gone, or closed to the owner.
+	ClosedRoutes []string `json:"closed_routes,omitempty"`
 	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
 	Lease *TunnelLease `json:"lease,omitempty"`
 }

@@ -17,6 +17,8 @@ import {
   type Tunnel,
 } from "@/lib/tunnels"
 import { queryKeys } from "@/lib/query-keys"
+import { webScheme } from "@/lib/service-commands"
+import type { Service as PublishedService } from "@/lib/services"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/tunnels/link-settings"
@@ -37,6 +39,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
+import { CertificateFirst } from "@/components/tunnels/trust-certificate"
 import { tunnelState } from "@/components/tunnels/tunnel-status"
 
 /** Creates the tunnel under the first free name: "homelab-3000", "homelab-3000-2" and so on. */
@@ -53,12 +56,20 @@ async function createNamed(input: Parameters<typeof createTunnel>[0]) {
 /**
  * The one way to share something running on a machine: type its port, and the dialog follows it until its address
  * answers, then hands you the address. The machine creates the tunnel itself (the control plane accepts only its
- * signed request), and an address on your domain is added to it.
+ * signed request), and an address on your domain is added to it. With `published` it shares that app or device of `machine`.
  */
-export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
+export function NewTunnelDialog({
+  machine,
+  published,
+  onClose,
+}: {
+  machine?: Machine
+  published?: PublishedService
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const settings = useLinkSettings(machine)
+  const settings = useLinkSettings(machine, published)
   const { temporary, target, port, service, access, hours, subdomain, hostname } = settings
 
   // The plan has no public ports at all, and none of what a tunnel asks is needed.
@@ -66,13 +77,21 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const track = useTrack()
   const create = useMutation({
     mutationFn: async (sent: { origin: string; acknowledge: boolean }) => {
-      const wanted = { machineId: target!.id, workspace: workspace?.id ?? "personal", port: port.value, access, hours }
-      if (temporary) return { temporary: await createTemporary({ ...wanted, hostname }) }
+      const wanted = {
+        machineId: target!.id,
+        workspace: workspace?.id ?? "personal",
+        port: port.value,
+        access,
+        hours,
+        service: published?.id,
+      }
+      const webOrigin = published ? webScheme(port.value) : "http"
+      if (temporary) return { temporary: await createTemporary({ ...wanted, scheme: webOrigin, hostname }) }
       const tunnel = await createNamed({
         ...wanted,
-        name: madeUpName(target!.alias, port.value, subdomain || hostname),
+        name: madeUpName(published?.name ?? target!.alias, port.value, subdomain || hostname),
         subdomain,
-        scheme: service === "web" ? "http" : service === "both" ? "tcp" : service,
+        scheme: service === "web" ? webOrigin : service === "both" ? "tcp" : service,
         region: settings.region.chosen,
         alsoUdp: service === "both",
         acknowledge: sent.acknowledge,
@@ -97,8 +116,10 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const origin = `${service}:${port.value}`
   // The yes is for the service the warning was about, not for one typed since.
   const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
-  const machineName = target?.alias ?? "the machine"
+  const machineName = published?.name ?? target?.alias ?? "the machine"
   const note = hostname ? alsoAt(hostname) : undefined
+  // Shared over HTTPS, a device mostly shows a certificate it made itself.
+  const ownCertificate = Boolean(published) && service === "web" && webScheme(port.value) === "https"
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -109,7 +130,9 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         {none ? (
           <>
             <ServiceChoice value={service} onChange={settings.setWeb} privately />
-            <PrivatePort machine={target} setMachine={settings.setMachine} mine={settings.mine} port={port} />
+            {!published && (
+              <PrivatePort machine={target} setMachine={settings.setMachine} mine={settings.mine} port={port} />
+            )}
             <DialogFooter>
               <Button variant="secondary" size="lg" onClick={onClose}>
                 Done
@@ -121,6 +144,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             id={create.data.temporary}
             machineName={machineName}
             port={port.value}
+            ownCertificate={ownCertificate}
             note={note}
             onDone={onClose}
           />
@@ -144,6 +168,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
               machineName={machineName}
               port={port.value}
               service={service}
+              ownCertificate={ownCertificate}
               note={create.data.domainError ? undefined : note}
               onDone={onClose}
             />
@@ -210,6 +235,7 @@ function Connecting({
   machineName,
   port,
   service,
+  ownCertificate,
   note,
   onDone,
 }: {
@@ -217,6 +243,8 @@ function Connecting({
   machineName: string
   port: number
   service: Service
+  /** It may show a certificate that its owner has to trust first. */
+  ownCertificate: boolean
   note?: string
   onDone: () => void
 }) {
@@ -282,13 +310,15 @@ function Connecting({
       : undefined
   if (service !== "web") return <PortLive tunnel={tunnel} waiting={waiting} onDone={onDone} />
   return (
-    <LinkLive
-      title={`${tunnel.name} is live`}
-      endpoint={tunnel.stable_endpoint}
-      who={whoCanOpen(tunnel)}
-      note={note}
-      waiting={waiting}
-      onDone={onDone}
-    />
+    <CertificateFirst id={tunnel.id} name={machineName} ask={ownCertificate} onDone={onDone}>
+      <LinkLive
+        title={`${tunnel.name} is live`}
+        endpoint={tunnel.stable_endpoint}
+        who={whoCanOpen(tunnel)}
+        note={note}
+        waiting={waiting}
+        onDone={onDone}
+      />
+    </CertificateFirst>
   )
 }

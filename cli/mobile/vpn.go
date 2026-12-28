@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -228,6 +230,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	c.dns = servers
 	if askAgain { // another network can have a host of its own by a machine's name
 		c.names = new(sshnames.Checker)
+		maps.DeleteFunc(c.proofs, func(_ string, p *privatedomain.Proof) bool { return p.State() == privatedomain.Blocked }) // this network may let the check through
 	}
 	s, names := c.session, c.names
 	c.mu.Unlock()

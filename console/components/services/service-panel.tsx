@@ -3,9 +3,9 @@
 import { ArrowSquareOutIcon, CaretLeftIcon, CircleNotchIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
@@ -16,12 +16,16 @@ import {
   browserUrl,
   canonicalPorts,
   changePorts,
+  changeTarget,
+  checkDevicePorts,
   firstInRange,
   hostName,
   policyTarget,
   readableName,
+  runsOn,
   subnetHostPageSize,
   subnetHostsQuery,
+  targetProblem,
   wakeService,
   type Service,
   type SubnetHost,
@@ -33,19 +37,22 @@ import { cn } from "@/lib/utils"
 import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { SearchField, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
-import { typeLabels } from "@/components/services/service-types"
+import { serviceType, typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { canTunnel } from "@/components/tunnels/machine-choice"
+import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -64,6 +71,19 @@ export function useWake(service: Service, told = false) {
     },
     onError: (error) => errorToast(`Couldn’t wake ${service.name}`, error),
   })
+}
+
+/** A device somebody opens has its ports checked. */
+function usePortCheck(service: Service, ip: string | undefined, device: boolean) {
+  const ws = useWorkspace()?.id ?? ""
+  const allowed = device && (service.reachable_by_you || service.can_manage)
+  useEffect(() => {
+    if (!allowed) return
+    // The panel shows what is known either way; only a full queue is worth saying.
+    checkDevicePorts(ws, service.id, ip).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === "check_queue_full") errorToast("Ports weren’t checked", error)
+    })
+  }, [ws, service.id, ip, allowed])
 }
 
 /** One service, opened from its row. A subnet lists its hosts, and each opens here in turn. */
@@ -86,6 +106,7 @@ export function ServicePanel({
   const [published, setPublished] = useState("")
   const siblings = useApiQuery({ ...allServicesQuery(ws, listed.machine_id, ""), enabled: Boolean(published) })
   const opened = siblings.data?.items.find((item) => item.id === published)
+  usePortCheck(service, undefined, service.kind === "host")
   const alias = service.machine_alias
   const offline = machine?.online === false
   // Said first when nothing below would work yet.
@@ -113,9 +134,20 @@ export function ServicePanel({
           </TextButton>
         )}
         <SheetTitle className="text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
-        <p className="text-sm text-muted-foreground">
-          {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
-        </p>
+        {!host && service.kind === "host" && service.can_manage ? (
+          <TargetLine key={service.id} service={service} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {host
+              ? `Device · ${host.ip} near ${alias}`
+              : `${typeLabels[serviceType(service.kind)]} · ${describe(service)}`}
+          </p>
+        )}
+        {!host && !offline && service.last_seen && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Last seen <Time iso={service.last_seen} relative />
+          </p>
+        )}
         {offline && (
           <p className="mt-1 text-sm">
             <WithDot before dot={<StatusDot online={false} />}>
@@ -163,6 +195,8 @@ export function ServicePanel({
             <Ports service={service} />
             <Wake service={service} offline={offline} />
           </>
+        ) : service.kind === "host_port" ? (
+          <Address url={browserUrl(service)} others={others} />
         ) : (
           <>
             <Address
@@ -176,16 +210,99 @@ export function ServicePanel({
             )}
           </>
         )}
+        {!host && !denied && service.kind !== "subnet" && machine && <TunnelOf service={service} machine={machine} />}
         {!host && !denied && <Access service={service} />}
       </div>
     </>
   )
 }
 
+/** Gives an app or device an address on the internet, from the machine that publishes it. The phone app links to the open form. */
+function TunnelOf({ service, machine }: { service: Service; machine: Machine }) {
+  const [open, setOpen] = useUrlFilter("tunnel", "")
+  if (!canTunnel(machine) && !open) return null
+  return (
+    <PanelSection title="Tunnel">
+      <div>
+        <Button size="lg" onClick={() => setOpen("1")}>
+          Create tunnel
+        </Button>
+      </div>
+      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen("")} />}
+    </PanelSection>
+  )
+}
+
 function describe(service: Service): string {
   if (service.scope === "all_machines") return `Port ${service.port} on every machine`
   if (service.kind === "port") return `Port ${service.port} on ${service.machine_alias}`
+  if (service.kind === "host_port") return `Port ${service.port} on ${runsOn(service)} near ${service.machine_alias}`
   return `${service.target} near ${service.machine_alias}`
+}
+
+/** A device's IP line. Whoever manages it changes the address there: Enter saves, Escape cancels. */
+function TargetLine({ service }: { service: Service }) {
+  // undefined: not edited yet; false: an edit just closed.
+  const [editing, setEditing] = useState<boolean>()
+  if (editing) return <TargetEditor service={service} onDone={() => setEditing(false)} />
+  return (
+    <div className="group/title flex min-w-0 items-center gap-1">
+      <p className="text-sm text-muted-foreground">
+        {typeLabels[serviceType(service.kind)]} · {describe(service)}
+      </p>
+      <EditPencil label="Edit IP address" returned={editing === false} onClick={() => setEditing(true)} />
+    </div>
+  )
+}
+
+function TargetEditor({ service, onDone }: { service: Service; onDone: () => void }) {
+  const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
+  const current = service.target ?? ""
+  const [target, setTarget] = useState(current)
+  const next = target.trim()
+  const wrong = next ? targetProblem("host", next) : "Enter an IP address or a DNS name."
+  const save = useMutation({
+    mutationFn: () => changeTarget(ws, service.id, next),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["services"] })
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-1 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (next === current) onDone()
+        else if (!wrong && !save.isPending) save.mutate()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return
+        event.stopPropagation() // the panel stays open
+        if (!save.isPending) onDone()
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        <Input
+          autoFocus
+          aria-label="IP address"
+          value={target}
+          maxLength={253}
+          onChange={(event) => setTarget(event.target.value)}
+          aria-invalid={Boolean(wrong)}
+          size={Math.max(target.length, 15)}
+          className={`${inPlaceInput} font-mono text-code`}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <InPlaceButtons pending={save.isPending} invalid={Boolean(wrong)} onCancel={onDone} />
+      </div>
+      {(wrong || save.isError) && (
+        <p className="text-xs text-destructive">{wrong ?? <ErrorMessage error={save.error} />}</p>
+      )}
+    </form>
+  )
 }
 
 /** The service by name, then its computer and app IPs. */
@@ -342,6 +459,7 @@ function Ports({ service }: { service: Service }) {
               )}
             </Badge>
           ))}
+          {service.ports_more && <span className="self-center text-muted-foreground">and more</span>}
         </div>
       )}
       {service.can_manage && (
@@ -584,7 +702,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                       <span
                         className={`max-w-[45%] truncate ${host.ports ? "font-mono text-code" : "text-muted-foreground"}`}
                       >
-                        {portsText(host.ports, host.ports_checking)}
+                        {portsText(host.ports, host.ports_checking, host.ports_more)}
                       </span>
                     )}
                   </li>
@@ -646,8 +764,9 @@ function SubnetHostDetail({
 }) {
   const config = useApiQuery(clientConfigQuery).data
   const ws = useWorkspace()?.id ?? ""
-  // Read again while its ports are being checked: the row that opened it is a picture of that moment.
-  const live = useApiQuery({ ...subnetHostsQuery(ws, service.id, opened.ip, 1), enabled: opened.ports_checking })
+  usePortCheck(service, opened.ip, true)
+  // Read again: the row that opened it is a picture of that moment.
+  const live = useApiQuery(subnetHostsQuery(ws, service.id, opened.ip, 1))
   const host = live.data?.items.find((item) => item.ip === opened.ip) ?? opened
   // The device's computer IP answers only on the ports Paperboat knows for it.
   const sshByIp = host.address && hasPort(host.ports, 22) ? host.address : undefined

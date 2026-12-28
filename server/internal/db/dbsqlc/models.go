@@ -2075,6 +2075,15 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	DeviceID              sql.NullString
+	NetworkID             sql.NullString
+	GoneAt                sql.NullTime
+	PortsKept             sql.NullString
+	PortsRemoved          sql.NullString
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2155,7 +2164,13 @@ type MachineSubnetHost struct {
 	PortsCheckRequestedAt sql.NullTime
 	Name                  string
 	LastSeen              time.Time
-	Seen                  bool
+	Mac                   net.HardwareAddr
+	GoneAt                sql.NullTime
+	FirstSeen             time.Time
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineTopicGeneration struct {
@@ -3860,16 +3875,19 @@ type TunnelRoute struct {
 	RewriteRules            []byte
 	ProxyProtocol           string
 	SealedRules             []byte
+	ServiceID               sql.NullString
+	ServiceClosed           bool
 }
 
 type TunnelRouteOriginHealth struct {
-	RouteID    string
-	MachineID  string
-	TunnelID   string
-	State      string
-	Code       sql.NullString
-	ObservedAt time.Time
-	ReportedAt time.Time
+	RouteID        string
+	MachineID      string
+	TunnelID       string
+	State          string
+	Code           sql.NullString
+	ObservedAt     time.Time
+	ReportedAt     time.Time
+	CertificatePin sql.NullString
 }
 
 type TunnelRouteReadyEdgesV1 struct {
@@ -4316,6 +4334,13 @@ type WorkspaceEdgeWake struct {
 	ScopeKind string
 	ScopeID   string
 	QueuedAt  time.Time
+}
+
+type WorkspaceName struct {
+	Workspace string
+	Name      string
+	MachineID sql.NullString
+	ServiceID sql.NullString
 }
 
 type WorkspacePolicy struct {

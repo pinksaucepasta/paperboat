@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"syscall"
@@ -105,6 +107,7 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		{originhealth.ReasonOther, errors.New("boom"), "unreachable"},
 		{originhealth.ReasonOther, x509.UnknownAuthorityError{}, "tls"},
 		{originhealth.ReasonOther, &CertificateChangedError{}, "certificate_changed"},
+		{originhealth.ReasonOther, errors.Join(ErrOriginUnavailable, ErrOriginBlocked), "blocked"},
 	}
 	for _, tc := range cases {
 		got := originHealthCode(tc.reason, tc.err)
@@ -114,7 +117,7 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		// The edge's page table (edge/internal/edgehttp) is keyed by the producer codes in
 		// shared/connectorprotocol/origin_failure.go; the shared list var was deleted, so the
 		// test keeps the same enumeration from the live constants.
-		producerCodes := []string{sharedprotocol.OriginRefused, sharedprotocol.OriginTimeout, sharedprotocol.OriginTLS, sharedprotocol.OriginCertificateChanged, sharedprotocol.OriginUnreachable}
+		producerCodes := []string{sharedprotocol.OriginRefused, sharedprotocol.OriginTimeout, sharedprotocol.OriginTLS, sharedprotocol.OriginCertificateChanged, sharedprotocol.OriginBlocked, sharedprotocol.OriginUnreachable}
 		if !slices.Contains(producerCodes, got) {
 			t.Errorf("%v: code %q is not a connectorprotocol origin-failure code", tc.err, got)
 		}
@@ -140,5 +143,20 @@ func TestOriginHealthChecksAtOnceWhenAsked(t *testing.T) {
 	prober.set(nil)
 	if up := nextReport(t, reporter); up.Routes[0].State != "reachable" {
 		t.Fatalf("recovery report %+v", up)
+	}
+}
+
+// The report of a certificate nobody vouches for carries what the owner can pin, and that pin is then accepted.
+func TestAnUntrustedCertificateIsReportedWithItsPin(t *testing.T) {
+	device := httptest.NewTLSServer(http.NotFoundHandler())
+	defer device.Close()
+	route := hoststate.TunnelConfigRoute{ID: "r", Protocol: "http", OriginScheme: "https", OriginAddress: device.Listener.Addr().String(), TLSVerification: "system", ConnectTimeoutMs: 4000, DesiredState: "active"}
+	pin := untrustedCertificate(NetworkOriginProber{}.ProbeOrigin(t.Context(), route))
+	if pin != CertificateFingerprint(device.Certificate()) {
+		t.Fatalf("reported %q", pin)
+	}
+	route.TLSVerification, route.TLSPin = "pinned", &pin
+	if err := (NetworkOriginProber{}).ProbeOrigin(t.Context(), route); err != nil {
+		t.Fatalf("pinned: %v", err)
 	}
 }

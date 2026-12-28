@@ -4,7 +4,7 @@ Remove a published service
 
 ### Synopsis
 
-Remove a published service. <service> is <name>.<machine> or its id. Its address
+Remove a published service. <service> is its name in pb service ls, or its id. Its address
 stops working for everyone at once; the port, host or network itself is not touched,
 and you can publish it again.
 

@@ -142,13 +142,17 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if in.AccessMode != "" && in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
 		return errors.New("access mode must be public, private, or team")
 	}
-	if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {
+	if in.Service != nil {
+		if in.Service.ID == "" || in.Service.Port < 1 || in.Service.Port > 65535 || in.Origin.Address != "" || in.UDPOrigin != nil && in.UDPOrigin.Address != "" {
+			return errors.New("a service tunnel needs the service and a port, and no address")
+		}
+	} else if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {
 		return err
 	}
 	if in.Origin.HostOverride != nil && !validTunnelOriginHost(*in.Origin.HostOverride) {
 		return errors.New("origin host override is invalid")
 	}
-	if in.UDPOrigin != nil {
+	if in.UDPOrigin != nil && in.Service == nil {
 		if err := validateTunnelOrigin(in.UDPOrigin.Scheme, in.UDPOrigin.Address); err != nil {
 			return err
 		}

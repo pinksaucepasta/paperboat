@@ -616,7 +616,7 @@ func TestSQLRepositoryTRK07ConfigChainScopeAndConflictsOnPostgres(t *testing.T) 
 	pathPrefix := "/v1"
 	serverName, caReference, mtlsReference := "backend.example.test", testOriginCA, "keychain://paperboat/mtls/"+fixture.suffix
 	route.PathPrefix = nullableString(pathPrefix)
-	route.Origin = RouteOriginRequest{Scheme: "https", Address: "backend.example.test:443", PreserveHost: false,
+	route.Origin = RouteOriginRequest{Scheme: "https", Address: "localhost:443", PreserveHost: false,
 		HostOverride: resourceStringPtr("origin.example.test"), TLS: &RouteTLSRequest{Verification: "custom_ca", ServerName: &serverName, CA: &caReference, ClientCredentialReference: &mtlsReference}}
 	routeResult, err := fixture.repository.CreateResourceRoute(ctx, route)
 	if err != nil {

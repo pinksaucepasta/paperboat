@@ -22,8 +22,12 @@ const deref = (schema) => (schema?.$ref ? deref(spec.components.schemas[schema.$
 function sample(schema, depth = 0) {
   schema = deref(schema)
   if (!schema || depth > 6) return null
-  if (schema.allOf) return Object.assign({}, ...schema.allOf.map((part) => sample(part, depth + 1)))
+  if (schema.allOf) {
+    const { allOf, ...own } = schema
+    return Object.assign({}, sample(own, depth), ...allOf.map((part) => sample(part, depth + 1)))
+  }
   if (schema.oneOf || schema.anyOf) return sample((schema.oneOf ?? schema.anyOf)[0], depth + 1)
+  if ("const" in schema) return schema.const
   if (schema.enum) return schema.enum[0]
   switch (schema.type) {
     case "object":
@@ -68,7 +72,6 @@ const service = (id, name, kind, over = {}) => ({
   ports_checking: false,
   created_by: ana,
   created_at: iso(86_400_000),
-  shadowed: false,
   can_manage: true,
   reachable_by_you: true,
   ...over,
@@ -191,11 +194,18 @@ export async function startNetworkStub() {
       runtime_versions: { paperboatd: "1.4.0" },
       platform: "linux",
       architecture: "arm64",
+      capabilities: { ...answerFor("machines/x").capabilities, tunnel_host: { configured: true, observed: true } },
       // What every paired machine has: without them its page is shorter than the placeholders it is compared with.
       owner_account: ana.id,
       workspace_root: "/home/ana",
       enrolled_at: yesterday,
     })
+  /** Every name a service works under, the one shown first (shared/machineservices ServiceNames). */
+  const namesOf = (s) => {
+    const device = s.on?.kind === "host" && state.services.find((n) => n.id === s.on.id)
+    const parents = device ? namesOf(device) : [state.alias]
+    return [...(s.scope === "top_level" ? [s.name] : []), ...parents.map((parent) => `${s.name}.${parent}`)]
+  }
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {
     const alias = s.machine_id && state.alias
@@ -205,11 +215,37 @@ export async function startNetworkStub() {
       ...s,
       ...(alias && { machine_alias: alias }),
       ports_checking: Boolean(checking && checking > Date.now()),
-      fqdn: [s.name, ...(s.scope === "top_level" ? [] : [alias || "*"]), domain].join("."),
-      shadowed: s.scope === "top_level" && s.name === state.alias,
+      ...(alias && { names: namesOf(s) }),
+      fqdn: `${alias ? namesOf(s)[0] : `${s.name}.*`}.${domain}`,
+      ...(state.services.some((n) => n.on?.id === s.id) && {
+        app_count: state.services.filter((n) => n.on?.id === s.id).length,
+      }),
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
+  const sharedDevice = (path) => ({
+    ...answerFor(path),
+    id: "tun1",
+    name: state.tunnel.sent.name,
+    access_mode: "private",
+    desired_state: "active",
+    paused_by_plan: false,
+    stable_endpoint: "https://nas-443.tunnel.example.test",
+    summary_code: state.tunnel.pin ? "ready" : "origin_unreachable",
+  })
+  const deviceRoute = () => ({
+    ...sample(spec.components.schemas.TunnelRoute),
+    id: "rte1",
+    tunnel_id: "tun1",
+    protocol: "http",
+    desired_state: "active",
+    origin: {
+      scheme: "https",
+      address: "192.168.1.20:443",
+      preserve_host: true,
+      tls: { verification: state.tunnel.pin ? "pinned" : "system", pin: state.tunnel.pin || undefined },
+    },
+  })
   const ownDomain = () => {
     const record = (name, type, value, purpose, ready) => ({
       name,
@@ -322,6 +358,12 @@ export async function startNetworkStub() {
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
+      if (path === "tunnels/subdomain-availability")
+        return ok(response, { ...answerFor(path), available: true, domain: "tunnel.example.test" })
+      if (path.startsWith("billing/workspaces/")) {
+        const billing = answerFor(path)
+        return ok(response, { ...billing, limits: { ...billing.limits, raw_tunnels: { used: 0, limit: 5 } } })
+      }
       if (path === "relays" || path === "edges") return ok(response, { items: managed, observed_at: iso() })
       if (path === "edges/pair" && state.ownPair)
         return ok(response, {
@@ -425,6 +467,14 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
+      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
+      if (state.tunnel && path === "tunnels/tun1/routes")
+        return ok(response, { ...answerFor(path), items: [deviceRoute()] })
+      if (state.tunnel && path === "tunnels/tun1/status")
+        return ok(response, {
+          ...answerFor(path),
+          untrusted_certificate: state.tunnel.pin ? undefined : { route_id: "rte1", pin: `sha256:${"ab".repeat(32)}` },
+        })
       const other = others().find((each) => path === `machines/${each.id}`)
       if (other) return ok(response, other)
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
@@ -436,6 +486,17 @@ export async function startNetworkStub() {
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })
+    }
+    // A device shared over HTTPS: its own certificate keeps the tunnel closed until exactly that one is pinned.
+    if (method === "POST" && path === "machines/m1/tunnels") {
+      state.tunnel = { sent: await read(request), pin: "" }
+      return ok(response, sharedDevice("tunnels/tun1"), 201)
+    }
+    if (method === "PATCH" && path === "tunnels/tun1/routes/rte1") {
+      const { origin } = await read(request)
+      if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")
+      state.tunnel.pin = origin.tls.pin
+      return ok(response, deviceRoute())
     }
     if (method === "POST" && path === "domains") {
       const { hostname, purpose } = await read(request)
@@ -453,15 +514,11 @@ export async function startNetworkStub() {
         n.workspace === workspace &&
         n.scope === (body.scope ?? "machine") &&
         n.name === body.name &&
+        n.on?.id === body.on &&
         n.machine_id === body.machine_id
       const found = state.services.find(same)
-      if (found && (found.kind !== body.kind || found.target !== body.target))
-        return refuse(
-          response,
-          409,
-          "name_taken",
-          `The name ${body.name} is already used by the ${found.kind} ${found.target ?? found.port} service. Choose another name, or unpublish that service first.`,
-        )
+      if (found && (found.kind !== body.kind || (!body.on && found.target !== body.target)))
+        return refuse(response, 409, "name_taken", `A service named ${body.name} already exists. Choose another name.`)
       const made =
         found ??
         service(`new${++state.counter}`, body.name, body.kind, {
@@ -469,7 +526,13 @@ export async function startNetworkStub() {
           scope: body.scope ?? "machine",
           created_at: iso(),
         })
-      Object.assign(made, { machine_id: body.machine_id, port: body.port, target: body.target })
+      const on = state.services.find((n) => n.id === body.on)
+      Object.assign(made, {
+        machine_id: body.machine_id,
+        port: body.port,
+        target: body.target ?? on?.target,
+        ...(on && { on: { id: on.id, name: on.name, kind: on.kind } }),
+      })
       if (body.kind === "host")
         Object.assign(made, {
           ports: body.ports ?? "",
@@ -513,7 +576,7 @@ export async function startNetworkStub() {
       return ok(response, listed(one))
     }
     if (method === "DELETE" && one) {
-      state.services = state.services.filter((n) => n !== one)
+      state.services = state.services.filter((n) => n !== one && n.on?.id !== one.id)
       response.writeHead(204)
       return response.end()
     }

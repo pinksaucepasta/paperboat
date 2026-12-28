@@ -75,6 +75,13 @@ type OriginStreamForwarder struct {
 	cutAfter time.Duration
 }
 
+// RouteTargetAllowed reports whether a route may reach its target from here: this machine itself, or another device as the
+// published service the server filled in (or for a private TCP tunnel). A free-typed address elsewhere is never dialed.
+func RouteTargetAllowed(route hoststate.TunnelConfigRoute) bool {
+	return route.Protocol == "tcp_private" || route.OriginScheme == "unix" || route.OriginScheme == "file" ||
+		connectorprotocol.OriginHostIsLoopback(route.OriginAddress) || connectorprotocol.ServiceOriginAllowed(route.ServiceID, route.OriginAddress)
+}
+
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
 func opaqueTCP(route hoststate.TunnelConfigRoute) bool {
 	return route.Protocol == "tcp" || route.Protocol == "tls" || route.Protocol == "tcp_private"
@@ -229,6 +236,11 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			stopWrite := time.AfterFunc(2*time.Second, func() { _ = stream.Close() })
 			_, _ = stream.Write([]byte{1})
 			stopWrite.Stop()
+			_ = stream.Close()
+			continue
+		}
+		if ok && !RouteTargetAllowed(route) {
+			refuseOriginStream(ctx, open, "target_blocked")
 			_ = stream.Close()
 			continue
 		}
@@ -943,6 +955,9 @@ func refuseOriginStream(ctx context.Context, open connectorprotocol.StreamOpen, 
 	cause := error(connectorprotocol.ErrIngressDenied)
 	if stage == "route_binding" {
 		cause = ErrInvalidConfig
+	}
+	if stage == "target_blocked" {
+		cause = ErrOriginBlocked
 	}
 	end.record(stage, cause)
 	end.finish(ctx, stage, nil)

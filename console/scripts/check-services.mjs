@@ -2,9 +2,9 @@
 // (run-network-checks.mjs starts it): the name first, both copied by a click or a key, ready commands, ports,
 // New service (what listens, the scan's devices and networks, the address as it changes, an exit node), change port,
 // rename, unpublish, a subnet's devices, wake, the Type filter, access, search, a phone's width, and how many requests a screen makes.
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-services.mjs
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node check-services.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
-const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
+const { STATE, CHROME, SHOTS, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
   if (!value) throw new Error(`${name} is not set; see the header of check-services.mjs`)
 
@@ -48,6 +48,7 @@ const row = (name) =>
 const panel = page.locator("[data-slot=sheet-content]")
 const dialog = page.locator("[data-slot=dialog-content]")
 const button = (scope, name) => scope.getByRole("button", { name, exact: true })
+const picture = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, animations: "disabled" })
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 const goto = (path) => page.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
 const closePanel = async () => {
@@ -100,6 +101,39 @@ try {
     (await seen(panel.getByText("Checking for nas…"))) && (await seen(panel.getByText("nas is on."))),
     "Wake asks the machine, and the panel says the device came on",
   )
+
+  // Create tunnel opens the normal form for this device: its name stands, its port is typed, and nobody else can open it yet.
+  await picture("service-tunnel-button")
+  await button(panel, "Create tunnel").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("80")
+  log(
+    (await seen(dialog.getByText("Only me"))) &&
+      (await dialog.getByText("nas", { exact: true }).count()) === 1 &&
+      (await button(dialog, "Choose machine").count()) === 0,
+    "Create tunnel opens the form for the device, open to its owner only",
+  )
+  await picture("service-tunnel-web")
+  await button(dialog, "TCP / UDP").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("22")
+  log(await button(dialog, "Create tunnel").isEnabled(), "a device's TCP and UDP ports can be shared too")
+  await picture("service-tunnel-port")
+
+  // Over HTTPS a device shows a certificate it made itself: the form asks about it before it hands over the address.
+  await button(dialog, "Web app").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("443")
+  await button(dialog, "Create tunnel").click()
+  log(
+    (await seen(dialog.getByText("Trust the certificate of nas?"))) &&
+      (await dialog.getByText(`sha256:${"ab".repeat(32)}`).count()) === 1 &&
+      (await dialog.getByText("is live").count()) === 0,
+    "a device's own certificate is asked about first",
+  )
+  await picture("service-tunnel-certificate")
+  await button(dialog, "Trust this certificate").click()
+  log(await seen(dialog.getByText("is live")), "and once trusted, the tunnel is live")
+  await picture("service-tunnel-live")
+  await button(dialog, "Done").click()
+  await gone(dialog)
   await closePanel()
 
   // New service asks for the machine first, then offers what listens there; the address follows every change.
@@ -147,6 +181,63 @@ try {
   await menu("app2", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
+
+  // A device is named without its machine unless the other name is chosen; every machine is an app's choice only.
+  await button(page, "New service").click()
+  await chooseMachine("homelab")
+  await button(dialog, "Device").click()
+  await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
+  await dialog.getByLabel("Name", { exact: true }).fill("tv")
+  log(await seen(shows("tv.boats.example.test")), "a device has the short name")
+  await shows("tv.boats.example.test").click()
+  log(await page.getByRole("menuitemradio", { name: /apps only/ }).isDisabled(), "and cannot be named on every machine")
+  await page.getByRole("menuitemradio", { name: /^tv\.homelab\.boats/ }).click()
+  log(await seen(shows("tv.homelab.boats.example.test")), "or the name under its machine")
+  await button(dialog, "Cancel").click()
+
+  // An app on another device: chosen under Runs on, named short or under the device, and it ends with the device.
+  await menu("nas", "New app on it")
+  const runsOn = (name) => dialog.getByRole("button", { name, exact: true })
+  log(await seen(runsOn("nas")), "a device's menu opens New service with the app running on it")
+  const openPorts = dialog.getByRole("group", { name: "Open ports" })
+  log(
+    (await seen(openPorts.getByRole("button", { name: /^Port 5432/ }))) && (await gone(running)),
+    "its ports are offered",
+  )
+  await dialog.getByLabel("Port", { exact: true }).fill("8000")
+  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
+  await shows("coolify.nas.homelab.boats.example.test").click()
+  log(await seen(page.getByRole("menuitemradio", { name: /Under nas/ })), "said in words")
+  log((await page.getByRole("menuitemradio").count()) === 2, "with the short name and the one under the device")
+  await page.getByRole("menuitemradio", { name: /^coolify\.boats/ }).click()
+  await runsOn("nas").click()
+  await page.getByRole("option", { name: /raspberrypi/ }).click()
+  log(
+    await seen(openPorts.getByRole("button", { name: /^Port 8123/ })),
+    "a device found in a network can be chosen too",
+  )
+  await dialog.getByLabel("Name", { exact: true }).fill("home")
+  log(await seen(shows("home.homelab.boats.example.test")), "and its app is named under the machine")
+  await runsOn("192.168.1.64").click()
+  await page.getByRole("option", { name: /^nas/ }).click()
+  await dialog.getByLabel("Port", { exact: true }).fill("8000")
+  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
+  await button(dialog, "Publish").click()
+  log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "it is published as an app and opens")
+  await closePanel()
+  await menu("coolify", "Change port")
+  await dialog.getByLabel("Port").fill("8001")
+  await button(dialog, "Save").click()
+  log(await seen(row("coolify").getByText("Port 8001 on nas")), "Change port keeps it on the device")
+  await menu("nas", "Unpublish")
+  log(
+    await seen(page.getByRole("alertdialog").getByText(/The app published on it ends too\./)),
+    "unpublishing the device says its app ends",
+  )
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
+  await menu("coolify", "Unpublish")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
+  await gone(row("coolify"))
 
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
@@ -216,6 +307,11 @@ try {
   await button(dialog, "Network").click()
   await dialog.getByRole("group", { name: "Networks" }).waitFor()
   log(await seen(dialog.getByText("192.168.1.0/24")), "the scan's networks are offered too")
+  await dialog.getByLabel("Range").fill("192.168.31.0/24")
+  log(
+    await seen(dialog.getByText("192.168.31.10.homelab.boats.example.test")),
+    "a network shows an example address made from its range",
+  )
   await button(dialog, "Device").click()
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   await button(dialog, "Publish").click()

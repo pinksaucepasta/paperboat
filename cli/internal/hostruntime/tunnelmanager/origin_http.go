@@ -26,6 +26,7 @@ var ErrOriginRequestInvalid = errors.New("invalid origin HTTP request")
 // this final trust boundary.
 type OriginHTTPTransport struct {
 	Dialer  OriginDialer
+	Own     string // LocalhostDialer.Own
 	TLS     OriginTLSProvider
 	Observe func(OriginProbeObservation)
 	// InboxPath is the machine's Inbox folder, whose files a "file" origin serves (file_origin.go).
@@ -96,13 +97,18 @@ func (t *OriginHTTPTransport) RoundTrip(ctx context.Context, route hoststate.Tun
 	if err != nil {
 		return nil, errors.Join(ErrOriginUnavailable, err)
 	}
-	if t.Observe != nil && sharedprotocol.IsSelfRedirect(out.Method, out.Header.Get("X-Forwarded-Host"), out.URL.RequestURI(), response) {
-		t.Observe(OriginProbeObservation{RouteID: route.ID, Code: OriginRedirectLoop})
-	}
 	responseUpgrade := webSocketUpgrade && response.StatusCode == http.StatusSwitchingProtocols && headerHasToken(response.Header, "Connection", "upgrade") && strings.EqualFold(strings.TrimSpace(response.Header.Get("Upgrade")), "websocket")
 	sanitizeOriginResponseHeaders(response.Header, responseUpgrade, t.KeepControlPlaneHeaders)
-	if publicHost != "" && !strings.EqualFold(out.Host, publicHost) {
-		sharedprotocol.RestorePublicHost(response.Header, out.Host, publicHost)
+	if publicHost != "" {
+		if !strings.EqualFold(out.Host, publicHost) {
+			sharedprotocol.RestorePublicHost(response.Header, out.Host, publicHost)
+		}
+		// An app that knows only its own address names that one, whatever Host it was sent.
+		sharedprotocol.RestorePublicHost(response.Header, route.OriginAddress, publicHost)
+	}
+	// After the rewrite, as the edge sees it: a redirect to the app's own address can loop too.
+	if t.Observe != nil && sharedprotocol.IsSelfRedirect(out.Method, out.Header.Get("X-Forwarded-Host"), out.URL.RequestURI(), response) {
+		t.Observe(OriginProbeObservation{RouteID: route.ID, Code: OriginRedirectLoop})
 	}
 	return response, nil
 }
@@ -124,7 +130,7 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 	t.mu.Unlock()
 	dialer := t.Dialer
 	if dialer == nil {
-		dialer = &LocalhostDialer{Dialer: net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}}
+		dialer = originDialer(route, net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}, t.Own)
 	}
 	var transport originRoundTripper
 	standard := &http.Transport{
@@ -197,9 +203,9 @@ const maximumOriginTransports = 256
 // withPublicServerName makes an https route to localhost or an IP literal present the public
 // hostname as SNI: neither can carry a real certificate name, and Caddy, Traefik and per-site
 // nginx choose the site and certificate by SNI. An explicit tls_server_name or a DNS-name origin
-// keeps its own name. The transport is keyed by TLSServerName, so no shared transport changes.
+// keeps its own name, and a device on the network, which knows nothing of the public name, gets none. The transport is keyed by TLSServerName, so no shared transport changes.
 func withPublicServerName(route hoststate.TunnelConfigRoute, publicHost string) hoststate.TunnelConfigRoute {
-	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
+	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || deviceRoute(route) || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
 		return route
 	}
 	if host, _, err := net.SplitHostPort(publicHost); err == nil {
@@ -223,7 +229,7 @@ func (t *OriginHTTPTransport) newGeneration() *OriginHTTPTransport {
 	if t == nil {
 		return nil
 	}
-	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
+	return &OriginHTTPTransport{Dialer: t.Dialer, Own: t.Own, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
 }
 
 func (t *OriginHTTPTransport) CloseIdleConnections() {

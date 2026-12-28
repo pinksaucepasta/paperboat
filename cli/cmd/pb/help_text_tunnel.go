@@ -64,7 +64,8 @@ port). Plan limits apply only on a server with plans.
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
-  pb tunnel create db --tcp 5432 --private`},
+  pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443`},
 	"pb tunnel list": {
 		Long: `List tunnels you can see, temporary ones too: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with

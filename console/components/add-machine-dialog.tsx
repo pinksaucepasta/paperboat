@@ -28,6 +28,8 @@ import {
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
 import { useFeature } from "@/lib/features"
+import { servicesQuery } from "@/lib/services"
+import { useDebounced } from "@/hooks/use-debounced"
 import { FieldName } from "@/components/fields"
 import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
@@ -224,9 +226,14 @@ function AddMachine({
   }, [state, machineId, queryClient, track, workspaceKind])
 
   const finalName = name.replace(/-+$/, "")
-  // Names are unique per workspace: a name another machine already has gets no command at all.
+  // Names are unique per workspace: a name a machine or a service already has gets no command at all.
   const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
-  const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
+  const asked = useDebounced(finalName, 200)
+  const { data: services } = useApiQuery({
+    ...servicesQuery(workspace, undefined, asked, 1),
+    enabled: Boolean(workspace && asked),
+  })
+  const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel, services?.items)
   const command = plain
     ? installCommand(installer, shell)
     : enrollment && !problem && installCommand(installer, shell, enrollment.bootstrap_token, finalName || undefined)

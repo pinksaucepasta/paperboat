@@ -162,13 +162,11 @@ String serviceSummary(PublishedService p) {
       : p.kind == 'host'
       ? 'no ports yet'
       : '';
-  final what = p.shadowed
-      ? 'A machine named ${p.name} uses this name'
-      : [
-          // A network's devices have no type of their own.
-          if (p.id.isNotEmpty) p.type,
-          if (ports.isNotEmpty) ports,
-        ].join(' · ');
+  final what = [
+    // A network's devices have no type of their own.
+    if (p.id.isNotEmpty) p.type,
+    if (ports.isNotEmpty) ports,
+  ].join(' · ');
   return [where, if (what.isNotEmpty) what].join('\n');
 }
 
@@ -232,6 +230,15 @@ List<Widget> _details(
     if (p.mac.isNotEmpty) DetailField('Network card', p.mac),
     if (p.wakeable || p.opensInBrowser)
       _Actions(model: model, item: p, vpnOn: vpnOn),
+    if (p.canTunnel)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x4),
+        child: OutlinedButton(
+          onPressed: () =>
+              openConsoleServices(context, model.machine.id, tunnelOf: p.id),
+          child: _oneLine('Create tunnel'),
+        ),
+      ),
     if (p.kind == 'subnet') ...[
       if (p.devices.isEmpty)
         const DetailField('Devices', 'No devices found yet.'),
@@ -267,7 +274,7 @@ class _Actions extends StatelessWidget {
     final m = model.machine;
     final installed = AppScope.read(context).cert.installed;
     // The Status line says why it cannot open.
-    final canOpen = vpnOn && m.online && !item.noAccess && !item.shadowed;
+    final canOpen = vpnOn && m.online && !item.noAccess;
     final waking = model.asking.contains(id) || item.wakeState == 'waiting';
     final wake = !m.online || waking || item.mac.isEmpty
         ? null

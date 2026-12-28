@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -61,8 +62,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeWorkspaceError(w, r, workspace.ErrSSORequired)
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
-			case errors.Is(err, usermachines.ErrMachineNameConflict):
-				writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this name already exists in this workspace. Choose another name.")
+			case writeMachineNameTaken(w, r, err):
 			case errors.Is(err, usermachines.ErrProvisioningUnavailable):
 				writeError(w, r, http.StatusServiceUnavailable, "machine_provisioning_unavailable", "Machine setup is temporarily unavailable. Create a new install command after service recovers.", err)
 			case errors.Is(err, usermachines.ErrInvalidPairing), errors.Is(err, usermachines.ErrInvalidMachineName), errors.Is(err, usermachines.ErrEnrollmentState):
@@ -136,8 +136,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
-		case errors.Is(err, usermachines.ErrMachineNameConflict):
-			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this name already exists in this workspace. Choose another name.")
+		case writeMachineNameTaken(w, r, err):
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_setup_failed", "Unable to set up this machine.", err)
 		default:
@@ -668,8 +667,7 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
 		case errors.Is(err, usermachines.ErrInvalidDeviceType):
 			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
-		case errors.Is(err, usermachines.ErrMachineNameConflict):
-			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this name already exists in this workspace. Choose another name.")
+		case writeMachineNameTaken(w, r, err):
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case err != nil && alias == nil:
@@ -1199,4 +1197,14 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 
 func writeEnrollmentForbidden(w http.ResponseWriter, r *http.Request) {
 	writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
+}
+
+// writeMachineNameTaken answers a machine name that another machine, app or device of the workspace has.
+func writeMachineNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
+	var taken *machinealias.TakenError
+	if !errors.As(err, &taken) {
+		return false
+	}
+	writeError(w, r, http.StatusConflict, "machine_name_conflict", taken.Error())
+	return true
 }

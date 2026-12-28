@@ -20,7 +20,7 @@ func TestStatusNamesEachFailureModeAndWhatToDo(t *testing.T) {
 	wantDimension := map[string]string{
 		"host offline":     "connector_offline",
 		"edge unreachable": "edge_unavailable", "dns pending": "dns_pending", "certificate pending": "certificate_pending",
-		"origin refused": "origin_refused", "origin timeout": "origin_timeout", "origin tls": "origin_tls", "origin redirect loop": "origin_redirect_loop", "origin certificate changed": "origin_certificate_changed", "insecure remote origin": "origin_tls_unverified", "udp over tcp": "udp_over_tcp",
+		"origin refused": "origin_refused", "origin timeout": "origin_timeout", "origin tls": "origin_tls", "origin redirect loop": "origin_redirect_loop", "origin certificate changed": "origin_certificate_changed", "origin blocked": "origin_blocked", "service blocked": "origin_blocked", "untrusted certificate": "origin_tls", "insecure remote origin": "origin_tls_unverified", "udp over tcp": "udp_over_tcp",
 		"route rejected": "route_rejected", "bandwidth throttled": "bandwidth_throttled",
 	}
 	for name, tc := range map[string]struct {
@@ -43,13 +43,21 @@ func TestStatusNamesEachFailureModeAndWhatToDo(t *testing.T) {
 		"origin refused": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "refused" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "Start the app", wantRetrying: true},
 		"origin timeout": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "timeout" }), wantCode: "origin_unreachable",
-			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "not responding", wantRetrying: true},
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "the device it runs on is on", wantRetrying: true},
 		"origin tls": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "tls" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "certificate", wantRetrying: true},
 		"origin redirect loop": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "redirect_loop" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "--to https://localhost:443", wantRetrying: true},
 		"origin certificate changed": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "certificate_changed" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "--tls-verification pinned", wantRetrying: true},
+		"origin blocked": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "blocked" }), wantCode: "origin_unreachable",
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "pb tunnel route update"},
+		"service blocked": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason, f.OriginIsService = "blocked", true }), wantCode: "origin_unreachable",
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "Services in the console"},
+		"untrusted certificate": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) {
+			f.OriginReason, f.UntrustedCertificate = "tls", &UntrustedCertificate{RouteID: "route_nas", Pin: "sha256:x"}
+		}), wantCode: "origin_unreachable",
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "pb tunnel route update <tunnel> route_nas --tls-verification pinned", wantRetrying: true},
 		"insecure remote origin": {summary: "ready", facts: with(func(f *HealthFacts) { f.InsecureRemoteRoute = "nas" }), wantCode: "ready",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "pb tunnel route update <tunnel> nas --tls-verification pinned"},
 		"udp over tcp": {summary: "ready", facts: with(func(f *HealthFacts) { f.UDPOverTCP = true }), wantCode: "ready",

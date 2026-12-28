@@ -1066,7 +1066,7 @@ func TestOwnerIPRulesRefuseBeforeTheOrigin(t *testing.T) {
 // Every code a host can send in X-Paperboat-Origin-Failure has its own page, not the generic one.
 func TestOriginFailurePageForEveryHostCode(t *testing.T) {
 	_, generic := originFailure("not_a_code").page()
-	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginUnreachable} {
+	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginBlocked, connectorprotocol.OriginUnreachable} {
 		status, page := originFailure(code).page()
 		if status < 500 || page == "" {
 			t.Errorf("code %q: status=%d page=%q", code, status, page)

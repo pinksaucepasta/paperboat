@@ -130,6 +130,12 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if err != nil || facts.OriginReason != "" {
 		t.Fatalf("an old origin report still counts: %+v err=%v", facts, err)
 	}
+	if err := f.repository.RecordOriginHealth(ctx, host, "corr_origin", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "unreachable", Code: "blocked", ObservedAt: now}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.OriginReason != "blocked" {
+		t.Fatalf("a refused target is not the origin's reason: %+v err=%v", facts, err)
+	}
 	for _, report := range []struct {
 		code string
 		want bool

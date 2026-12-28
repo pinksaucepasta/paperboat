@@ -64,14 +64,14 @@ func (r CredentialStoreOriginSecretResolver) ResolveOriginSecret(ctx context.Con
 }
 
 // NewOriginRuntime constructs matching probe and request-forwarding policy so
-// readiness cannot pass with different TLS settings from live traffic.
-func NewOriginRuntime(secrets OriginSecretResolver) (NetworkOriginProber, *OriginStreamForwarder, error) {
+// readiness cannot pass with different TLS settings from live traffic. own is LocalhostDialer.Own.
+func NewOriginRuntime(secrets OriginSecretResolver, own string) (NetworkOriginProber, *OriginStreamForwarder, error) {
 	if secrets == nil {
 		return NetworkOriginProber{}, nil, ErrInvalidConfig
 	}
 	provider := ReferenceOriginTLSProvider{Secrets: secrets}
-	transport := &OriginHTTPTransport{TLS: provider}
-	prober := NetworkOriginProber{TLS: provider}
+	transport := &OriginHTTPTransport{TLS: provider, Own: own}
+	prober := NetworkOriginProber{TLS: provider, Own: own}
 	return prober, &OriginStreamForwarder{Transport: transport}, nil
 }
 
@@ -138,6 +138,7 @@ func (p ReferenceOriginTLSProvider) resolve(ctx context.Context, reference strin
 type NetworkOriginProber struct {
 	Dialer OriginDialer
 	TLS    OriginTLSProvider
+	Own    string // LocalhostDialer.Own
 }
 
 type OriginProbeObservation struct {
@@ -155,7 +156,7 @@ func (p NetworkOriginProber) ProbeOrigin(ctx context.Context, route hoststate.Tu
 	}
 	dialer := p.Dialer
 	if dialer == nil {
-		dialer = &LocalhostDialer{}
+		dialer = originDialer(route, net.Dialer{}, p.Own)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, time.Duration(route.ConnectTimeoutMs)*time.Millisecond)
 	defer cancel()

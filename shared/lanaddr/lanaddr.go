@@ -72,6 +72,12 @@ func Blocked(ip netip.Addr) (reason string, refused bool) {
 	return "", false
 }
 
+// TunnelBlocked is Blocked for a tunnel's target, which may also be on the machine itself: loopback is allowed.
+func TunnelBlocked(ip netip.Addr) bool {
+	_, refused := Blocked(ip)
+	return refused && !ip.Unmap().IsLoopback()
+}
+
 // BlockedRange reports whether any address of p is one Blocked refuses, so a range holding one is never published.
 func BlockedRange(p netip.Prefix) bool {
 	if _, refused := Blocked(p.Addr()); refused {

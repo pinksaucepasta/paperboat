@@ -146,6 +146,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
                               ? const SizedBox(width: double.infinity)
                               : RefusedDomainNotice(
                                   domain: models.machines.refusedDomain!,
+                                  main: models.machines.localDomain == null,
                                 ),
                         ),
                         const VpnCard(),

@@ -44,6 +44,7 @@ type ConfigRoute struct {
 	PathPrefix              *string `json:"path_prefix"`
 	OriginScheme            string  `json:"origin_scheme"`
 	OriginAddress           string  `json:"origin_address"`
+	ServiceID               string  `json:"service_id,omitempty"` // the published service this route opens
 	PreserveHost            bool    `json:"preserve_host"`
 	HostOverride            *string `json:"host_override"`
 	TLSVerification         string  `json:"tls_verification"`

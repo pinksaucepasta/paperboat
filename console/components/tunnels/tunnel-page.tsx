@@ -45,6 +45,7 @@ import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
+import { TrustCertificate } from "@/components/tunnels/trust-certificate"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
@@ -352,6 +353,11 @@ function HealthNotice({ tunnel }: { tunnel: Tunnel }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="font-medium">{health.data.summary}</p>
         {health.data.repair_action && <p className="text-muted-foreground">{health.data.repair_action}</p>}
+        {health.data.untrusted_certificate && (
+          <div className="mt-2 flex flex-col items-start gap-2">
+            <TrustCertificate id={tunnel.id} />
+          </div>
+        )}
       </div>
     </div>
   )

@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
@@ -306,8 +308,8 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
-			if userMachineTerminalSessionUniqueViolation(err) {
-				return ErrMachineNameConflict
+			if taken := machinealias.Taken(err, ErrMachineNameConflict, *alias); taken != nil {
+				return taken
 			}
 			if err != nil {
 				return err
@@ -330,6 +332,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 		}
 		return nil
 	})
+	err = machinealias.Describe(ctx, s.db.SQL(), userID, userMachineID, auth.ScopedToken(ctx), err)
 	if err == nil {
 		err = s.describeMachineAccess(ctx, userID, &result)
 	}

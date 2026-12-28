@@ -26,6 +26,7 @@ import {
   browserUrl,
   exitId,
   readableName,
+  runsOn,
   servicesQuery,
   shouldDropFreshService,
   unpublishService,
@@ -46,8 +47,9 @@ import { exitCommand, ExitNodePanel, StopOffering, useExitNodes } from "@/compon
 import { PublishDialog, type PublishDraft } from "@/components/services/publish-dialog"
 import { ChangePortDialog, OpenPortDialog, RenameDialog } from "@/components/services/service-dialogs"
 import { ServicePanel, useWake } from "@/components/services/service-panel"
-import { serviceTypes, typeLabels, type ServiceType } from "@/components/services/service-types"
+import { serviceType, serviceTypes, typeLabels, type ServiceType } from "@/components/services/service-types"
 import { RememberedEmpty } from "@/components/remembered-empty"
+import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -77,7 +79,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const more = Boolean(type && type !== "exit" && paged.data && paged.data.total > paged.data.items.length)
   const every = useApiQuery({ ...allServicesQuery(ws, machine?.id, q), enabled: more })
   const list = more ? every : paged
-  const kept = type && list.data?.items.filter((service) => service.kind === type)
+  const kept = type && list.data?.items.filter((service) => serviceType(service.kind) === type)
   const total = kept ? kept.length : (paged.data?.total ?? 0)
   // A link to a page the list no longer has shows its last one, as the server's answer does.
   const page = Math.min(pages.page, Math.max(1, Math.ceil(total / cursorPageSize)))
@@ -144,7 +146,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         row.exit ? (
           <ExitMenu machine={row.exit} workspace={workspace} row={draw} />
         ) : (
-          <ServiceMenu service={row.service} row={draw} />
+          <ServiceMenu service={row.service} row={draw} onPublish={setPublishing} />
         )
       }
       empty={empty ? undefined : "No services match"}
@@ -178,10 +180,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 <span className="max-w-full truncate text-xs text-muted-foreground xl:hidden">{typeLabels.exit}</span>
               ) : (
                 <span className="max-w-full truncate text-xs text-muted-foreground">
-                  <TypeMark type={row.service.kind} />
-                  {row.service.shadowed
-                    ? `A machine named ${row.service.name} uses this name`
-                    : what(row.service, !machine)}
+                  <TypeMark type={serviceType(row.service.kind)} />
+                  {what(row.service, !machine)}
                 </span>
               )}
             </div>
@@ -192,7 +192,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           // Beside the name from xl; narrower, its icon starts the line under the name, so that Ports has room.
           className: "hidden w-32 xl:table-cell",
           bar: "w-16",
-          cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
+          cell: (row) => <TypeName type={row.exit ? "exit" : serviceType(row.service.kind)} />,
         },
         {
           header: "Address",
@@ -222,11 +222,17 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           bar: "w-20",
           cell: ({ service }) =>
             service &&
-            (service.kind === "port" ? (
+            (service.port ? (
               <span className="font-mono text-code">{service.port}</span>
+            ) : service.last_seen ? (
+              <span className="text-muted-foreground">
+                Last seen <Time iso={service.last_seen} relative />
+              </span>
             ) : (
               <span className={service.ports ? "font-mono text-code" : "text-muted-foreground"}>
-                {service.kind === "subnet" ? "Any" : portsText(service.ports, service.ports_checking)}
+                {service.kind === "subnet"
+                  ? "Any"
+                  : portsText(service.ports, service.ports_checking, service.ports_more)}
               </span>
             )),
         },
@@ -348,6 +354,7 @@ function TypeMark({ type }: { type: ServiceType }) {
  * address is there to recognise the host, never to connect to.
  */
 function what(service: Service, through: boolean): string {
+  if (service.kind === "host_port") return `Port ${service.port} on ${runsOn(service)}`
   if (service.kind === "port" && service.scope === "all_machines") return `Port ${service.port} on every machine`
   const it = service.kind === "port" ? `Port ${service.port}` : (service.target ?? "")
   return through && service.machine_alias ? `${it} via ${service.machine_alias}` : it
@@ -357,7 +364,8 @@ function ServiceAddress({ service: listed, machine }: { service: Service; machin
   const service = useShownService(listed)
   // A machine's own port is reached at the machine's address, which only the machine's page has.
   const address =
-    service.address ?? (machine?.assigned_ip && service.port ? `${machine.assigned_ip}:${service.port}` : undefined)
+    service.address ??
+    (machine?.assigned_ip && service.kind === "port" ? `${machine.assigned_ip}:${service.port}` : undefined)
   return (
     <div className="flex min-w-0 flex-col items-start font-mono text-code">
       {service.kind === "subnet" ? (
@@ -377,8 +385,10 @@ function ServiceAddress({ service: listed, machine }: { service: Service; machin
 function ServiceMenu({
   service: listed,
   row,
+  onPublish,
 }: {
   service: Service
+  onPublish: (draft: PublishDraft) => void
   row: (menu?: React.ReactNode) => React.ReactElement
 }) {
   const ws = useWorkspace()?.id ?? ""
@@ -393,6 +403,7 @@ function ServiceMenu({
   // The workspace's list has no machine for its rows; a device that can be woken asks for its sharing machine.
   const sharing = useMachine(service.mac ? service.machine_id : null).data
   const url = browserUrl(service)
+  const apps = service.app_count
   const ssh = service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
   const entries: Entry[] = [
     ...(ssh ? [entry("Copy ssh command", TerminalWindowIcon, () => void copyWithToast(ssh, "Command"))] : []),
@@ -405,8 +416,15 @@ function ServiceMenu({
     ...(service.can_manage
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),
+          ...(service.kind === "host"
+            ? [
+                entry("New app on it", PlusIcon, () =>
+                  onPublish({ machineId: service.machine_id, kind: "port", place: { on: service.id } }),
+                ),
+              ]
+            : []),
           entry("Rename", PencilSimpleIcon, () => setDialog("rename")),
-          ...(service.kind === "port" ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
+          ...(service.port ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
           { ...entry("Unpublish", TrashIcon, () => setDialog("remove")), destructive: true },
         ] satisfies Entry[])
       : []),
@@ -426,11 +444,11 @@ function ServiceMenu({
             open={dialog === "remove"}
             onOpenChange={(next) => !next && close()}
             title={`Unpublish ${service.name}?`}
-            description={
+            description={`${
               service.kind === "subnet"
                 ? "The addresses of its devices stop working for everyone. The devices keep running."
                 : "Its address and name stop working for everyone. It keeps running."
-            }
+            }${apps ? ` ${apps === 1 ? "The app" : `The ${apps} apps`} published on it ${apps === 1 ? "ends" : "end"} too.` : ""}`}
             action="Unpublish"
             pending="Unpublishing…"
             mutation={{

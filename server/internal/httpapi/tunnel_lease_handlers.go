@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
@@ -59,6 +60,17 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 			writeTunnelError(w, r, fmt.Errorf("%w: a temporary tunnel serves one web address that Paperboat picks: it takes no name, subdomain, region, udp_origin or preserve_host", tunnellease.ErrInvalidInput))
 			return
 		}
+		serviceID := ""
+		if body.Service != nil {
+			if body.Service.ID == "" || body.Service.Port < 1 || body.Service.Port > 65535 || body.Origin.Address != "" {
+				writeTunnelError(w, r, fmt.Errorf("%w: a tunnel of a service takes an id and a port, and no address", tunnellease.ErrInvalidInput))
+				return
+			}
+			serviceID, body.Origin.Address = body.Service.ID, "localhost:"+strconv.Itoa(body.Service.Port) // its address is known when it is stored
+			if body.AccessMode == "" {
+				body.AccessMode = "private"
+			}
+		}
 		target := tunnellease.Target{Scheme: body.Origin.Scheme, Address: body.Origin.Address}
 		if body.Origin.HostOverride != nil {
 			target.HostHeader = *body.Origin.HostOverride
@@ -79,7 +91,7 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 		}
 		r = withSSONamed(bound, requestContext.Actor.AccountID, usermachines.SSOSubject{Machine: body.Lease.OwnerMachineID})
 		result, err := service.Create(r.Context(), requestContext, tunnellease.CreateRequest{
-			OwnerMachineID: body.Lease.OwnerMachineID, OwnerSessionID: body.Lease.OwnerSessionID, OwnerSessionKind: body.Lease.OwnerSessionKind, Target: target,
+			OwnerMachineID: body.Lease.OwnerMachineID, OwnerSessionID: body.Lease.OwnerSessionID, OwnerSessionKind: body.Lease.OwnerSessionKind, Target: target, ServiceID: serviceID,
 			AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt, Domains: body.Domains, IdempotencyKey: key, RequestHash: hash,
 		})
 		if err != nil {
