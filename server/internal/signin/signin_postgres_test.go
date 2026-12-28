@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -593,6 +594,30 @@ func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeConnect, id)
 	if err = s.EndOtherSignIns(ctx, id, ""); err != nil {
 		t.Fatal(err)
+	}
+	rows, err := s.Store.Pool().Query(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'count','')
+ FROM paperboat.audit_events WHERE event_type='user.signed_out_elsewhere' AND resource_id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	signedOutCount := 0
+	for rows.Next() {
+		var actorType, actorID, result, resourceType, rawCount string
+		if err = rows.Scan(&actorType, &actorID, &result, &resourceType, &rawCount); err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		if err = json.Unmarshal([]byte(rawCount), &n); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != id || result != "success" || resourceType != "user" || n != 0 {
+			t.Fatalf("user.signed_out_elsewhere = actor_type=%q actor_user_id=%q result=%q resource_type=%q count=%d", actorType, actorID, result, resourceType, n)
+		}
+		signedOutCount++
+	}
+	if rows.Err() != nil || signedOutCount != 1 {
+		t.Fatalf("user.signed_out_elsewhere count = %d, want 1 (%v)", signedOutCount, rows.Err())
 	}
 	if _, err = s.InspectLink(ctx, token(t, link.URL), ""); !errors.Is(err, signinlinks.ErrInvalid) {
 		t.Fatalf("an open link: %v", err)

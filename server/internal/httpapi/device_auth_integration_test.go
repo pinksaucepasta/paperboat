@@ -605,9 +605,42 @@ VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','onli
 			t.Fatalf("revoke others status=%d body=%s", rec.Code, rec.Body.String())
 		}
 	}
+	userID := userIDByEmail(t, store, "devices@example.com")
+	checkSignedOut := func(want int) {
+		t.Helper()
+		rows, err := store.SQL().Query(`SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'count','0')
+ FROM paperboat.audit_events WHERE event_type='user.signed_out_elsewhere' AND resource_id=$1`, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		got := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, rawCount string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &rawCount); err != nil {
+				t.Fatal(err)
+			}
+			var n int64
+			if err := json.Unmarshal([]byte(rawCount), &n); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != userID || result != "success" || resourceType != "user" || n < 1 {
+				t.Fatalf("user.signed_out_elsewhere = actor_type=%q actor_user_id=%q result=%q resource_type=%q count=%d", actorType, actorID, result, resourceType, n)
+			}
+			got++
+		}
+		if rows.Err() != nil || got != want {
+			t.Fatalf("user.signed_out_elsewhere count = %d, want %d (%v)", got, want, rows.Err())
+		}
+		var cliSignedOut int
+		if err := store.SQL().QueryRow(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='cli.signed_out' AND actor_user_id=$1`, userID).Scan(&cliSignedOut); err != nil || cliSignedOut != 0 {
+			t.Fatalf("cli.signed_out count = %d, want 0 (%v)", cliSignedOut, err)
+		}
+	}
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", nil)
 	req.Header.Set("Authorization", "Bearer "+again.AccessToken)
 	revokeOthers(req)
+	checkSignedOut(1)
 	refreshDevice(t, router, other.RefreshToken, http.StatusBadRequest)
 	again = refreshDevice(t, router, again.RefreshToken, http.StatusOK)
 
@@ -623,6 +656,7 @@ VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','onli
 	addCookies(req, cookies)
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
 	revokeOthers(req)
+	checkSignedOut(2)
 	refreshDevice(t, router, again.RefreshToken, http.StatusBadRequest)
 	refreshDevice(t, router, machine.RefreshToken, http.StatusOK)
 	if got := list(); len(got) != 1 || got[0] != machine.CLIClientSessionID {
