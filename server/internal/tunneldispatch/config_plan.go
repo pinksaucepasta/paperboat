@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
-// ErrTerminalDenied: the machine is not the person's own, or they may not open a terminal on it, so they may not set up
-// its config sync from the console either.
+// ErrTerminalDenied reports that the machine is not the person's own, or they may not open a terminal on it, so they may
+// not set up its config sync from the console either.
 var ErrTerminalDenied = errors.New("the person may not open a terminal on this machine")
 
 var configPlan = call{path: "/v1/config-plans", class: "config_plan", scope: "config:plan", maxAnswer: configsync.MaxPlanBytes, environment: (*Dispatcher).terminalEnvironment}

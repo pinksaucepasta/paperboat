@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
-// ErrConfigSyncPlanInvalid: what the machine worked out from the config files cannot be saved.
+// ErrConfigSyncPlanInvalid reports that what the machine worked out from the config files cannot be saved.
 var ErrConfigSyncPlanInvalid = errors.New("the config sync files make an unusable plan")
 
 // SyncStart is what a machine's owner chose in the console.
