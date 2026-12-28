@@ -43,7 +43,7 @@ func TestStatusNamesEachFailureModeAndWhatToDo(t *testing.T) {
 		"origin refused": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "refused" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "Start the app", wantRetrying: true},
 		"origin timeout": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "timeout" }), wantCode: "origin_unreachable",
-			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "not responding", wantRetrying: true},
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "the device it runs on is on", wantRetrying: true},
 		"origin tls": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "tls" }), wantCode: "origin_unreachable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "certificate", wantRetrying: true},
 		"origin redirect loop": {summary: "origin_unreachable", facts: with(func(f *HealthFacts) { f.OriginReason = "redirect_loop" }), wantCode: "origin_unreachable",
