@@ -420,7 +420,7 @@ func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *tes
 	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'clean-desert-boat',$3)`, terminal, machine, user)
 	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready) VALUES($1,'test','1.0','usage-epoch','ready',true)`, edgeNode)
 	exec(`INSERT INTO control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss','hp.example.test','127.0.0.1',8080)`, controlRoute, env)
-	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,deleted_at) VALUES($1,$2,'docs','endpoint_00000000-0000-4000-8000-000000000001','https://docs-'||md5($1)||'.example.test',$3,$2,now())`, tunnelID, user, machine)
+	exec(`INSERT INTO tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,deleted_at) VALUES($1,$2,'docs','deleted','endpoint_00000000-0000-4000-8000-000000000001','https://docs-'||md5($1)||'.example.test',$3,$2,now())`, tunnelID, user, machine)
 	exec(`INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at,deleted_at)
  VALUES($1,$2,'web',1,'http','managed','docs-'||md5($2)||'.example.test','http','127.0.0.1:3000','not_applicable',1,'deleted',$3,$3,now(),now(),now())`, tunnelRoute, tunnelID, user)
 	defer func() {
