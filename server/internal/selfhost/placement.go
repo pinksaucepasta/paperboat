@@ -57,9 +57,6 @@ func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, instal
 		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)
 		return placeErr
 	})
-	if err == nil {
-		edgeset.DrainWakesLogged(ctx, s.database)
-	}
 	return out, err
 }
 
@@ -105,14 +102,6 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, tunnel string, instal
 		out = Placement{installation, &node}
 	}
 	if err != nil {
-		return out, err
-	}
-	// The tunnel's machine holds a carrier to the edge its tunnel is pinned to (migration 1230, machine_edge_nodes_v1).
-	wake := edgeset.Scope{Kind: "account", ID: owner}
-	if team.Valid {
-		wake = edgeset.Scope{Kind: "team", ID: team.String}
-	}
-	if err = edgeset.EnqueueWake(ctx, tx, wake); err != nil {
 		return out, err
 	}
 	// An edge's snapshot filters on node_route_eligible, so the move takes effect on its next pull.

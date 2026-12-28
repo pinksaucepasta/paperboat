@@ -93,8 +93,8 @@ type forwardSpec struct {
 	stats       *forwardStats
 }
 
-// customerSeedInterval is how often a customer's edge asks the server who holds what.
-const customerSeedInterval = 10 * time.Second
+// customerSeedInterval is how often a customer's edge asks the server who holds what: a new TCP or UDP port opens on it after this.
+const customerSeedInterval = 2 * time.Second
 
 // newForwardComponent builds the mesh and hooks it into the public listener; it returns nil when this node does not
 // forward (forward_enabled off). A customer's edge forwards to those that serve the same workspace, never to Paperboat's.

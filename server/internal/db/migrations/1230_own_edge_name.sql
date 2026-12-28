@@ -30,17 +30,14 @@ WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind IN ('
 -- +goose StatementBegin
 -- The edges a machine holds its workspace's carriers to: of each region of the pair the 2 (runtimewire.MaximumRegionCarriers/2, checked
 -- by TestMachineNodesPerRegion) with the highest place in an order that is the machine's own. So machines spread over all nodes of a
--- region, a new node takes over only its share of them, and when one goes the next in the order takes its place. A node one of the
--- machine's tunnels is pinned to comes first, and one visitors cannot reach comes last.
+-- region, a new node takes over only its share of them, and when one goes the next in the order takes its place. A node
+-- visitors cannot reach comes last.
 CREATE FUNCTION paperboat.machine_edge_nodes_v1(wanted_machine text, wanted_account text, wanted_team text) RETURNS TABLE(node_id text) LANGUAGE plpgsql STABLE
  SET plan_cache_mode TO 'force_generic_plan' AS $$
 BEGIN
  RETURN QUERY SELECT r.id FROM (
   SELECT n.id,row_number() OVER (PARTITION BY paperboat.node_region_v1(n.id,CASE WHEN wanted_team IS NULL THEN 'account' ELSE 'team' END,coalesce(wanted_team,wanted_account))
-   ORDER BY EXISTS(SELECT 1 FROM paperboat.endpoints e JOIN paperboat.selfhost_placements p ON p.resource_kind='tunnel' AND p.resource_id=e.tunnel_id
-     JOIN paperboat.selfhost_installations i ON i.id=p.installation_id
-     WHERE e.agent_machine_id=wanted_machine AND e.desired_state='active' AND i.node_id=n.id) DESC,
-    n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL DESC,hashtextextended(wanted_machine||':'||n.id,0),n.id) AS place
+   ORDER BY n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL DESC,hashtextextended(wanted_machine||':'||n.id,0),n.id) AS place
   FROM paperboat.control_tunnel_nodes n
   WHERE n.ready AND n.state='ready' AND n.drain_deadline IS NULL AND n.roles @> ARRAY['edge']::text[] AND n.transports @> ARRAY['http2','http3']::text[]
    AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND n.capacity_observed_at>now()-interval '30 seconds'
@@ -55,8 +52,8 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- Migration 1052's function: every live edge that may serve the publication, or the one it is pinned to. Any of them may hold its
--- machine's carrier, and one that does not passes a visitor on. The addresses in a domain's records order nothing any more, and
+-- Migration 1052's function: every live edge that may serve the publication. Any of them may hold its machine's carrier, and one that
+-- does not passes a visitor on, so the edge a tunnel is pinned to is not the only one that may serve it. The addresses in a domain's records order nothing any more, and
 -- previews, which nothing makes any more, are not read.
 CREATE OR REPLACE FUNCTION paperboat.publication_edge_nodes(wanted_kind text, wanted_resource text)
  RETURNS TABLE(node_id text)
@@ -71,15 +68,25 @@ BEGIN
  WHERE n.ready AND n.state='ready' AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now()
  AND n.roles @> ARRAY['edge']::text[] AND n.transports @> ARRAY['http2','http3']::text[]
  AND n.public_ingress_verified_at IS NOT NULL AND(n.public_ingress_ipv4 IS NOT NULL OR n.public_ingress_ipv6 IS NOT NULL)
- AND (NOT EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind=wanted_kind AND resource_id=wanted_resource)
- OR EXISTS(SELECT 1 FROM paperboat.selfhost_placements p JOIN paperboat.selfhost_installations i ON i.id=p.installation_id WHERE p.resource_kind=wanted_kind AND p.resource_id=wanted_resource AND i.node_id=n.id))
  AND paperboat.node_workspace_edge_eligible(n.id,r.account_id,r.team);
 END
 $function$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- Migration 1020's function without the comparison of the node's addresses with the domain's records.
+-- Migration 527's function, likewise without the pin and the previews.
+CREATE OR REPLACE FUNCTION paperboat.publication_edge_node_draining_held(wanted_kind text, wanted_resource text, wanted_node text) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT EXISTS(SELECT 1 FROM paperboat.tunnels t JOIN paperboat.control_tunnel_nodes n ON n.id=wanted_node
+ WHERE wanted_kind='tunnel' AND t.id=wanted_resource
+ AND paperboat.node_workspace_edge_eligible(n.id,t.account_id,paperboat.publication_workspace_team(wanted_kind,wanted_resource))
+ AND n.state='draining' AND n.drain_deadline>now() AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now()
+ AND n.roles @> ARRAY['edge']::text[] AND n.transports @> ARRAY['http2','http3']::text[]
+ AND n.public_ingress_verified_at IS NOT NULL AND(n.public_ingress_ipv4 IS NOT NULL OR n.public_ingress_ipv6 IS NOT NULL));
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Migration 1020's function without the comparison of the node's addresses with the domain's records, and without the pin.
 CREATE OR REPLACE FUNCTION paperboat.node_route_eligible(wanted_node text, wanted_account text, wanted_route text)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -89,7 +96,6 @@ AS $function$
 BEGIN
  RETURN (SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_routes route JOIN paperboat.tunnels t ON t.id=route.tunnel_id JOIN paperboat.control_tunnel_nodes ingress ON ingress.id=wanted_node WHERE route.id=wanted_route AND t.account_id=wanted_account
  AND paperboat.node_workspace_edge_eligible(wanted_node,wanted_account,paperboat.publication_workspace_team('tunnel',t.id))
- AND(NOT EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=t.id) OR EXISTS(SELECT 1 FROM paperboat.selfhost_placements placement JOIN paperboat.selfhost_installations i ON i.id=placement.installation_id WHERE placement.resource_kind='tunnel' AND placement.resource_id=t.id AND i.node_id=wanted_node))
  AND(paperboat.workspace_edge_mode(wanted_account,paperboat.publication_workspace_team('tunnel',t.id))='managed-only' OR ((wanted_node IN(SELECT node_id FROM paperboat.publication_edge_nodes('tunnel',t.id)) OR paperboat.publication_edge_node_draining_held('tunnel',t.id,wanted_node)) AND (route.protocol NOT IN('http','tls') OR EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE (d.route_id=route.id OR route.protocol='http' AND d.tunnel_id=route.tunnel_id AND d.hostname=COALESCE(route.match_hostname,'*.'||route.wildcard_suffix)) AND d.account_id=wanted_account AND d.deleted_at IS NULL AND paperboat.workspace_domain_verified(d.workspace_domain_id) AND d.conflict_state='clear' AND paperboat.selfhost_publication_hostname_allowed(d.hostname) AND (ingress.public_ingress_ipv4 IS NOT NULL OR ingress.public_ingress_ipv6 IS NOT NULL)))))) OR paperboat.selfhost_route_handoff_held(wanted_node,wanted_account,wanted_route);
 END
 $function$;

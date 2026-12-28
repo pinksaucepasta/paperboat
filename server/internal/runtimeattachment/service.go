@@ -252,8 +252,8 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		}
 		// The workspace's edges carry its tunnels. Whatever the mode, browser terminals use one of
 		// Paperboat's managed edges at its own domain, never a customer-run one: in a self-hosted-only workspace
-		// that is up to MaximumManagedTerminalCarriers extra carriers, on managed nodes of different regions (the best
-		// placed node of each), first so the first is the machine's active (terminal) edge and the second its failover.
+		// that is up to MaximumManagedTerminalCarriers extra carriers, on the best placed managed node of two regions, or
+		// on two nodes when there is one region, first so the first is the machine's active (terminal) edge and the second its failover.
 		selected, err := pick(`n.id IN (SELECT m.node_id FROM paperboat.machine_edge_nodes_v1($3,$1,$6) m)`, runtimewire.MaximumRegionCarriers, mode == "managed-only")
 		if err != nil {
 			return err
@@ -263,14 +263,18 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			if err != nil {
 				return err
 			}
-			var terminal []edgeRow
+			var terminal, sameRegion []edgeRow
 			regions := map[string]bool{}
 			for _, edge := range managed {
-				if len(terminal) < runtimewire.MaximumManagedTerminalCarriers && !(edge.region != "" && regions[edge.region]) {
-					terminal = append(terminal, edge)
-					regions[edge.region] = true
+				if edge.region != "" && regions[edge.region] {
+					sameRegion = append(sameRegion, edge)
+					continue
 				}
+				terminal = append(terminal, edge)
+				regions[edge.region] = true
 			}
+			terminal = append(terminal, sameRegion...)
+			terminal = terminal[:min(len(terminal), runtimewire.MaximumManagedTerminalCarriers)]
 			selected = append(terminal, selected...)
 		}
 		if len(selected) == 0 {

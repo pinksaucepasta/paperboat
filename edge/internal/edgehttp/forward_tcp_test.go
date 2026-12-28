@@ -468,6 +468,22 @@ func TestPublicPortsOfAnotherRegionAreNotBound(t *testing.T) {
 	})
 }
 
+// A customer's edge listens for one region of each workspace that uses it, not only for one.
+func TestPublicPortsOfEveryEntryAreBound(t *testing.T) {
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		n := newTCPNode(t, true, nil)
+		n.p.cfg.Entries = func() []string { return []string{"another", "test"} }
+		n.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: ports}})
+		if err := n.reconcileOrClose(t.Context()); err != nil {
+			return err
+		}
+		if n.listenerCount() != 1 {
+			t.Fatalf("%d ports bound, want the one another edge holds", n.listenerCount())
+		}
+		return nil
+	})
+}
+
 func TestPublicTCPListenersBindInBatches(t *testing.T) {
 	n := newTCPNode(t, false, nil)
 	total := 2*forwardBindBatch + 1
