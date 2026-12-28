@@ -5,6 +5,7 @@ import {
   BroadcastIcon,
   CaretRightIcon,
   CopyIcon,
+  DeviceMobileIcon,
   GearSixIcon,
   GlobeIcon,
   KeyIcon,
@@ -24,7 +25,7 @@ import {
   UserIcon,
 } from "@phosphor-icons/react"
 import type { Icon } from "@phosphor-icons/react/lib"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
@@ -32,22 +33,24 @@ import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
   loadedMachines,
+  machineQuery,
   machineSearchQuery,
   meQuery,
   useApiQuery,
+  usePhones,
   useWorkspace,
   workspacesQuery,
   type Machine,
 } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
-import { phoneAddress } from "@/lib/machine-addresses"
+import { machineAddressRows, serviceAddressRows } from "@/lib/machine-addresses"
 import { useServerDomain } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
 import { useFeatures } from "@/lib/features"
 import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
-import { exitId } from "@/lib/services"
+import { exitId, servicesQuery } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
@@ -228,6 +231,31 @@ function Palette({
   }
   // The name every machine has; another domain may not lead to all of them.
   const domain = useServerDomain()
+  // A search result doesn't say that a machine is a phone, nor what addresses a service has: both are read here.
+  const phones = new Set(usePhones(mode === "all" || mode === "copy").data?.map((phone) => phone.id))
+  const services = useQuery({ ...servicesQuery(ws, undefined, q, 1), enabled: Boolean(ws) && mode === "copy" })
+  const published = new Map(services.data?.items.map((service) => [service.id, service]))
+  const portMachines = [...published.values()].flatMap((service) =>
+    service.kind === "port" && service.scope !== "all_machines" && service.machine_id ? [service.machine_id] : [],
+  )
+  const machineIps = useQueries({
+    queries: [...new Set(portMachines)].map(machineQuery),
+    combine: (results) => new Map(results.map(({ data }) => [data?.id, data?.assigned_ip])),
+  })
+  const iconOf = (type: SearchType, id: string) =>
+    type === "machine" && phones.has(id) ? DeviceMobileIcon : types[type].icon
+  /** What "Copy the address of…" lists for one result: a row for each address it has. */
+  const addresses = (type: SearchType, item: SearchItem): Copyable[] => {
+    if (type !== "machine" && type !== "port_name") return item.address ? [item] : []
+    const service = published.get(item.id)
+    const rows =
+      type === "machine"
+        ? machineAddressRows(item.name, item.address, domain)
+        : service
+          ? serviceAddressRows(service, machineIps.get(service.machine_id))
+          : []
+    return rows.map((row) => ({ ...item, ...row, id: `${item.id}:${row.label}` }))
+  }
   const copy = (item: Copyable) => {
     onClose()
     void copyWithToast(item.address ?? "", item.label ?? "Address")
@@ -352,17 +380,16 @@ function Palette({
       more: false,
     }
   }
-  const searching = machineModes.includes(mode) ? hosts.isFetching : typed !== q || found.isFetching || wider.isFetching
+  const searching = machineModes.includes(mode)
+    ? hosts.isFetching
+    : typed !== q || found.isFetching || wider.isFetching || services.isLoading
   const searchable = mode === "copy" || (mode === "all" && typed !== "")
   const groups = searchable
     ? (mode === "copy" ? copyable : typeOrder)
         .map((type) => ({ type, ...rowsOf(type) }))
-        .map((group) => {
-          if (mode !== "copy") return group
-          const items =
-            group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
-          return { ...group, items: items.filter((item) => item.address) }
-        })
+        .map((group) =>
+          mode === "copy" ? { ...group, items: group.items.flatMap((item) => addresses(group.type, item)) } : group,
+        )
         .filter((group) => group.items.length > 0)
     : []
   const failed = searchable ? (found.data?.failed ?? []) : []
@@ -376,7 +403,7 @@ function Palette({
         <SearchRow
           key={item.id}
           value={`${type}:${item.id}`}
-          icon={types[type].icon}
+          icon={iconOf(type, item.id)}
           onSelect={() => (mode === "copy" ? copy(item) : go(searchHref(type, item)))}
         >
           <Label name={item.name} online={item.online} />
@@ -440,7 +467,7 @@ function Palette({
                 className={searchRow}
                 disabled={mode === "terminal" && !canHostTerminal(machine)}
                 onSelect={() => {
-                  if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host" })
+                  if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host", scan: true })
                   if (mode === "exit")
                     return machine.exit_node_offered
                       ? go(exitHref(machine.id))
@@ -469,7 +496,7 @@ function Palette({
                   <SearchRow
                     key={item.href}
                     value={`recent:${item.href}`}
-                    icon={types[item.type].icon}
+                    icon={iconOf(item.type, item.id)}
                     onSelect={() => go(item.href)}
                   >
                     <Label name={item.name} />
@@ -490,7 +517,7 @@ function Palette({
                     onSelect={() => (action.mode ? enter(action.mode) : action.run?.())}
                   >
                     {action.title}
-                    {action.mode && "…"}
+                    {action.mode && action.mode !== "scan" && "…"}
                   </SearchRow>
                 ))}
               </CommandGroup>
@@ -531,11 +558,18 @@ function Palette({
             {!typed && <CommandGroup heading="Pages">{shownPages.map(pageRow)}</CommandGroup>}
           </>
         )}
-        {(failed.length > 0 || (searchable && found.isError)) && !searching && (
+        {(failed.length > 0 || (searchable && (found.isError || services.isError))) && !searching && (
           <CommandGroup>
-            <SearchRow value="retry" icon={ArrowClockwiseIcon} onSelect={() => found.refetch()}>
+            <SearchRow
+              value="retry"
+              icon={ArrowClockwiseIcon}
+              onSelect={() => {
+                if (services.isError) void services.refetch()
+                void found.refetch()
+              }}
+            >
               <span className="text-muted-foreground">
-                {found.isError
+                {found.isError || services.isError
                   ? "Couldn’t search. Try again"
                   : `Couldn’t search ${failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again`}
               </span>
@@ -586,18 +620,8 @@ const machineItem = (machine: Machine): SearchItem => ({
   address: machine.assigned_ip,
   online: machine.online,
 })
-/** A search row, or one of a machine's addresses to copy, named. */
+/** A search row, or one of a machine's or service's addresses to copy, named. */
 type Copyable = SearchItem & { label?: string }
-
-/** A machine in "Copy the address of…": one row for each address it has. */
-function machineAddresses(item: SearchItem, domain: string | undefined): Copyable[] {
-  const all = [
-    ["Address", domain && `${item.name}.${domain}`],
-    ["Computer IP", item.address],
-    ["App IP", phoneAddress(item.address)],
-  ]
-  return all.flatMap(([label, address]) => (address ? [{ ...item, id: `${item.id}:${label}`, label, address }] : []))
-}
 
 const itemText = (item: SearchItem) => `${item.name} ${item.detail ?? ""} ${item.address ?? ""}`
 

@@ -6,7 +6,7 @@ import { useState } from "react"
 import { ApiError } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
-import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
+import { flowTitle, pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
@@ -179,7 +179,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       open
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
-      title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      title={flowTitle(flow)}
       json={flow}
       fields={[
         ["Started", at(flow.started_at)],

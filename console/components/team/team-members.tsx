@@ -682,7 +682,7 @@ function InvitationsTable({
             className: "w-40 text-right sm:w-44 xl:w-[22%]",
             cellClassName: "whitespace-normal text-foreground max-sm:px-0",
             cell: (invitation) => (
-              <>
+              <div className="flex justify-end gap-2">
                 <Button
                   variant="outline"
                   disabled={!teamLive.mail || resend.isPending}
@@ -700,7 +700,7 @@ function InvitationsTable({
                 <DangerButton disabled={revoke.isPending} onClick={() => setRevoking(invitation.invitation_id)}>
                   Revoke
                 </DangerButton>
-              </>
+              </div>
             ),
           },
         ]}

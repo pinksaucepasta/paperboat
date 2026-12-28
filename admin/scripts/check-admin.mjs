@@ -585,6 +585,13 @@ try {
       const w = fixture.world("admin")
       await open("/regions/eu")
       await button("Add node")
+      await dialog().locator("[data-protocol]").first().waitFor()
+      const lines = await dialog().locator("[data-protocol] dd").allInnerTexts()
+      expect(
+        lines.join(" | ") === "80, 443, 7272, 7274, 7277, 10000-59999 | 443, 7273-7275, 10000-59999",
+        lines.join(" | "),
+      )
+      await dialog().getByRole("button", { name: "What each port does" }).click()
       await dialog().locator("[data-port]").first().waitFor()
       expect((await dialog().locator("[data-port]").count()) === 11, "not every port")
       await dialog().getByLabel("Name").fill("Oslo")
@@ -616,6 +623,8 @@ try {
           !closed.includes("cloud provider"),
         closed,
       )
+      expect((await dialog().locator('[data-protocol="tcp"]').textContent()).includes("Closed: 7272"), "not named")
+      await dialog().getByRole("button", { name: "What each port does" }).click()
       expect((await dialog().locator('[data-port="UDP 443"]').textContent()).includes("Open"), "UDP 443 is missing")
       await dialog().locator("[data-closed]").scrollIntoViewIfNeeded()
       await shot("add-3-closed-port")

@@ -328,7 +328,8 @@ bun_module() { # console and admin
   step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "$job in a browser" && install_chromium
-  if [ "$job" = admin ]; then in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+  mkdir -p /tmp/ci-output/shots
+  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; else console_browser; fi
 }
 
 install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_CHROMIUM
@@ -356,6 +357,7 @@ console_browser() { # against stub servers, no real one
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
   done
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }
 

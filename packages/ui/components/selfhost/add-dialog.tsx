@@ -9,7 +9,7 @@ import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { ServerLabelFields } from "@/components/selfhost/server-panel"
-import { PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
+import { PortList, ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -104,10 +104,9 @@ export function AddServerDialog({
             />
             <PanelSection title="Ports to open at your provider">
               <p className="text-muted-foreground">
-                Only if your cloud provider has its own firewall, such as a security group: allow these there, from any
-                address. On the node itself the installer opens them.
+                If your cloud provider has its own firewall, allow these there from any address.
               </p>
-              {ports ? <PortTable ports={ports} /> : <Skeleton className="h-[25rem] w-full" />}
+              {ports ? <PortList ports={ports} /> : <Skeleton className="h-28 w-full" />}
             </PanelSection>
             {create.isError && (
               <p className="text-destructive">
@@ -225,7 +224,7 @@ function WaitingPorts({ ports }: { ports: ServerPorts }) {
           <CommandBlock command={ufwLine(closed)} />
         </div>
       )}
-      <PortTable ports={ports.rules} checked />
+      <PortList ports={ports.rules} checked />
     </>
   )
 }

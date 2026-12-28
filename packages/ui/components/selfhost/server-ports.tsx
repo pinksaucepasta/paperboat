@@ -1,14 +1,23 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
+import { CaretRightIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
-import { ufwLine, type Selfhost, type Server, type ServerPort, type ServerPorts } from "@/lib/selfhost"
+import {
+  closedPorts,
+  portList,
+  ufwLine,
+  type Selfhost,
+  type Server,
+  type ServerPort,
+  type ServerPorts,
+} from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { ListTable } from "@/components/list-table"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
 const uses: Record<ServerPort["use"], string> = {
   pairing: "Paperboat reaches the node",
@@ -29,19 +38,44 @@ const portName = (port: ServerPort) => `${port.protocol.toUpperCase()} ${port.po
 const listed = (names: string[]) =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 
-/** What a server's firewall must let in, and with `checked` what the last look from outside saw. */
-export function PortTable({
-  ports,
-  checked,
-  checking,
-}: {
-  ports: ServerPort[]
-  checked?: boolean
-  checking?: boolean
-}) {
+/** What a server's firewall must let in: TCP and UDP, the closed ones named; what each port is for opens below. */
+export function PortList({ ports, checked, checking }: { ports: ServerPort[]; checked?: boolean; checking?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-ports>
+      <dl className="divide-y divide-divider border-y border-divider">
+        {(["tcp", "udp"] as const).map((protocol) => {
+          const mine = ports.filter((port) => port.protocol === protocol)
+          const closed = closedPorts(mine)
+          if (!mine.length) return null
+          return (
+            <div key={protocol} className="flex flex-col py-2 sm:flex-row sm:gap-4" data-protocol={protocol}>
+              <dt className="w-8 shrink-0 text-muted-foreground">{protocol.toUpperCase()}</dt>
+              <dd className="min-w-0 overflow-x-auto whitespace-nowrap">
+                <span className="font-mono text-xs sm:text-code">{portList(mine)}</span>
+                {closed.length > 0 && <span className="block text-destructive">Closed: {portList(closed)}</span>}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      <Collapsible className="group">
+        <CollapsibleTrigger className="flex cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
+          <CaretRightIcon className="size-3.5 group-data-open:rotate-90" aria-hidden />
+          What each port does
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-2">
+          <PortTable ports={ports} checked={checked} checking={checking} />
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+/** Port by port, and with `checked` what the last look from outside saw. */
+function PortTable({ ports, checked, checking }: { ports: ServerPort[]; checked?: boolean; checking?: boolean }) {
   // Columns size by their content on a desktop, so "Closed: open TCP 7272" stays on one line.
   return (
-    <ListTable className="sm:table-auto" data-ports>
+    <ListTable className="sm:table-auto">
       <colgroup>
         <col />
         <col className="hidden sm:table-column" />
@@ -139,7 +173,7 @@ export function ServerPortsSection({ source, server }: { source: Selfhost; serve
         </p>
       )}
       <ClosedPorts ports={server.ports} />
-      <PortTable ports={rules} checked checking={checking || check.isPending} />
+      <PortList ports={rules} checked checking={checking || check.isPending} />
     </PanelSection>
   )
 }

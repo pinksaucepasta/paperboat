@@ -126,14 +126,17 @@ export function ServicesView({ machine }: { machine?: Machine }) {
     </Button>
   )
 
-  const table = (
+  // With none at all only the header is left of it; the empty state says the rest.
+  const table = (empty: boolean) => (
     <Table
       lastLine
       items={
-        items && [
-          ...items.map((service): Listed => ({ id: service.id, service })),
-          ...shownExits.map((exit): Listed => ({ id: exitId(exit.id), exit })),
-        ]
+        empty
+          ? []
+          : items && [
+              ...items.map((service): Listed => ({ id: service.id, service })),
+              ...shownExits.map((exit): Listed => ({ id: exitId(exit.id), exit })),
+            ]
       }
       rowKey={(row) => row.id}
       menu={(row, draw) =>
@@ -143,7 +146,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           <ServiceMenu service={row.service} row={draw} />
         )
       }
-      empty="No services match"
+      empty={empty ? undefined : "No services match"}
       placeholders={lastRows || 5}
       countKey={machine ? undefined : "services:{workspace}:"}
       columns={[
@@ -241,41 +244,46 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   )
   const form = (empty: boolean) => (
     <div className="flex flex-col gap-3">
-      {empty ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ShareNetworkIcon />
-            </EmptyMedia>
-            <EmptyTitle>No services yet</EmptyTitle>
-            <EmptyDescription>Open apps, devices and networks by name, or browse through a machine.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>{publish}</EmptyContent>
-        </Empty>
-      ) : (
-        <>
-          <ListToolbar
-            search={{ value: search, onChange: setSearch, placeholder: "Search services" }}
-            filters={[
-              { key: "type", label: "Type", value: type, options: typeLabels, onChange: (next) => setType(next ?? "") },
-            ]}
-          >
-            {publish}
-          </ListToolbar>
-          <div>
+      <ListToolbar
+        search={{ value: search, onChange: setSearch, placeholder: "Search services" }}
+        filters={[
+          { key: "type", label: "Type", value: type, options: typeLabels, onChange: (next) => setType(next ?? "") },
+        ]}
+      >
+        {publish}
+      </ListToolbar>
+      <div>
+        {empty ? (
+          <>
+            {table(true)}
+            <Empty className="py-16">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ShareNetworkIcon />
+                </EmptyMedia>
+                <EmptyTitle>No services yet</EmptyTitle>
+                <EmptyDescription>
+                  Open apps, devices and networks by name, or browse through a machine.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>{publish}</EmptyContent>
+            </Empty>
+          </>
+        ) : (
+          <>
             {list.isError && !items ? (
-              <LoadError what="services" error={list.error} retry={() => list.refetch()} instead={table} />
+              <LoadError what="services" error={list.error} retry={() => list.refetch()} instead={table(false)} />
             ) : (
-              table
+              table(false)
             )}
             {list.isError && items && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
             {exits.error && !machine && (
               <LoadError what="exit nodes" error={exits.error} retry={() => exits.refetch()} />
             )}
             {list.data && <ListPager page={page} size={cursorPageSize} total={total} go={pages.go} />}
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </div>
   )
 

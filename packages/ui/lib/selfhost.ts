@@ -84,6 +84,21 @@ export const settling = (server: Server) =>
 /** The ports that must be open and are not. */
 export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed")
 
+/** The ports of one protocol on one line, ascending, neighbours joined: "443, 7273-7275, 10000-59999". */
+export function portList(ports: ServerPort[]) {
+  const ranges = ports
+    .map((port) => port.ports.split("-").map(Number))
+    .map(([from, to = from]) => [from, to])
+    .sort((a, b) => a[0] - b[0])
+  const joined: number[][] = []
+  for (const [from, to] of ranges) {
+    const last = joined.at(-1)
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to)
+    else joined.push([from, to])
+  }
+  return joined.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
+}
+
 /** The command that lets a server's ports in with ufw. */
 export function ufwLine(ports: ServerPort[]) {
   const rule = (protocol: string) => {

@@ -70,6 +70,24 @@ export const inUse = (domain: Domain) => domain.used_by.length + domain.used_by_
 
 type Row = { hostname: string; domain?: Domain }
 
+/** Whether it is the default, and what is not right with it. */
+function Standing({
+  shown,
+  status,
+  className,
+}: {
+  shown: boolean
+  status: ReturnType<typeof statusOf>
+  className?: string
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", className)}>
+      {shown && <Tag>Default</Tag>}
+      {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
+    </div>
+  )
+}
+
 /** Domains with their DNS records and state, to add, check and remove: a workspace's own, or those of the whole server. */
 export function DomainList({
   title,
@@ -122,26 +140,33 @@ export function DomainList({
           columns={[
             {
               header: "Domain",
-              className: uses ? "w-[44%] sm:w-[30%]" : undefined,
+              className: uses ? "lg:w-[30%]" : undefined,
               bar: "w-40",
-              cell: ({ hostname, domain }) => {
+              cell: (row) => {
+                const { hostname, domain } = row
                 const name = "min-w-0 truncate-x trim-cap text-left font-mono text-code font-medium"
                 const status = statusOf(domain)
                 return (
-                  <div className="flex h-5 min-w-0 items-center gap-2">
-                    {domain ? (
-                      <button
-                        type="button"
-                        onClick={() => setOpen(domain.id)}
-                        className={cn(name, "outline-none after:absolute after:inset-0")}
-                      >
-                        {hostname}
-                      </button>
-                    ) : (
-                      <span className={name}>{hostname}</span>
-                    )}
-                    {status.tone === "ok" && (
-                      <HoverTip label={status.label} content={<StatusDot online letters="small" />} />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex h-5 min-w-0 items-center gap-2">
+                      {domain ? (
+                        <button
+                          type="button"
+                          onClick={() => setOpen(domain.id)}
+                          className={cn(name, "outline-none after:absolute after:inset-0")}
+                        >
+                          {hostname}
+                        </button>
+                      ) : (
+                        <span className={name}>{hostname}</span>
+                      )}
+                      {status.tone === "ok" && (
+                        <HoverTip label={status.label} content={<StatusDot online letters="small" />} />
+                      )}
+                    </div>
+                    {/* Below lg the Status column has no room for its words: they stand under the name. */}
+                    {(isDefault(row) || status.tone !== "ok") && (
+                      <Standing shown={isDefault(row)} status={status} className="lg:hidden" />
                     )}
                   </div>
                 )
@@ -161,17 +186,10 @@ export function DomainList({
             },
             {
               header: "Status",
-              className: uses ? "w-[24%]" : "w-32 sm:w-56",
+              // As wide as "DNS record points elsewhere".
+              className: "hidden w-60 lg:table-cell",
               bar: "w-24",
-              cell: (row) => {
-                const status = statusOf(row.domain)
-                return (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    {isDefault(row) && <Tag>Default</Tag>}
-                    {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
-                  </div>
-                )
-              },
+              cell: (row) => <Standing shown={isDefault(row)} status={statusOf(row.domain)} />,
             },
           ]}
         />
