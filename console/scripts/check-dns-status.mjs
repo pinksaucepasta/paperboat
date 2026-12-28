@@ -217,6 +217,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -381,7 +382,9 @@ try {
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")
