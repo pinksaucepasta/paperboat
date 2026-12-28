@@ -1,5 +1,5 @@
 // Browser check of the token form, a recipe's token after creating and rotating it (one line), the vault picker with many
-// vaults, the ssh commands of a published network, the services table, deleted recordings, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
+// vaults, the ssh commands of a published network, the services table, deleted recordings, the list of people that saves each change at once, the Activity page, and a failure toast. Takes their pictures. Runs against
 // scripts/pages-stub.mjs; what the stub lacks is answered here. Nothing real is read or changed.
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-one-line.mjs
 import { mkdirSync } from "node:fs"
@@ -475,6 +475,53 @@ async function deleted(context, page, view) {
   pass(`${view}: with only deleted ones, they can still be chosen`, true)
 }
 
+/** The Activity page with sentences the server writes; its pictures are for looking at. */
+async function logs(context, page, view) {
+  const ana = { kind: "user", id: "acc_ana", display_name: "Ana Kovač" }
+  const pb = { kind: "system", id: "system" }
+  const homelab = { id: "m1", name: "homelab" }
+  const machine = { kind: "machine", ...homelab }
+  const named = (kind, name) => ({ kind, id: name, name })
+  const events = [
+    [ana, "policy.updated", "access", "changed the access rules of", named("team", "Platform"), {
+      changes: [{ field: "rule", before: "allow group:dev on tag:ci: terminal", after: "allow group:dev on tag:ci: terminal, exec" }],
+    }],
+    [pb, "service.followed", "network", "followed", named("machine_service", "nas from 10.0.0.5 to 10.0.0.51")],
+    [ana, "service.address_changed", "network", "changed the address of", named("machine_service", "printer from 10.0.0.7 to 10.0.0.9")],
+    [ana, "machine.renamed", "machines", "renamed", machine, { changes: [{ field: "name", before: "lab", after: "homelab" }] }],
+    [ana, "api_token.refused", "tokens", "was refused with the API token", named("api_token", "deploy"), {
+      result: "denied",
+      reason: "outside_token_scope",
+    }],
+    [ana, "user.sign_in_failed", "account", "failed to sign in", { ...ana, kind: "user" }, { result: "denied" }],
+    [ana, "user.signed_out_elsewhere", "account", "signed out everywhere else", { ...ana, kind: "user" }],
+    [ana, "inspector.opened", "tunnels", "opened the inspector of", named("tunnel", "shop")],
+    [ana, "server.pool_changed", "servers", "changed which servers are used by", named("team", "Platform")],
+    [pb, "agent.token_reused", "agents", "an AI agent was signed out because a used token came back", { ...ana }],
+  ]
+  const items = events.map(([actor, action, area, phrase, target, more], i) => ({
+    id: `evt_${i}`,
+    occurred_at: new Date(Date.now() - (i + 1) * 420_000).toISOString(),
+    workspace: "personal",
+    action,
+    area,
+    phrase,
+    actor,
+    target,
+    result: "success",
+    ...(target.kind === "machine" ? { machine: homelab } : {}),
+    ...more,
+  }))
+  await context.route(/\/api\/v1\/activity(\?|$)/, (route) => json(route, "activity", "get", { items, retention_days: 30 }))
+  await visit(page, "/logs")
+  await page.locator("[data-log-row]").first().waitFor()
+  await shot(page, `logs-${view}`)
+  await page.locator("[data-log-row] button").first().click()
+  await page.getByRole("dialog").waitFor()
+  await shot(page, `logs-details-${view}`)
+  pass(`${view}: Activity lists the new sentences and opens one`, true)
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -485,10 +532,10 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people]) {
+  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table, deleted].includes(run) ? run(context, page, view) : run(page, view))
+      await ([people, network, table, deleted, logs].includes(run) ? run(context, page, view) : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)
