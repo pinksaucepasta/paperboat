@@ -219,6 +219,9 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		if err := machinelatency.SaveEdgesTx(ctx, tx, proof.MachineID, request.EdgeLatency, candidates, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
 			return err
 		}
+		if err := machinelatency.SaveRelaysTx(ctx, tx, proof.UserID, proof.MachineID, request.RelayLatency, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
+			return err
+		}
 		type edgeRow struct {
 			node, epoch, region, endpoint, browserHost, pin, chain string
 			// tunnelHost is the node's published carrier-tunnel name, empty when it has none (selfhost.TunnelHostSQL).

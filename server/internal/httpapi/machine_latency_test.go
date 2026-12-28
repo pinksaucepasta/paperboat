@@ -24,14 +24,7 @@ func (f *fakeMachineLookup) Get(_ context.Context, account, machine string) (use
 }
 
 type fakeLatency struct {
-	saved []machinelatency.RelaySample
-	err   error
 	items []machinelatency.Item
-}
-
-func (f *fakeLatency) SaveRelays(_ context.Context, _, _ string, samples []machinelatency.RelaySample) error {
-	f.saved = samples
-	return f.err
 }
 
 func (f *fakeLatency) List(context.Context, string) ([]machinelatency.Item, error) {
@@ -42,62 +35,6 @@ func latencyRequest(method, body string) *http.Request {
 	request := httptest.NewRequest(method, "/v1/machines/m1/network-latency", strings.NewReader(body))
 	request.SetPathValue("machine_id", "m1")
 	return request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_1"}}))
-}
-
-func TestMachineLatencyReportRequiresAManageableMachineAndValidInput(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		machine usermachines.UserMachine
-		lookup  error
-		save    error
-		body    string
-		status  int
-	}{
-		{"accepted", usermachines.UserMachine{ID: "m1", CanManage: true}, nil, nil, `{"relays":[{"node_id":"node_a","rtt_ms":12}]}`, http.StatusNoContent},
-		{"read-only viewer", usermachines.UserMachine{ID: "m1"}, nil, nil, `{"relays":[{"node_id":"node_a","rtt_ms":12}]}`, http.StatusForbidden},
-		{"unknown machine", usermachines.UserMachine{}, usermachines.ErrNotFound, nil, `{"relays":[{"node_id":"node_a","rtt_ms":12}]}`, http.StatusNotFound},
-		{"rejected sample", usermachines.UserMachine{ID: "m1", CanManage: true}, nil, machinelatency.ErrInvalid, `{"relays":[{"node_id":"node_a","rtt_ms":99999}]}`, http.StatusBadRequest},
-		{"not json", usermachines.UserMachine{ID: "m1", CanManage: true}, nil, nil, `nope`, http.StatusBadRequest},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			recorder := httptest.NewRecorder()
-			machineLatencyReport(&fakeMachineLookup{machine: tc.machine, err: tc.lookup}, &fakeLatency{err: tc.save})(recorder, latencyRequest(http.MethodPut, tc.body))
-			if recorder.Code != tc.status {
-				t.Fatalf("status=%d body=%s, want %d", recorder.Code, recorder.Body.String(), tc.status)
-			}
-		})
-	}
-}
-
-// The daemon of a computer signed in with a scoped API token manages no machine and may see none; it reports for the one
-// its session signed in on, and for no other.
-func TestScopedTokenReportsLatencyOfItsOwnMachineOnly(t *testing.T) {
-	for _, tc := range []struct {
-		name, signedInOn string
-		lookup           fakeMachineLookup
-		status           int
-	}{
-		{"its own", "m1", fakeMachineLookup{err: usermachines.ErrNotFound}, http.StatusNoContent},
-		{"another in its scope", "m2", fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, http.StatusForbidden},
-		{"another outside", "m2", fakeMachineLookup{err: usermachines.ErrNotFound}, http.StatusNotFound},
-		{"signed in on none", "", fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, http.StatusForbidden},
-	} {
-		request := latencyRequest(http.MethodPut, `{"relays":[{"node_id":"node_a","rtt_ms":12}]}`)
-		request = request.WithContext(auth.WithScopedToken(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_1"}, Client: &auth.ClientPrincipal{MachineID: tc.signedInOn}}), "apitok_1"))
-		recorder, latency := httptest.NewRecorder(), &fakeLatency{}
-		machineLatencyReport(&tc.lookup, latency)(recorder, request)
-		if recorder.Code != tc.status || (len(latency.saved) == 1) != (tc.status == http.StatusNoContent) {
-			t.Errorf("%s: status %d, saved %v, want %d", tc.name, recorder.Code, latency.saved, tc.status)
-		}
-	}
-	// An unscoped session's machine is still checked.
-	request := latencyRequest(http.MethodPut, `{"relays":[{"node_id":"node_a","rtt_ms":12}]}`)
-	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_1"}, Client: &auth.ClientPrincipal{MachineID: "m1"}}))
-	recorder := httptest.NewRecorder()
-	machineLatencyReport(&fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, &fakeLatency{})(recorder, request)
-	if recorder.Code != http.StatusForbidden {
-		t.Errorf("an unscoped session without the right: %d", recorder.Code)
-	}
 }
 
 func TestMachineLatencyListChecksTheMachineBeforeListing(t *testing.T) {

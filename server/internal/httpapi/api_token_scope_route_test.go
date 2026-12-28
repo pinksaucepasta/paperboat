@@ -72,8 +72,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"POST", "/v1/peer-network/config", true},
 		{"POST", "/v1/machines/m1/ssh-certificate", true},
 		{"POST", "/v1/machines/m1/ssh-descriptor", true},
-		{"PUT", "/v1/machines/m1/network-latency", true}, // for its own machine only (machineLatencyReport)
-		{"PUT", "/v1/machines/m1/tags/network-latency", false},
+		{"PUT", "/v1/machines/m1/network-latency", false},
 		{"POST", "/v1/machines/m1/network-latency", false},
 		{"PUT", "/v1/ssh/client-keys/abc", false},
 		{"POST", "/v1/workspaces/acme/policy/explain", false},

@@ -59772,7 +59772,7 @@
       ],
       "get": {
         "summary": "List a machine's measured latency to edges and relays",
-        "description": "Fresh (under one hour) connect times the machine measured. Edges are reported on its runtime attachment, relays by its signed-in daemon.",
+        "description": "Fresh (under two hours) connect times the machine measured. It reports edges and relays on its runtime attachment.",
         "security": [
           {
             "cookieSession": []
@@ -59812,92 +59812,6 @@
           }
         },
         "operationId": "get_v1_user_machines_machine_id_network_latency",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      },
-      "put": {
-        "summary": "Report a machine's relay latency",
-        "description": "Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "relays"
-                ],
-                "properties": {
-                  "relays": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 64,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "node_id",
-                        "rtt_ms"
-                      ],
-                      "properties": {
-                        "node_id": {
-                          "type": "string",
-                          "maxLength": 128
-                        },
-                        "rtt_ms": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 10000
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Measurements stored."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_user_machines_machine_id_network_latency",
         "parameters": [
           {
             "name": "workspace",

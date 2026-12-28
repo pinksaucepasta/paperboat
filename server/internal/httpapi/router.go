@@ -742,7 +742,6 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/machines/{machine_id}/update-status", userMachineAuth("machines:read", userMachineUpdateStatus(opts.Machines)))
 			if opts.MachineLatency != nil {
 				mux.Handle("GET /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:read", machineLatencyList(opts.Machines, opts.MachineLatency)))
-				mux.Handle("PUT /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineLatencyReport(opts.Machines, opts.MachineLatency))))
 			}
 			if opts.Inbox != nil {
 				if opts.TunnelLeases != nil {

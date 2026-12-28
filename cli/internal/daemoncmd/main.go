@@ -38,7 +38,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -386,14 +385,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return err
 	}
 	return runWithCoordinatorFailure(ctx, coordinator.Errors(), func(ctx context.Context) error {
-		latency := newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
-			return authSource.WithContext(ctx).Credential()
-		}, peerTunnel.NativeRelayCandidates)
-		go func() {
-			defer safego.Report()
-			latency.Run(ctx)
-		}()
-		relayWatch := newRelayWatcher(peerTunnel.NativeRelayCandidates, peerTunnel.ObserveRelayLatencies, peerTunnel.NativeRelayProbeWake)
+		latency := &nodeLatency{machineID: source.SourceMachineID, relays: peerTunnel.NativeRelayCandidates, inUse: peerTunnel.NativeRelaysInUse,
+			observe: peerTunnel.ObserveRelayLatencies, latest: peerTunnel.NativeRelayLatencies, wake: peerTunnel.NativeRelayProbeWake}
+		relayWatch := latency.watcher()
 		go func() {
 			defer safego.Report()
 			relayWatch.Run(ctx)
@@ -491,7 +485,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			workspace: func() (string, error) { return activeWorkspace(cfg, store) },
 		}
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
-			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, PresenceEvents: presenceEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
+			MachineEvents: events.receive, Measure: latency.measure, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, PresenceEvents: presenceEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
 				_, err := authSource.Credential()
 				ended := localdaemon.AuthenticationRequired(err)
@@ -512,20 +506,22 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 					return localapi.RelayInventory{}, err
 				}
 				rtts, probedAt := peerTunnel.NativeRelayLatencies()
-				if time.Since(probedAt) > relayInventoryProbeMaxAge {
+				if time.Since(probedAt) > probeMaxAge {
 					// No fresh probe (the watcher has not run yet): measure now rather than show a reachable relay as unavailable.
 					probe, cancel := context.WithTimeout(ctx, netlatency.ProbeTimeout+time.Second)
-					newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nodes, nil }, peerTunnel.ObserveRelayLatencies, nil).Once(probe)
+					relayWatch.Once(probe)
 					cancel()
 					rtts, probedAt = peerTunnel.NativeRelayLatencies()
 				}
+				measured := latency.targets(nodes)
 				inventory := localapi.RelayInventory{Schema: localapi.RelayInventorySchemaV1, Candidates: make([]localapi.RelayCandidate, 0, len(nodes))}
 				for _, node := range nodes {
 					state := "unavailable"
 					if node.State == "ready" {
 						state = "ready"
 					}
-					candidate := localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports}
+					candidate := localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports,
+						Unmeasured: !slices.ContainsFunc(measured, func(t netlatency.Target) bool { return t.NodeID == node.NodeID })}
 					if rtt, ok := rtts[node.NodeID]; ok && rtt > 0 && rtt <= time.Minute && !probedAt.IsZero() {
 						candidate.RTTMillis, candidate.ProbedAt = max(1, rtt.Milliseconds()), probedAt.Unix()
 					}

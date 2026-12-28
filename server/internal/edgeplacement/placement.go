@@ -18,7 +18,8 @@ import (
 var ErrInvalid = errors.New("invalid edge placement")
 
 // Candidates returns the edges this machine holds carriers to (migration 1230, machine_edge_nodes_v1), and to measure only, one that
-// visitors can reach of each other region its workspace may use. Addresses are for bounded latency probes, never bearer authority.
+// visitors can reach of each other region its workspace may use. A machine that is a relay too is
+// measured at the relay, once for both. Addresses are for bounded latency probes, never bearer authority.
 func Candidates(ctx context.Context, tx *db.Tx, machineID, accountID string, teamID sql.NullString, now time.Time) ([]runtimewire.EdgeCandidate, error) {
 	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || connectorprotocol.ValidateIdentifier(machineID) != nil || now.IsZero() {
 		return nil, ErrInvalid
@@ -38,8 +39,12 @@ AND n.carrier_server_spki_sha256 IS NOT NULL AND n.carrier_server_certificate_ch
 SELECT DISTINCT ON (u.region) u.id FROM usable u WHERE u.region<>'' AND NOT EXISTS(SELECT 1 FROM usable h WHERE h.held AND h.region=u.region)
  ORDER BY u.region,hashtextextended($5||':'||u.id,0)
 )
-SELECT u.id,u.process_epoch,u.region,u.failure_domain,coalesce(nullif(paperboat.own_edge_address_v1(u.id),''),u.carrier_endpoint_host),u.carrier_endpoint_tcp_port,NOT u.held
-FROM usable u WHERE u.held OR u.id IN (SELECT id FROM others)
+SELECT u.id,u.process_epoch,u.region,u.failure_domain,coalesce(r.host,nullif(paperboat.own_edge_address_v1(u.id),''),u.carrier_endpoint_host),coalesce(r.port,u.carrier_endpoint_tcp_port),NOT u.held,coalesce(r.id,'')
+FROM usable u LEFT JOIN LATERAL (SELECT r.id,coalesce(nullif(paperboat.own_edge_address_v1(r.id),''),r.endpoint_host) AS host,r.endpoint_tcp_port AS port
+ FROM selfhost_installations e JOIN selfhost_installations i ON i.server_id=e.server_id AND i.capability='relay' AND i.state='active' JOIN control_tunnel_nodes r ON r.id=i.node_id
+ WHERE e.node_id=u.id AND e.state='active' AND r.roles @> ARRAY['relay']::text[] AND r.ready AND r.state='ready' AND r.last_heartbeat_at>$2::timestamptz-interval '30 seconds'
+ AND r.endpoint_host IS NOT NULL AND r.endpoint_tcp_port IS NOT NULL AND paperboat.relay_workspace_eligible_v1(r.id,$1,$4) LIMIT 1) r ON true
+WHERE u.held OR u.id IN (SELECT id FROM others)
 ORDER BY u.held DESC,u.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, teamID, machineID)
 	if err != nil {
 		return nil, err
@@ -50,7 +55,7 @@ ORDER BY u.held DESC,u.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCand
 		var item runtimewire.EdgeCandidate
 		var host string
 		var port int32
-		if err := rows.Scan(&item.NodeID, &item.ProcessEpoch, &item.Region, &item.FailureDomain, &host, &port, &item.MeasureOnly); err != nil {
+		if err := rows.Scan(&item.NodeID, &item.ProcessEpoch, &item.Region, &item.FailureDomain, &host, &port, &item.MeasureOnly, &item.RelayNodeID); err != nil {
 			rows.Close()
 			if rowErr := rows.Err(); rowErr != nil {
 				return nil, errors.Join(err, rowErr)

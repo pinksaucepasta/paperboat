@@ -6,21 +6,6 @@ import (
 	"net/url"
 )
 
-// RelayLatency is the connect time (milliseconds) a machine measured to one relay.
-type RelayLatency struct {
-	NodeID    string `json:"node_id"`
-	RTTMillis int64  `json:"rtt_ms"`
-}
-
-// ReportRelayLatency tells the server how long this machine took to reach each relay. The numbers
-// are display data for the console and CLI.
-func (c *Client) ReportRelayLatency(ctx context.Context, machineID string, relays []RelayLatency) error {
-	body := struct {
-		Relays []RelayLatency `json:"relays"`
-	}{Relays: relays}
-	return c.do(ctx, http.MethodPut, "/v1/machines/"+url.PathEscape(machineID)+"/network-latency", body, nil)
-}
-
 // MachineLatency is the best connect time a machine measured to one region's edges or relays: the server
 // folds a region's nodes into one row per role and never names a node.
 type MachineLatency struct {
@@ -31,7 +16,7 @@ type MachineLatency struct {
 	RTTMillis  int64  `json:"rtt_ms"`
 }
 
-// MachineLatencies lists the latest best connect times (under an hour old) a machine reported to each region's edges and relays.
+// MachineLatencies lists the latest best connect times (under two hours old) a machine reported to each region's edges and relays.
 func (c *Client) MachineLatencies(ctx context.Context, machineID string) ([]MachineLatency, error) {
 	var out struct {
 		Items []MachineLatency `json:"items"`

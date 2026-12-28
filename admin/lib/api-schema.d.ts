@@ -7287,14 +7287,10 @@ export interface paths {
         };
         /**
          * List a machine's measured latency to edges and relays
-         * @description Fresh (under one hour) connect times the machine measured. Edges are reported on its runtime attachment, relays by its signed-in daemon.
+         * @description Fresh (under two hours) connect times the machine measured. It reports edges and relays on its runtime attachment.
          */
         get: operations["get_v1_user_machines_machine_id_network_latency"];
-        /**
-         * Report a machine's relay latency
-         * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.
-         */
-        put: operations["put_v1_user_machines_machine_id_network_latency"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -35990,42 +35986,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    put_v1_user_machines_machine_id_network_latency: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                machine_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    relays: {
-                        node_id: string;
-                        rtt_ms: number;
-                    }[];
-                };
-            };
-        };
-        responses: {
-            /** @description Measurements stored. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

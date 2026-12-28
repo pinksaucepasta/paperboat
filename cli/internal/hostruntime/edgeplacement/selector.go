@@ -3,12 +3,8 @@
 package edgeplacement
 
 import (
-	"context"
 	"errors"
-	"net"
 	"sort"
-	"sync"
-	"syscall"
 	"time"
 )
 
@@ -22,7 +18,8 @@ type Candidate struct {
 	Region        string `json:"region"`
 	FailureDomain string `json:"failure_domain"`
 	ProbeAddress  string `json:"probe_address"`
-	MeasureOnly   bool   `json:"measure_only,omitempty"` // of a region outside the pair: its time is reported, it is never preferred
+	MeasureOnly   bool   `json:"measure_only,omitempty"`  // of a region outside the pair: its time is reported, it is never preferred
+	RelayNodeID   string `json:"relay_node_id,omitempty"` // the relay on the same machine: ProbeAddress is its port, one time counts for both
 }
 
 type Preference struct {
@@ -117,73 +114,4 @@ func (s *Selector) reset() {
 	s.first = time.Time{}
 	s.last = time.Time{}
 	s.consecutive = 0
-}
-
-// connect opens and closes a TCP connection and returns when its setup began: after the name was looked up, which takes as long as the
-// resolver does and says nothing about the region.
-func connect(ctx context.Context, address string) (start time.Time, err error) {
-	var once sync.Once
-	dialer := &net.Dialer{Control: func(string, string, syscall.RawConn) error {
-		once.Do(func() { start = time.Now() })
-		return nil
-	}}
-	connection, err := dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return time.Time{}, err
-	}
-	_ = connection.Close()
-	return start, nil
-}
-
-// Probe measures the machine's TCP setup time to the published carrier port.
-// A later authenticated carrier handshake still verifies the exact edge key.
-// All of them (at most 32) are measured at the same time, for at most one second, so a new machine waits no longer than that.
-func Probe(ctx context.Context, candidates []Candidate, dial func(context.Context, string) error) ([]Measurement, error) {
-	if ctx == nil || len(candidates) == 0 || len(candidates) > MaximumCandidates {
-		return nil, ErrInvalid
-	}
-	var mu sync.Mutex
-	var wait sync.WaitGroup
-	measurements := make([]Measurement, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.NodeID == "" || candidate.ProcessEpoch == "" {
-			return nil, ErrInvalid
-		}
-		if _, _, err := net.SplitHostPort(candidate.ProbeAddress); err != nil {
-			return nil, ErrInvalid
-		}
-	}
-	for _, candidate := range candidates {
-		if err := ctx.Err(); err != nil {
-			break
-		}
-		wait.Add(1)
-		go func(candidate Candidate) {
-			defer wait.Done()
-			probeCtx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			start := time.Now()
-			var err error
-			if dial != nil {
-				err = dial(probeCtx, candidate.ProbeAddress)
-			} else {
-				start, err = connect(probeCtx, candidate.ProbeAddress)
-			}
-			if err != nil || probeCtx.Err() != nil {
-				return
-			}
-			rtt := time.Since(start)
-			if rtt <= 0 {
-				rtt = time.Microsecond
-			}
-			mu.Lock()
-			measurements = append(measurements, Measurement{Candidate: candidate, RTT: rtt})
-			mu.Unlock()
-		}(candidate)
-	}
-	wait.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return measurements, nil
 }
