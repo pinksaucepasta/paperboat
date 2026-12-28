@@ -2040,6 +2040,7 @@ dns_provider
 dns_record
 dns_records_kept
 dns_sanity
+dns_servers
 dns_temporary
 dns_timeout
 dns_unavailable
@@ -3057,6 +3058,7 @@ holds_copy
 home
 home_kept
 home_not_answering
+home_relay
 hook
 hook_attributes
 hop_label
@@ -6381,6 +6383,7 @@ relay_wss
 relaylimits
 relayload
 relays
+relays_silent_since
 relayshare
 release
 release-plan
