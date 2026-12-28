@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -330,6 +331,9 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		}
 		if active >= limits.Teams().ActiveCredentials {
 			return ErrCapacity
+		}
+		if e = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.AccountID, ActorType: audit.ActorUser, EventType: "inspector.opened", ResourceType: "tunnel", ResourceID: a.id, Metadata: map[string]any{"action": string(in.Action)}}); e != nil {
+			return e
 		}
 		_, e = tx.Exec(ctx, `INSERT INTO inspector_credentials(credential_id,token_hash,account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,owner_account_id,team_id,team_generation,membership_generation,binding_generation,grant_generation,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, id, h[:], in.AccountID, a.kind, a.id, a.route, in.Action, a.resourceGeneration, a.routeGeneration, a.targetGeneration, a.owner, nullString(a.team), nullUint(a.teamGeneration), nullUint(a.membershipGeneration), nullUint(a.bindingGeneration), nullUint(a.grantGeneration), now, out.ExpiresAt)
 		return e

@@ -152,6 +152,7 @@ func init() {
 			"tunnel.started":                 "started the tunnel",
 			"tunnel.stopped":                 "stopped the tunnel",
 			"tunnel.access_changed":          "changed who can open the tunnel",
+			"inspector.opened":               "opened the inspector of",
 			"access_key.created":             "created an access key for",
 			"access_key.deleted":             "deleted an access key of",
 			"tunnel.expired":                 "let the tunnel expire:",

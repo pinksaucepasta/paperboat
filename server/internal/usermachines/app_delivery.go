@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -211,10 +212,18 @@ func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, del
 // is woken, once for a delivery, so it collects the files also while its app is closed.
 func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
 	var address string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second',kept_at=$5 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
- RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),'')`,
-		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds, s.now().UTC()).Scan(&address)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var source string
+		var files int
+		err := tx.QueryRow(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second',kept_at=$5 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
+ RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),''),source_machine_id,file_count`,
+			deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds, s.now().UTC()).Scan(&address, &source, &files)
+		if err != nil {
+			return err
+		}
+		return s.recordAppFile(ctx, tx, "file.requested", userID, appID, source, deliveryID, files)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -349,16 +358,34 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, mint.CredentialInput{SourceMachineID: appID, CLIClientSessionID: session, DeliveryClientID: appID, TransferDirection: "receive"})
 }
 
+// recordAppFile writes what happened to files on their way to a phone, with the events a send between machines has.
+func (s *Service) recordAppFile(ctx context.Context, tx *db.Tx, event, userID, appID, source, deliveryID string, files int) error {
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "personal_inbox", ResourceID: userID,
+		IdempotencyKey: event + ":" + deliveryID, Metadata: map[string]any{"machine_id": source, "count": files}, Targets: []audit.Target{{Type: "machine", ID: appID}}})
+}
+
 // FinishAppDelivery forgets a delivery of one of the user's phones: collected, or its send came to nothing.
 func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
-	result, err := s.db.SQL().ExecContext(ctx, `DELETE FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3`, deliveryID, userID, appID)
-	if err != nil {
-		return err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var source string
+		var files int
+		var kept, collected bool
+		if err := tx.QueryRow(ctx, `DELETE FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3 RETURNING source_machine_id,file_count,kept_at IS NOT NULL,collected_at IS NOT NULL`,
+			deliveryID, userID, appID).Scan(&source, &files, &kept, &collected); err != nil {
+			return err
+		}
+		switch {
+		case collected:
+			return s.recordAppFile(ctx, tx, "file.received", userID, appID, source, deliveryID, files)
+		case kept:
+			return s.recordAppFile(ctx, tx, "file.canceled", userID, appID, source, deliveryID, files)
+		}
+		return nil // an upload that never finished was no send yet
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	return err
 }
 
 // CancelAppDelivery forgets one send that waits for one of the user's phones; the machine that keeps it deletes it when it
