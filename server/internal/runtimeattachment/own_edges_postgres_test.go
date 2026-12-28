@@ -210,8 +210,8 @@ func TestOwnRegionOutsideThePairIsMeasured(t *testing.T) {
 	if _, err := edgeset.Sweep(f.ctx, f.database, time.Now(), true); err != nil {
 		t.Fatal(err)
 	}
-	if regions := f.text(t, `SELECT array_to_string(regions,',') FROM workspace_edge_sets WHERE scope_id=$1`, f.account); regions != f.ra+",near_"+f.prefix {
-		t.Fatalf("pair %s, want %s and the nearer third region", regions, f.ra)
+	if regions := f.text(t, `SELECT array_to_string(regions,',') FROM workspace_edge_sets WHERE scope_id=$1`, f.account); regions != "near_"+f.prefix+","+f.ra {
+		t.Fatalf("pair %s, want near_%s and %s (nearestFirst puts 5 ms before 20 ms)", regions, f.prefix, f.ra)
 	}
 	f.request.EdgePreference, f.request.EdgeLatency = nil, nil
 	if got = measured(); !got[f.backupNode].MeasureOnly || got[near].MeasureOnly {

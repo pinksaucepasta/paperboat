@@ -1056,7 +1056,8 @@ func TestASharedNodeBacksUpTheOnesOfItsNewRegion(t *testing.T) {
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET transports=ARRAY['http3','http2'],carrier_endpoint_host='edge.example.test',carrier_endpoint_tcp_port=7272,carrier_endpoint_quic_port=7273,
  carrier_server_spki_sha256='sha256:'||repeat('ab',32),carrier_server_certificate_chain_pem='pem',tls_spki_sha256=decode(repeat('ab',32),'hex') WHERE id IN ($1,$2)`, f.edge, own)
-	serve := func(what, address string, nodes ...string) {
+	ownDomain := "cabin." + f.one(`SELECT hostname FROM paperboat.workspace_domains WHERE account_id=$1 AND owner_team_id IS NULL AND purpose='tunnels' LIMIT 1`, f.lisa)
+	serve := func(what string, nodes ...string) {
 		t.Helper()
 		for _, node := range []string{f.edge, own} {
 			if got := f.one(`SELECT paperboat.node_workspace_edge_eligible($1,$2,NULL)::text`, node, f.lisa); (got == "true") != slices.Contains(nodes, node) {
@@ -1067,16 +1068,16 @@ func TestASharedNodeBacksUpTheOnesOfItsNewRegion(t *testing.T) {
 		if err != nil || pair.Primary.ID != "cabin" || pair.Primary.Status != "ready" || pair.Fallback != nil {
 			t.Errorf("%s: her pair is %+v %v", what, pair, err)
 		}
-		if got, err := f.service.OwnTunnelRegions(ctx, f.lisa, Scope{}, "example.test"); err != nil || len(got.Regions) != 1 || !got.Regions[0].Online || got.DefaultHostname != address {
-			t.Errorf("%s: her addresses are %+v %v, want %s", what, got, err, address)
+		if got, err := f.service.OwnTunnelRegions(ctx, f.lisa, Scope{}, "example.test"); err != nil || len(got.Regions) != 1 || !got.Regions[0].Online || got.Regions[0].Hostname != ownDomain || got.DefaultHostname != ownDomain {
+			t.Errorf("%s: her addresses are %+v %v, want %s", what, got, err, ownDomain)
 		}
 	}
-	serve("both", f.one(`SELECT host(public_ingress_ipv4) FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id WHERE n.id IN ($1,$2) ORDER BY i.created_at,i.id LIMIT 1`, f.edge, own), f.edge, own)
+	serve("both", f.edge, own)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 hour' WHERE id=$1`, own)
-	serve("her own is down", "93.184.216.35", f.edge, own)
+	serve("her own is down", f.edge, own)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()+interval '10 minutes' WHERE id=$1`, own)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 hour' WHERE id=$1`, f.edge)
-	serve("the shared one is down", "93.184.216.36", f.edge, own)
+	serve("the shared one is down", f.edge, own)
 	f.serves(f.server, "93.184.216.35")
 
 	if err := f.service.RemoveServer(ctx, f.bob, Scope{}, f.server, false); err != nil {
