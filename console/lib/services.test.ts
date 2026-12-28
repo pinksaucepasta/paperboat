@@ -123,8 +123,7 @@ test("ports typed to add say when they are out of range or already in the list",
   expect(addPortsProblem("22,80", "22")).toBeUndefined()
   for (const dup of ["22", "8050", "8000-8050", "53/UDP", "22, 8050, 53/udp"])
     expect(addPortsProblem(dup, "22,8000-8100,53/udp")).toBe("Already in the list.")
-  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"])
-    expect(addPortsProblem(bad, "22")).toContain("1 to 65535")
+  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"]) expect(addPortsProblem(bad, "22")).toContain("1 to 65535")
 })
 
 test("names are one lowercase label that is not a number", () => {
