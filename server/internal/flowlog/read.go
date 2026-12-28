@@ -115,7 +115,7 @@ const Columns = `id,started_at,last_seen,ended_at,coalesce(src_account_id,''),co
  dst_machine_id,dst_machine_name,coalesce(target,''),consumer,path_mode,coalesce(node_id,''),
  coalesce(paperboat.node_name_v1(node_id,CASE WHEN workspace_id LIKE 'team:%' THEN 'team' ELSE 'account' END,split_part(workspace_id,':',2)),
   (SELECT r.display_name FROM control_tunnel_nodes n JOIN operator_regions r ON r.id=n.region WHERE n.id=node_id),''),bytes_up,bytes_down,outcome,coalesce(reason,''),count,
- coalesce(access_session_id,''),ended_at IS NULL`
+ coalesce(access_session_id,''),ended_at IS NULL AND final_sequence IS NULL`
 
 // ScanFlow reads one row selected with Columns.
 func ScanFlow(row interface{ Scan(...any) error }) (Flow, error) {
