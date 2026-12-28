@@ -2,10 +2,18 @@ import { expect, test } from "bun:test"
 import { domainStatus, recordName, type Domain } from "./domains"
 
 const day = 24 * 60 * 60 * 1000
-const domain = (certificate: Domain["certificate"]) =>
-  ({ state: "verified", records: [], certificate }) as unknown as Domain
+const domain = (certificate: Domain["certificate"], dns_health?: Domain["dns_health"]) =>
+  ({ state: "verified", purpose: "tunnels", records: [], certificate, dns_health }) as unknown as Domain
 const failure = { code: "issuer_unavailable", message: "Getting a certificate failed." }
 const ends = (from: number) => new Date(Date.now() + from).toISOString()
+
+test("a verified domain follows dns_health instead of showing Ready", () => {
+  const ready = { state: "ready", expires_at: ends(day) }
+  expect(domainStatus(domain(ready, "healthy"))).toEqual({ tone: "ok", label: "Ready" })
+  expect(domainStatus(domain(ready, "wrong_address"))).toEqual({ tone: "bad", label: "DNS record points elsewhere" })
+  expect(domainStatus(domain(ready, "missing"))).toEqual({ tone: "bad", label: "DNS record missing" })
+  expect(domainStatus(domain(ready, "checking"))).toEqual({ tone: "wait", label: "Waiting for DNS" })
+})
 
 test("a failed renewal says so while the certificate still serves", () => {
   expect(domainStatus(domain({ state: "ready", expires_at: ends(13 * day), failure })).label).toBe("Renewal failed")

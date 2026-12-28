@@ -81,16 +81,13 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
     return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing" && record.purpose === "region_routing")
     return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your node’s IP address."
-  if (record.record_status === "missing")
-    return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
+  if (record.record_status === "missing") return "Not in DNS yet. Names under this domain work once it is."
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
   const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
-  if (record.purpose === "private_access")
-    return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
-  return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
+  return `DNS returns ${values.join(", ")} for this name. Change the record to ${record.value}.`
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */
