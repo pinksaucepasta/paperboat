@@ -114,7 +114,7 @@ func TestOpenSSHTakesEveryEndingAtOnce(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"www.home.example.org", "www.short.example"} {
-		if text := settings(host); strings.Contains(text, "proxycommand") {
+		if text := settings(host); strings.Contains(text, "\nproxycommand ") { // macOS also prints nohostauthenticationforproxycommand
 			t.Errorf("%s is the user's own:\n%s", host, text)
 		}
 	}
