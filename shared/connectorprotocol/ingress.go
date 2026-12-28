@@ -156,23 +156,25 @@ func (e ingressReadFailure) Unwrap() []error { return []error{ErrIngressDenied, 
 // IngressBinding is the single v1 tunnel route/target identity. It is issued by the server, never inferred from reachability
 // or public request headers. Native private HTTP uses the same independently revalidated edge bindings.
 type IngressBinding struct {
-	EnvironmentID           string `json:"environment_id"`
-	AccountID               string `json:"account_id"`
-	TunnelID                string `json:"tunnel_id"`
-	ResourceGeneration      uint64 `json:"resource_generation"`
-	RouteID                 string `json:"route_id"`
-	RouteGeneration         uint64 `json:"route_generation"`
-	TargetID                string `json:"target_id"`
-	TargetGeneration        uint64 `json:"target_generation"`
-	HostID                  string `json:"host_id"`
-	InstallationGeneration  uint64 `json:"installation_generation"`
-	Audience                string `json:"audience"`
-	ConnectionMethod        string `json:"connection_method"`
-	Protocol                string `json:"protocol"`
-	Hostname                string `json:"hostname"`
-	PathPrefix              string `json:"path_prefix"`
-	OriginScheme            string `json:"origin_scheme"`
-	OriginAddress           string `json:"origin_address"`
+	EnvironmentID          string `json:"environment_id"`
+	AccountID              string `json:"account_id"`
+	TunnelID               string `json:"tunnel_id"`
+	ResourceGeneration     uint64 `json:"resource_generation"`
+	RouteID                string `json:"route_id"`
+	RouteGeneration        uint64 `json:"route_generation"`
+	TargetID               string `json:"target_id"`
+	TargetGeneration       uint64 `json:"target_generation"`
+	HostID                 string `json:"host_id"`
+	InstallationGeneration uint64 `json:"installation_generation"`
+	Audience               string `json:"audience"`
+	ConnectionMethod       string `json:"connection_method"`
+	Protocol               string `json:"protocol"`
+	Hostname               string `json:"hostname"`
+	PathPrefix             string `json:"path_prefix"`
+	OriginScheme           string `json:"origin_scheme"`
+	OriginAddress          string `json:"origin_address"`
+	// ServiceID is the published service this route opens: the only way to an address that is not on the machine itself.
+	ServiceID               string `json:"service_id,omitempty"`
 	TLSServerName           string `json:"tls_server_name"`
 	TLSVerification         string `json:"tls_verification"`
 	TLSCASHA256             string `json:"tls_ca_sha256,omitempty"`
@@ -221,7 +223,7 @@ func (b IngressBinding) Validate() error {
 		host, port, err := net.SplitHostPort(b.OriginAddress)
 		ip := net.ParseIP(host)
 		n, portErr := strconv.Atoi(port)
-		if err != nil || portErr != nil || n < 1 || n > 65535 || ip == nil || !ip.IsLoopback() {
+		if err != nil || portErr != nil || n < 1 || n > 65535 || (ip == nil || !ip.IsLoopback()) && !ServiceOriginAllowed(b.ServiceID, b.OriginAddress) {
 			return ErrIngressDenied
 		}
 	}
@@ -414,7 +416,7 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
 // changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
-func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entry string) string {
+func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entries []string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
 	for i, d := range decisions {
@@ -437,7 +439,7 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
 	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entry})
+	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entries})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }

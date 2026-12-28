@@ -17,22 +17,21 @@ public one without pb; a --private TCP tunnel is opened with pb access tunnel. A
 as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
 one, and --yes answers it.
 
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
-region and a port, or on your own edges your domain's name for the region, else the server's IP address.
+region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
-port).
+port). Plan limits apply only on a server with plans.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel create [name] [port|url] [flags]
@@ -48,6 +47,7 @@ pb tunnel create [name] [port|url] [flags]
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
   pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443
 ```
 
 ### Options
@@ -63,23 +63,16 @@ pb tunnel create [name] [port|url] [flags]
       --port int             local port of the web app to serve (or use --from)
       --tcp int              local port to serve as raw TCP, such as a database's
       --udp int              local UDP port to serve, such as a game server's; with --tcp, both at one address and port
-      --region string        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+      --region string        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
+      --tls-pin string       with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked
+      --service string       an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise
       --subdomain string     web apps: the name the address starts with, instead of a random one
       --yes                  do not ask for confirmation
       --wait                 wait for the operation to reach a terminal state
       --timeout duration     maximum time to wait for operation completion (default 2m0s)
       --json                 print canonical JSON
   -h, --help                 help for create
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

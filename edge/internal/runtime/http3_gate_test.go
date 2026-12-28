@@ -112,9 +112,8 @@ func TestHTTP3GatewayBoundsUnfinishedHandshakesPerAddress(t *testing.T) {
 	}
 }
 
-// HTTP/3 is never forwarded between nodes, so a node must not complete a QUIC handshake for a name another node holds:
-// the browser's failed attempt falls back to TCP, where the visitor is forwarded. A name this node serves, and the
-// infrastructure host, still get the normal response.
+// A node must not complete a QUIC handshake for a name it does not serve. A name it serves, and the infrastructure host, get the
+// normal response.
 func TestHTTP3RefusesNamesTheNodeDoesNotHold(t *testing.T) {
 	held := map[string]bool{"held.example.test": true, "gateway.example.test": true}
 	server, err := NewHTTP3Server("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok "+r.Host) }),

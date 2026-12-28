@@ -2,9 +2,9 @@ package errorreport
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -143,13 +143,7 @@ func remoteCause(err error) (string, int, int) {
 }
 
 // ValidCause validates the finite cause vocabulary used by local and protected wire diagnostics.
-func ValidCause(cause string) bool {
-	switch cause {
-	case "invalid_request", "internal", "context_canceled", "deadline_exceeded", "not_found", "permission_denied", "conflict", "rate_limited", "service_unavailable", "upstream_failure", "system_error", "connection_refused", "connection_reset", "broken_pipe", "network_unreachable", "address_in_use", "invalid_argument", "resource_exhausted", "network_timeout", "dns_failure", "connection_closed", "end_of_stream", "truncated_stream":
-		return true
-	}
-	return false
-}
+func ValidCause(cause string) bool { return clientreport.ValidCause(cause) }
 
 // CaptureFailure preserves local evidence independently of export configuration
 // and quotas. The returned fault carries the same reference as the Sentry event.
@@ -157,6 +151,18 @@ func (r *Reporter) CaptureFailure(ctx context.Context, component, operation, sta
 	ctx = r.ambient(ctx)
 	f, _ := r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true, false)
 	return f
+}
+
+// CaptureLasting is CaptureFailure for a failure that has gone on for several attempts: it is sent even when its cause
+// is an expected one (a timeout, a failed name lookup), because that it does not end is the fault.
+func (r *Reporter) CaptureLasting(ctx context.Context, component, operation, stage, code string, err error) Fault {
+	ctx = r.ambient(ctx)
+	fault := ProjectFault(ctx, component, operation, stage, code, err)
+	if diagnosticlog.QuietFailure(err) {
+		return fault
+	}
+	fault, _ = r.captureFault(ctx, fault, true, true)
+	return fault
 }
 
 // CaptureSetupFailure is CaptureFailure for the terminal failure of an install, sign-in or pairing command: it is
@@ -205,8 +211,8 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 	if f.Code == "" {
 		return f, false
 	}
-	if pc, file, line, ok := runtime.Caller(2); ok {
-		f.SourceFile, f.SourceLine = filepath.Base(file), line
+	if pc, file, line, ok := runtime.Caller(2); ok && f.SourceFile == "" { // CaptureApp names its own
+		f.SourceFile, f.SourceLine = reporting.SafeSourceFile(file), line
 		if function := runtime.FuncForPC(pc); function != nil {
 			f.SourceFunction = reporting.SafeSourceFunction(function.Name())
 		}
@@ -346,25 +352,8 @@ func expectedFault(f Fault, setup bool) bool {
 	return !setup && f.ExpectedOnly && reporting.ExpectedCause(f.Cause)
 }
 
-func faultStage(value string) string {
-	switch value {
-	case "uninstall_prepare", "uninstall_lock", "uninstall_recover", "uninstall_sessions", "uninstall_activator", "uninstall_services", "uninstall_power", "uninstall_journal", "uninstall_files", "uninstall_lock_close", "native_uninstall", "account_sweep", "machine_guard", "machine_guard_stop", "machine_guard_files", "machine_guard_addresses", "machine_guard_proxy", "machine_guard_trust", "machine_guard_firewall", "machine_guard_account", "shared_payload_parents", "final_inventory", "reset_cli", "control_request", "local_gateway", "grant_issue", "peer_authority", "peer_connect", "stream_open", "target_connect", "reconciliation", "lifecycle", "component_start", "component_shutdown", "component_rollback", "command", "process", "diagnostic_storage", "delivery", "listener_bind", "listener_accept", "update_check", "update_download", "update_install", "relay_targets", "relay_probe", "relay_report", "pin_cleanup", "gateway_certificate", "gateway_handshake", "gateway_route", "gateway_upstream", "gateway_reset", "gateway_serve", "service_discovery", "logging":
-		return value
-	}
-	return "unknown"
-}
-func faultCode(value string) string {
-	switch value {
-	case "local_access_guard_connect_failed", "local_access_native_listener_failed", "local_access_browser_http_listener_failed", "local_access_browser_https_listener_failed", "local_access_browser_aliases_failed", "local_access_browser_certificate_failed", "local_access_browser_proxy_failed", "local_access_machine_names_failed", "local_access_guard_status_failed", "local_access_browser_gateway_failed", "local_access_machine_snapshot_failed", "local_access_route_cleanup_failed", "local_access_reconcile_failed", "local_access_credentials_failed", "local_access_browser_services_failed":
-		return value
-	case "purge_uninstall_prepare_failed", "purge_uninstall_lock_failed", "purge_uninstall_recover_failed", "purge_uninstall_sessions_failed", "purge_uninstall_activator_failed", "purge_uninstall_services_failed", "purge_uninstall_power_failed", "purge_uninstall_journal_failed", "purge_uninstall_files_failed", "purge_uninstall_lock_close_failed", "purge_native_uninstall_failed", "purge_account_sweep_failed", "purge_machine_guard_failed", "purge_machine_guard_stop_failed", "purge_machine_guard_files_failed", "purge_machine_guard_addresses_failed", "purge_machine_guard_proxy_failed", "purge_machine_guard_trust_failed", "purge_machine_guard_firewall_failed", "purge_machine_guard_account_failed", "purge_shared_payload_parents_failed", "purge_final_inventory_failed", "purge_reset_cli_failed", "control_request_failed", "relay_latency_failed", "private_access_dial_failed", "private_access_handshake_failed", "private_access_half_close_failed", "private_access_copy_failed", "private_access_reset", "private_access_peer_other_user", "private_access_peer_lookup_failed", "private_access_peer_not_found", "private_access_peer_ambiguous", "private_access_peer_inconsistent", "private_access_peer_unsupported", "private_access_peer_no_daemon", "local_gateway_failed", "native_private_failed", "local_access_failed", "service_failed", "transport_failed", "process_panic", "unexpected_cli_failure", "unexpected_failure", "internal_failure", "command_failed", "exec_operation_failed", "exec_persistence_failed", "terminal_session_failed", "environment_sync_failed", "diagnostic_storage_unavailable", "file_transfer_failed", "managed_ssh_failed", "peer_authority_failed", "recording_policy_failed", "availability_apply_failed", "config_sync_failed", "updater_invalid_request", "updater_custom_installation", "updater_approval_required", "updater_candidate_changed", "updater_active_terminal_sessions", "updater_activation_unavailable", "updater_recovery_required", "updater_release_not_found", "updater_update_failed", "updater_check_failed", "gateway_certificate_failed", "gateway_handshake_refused", "gateway_route_skipped", "gateway_upstream_failed", "gateway_connection_reset", "gateway_handler_panic", "gateway_accept_failed", logCode:
-		return value
-	}
-	if lifecycleCode(value) == value {
-		return value
-	}
-	return "internal_failure"
-}
+func faultStage(value string) string { return clientreport.Stage(value) }
+func faultCode(value string) string  { return clientreport.Code(value) }
 
 func validTypeChain(value string) bool {
 	types := strings.Split(value, ",")
@@ -386,13 +375,4 @@ func validErrno(value string) bool {
 func validHTTPStatus(value string) bool {
 	number, err := strconv.Atoi(value)
 	return err == nil && number >= 400 && number <= 599 && strconv.Itoa(number) == value
-}
-
-func validSourceFile(value string) bool {
-	if value == "" || len(value) > 128 || value != filepath.Base(value) {
-		return false
-	}
-	return strings.IndexFunc(value, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.')
-	}) == -1
 }

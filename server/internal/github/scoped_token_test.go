@@ -191,7 +191,9 @@ func (m *fixedScoper) ScopeRepositoryToken(_ context.Context, userToken, owner, 
 }
 
 func TestIssueUserRepositoryAccessWithoutScoperRefuses(t *testing.T) {
-	service := NewService(nil, nil, &FakeClient{}, config.Config{})
+	cfg := config.Config{}
+	cfg.GitHub.AppID = "1"
+	service := NewService(nil, nil, &FakeClient{}, cfg)
 	if _, err := service.IssueUserRepositoryAccess(context.Background(), "usr", "1", "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) {
 		t.Fatalf("err = %v, want ErrRepositoryAccessUnavailable (user token must never be leased)", err)
 	}

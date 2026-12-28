@@ -291,7 +291,7 @@ func (s *serverRuntime) promote(ctx context.Context, next string, sameImage bool
 			}
 		})
 	} else {
-		progress("the new server serves; the previous one drains its open connections")
+		progress("everybody is on the new server; waiting for the last open connections of the previous one, until " + time.Now().Add(ServerDrainTimeout).Format("15:04") + " at the latest")
 		if err := retire(); err != nil {
 			// Never a post-deployment migration while an older server may still run: the next service start retries.
 			s.status("migrate_failed", s.c.Images.Server, "the previous server did not stop, so the post-deployment migrations wait: "+err.Error()+"; run pbh restart")

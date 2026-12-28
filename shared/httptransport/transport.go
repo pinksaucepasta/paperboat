@@ -109,9 +109,12 @@ func DevelopmentConfig() Config {
 	return Config{ProxySource: DefaultProxySource(), ForceAttemptHTTP2: true, DialTimeout: 30 * time.Second, KeepAlive: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 32, MaxConnsPerHost: 16, MaxIdleConnsPerHost: 8, MaxResponseHeaderBytes: 32 << 10, HealthCheckInterval: 15 * time.Second, HealthCheckTimeout: 5 * time.Second}
 }
 
-// Default returns an independently owned transport with development policy.
+// Default returns an independently owned transport with development policy. It is what pb's clients of Paperboat's own
+// server fall back to, so it keeps verified addresses (CacheDNS).
 func Default() *Transport {
-	return &Transport{config: DevelopmentConfig()}
+	config := DevelopmentConfig()
+	config.TLSConfig, config.CacheDNS = &tls.Config{MinVersion: tls.VersionTLS12}, true
+	return &Transport{config: config}
 }
 
 type Transport struct {

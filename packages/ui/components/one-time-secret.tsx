@@ -2,6 +2,7 @@
 
 import { DownloadSimpleIcon, WarningIcon } from "@phosphor-icons/react"
 import { useState } from "react"
+import { lineFade, scrollLine } from "@/components/command-block"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -15,6 +16,8 @@ export type Secret = {
   copyLabel?: string
   /** Also offer it as a file of this name. */
   file?: string
+  /** Shown whole over several lines, for what a person writes down; otherwise one line that scrolls sideways. */
+  wrap?: boolean
 }
 
 /**
@@ -71,7 +74,7 @@ export function OneTimeSecret({
   )
 }
 
-function Value({ label, value, copyLabel = "Copy", file }: Secret) {
+function Value({ label, value, copyLabel = "Copy", file, wrap }: Secret) {
   const { copied, copy } = useCopy(value)
   const download = () => {
     const url = URL.createObjectURL(new Blob([`${value}\n`], { type: "text/plain" }))
@@ -85,12 +88,21 @@ function Value({ label, value, copyLabel = "Copy", file }: Secret) {
           {label}
         </span>
       )}
-      <code className="font-mono text-sm break-all whitespace-pre-wrap select-all" data-secret>
-        {value}
-      </code>
+      {wrap ? (
+        <code className="font-mono text-sm break-all whitespace-pre-wrap select-all" data-secret data-sentence>
+          {value}
+        </code>
+      ) : (
+        <div className="relative flex min-w-0">
+          <code className={cn(scrollLine, "pr-8 font-mono text-sm select-all")} data-secret>
+            {value}
+          </code>
+          <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 right-0", lineFade)} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="button" size="lg" onClick={copy}>
-          <CopyIcons copied={copied} className="text-current" />
+        <Button type="button" size="lg" variant="outline" onClick={copy}>
+          <CopyIcons copied={copied} data-icon="inline-start" />
           {copied ? "Copied" : copyLabel}
         </Button>
         {file && (

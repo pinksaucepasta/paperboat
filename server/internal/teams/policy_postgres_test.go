@@ -2,13 +2,16 @@ package teams
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -190,6 +193,14 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	if len(cur.Names.UserNames) != 1 || cur.Names.UserNames[f.email(f.owner)] != "Ana" {
 		t.Fatalf("names of the members who have one: %v", cur.Names.UserNames)
 	}
+	if !slices.Contains(cur.Actions.Machine, policy.ActionPublishService) || !slices.Contains(cur.Actions.Machine, policy.ActionExitNode) ||
+		!slices.Contains(cur.Actions.Machine, policy.ActionRecord) || !slices.Contains(cur.Actions.Machine, policy.ActionRecordingView) ||
+		!slices.Equal(cur.Actions.Service, []string{policy.ActionPrivateAccess}) {
+		t.Fatalf("policy actions = %+v", cur.Actions)
+	}
+	if cur.Names.Services == nil || cur.Names.Tunnels == nil {
+		t.Fatalf("services/tunnels nil: %+v", cur.Names)
+	}
 	// A team's version 1 lets owners and admins use the team ENV; this save keeps that rule.
 	gain := `{"rules": [{"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}, {"src": ["role:member"], "dst": ["machine:db1"], "allow": ["exec"]}]}`
 	_, err = f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: `{"rules": [{"src": ["*"], "dst": ["machine:nope"], "allow": ["exec"]}]}`, ExpectedVersion: 1})
@@ -205,6 +216,40 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	saved, err := f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: gain, ExpectedVersion: 1, Confirm: unconfirmed.Confirm, Message: "exec for all"})
 	if err != nil || saved.Version != 2 || !f.sqlAllowed(f.other, f.db1, "exec", 0) {
 		t.Fatalf("%+v %v", saved, err)
+	}
+	polRows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,'{}'),coalesce(changes::text,'[]'),coalesce(targets::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='policy.updated' AND resource_id=$1`, f.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer polRows.Close()
+	polCount := 0
+	for polRows.Next() {
+		var actorType, actorID, result, resourceType, targetName, rawMeta, rawChanges, rawTargets string
+		if err := polRows.Scan(&actorType, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges, &rawTargets); err != nil {
+			t.Fatal(err)
+		}
+		var meta map[string]any
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			t.Fatal(err)
+		}
+		var changes []audit.Change
+		if err := json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+			t.Fatal(err)
+		}
+		wantRule := audit.Change{Field: "rule", Before: "", After: "allow role:member on machine:db1: exec"}
+		if actorType != "user" || actorID != f.owner || result != "success" || resourceType != "team" || meta["message"] != "exec for all" || meta["version"] != float64(2) || meta["gained"] != float64(4) || meta["lost"] != float64(0) || !slices.Contains(changes, wantRule) {
+			t.Fatalf("policy.updated = actor_type=%q actor_user_id=%q result=%q resource_type=%q meta=%v changes=%+v", actorType, actorID, result, resourceType, meta, changes)
+		}
+		for _, field := range []string{targetName, rawMeta, rawChanges, rawTargets} {
+			if strings.Contains(field, "@") {
+				t.Fatalf("policy.updated stored an email address: %s", field)
+			}
+		}
+		polCount++
+	}
+	if polRows.Err() != nil || polCount != 1 {
+		t.Fatalf("policy.updated count = %d, want 1 (%v)", polCount, polRows.Err())
 	}
 	if _, err = f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: `{"rules": []}`, ExpectedVersion: 1}); !errors.Is(err, ErrPolicyConflict) {
 		t.Fatalf("stale save: %v", err)
@@ -249,14 +294,14 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	}
 	page, err := f.service.PolicyVersions(f.ctx, f.admin, f.team, 0, "")
 	versions := page.Items
-	if err != nil || len(versions) != 3 || page.Total != 3 || versions[0].Kind != "restored" || versions[1].Message != "exec for all" || versions[1].Gained != 4 || versions[0].Lost != 4 {
+	if err != nil || len(versions) != 3 || page.Count() != 3 || versions[0].Kind != "restored" || versions[1].Message != "exec for all" || versions[1].Gained != 4 || versions[0].Lost != 4 {
 		t.Fatalf("%+v %v", versions, err)
 	}
 	// Paging one version at a time walks 3, 2, 1 with the total kept; another list's cursor is refused.
 	var walked []uint64
 	for cursor := ""; ; {
 		one, err := f.service.PolicyVersions(f.ctx, f.admin, f.team, 1, cursor)
-		if err != nil || len(one.Items) != 1 || one.Total != 3 {
+		if err != nil || len(one.Items) != 1 || one.Count() != 3 {
 			t.Fatalf("version page after %q: %+v %v", cursor, one, err)
 		}
 		walked = append(walked, one.Items[0].Version)

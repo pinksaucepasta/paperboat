@@ -10,7 +10,7 @@ change would do with set --dry-run, save it with set, explain any decision
 with explain, and go back to an earlier version with restore. Every save that
 changes anyone's access shows the changes and asks for confirmation.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb policy [flags]
@@ -20,16 +20,6 @@ pb policy [flags]
 
 ```
   -h, --help   help for policy
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

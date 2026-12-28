@@ -350,7 +350,7 @@ func (r stripeSubscriptionResponse) subscription() (StripeSubscription, error) {
 	}
 	if invoice := r.LatestInvoice; invoice != nil &&
 		(r.Status == "past_due" || r.Status == "unpaid") &&
-		invoice.BillingReason == "subscription_cycle" && invoice.Attempted &&
+		(invoice.BillingReason == "subscription_cycle" || invoice.BillingReason == "subscription_update") && invoice.Attempted &&
 		invoice.AmountRemaining > 0 && invoice.StatusTransitions.FinalizedAt > 0 &&
 		(invoice.Status == "open" || invoice.Status == "uncollectible") {
 		result.RenewalInvoiceID = invoice.ID

@@ -66,7 +66,8 @@ runs:
         DSN: ${{ inputs.dsn }}
         RELEASE: ${{ inputs.release }}
       run: |
-        ARGS=(--dart-define=PAPERBOAT_SERVER_URL="$SERVER_URL" --dart-define=PAPERBOAT_MOBILE_DSN="$DSN" --dart-define=PAPERBOAT_RELEASE="${RELEASE:-dev-${GITHUB_SHA::10}}")
+        ARGS=(--dart-define=PAPERBOAT_SERVER_URL="$SERVER_URL" --dart-define=PAPERBOAT_MOBILE_DSN="$DSN" --dart-define=PAPERBOAT_RELEASE="${RELEASE:-dev-${GITHUB_SHA::10}}"
+          --dart-define=PAPERBOAT_APP_DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/app-release.apk")
         if [ -n "$RELEASE" ]; then
           code=$(tool/version-code.sh "$RELEASE")
           ARGS+=(--build-name="$RELEASE" --build-number="$code")

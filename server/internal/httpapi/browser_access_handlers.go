@@ -49,11 +49,11 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", "5")
 		writeError(w, r, 429, "browser_access_busy", "This address has too many sign-ins or credentials in progress. Retry in a few seconds.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrInvalid):
-		writeError(w, r, 400, "invalid_request", "Invalid browser access request.")
+		writeError(w, r, 400, "invalid_request", "Couldn’t verify access to this address. Open it again from the original link.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrExpired, browseraccess.ErrAlreadyRedeemed):
 		writeError(w, r, 401, "authentication_required", "Sign in again.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAmbiguousTeamAccess):
-		writeError(w, r, 409, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+		writeError(w, r, 409, "ambiguous_team_access", "More than one team gives you access to this item. Ask an admin to keep access in one team for now.")
 	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):

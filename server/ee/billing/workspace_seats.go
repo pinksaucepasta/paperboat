@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"time"
 
@@ -140,8 +141,11 @@ func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string
 		if e = insertPendingOperationTx(ctx, tx, key, first.workspaceID, account, "seats", hash, cipher); e != nil {
 			return e
 		}
-		_, e = tx.Exec(ctx, `UPDATE billing_workspaces SET pending_seat_capacity=$2 WHERE id=$1`, first.workspaceID, quantity)
-		return e
+		if _, e = tx.Exec(ctx, `UPDATE billing_workspaces SET pending_seat_capacity=$2 WHERE id=$1`, first.workspaceID, quantity); e != nil {
+			return e
+		}
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "plan.seats_changed", ResourceType: "team", ResourceID: team,
+			Changes: []audit.Change{{Field: "seats", Before: in.PreviousQuantity, After: in.Quantity}}})
 	})
 	if err != nil || replay != nil {
 		return derefSeatPreview(replay), err

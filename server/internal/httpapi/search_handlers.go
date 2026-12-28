@@ -113,6 +113,8 @@ func searchSources(opts Options) []searchSource {
 				item.Detail, item.Address = v.Target, v.Address
 			case v.Kind == wire.KindSubnet:
 				item.Detail = "Subnet " + v.Target
+			case v.Kind == wire.KindHostPort:
+				item.Detail, item.Address = "Port "+strconv.Itoa(v.Port)+" of "+v.Target, v.FQDN
 			case v.Scope != wire.ScopeAllMachines && opts.Config.LocalAccessBaseDomain != "": // a name of every machine has an address per machine
 				item.Address = v.FQDN
 			}
@@ -132,7 +134,7 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.Recipes != nil, "recipe", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws)
+		list, _, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws, s.limit+1, 0)
 		out := []searchItem{}
 		for _, v := range list {
 			out = append(out, searchItem{ID: v.ID, Name: v.Name})

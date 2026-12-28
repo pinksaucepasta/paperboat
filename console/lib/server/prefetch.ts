@@ -10,6 +10,9 @@ import { checkResponse } from "@/lib/api-validate"
 import { maintenanceFrom, type Maintenance } from "@/lib/maintenance"
 import { controlPlaneFetch } from "@/lib/server/control-plane"
 
+/** What this server has, as its last answer said (it changes only with a restart): no page asks for billing without it. */
+let served: string[] | undefined
+
 const workspacePattern = /^[a-z0-9-]{1,63}$/
 
 /**
@@ -28,6 +31,7 @@ const request = cache(async () => {
   const state: { ended: boolean; maintenance?: Maintenance } = { ended: false }
 
   const get = async <T>(path: string): Promise<T | undefined> => {
+    if (path.startsWith("billing/") && served && !served.includes("billing")) return
     try {
       const response = await controlPlaneFetch(`/v1/${path}`, {
         headers: { accept: "application/json", cookie },
@@ -103,6 +107,7 @@ const session = cache(async (): Promise<Session & { workspace: string }> => {
     // Optional: the banner and the bell ride with the session, so no page asks for them again.
     bare ? undefined : get("announcements"),
   ])
+  served = (clientConfig as { features?: string[] } | undefined)?.features ?? served
   const confirmed = workspaces?.items.some((item) => item.id === workspace)
   return confirmed
     ? { workspace, me, workspaces, billing, clientConfig, announcements }

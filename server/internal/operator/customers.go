@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,13 +36,11 @@ type Account struct {
 	// BanReason (the operator's reference) and BannedAt are set while an operator's ban is running.
 	BanReason string     `json:"ban_reason,omitempty"`
 	BannedAt  *time.Time `json:"banned_at,omitempty"`
+	// Operator: they can open the admin panel, so they cannot be banned.
+	Operator bool `json:"operator"`
 }
 
-type AccountPage struct {
-	Counted
-	Accounts  []Account `json:"accounts"`
-	NextAfter string    `json:"next_after,omitempty"`
-}
+type AccountPage = paging.Page[Account]
 
 // AccountTeam is a team the user is in, with their role.
 type AccountTeam struct {
@@ -71,12 +70,13 @@ const accountColumns = `u.primary_email,u.display_name,u.status,u.version,` + pl
  (SELECT count(*) FROM user_machines m WHERE m.user_id=u.id AND ` + liveMachine + `),
  greatest(u.created_at,(SELECT max(CASE WHEN s.revoked_at IS NULL THEN s.updated_at ELSE s.created_at END) FROM sessions s WHERE s.user_id=u.id),
   (SELECT max(coalesce(c.last_used_at,c.created_at)) FROM cli_client_sessions c WHERE c.user_id=u.id AND c.user_machine_id IS NULL)),
- u.created_at,coalesce(b.reason,''),b.banned_at`
+ u.created_at,coalesce(b.reason,''),b.banned_at,
+ EXISTS(SELECT 1 FROM operator_accounts o WHERE o.user_id=u.id AND o.status='active')`
 const accountJoins = ` LEFT JOIN billing_workspaces w ON w.user_id=u.id
  LEFT JOIN bans b ON b.subject_kind='user' AND b.subject_id=u.id AND b.lifted_at IS NULL`
 
 func (v *Account) fields() []any {
-	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt}
+	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt, &v.Operator}
 }
 
 // stateFilter is the State filter of a customer list: without one, everybody but the deleted.
@@ -103,7 +103,7 @@ func readAccounts(ctx context.Context, tx *db.Tx, target, after string, limit in
 		rows.and(`(?='pro')=EXISTS(SELECT 1 FROM billing_workspaces w WHERE w.user_id=u.id AND w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now())`, f["plan"])
 	}
 	rows.search(f["q"], "u.primary_email", "u.display_name", "u.id")
-	p.Counted, p.Accounts, p.NextAfter, err = newest(ctx, tx, rows, "u.created_at", "u.id", accountColumns+` FROM p JOIN users u ON u.id=p.id`+accountJoins, after, limit,
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-accounts"}, "u.created_at", "u.id", accountColumns+` FROM p JOIN users u ON u.id=p.id`+accountJoins, after, limit,
 		(*Account).fields)
 	return p, err
 }
@@ -153,11 +153,7 @@ type TeamSummary struct {
 	BannedAt     *time.Time `json:"banned_at,omitempty"`
 }
 
-type TeamPage struct {
-	Counted
-	Teams     []TeamSummary `json:"teams"`
-	NextAfter string        `json:"next_after,omitempty"`
-}
+type TeamPage = paging.Page[TeamSummary]
 
 // TeamRecord is one team's own page.
 type TeamRecord struct {
@@ -187,7 +183,7 @@ func readTeams(ctx context.Context, tx *db.Tx, target, after string, limit int) 
 		return p, err
 	}
 	rows.search(f["q"], "t.display_name", "t.team_id", "o.primary_email")
-	p.Counted, p.Teams, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.team_id", teamColumns+` FROM p JOIN teams t ON t.team_id=p.id`+teamJoins, after, limit, (*TeamSummary).fields)
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-teams"}, "t.created_at", "t.team_id", teamColumns+` FROM p JOIN teams t ON t.team_id=p.id`+teamJoins, after, limit, (*TeamSummary).fields)
 	return p, err
 }
 
@@ -210,16 +206,12 @@ type TeamMember struct {
 	JoinedAt time.Time `json:"joined_at"`
 }
 
-type TeamMemberPage struct {
-	Counted
-	Members   []TeamMember `json:"members"`
-	NextAfter string       `json:"next_after,omitempty"`
-}
+type TeamMemberPage = paging.Page[TeamMember]
 
 func readTeamMembers(ctx context.Context, tx *db.Tx, team, after string, limit int) (p TeamMemberPage, err error) {
 	rows := rowSet{from: ` team_members x WHERE x.active`}
 	rows.and(`x.team_id=?`, team)
-	p.Counted, p.Members, p.NextAfter, err = newest(ctx, tx, rows, "x.joined_at", "x.account_id",
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-team-members", Owner: team}, "x.joined_at", "x.account_id",
 		`u.display_name,u.primary_email,CASE WHEN t.owner_account=u.id THEN 'owner' ELSE x.role END,x.joined_at
  FROM p JOIN users u ON u.id=p.id JOIN teams t ON t.team_id=$1 JOIN team_members x ON x.team_id=t.team_id AND x.account_id=p.id`, after, limit,
 		func(v *TeamMember) []any { return []any{&v.ID, &v.Name, &v.Email, &v.Role, &v.JoinedAt} })
@@ -269,11 +261,7 @@ type Session struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type SessionPage struct {
-	Counted
-	Sessions  []Session `json:"sessions"`
-	NextAfter string    `json:"next_after,omitempty"`
-}
+type SessionPage = paging.Page[Session]
 
 // signedIn is every live sign-in of the user $1, the ones the console shows them (API tokens and recipes are listed with
 // their token).
@@ -286,7 +274,7 @@ const signedIn = ` (SELECT s.id,'browser' AS kind,'' AS name,'' AS os,s.updated_
    AND EXISTS(SELECT 1 FROM cli_refresh_tokens t WHERE t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now())) l`
 
 func readAccountSessions(ctx context.Context, tx *db.Tx, account, after string, limit int) (p SessionPage, err error) {
-	p.Counted, p.Sessions, p.NextAfter, err = newest(ctx, tx, rowSet{from: signedIn + ` WHERE true`, args: []any{account}}, "l.used_at", "l.id",
+	p, err = newest(ctx, tx, rowSet{from: signedIn + ` WHERE true`, args: []any{account}}, paging.List{Name: "admin-account-sessions", Owner: account}, "l.used_at", "l.id",
 		`l.kind,l.name,l.os,l.used_at,l.created_at FROM p JOIN`+signedIn+` ON l.id=p.id`, after, limit,
 		func(v *Session) []any { return []any{&v.ID, &v.Kind, &v.Name, &v.OS, &v.UsedAt, &v.CreatedAt} })
 	return p, err
@@ -305,11 +293,7 @@ type SupportReference struct {
 	Release   string    `json:"release"`
 }
 
-type SupportReferencePage struct {
-	Counted
-	References []SupportReference `json:"references"`
-	NextAfter  string             `json:"next_after,omitempty"`
-}
+type SupportReferencePage = paging.Page[SupportReference]
 
 // relatedErrors are the references of what belongs to the occurrences of reference ?: of the same request or operation, or
 // shown to the same person within ten minutes.
@@ -319,11 +303,11 @@ const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
 
 // readSupportReferences lists the errors customers were shown (kept for seven days): everyone's, or by account, by q (a
-// whole reference or request id) or those related to one reference. A row is the newest occurrence of its reference, so
+// whole reference or request id) or those related to one reference; failures=1 leaves out what was refused as it should be. A row is the newest occurrence of its reference, so
 // the index on the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
-	f, err := parseFilter(target, "account", "q", "related")
-	if err != nil {
+	f, err := parseFilter(target, "account", "q", "related", "failures")
+	if err != nil || (f["failures"] != "" && f["failures"] != "1") {
 		return p, ErrInvalid
 	}
 	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
@@ -337,8 +321,11 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	if f["related"] != "" {
 		rows.and(relatedErrors, f["related"])
 	}
+	if f["failures"] != "" {
+		rows.and(`EXISTS(SELECT 1 FROM support_report_groups f WHERE f.owner_id=o.owner_id AND f.fingerprint=o.fingerprint AND f.outcome=?)`, "failed")
+	}
 	rows.from += ` AND NOT EXISTS(SELECT 1 FROM support_report_occurrences n WHERE ` + same + ` AND (n.created_at,n.id)>(o.created_at,o.id))`
-	p.Counted, p.References, p.NextAfter, err = newest(ctx, tx, rows, "o.created_at", "o.id", `o.support_reference,o.created_at,o.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-support"}, "o.created_at", "o.id", `o.support_reference,o.created_at,o.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),
  (SELECT count(*) FROM support_report_occurrences n WHERE `+same+`),g.component,g.operation,g.code,o.release
  FROM p JOIN support_report_occurrences o ON o.id=p.id JOIN support_report_groups g ON g.owner_id=o.owner_id AND g.fingerprint=o.fingerprint LEFT JOIN users u ON u.id=o.owner_id`, after, limit,
 		func(v *SupportReference) []any {
@@ -352,7 +339,8 @@ type Tunnel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Address  string `json:"address"`
-	State    string `json:"state"`  // active or paused
+	State    string `json:"state"` // active or paused
+	ByPlan   bool   `json:"paused_by_plan,omitempty"`
 	Access   string `json:"access"` // public, private or team
 	Revision int64  `json:"generation"`
 	// Blocked: an operator took the address down.
@@ -365,11 +353,7 @@ type Tunnel struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-type TunnelPage struct {
-	Counted
-	Tunnels   []Tunnel `json:"tunnels"`
-	NextAfter string   `json:"next_after,omitempty"`
-}
+type TunnelPage = paging.Page[Tunnel]
 
 // tunnelAddress is the first name a tunnel t answers at: its own, or the one it was given.
 const tunnelAddress = `coalesce((SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.deleted_at IS NULL ORDER BY d.hostname LIMIT 1),substring(t.stable_endpoint from 9))`
@@ -389,13 +373,13 @@ func readTunnels(ctx context.Context, tx *db.Tx, target, after string, limit int
 			rows.and(condition, id)
 		}
 	}
-	p.Counted, p.Tunnels, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.access_mode,t.generation,
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-tunnels"}, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.paused_by_plan,t.access_mode,t.generation,
  EXISTS(SELECT 1 FROM publication_blocks k WHERE k.hostname=a.address AND k.blocked),u.id,u.display_name,u.primary_email,coalesce(t.owner_team_id,''),coalesce(g.display_name,''),
  t.created_by_host_id,coalesce(m.alias,''),t.created_at
  FROM p JOIN tunnels t ON t.id=p.id CROSS JOIN LATERAL (SELECT `+tunnelAddress+` AS address) a JOIN users u ON u.id=t.account_id
  LEFT JOIN teams g ON g.team_id=t.owner_team_id LEFT JOIN user_machines m ON m.id=t.created_by_host_id`, after, limit,
 		func(v *Tunnel) []any {
-			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
+			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.ByPlan, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
 		})
 	return p, err
 }
@@ -434,11 +418,7 @@ type MachineRecord struct {
 	InstallGeneration int64      `json:"installation_generation"`
 }
 
-type MachinePage struct {
-	Counted
-	Machines  []Machine `json:"machines"`
-	NextAfter string    `json:"next_after,omitempty"`
-}
+type MachinePage = paging.Page[Machine]
 
 // machineFrom: an online machine's last_seen_at is the end of time (it is written when the machine goes offline), so
 // ordering by it puts the online ones first. The column has no index on purpose: every heartbeat would maintain it.
@@ -513,14 +493,14 @@ func (s *Service) readMachines(ctx context.Context, tx *db.Tx, target, after str
 		rows.from += ` AND o.state IN ('failed','rolled_back')`
 	}
 	rows.search(f["q"], "m.alias", "m.id", "u.primary_email", "t.display_name")
-	p.Counted, p.Machines, p.NextAfter, err = newest(ctx, tx, rows, "coalesce(m.last_seen_at,m.created_at)", "m.id",
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-machines"}, "coalesce(m.last_seen_at,m.created_at)", "m.id",
 		s.machineColumns()+` FROM p JOIN user_machines m ON m.id=p.id LEFT JOIN user_machine_update_observations o ON o.user_machine_id=m.id LEFT JOIN users u ON u.id=m.user_id LEFT JOIN teams t ON t.team_id=m.owner_team_id`, after, limit, (*Machine).fields)
 	if err != nil {
 		return p, err
 	}
 	floor, enforced, err := oldestAllowed(ctx, tx)
-	for i := range p.Machines {
-		p.Machines[i].checkVersion(floor, enforced)
+	for i := range p.Items {
+		p.Items[i].checkVersion(floor, enforced)
 	}
 	return p, err
 }

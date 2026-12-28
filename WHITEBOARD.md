@@ -417,7 +417,7 @@ own player for launch (v2 is what most tools read; one renderer keeps replay ide
 `pb recordings export --format v3` (asciicast v3: relative intervals, marker/exit events, header term metadata) with v2
 staying the default. Not planned: switching to asciinema-player (it brings a second terminal emulator).
 
-- Socket-based agent that Git-for-Windows ssh can reach (after launch): the managed agent is a Windows named pipe, which MSYS OpenSSH cannot use; until then `pb install` points Git at the built-in OpenSSH (`core.sshCommand`).
+- Socket-based agent that Git-for-Windows ssh can reach (after launch): the managed agent is a Windows named pipe, which MSYS OpenSSH cannot use. Git itself does not need it: `pb install` has Git ask pb (`pb __git-ssh`).
 
 ### Remote desktop beta — deferred former Task 38
 

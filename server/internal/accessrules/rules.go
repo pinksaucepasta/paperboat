@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"net/netip"
 	"slices"
@@ -18,7 +19,7 @@ import (
 )
 
 var (
-	ErrInvalid  = errors.New("ip rules invalid")
+	ErrInvalid  = errors.New("The IP rules are not valid.")
 	ErrNotFound = errors.New("resource not found")
 )
 
@@ -44,19 +45,27 @@ func Normalize(r Rules) (Rules, error) {
 	return Rules{Allow: allow, Deny: deny}, nil
 }
 
+// invalidError is a rule the owner can fix; its text is the sentence the console shows.
+type invalidError struct{ message string }
+
+func (e invalidError) Error() string        { return e.message }
+func (e invalidError) Is(target error) bool { return target == ErrInvalid }
+
+func invalidRules(message string) error { return invalidError{message: message} }
+
 func normalizeList(name string, entries []string) ([]string, error) {
 	if len(entries) > MaxEntries() {
-		return nil, fmt.Errorf("%w: %s has more than %d entries", ErrInvalid, name, MaxEntries())
+		return nil, invalidRules(fmt.Sprintf("The %s list has more than %d entries.", name, MaxEntries()))
 	}
 	out := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		prefix, err := ParsePrefix(entry)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s entry %q is not an IP address or CIDR", ErrInvalid, name, entry)
+			return nil, invalidRules(fmt.Sprintf("The %s entry %q is not an IP address or CIDR.", name, entry))
 		}
 		// An allow list of /0 admits one address family only, so it never means "allow everyone"; leave the list empty for that.
 		if name == "allow" && prefix.Bits() == 0 {
-			return nil, fmt.Errorf("%w: allow entry %q matches every address of its family; remove the allow list to allow everyone", ErrInvalid, entry)
+			return nil, invalidRules(fmt.Sprintf("The allow entry %q matches every address of its family. Remove the allow list to allow everyone.", entry))
 		}
 		if s := prefix.String(); !slices.Contains(out, s) {
 			out = append(out, s)
@@ -167,11 +176,25 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
 		}
+		var allowed, blocked []string
+		err := tx.QueryRow(ctx, `SELECT allow_cidrs,deny_cidrs FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2 FOR UPDATE`, kind, id).Scan(&allowed, &blocked)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		changes := audit.Changed(audit.Change{Field: "allowed_addresses", Before: strings.Join(allowed, ", "), After: strings.Join(rules.Allow, ", ")},
+			audit.Change{Field: "blocked_addresses", Before: strings.Join(blocked, ", "), After: strings.Join(rules.Deny, ", ")})
+		if len(changes) == 0 {
+			return nil
+		}
+		if err := audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
+			ResourceType: "tunnel", ResourceID: id, Changes: changes, Metadata: map[string]any{"ip_rules": len(rules.Allow) + len(rules.Deny)}}); err != nil {
+			return err
+		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {
 			_, err := tx.Exec(ctx, `DELETE FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2`, kind, id)
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES($1,$2,$3,$4,$5)
+		_, err = tx.Exec(ctx, `INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES($1,$2,$3,$4,$5)
 ON CONFLICT (resource_kind,resource_id) DO UPDATE SET allow_cidrs=excluded.allow_cidrs,deny_cidrs=excluded.deny_cidrs,updated_by=excluded.updated_by,updated_at=now()`, kind, id, rules.Allow, rules.Deny, actor)
 		return err
 	})

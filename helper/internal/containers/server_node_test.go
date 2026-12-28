@@ -2,12 +2,15 @@ package containers
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // With a node on the same machine the edge has ports 80 and 443: the proxy listens on loopback, and the node is told the
@@ -87,5 +90,40 @@ func TestANodeAsksTheServerBesideItWithoutPort443(t *testing.T) {
 	}
 	if got := dialled("https://127.0.0.1:1"); got == serverSlots["a"] {
 		t.Errorf("another server was asked at this machine's: %q", got)
+	}
+}
+
+// An upgrade retires the server that served once nothing is connected to it. pbh's own connection must not be what it waits
+// for, and the next request goes to the server that serves now.
+func TestPbhLeavesTheServerAnUpgradeRetires(t *testing.T) {
+	dir := t.TempDir()
+	c := testServerConfig()
+	if err := SaveServerConfig(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	previous := serverSlots
+	t.Cleanup(func() { serverSlots = previous })
+	serverSlots = map[string]string{}
+	for _, slot := range []string{"a", "b"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Slot", slot) }))
+		t.Cleanup(server.Close)
+		serverSlots[slot] = server.Listener.Addr().String()
+	}
+	client, err := serverClient(dir, "https://"+c.APIHost(), "", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range []string{"a", "b"} {
+		if err := WritePrivateFile(slotPath(dir), []byte(slot+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Get("https://" + c.APIHost() + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if got := response.Header.Get("Slot"); got != slot {
+			t.Errorf("server %s serves, and server %s was asked", slot, got)
+		}
 	}
 }

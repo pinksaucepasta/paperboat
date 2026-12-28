@@ -83,7 +83,8 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
       <div className="flex flex-col gap-1" data-recording-exec={cast.exec ? "" : undefined}>
         <div className="group/title flex min-w-0 items-center gap-1">
           <h1
-            className={cn("min-w-0 text-base font-medium wrap-anywhere", code && "font-mono text-sm")}
+            className={cn("min-w-0 truncate text-base font-medium", code && "font-mono text-sm")}
+            title={title}
             data-recording-title="open"
           >
             {title}
@@ -123,7 +124,7 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
           {answer.exit_code != null && <span>· exit {answer.exit_code}</span>}
         </p>
         {ran && (
-          <p className="font-mono text-code wrap-anywhere text-muted-foreground" data-recording-command="open">
+          <p className="truncate font-mono text-code text-muted-foreground" title={ran} data-recording-command="open">
             {ran}
           </p>
         )}

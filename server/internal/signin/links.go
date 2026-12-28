@@ -299,7 +299,7 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 }
 
 // useAdminTx opens the admin panel from any address for an admin who is locked out, with a new password or without the lost
-// second factor when they asked for that on the server's machine.
+// second factor when they asked for that on the server’s machine.
 func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outcome, error) {
 	operatorID, _, err := operatorauth.AccountOperatorTx(ctx, tx, use.userID)
 	if errors.Is(err, operatorauth.ErrNotFound) {

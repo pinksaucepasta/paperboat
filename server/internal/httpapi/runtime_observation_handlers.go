@@ -298,7 +298,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		}
 		if err := repo.RecordRuntimeObservation(r.Context(), observation); err != nil {
 			if expectedHTTPErrorOnly(err, metering.ErrDuplicateMachineIdentity) {
-				writeError(w, r, http.StatusConflict, "duplicate_machine_identity", "This machine identity is active on another installation. Run pb setup to create a distinct machine identity.")
+				writeError(w, r, http.StatusConflict, "duplicate_machine_identity", "Another machine is already using this identity. Run `pb setup` on this machine to register it separately.")
 				return
 			}
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)

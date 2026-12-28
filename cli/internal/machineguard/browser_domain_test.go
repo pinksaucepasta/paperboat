@@ -62,7 +62,11 @@ func TestTopLevelBrowserNameRequiresExactNumericTarget(t *testing.T) {
 	if got := browserAliasTarget(aliases, top, domain); got != numeric {
 		t.Fatalf("top-level name resolved to %q", got)
 	}
-	for _, target := range []string{splitdns.BrowserGatewayHostname, "app.media." + domain, "3000.media." + domain, "gateway." + domain, ""} {
+	aliases[top] = splitdns.BrowserGatewayHostname // a published LAN device
+	if got := browserAliasTarget(aliases, top, domain); got != top {
+		t.Fatalf("a published device's name resolved to %q", got)
+	}
+	for _, target := range []string{"app.media." + domain, "3000.media." + domain, "gateway." + domain, ""} {
 		aliases[top] = target
 		aliases["app.media."+domain] = numeric
 		if browserAliasTarget(aliases, top, domain) != "" {

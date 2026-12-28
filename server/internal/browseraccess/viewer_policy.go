@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
@@ -151,6 +152,10 @@ ON CONFLICT(resource_kind,resource_id) DO UPDATE SET
 			in.ResourceKind, in.ResourceID, target.owner, policy.Audience,
 			nullString(policy.TeamID), policy.AllowedEmails, nullString(policy.EmailDomain), generation, in.ActorAccountID, now)
 		if err != nil {
+			return err
+		}
+		if err = audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: in.ActorAccountID, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
+			ResourceType: "tunnel", ResourceID: in.ResourceID, Metadata: map[string]any{"audience": string(policy.Audience)}}); err != nil {
 			return err
 		}
 		// Sign-ins on every route of it.

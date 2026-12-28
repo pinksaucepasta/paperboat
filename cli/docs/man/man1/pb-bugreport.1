@@ -18,41 +18,24 @@ computer traces every operation, tagged with the reference. --local keeps the bu
 computer only: nothing is sent or traced, and the command prints where the bundle is.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for bugreport
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--local\fP[=false]
+\fB--local\fP
 	keep the bundle on this computer: send nothing, trace nothing
 
 .PP
-\fB--record\fP[=false]
+\fB--record\fP
 	record while you reproduce the issue, then upload (traces this computer meanwhile)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

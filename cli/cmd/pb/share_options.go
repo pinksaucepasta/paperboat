@@ -235,6 +235,9 @@ func linkItems(link shareLink) []selector.Item {
 		items = nil // a tunnel on the workspace's own relay has no address until a domain is attached
 	}
 	if link.temporary {
+		if link.byPlan {
+			items = append(items, tunnelToggleItem(true))
+		}
 		change := selector.Item{ID: "change", Title: "Change", Description: "Who can open it"}
 		if link.here && !isSharedFile(link.target) { // a new lifetime is a new link, which only the computer with the app can make
 			change.Description += ", how long"
@@ -287,12 +290,12 @@ func runLinkAction(command *cobra.Command, link shareLink, action string) (share
 	case "delete": // the CLI asks, naming the tunnel and what is removed
 		return link, true, runConfirmingHomeResult(command, []string{"tunnel", "delete", link.id, "--wait"})
 	case "pause", "resume":
-		if err := confirmHomeAction(command, strings.ToUpper(action[:1])+action[1:]+" "+link.name+"?", tunnelToggleItem(action == "resume").Description); err != nil {
+		if err := confirmHomeAction(command, strings.ToUpper(action[:1])+action[1:]+" "+firstNonEmpty(link.name, link.url)+"?", tunnelToggleItem(action == "resume").Description); err != nil {
 			return link, false, err
 		}
 		err := runHomeResult(command, []string{"tunnel", action, link.id, "--wait"})
 		if err == nil {
-			link.state = map[string]string{"pause": "paused", "resume": "active"}[action]
+			link.state, link.byPlan = map[string]string{"pause": "paused", "resume": "active"}[action], false
 		}
 		return link, false, err
 	}

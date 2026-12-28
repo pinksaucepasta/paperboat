@@ -1,6 +1,8 @@
 import { CommandSearch } from "@/components/command-search"
+import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { Crumb, CrumbLink, HeaderBar } from "@/components/header-bar"
+import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
@@ -20,7 +22,14 @@ export function Page({
 }) {
   return (
     <>
-      <HeaderBar actions={<CommandSearch />}>
+      <HeaderBar
+        actions={
+          <>
+            <ProblemsBell />
+            <CommandSearch />
+          </>
+        }
+      >
         {parent && <CrumbLink href={parent.href}>{parent.title}</CrumbLink>}
         <Crumb>{title ?? <Skeleton className="my-0.5 h-4 w-24" />}</Crumb>
       </HeaderBar>
@@ -43,17 +52,22 @@ export function RecordHeader({
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-        <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        {typeof title === "string" || !title ? (
+          <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        ) : (
+          title
+        )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {title === undefined ? (
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
           ) : (
             shown.map((fact, index) => (
-              // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
-              <span key={index} className="min-w-0 wrap-anywhere">
-                {fact}
+              <span key={index} className="flex max-w-full min-w-0 items-center">
+                <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
+                  {fact}
+                </span>
                 {index < shown.length - 1 && (
-                  <span aria-hidden className="ml-2">
+                  <span aria-hidden className="ml-2 shrink-0">
                     ·
                   </span>
                 )}
@@ -144,21 +158,21 @@ export function Panel({
   )
 }
 
-export type Fact = [label: string, value: React.ReactNode] | false | undefined | null
+/** An ID, a code or a path among the facts: one line, whole on hover, copied with a click. */
+export const Copied = ({ value }: { value: string }) => (
+  <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
+)
+
+export type Fact = [label: string, value: React.ReactNode, sentence?: boolean] | false | undefined | null
 
 /** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl
-      className={cn(
-        "grid border-t border-divider max-sm:[&_time]:whitespace-normal",
-        !single && "sm:grid-cols-2 sm:gap-x-10",
-      )}
-    >
+    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (
-            <Detail key={row[0]} label={row[0]}>
+            <Detail key={row[0]} label={row[0]} sentence={row[2]}>
               {row[1]}
             </Detail>
           ),

@@ -170,10 +170,14 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	challenge, _ := tunnelcert.WorkspaceChallengeTarget("account:"+owner, hostname, cfg.ChallengeZone)
+	var name string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
 	if view.Hostname != hostname || view.State != "pending_dns" || len(view.Records) != 3 ||
 		!reflect.DeepEqual(view.Records[0], Record{Name: "_acme-challenge." + hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true,
 			Status: RecordPending, ObservedValues: []string{}}) || view.DNSHealth != HealthChecking || view.Records[2].Status != RecordNotChecked ||
-		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingTarget(cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
+		view.Records[1].Name != "*."+hostname || view.Records[1].Value != name+"."+cfg.RoutingBase || view.Records[1].Type != "CNAME" {
 		t.Fatalf("added view = %+v", view)
 	}
 	if again, err := service.Add(personal, owner, owner, hostname, PurposeTunnels); err != nil || again.ID != view.ID {
@@ -370,7 +374,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(personal, owner, view.ID); !errors.As(err, &inUse) || len(inUse.Uses) != 1 || inUse.Uses[0].Name != "web" || inUse.Uses[0].Hostname != "app."+hostname {
 		t.Fatalf("removing a used domain = %v %+v", err, inUse)
 	}
-	if listed, err := service.List(personal, owner); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
+	if listed, _, err := service.List(personal, owner, 200, 0); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
 		t.Fatalf("list = %+v %v", listed, err)
 	}
 
@@ -438,10 +442,10 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err != nil || added.Workspace != team {
 		t.Fatalf("owner add = %+v %v", added, err)
 	}
-	if listed, err := service.List(teamCtx, member); err != nil || len(listed) != 1 {
+	if listed, _, err := service.List(teamCtx, member, 200, 0); err != nil || len(listed) != 1 {
 		t.Fatalf("member list = %+v %v", listed, err)
 	}
-	if listed, err := service.List(personal, member); err != nil || len(listed) != 0 {
+	if listed, _, err := service.List(personal, member, 200, 0); err != nil || len(listed) != 0 {
 		t.Fatalf("member personal list shows team domains = %+v %v", listed, err)
 	}
 	if err := service.Remove(teamCtx, member, added.ID); !errors.Is(err, ErrForbidden) {
@@ -451,7 +455,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(teamCtx, member, added.ID); err != nil {
 		t.Fatalf("admin remove = %v", err)
 	}
-	if _, err := service.List(teamCtx, stranger); err == nil {
+	if _, _, err := service.List(teamCtx, stranger, 200, 0); err == nil {
 		t.Fatal("a non-member listed team domains")
 	}
 }
@@ -624,7 +628,7 @@ func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T
 		var views []View
 		var err error
 		for range 2 {
-			if views, err = service.List(personal, owner); err != nil || len(views) != 1 {
+			if views, _, err = service.List(personal, owner, 200, 0); err != nil || len(views) != 1 {
 				t.Fatalf("list = %+v, %v", views, err)
 			}
 		}

@@ -44,7 +44,7 @@ func TestRecipeCreateSendsIDAndAuthAndPrintsTheTokenOnce(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Tunnel      named after the machine -> port 3000", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | sh", "irm https://get.example.test | iex"} {
+	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Tunnel      named after the machine to port 3000", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | sh", "irm https://get.example.test | iex"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -89,7 +89,7 @@ func TestRecipeCreatePrintsServerRefusalsWithDetails(t *testing.T) {
 
 func TestRecipeListShowAndUpdate(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("GET "+recipeBase, 200, data(`{"recipes":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`]}`))
+	fake.on("GET "+recipeBase+"?limit=200&offset=0", 200, data(`{"items":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}`))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "list")
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "ci") || !strings.Contains(out, "3 / 20") || !strings.Contains(out, "never") {
 		t.Fatalf("list code=%d out=%s err=%s", code, out, errOut)

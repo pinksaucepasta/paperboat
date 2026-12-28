@@ -332,7 +332,7 @@ const storedKept = storedParties + `(` + senderGranted + ` OR ` + senderSSODue +
 const storedParties = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
  AND EXISTS(SELECT 1 FROM user_machines d WHERE d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.owner_team_id IS NULL AND d.deleted_at IS NULL AND d.revoked_at IS NULL)
  AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-  OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL))
+  OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
  OR EXISTS(SELECT 1 FROM teams t
  JOIN team_members a ON a.team_id=t.team_id AND a.account_id=r.sender_account AND a.active
  JOIN team_members b ON b.team_id=t.team_id AND b.account_id=r.recipient_account AND b.active
