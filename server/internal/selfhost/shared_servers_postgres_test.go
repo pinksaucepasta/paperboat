@@ -910,8 +910,11 @@ func TestATeamUsesASharedNode(t *testing.T) {
 		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, team)
 		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, team)
 	})
-	// The member's logins use the team's relay for the team's connections, so its region is known to them; its edge is refused above.
-	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "lab", {"account", f.carol}: "none"})
+	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", f.carol}: "none"})
+	// The member's logins use the team's relay for the team's connections, so its region is known to them; no tunnel of their own comes in there.
+	if got := f.one(`SELECT coalesce(paperboat.node_region_v1(id,'account',$2),'none')||' '||(paperboat.edge_entry_v1(id,$2,NULL,'lab')=ANY(paperboat.node_entries_v1(id)))::text FROM paperboat.control_tunnel_nodes WHERE id=$1`, f.edge, member); got != "lab false" {
+		t.Errorf("a member's personal workspace has the node as %q", got)
+	}
 	if got, err := f.service.OwnTunnelRegions(ctx, member, scope, "example.test"); err != nil || len(got.Regions) != 1 || got.Regions[0].ID != "lab" || got.Regions[0].Name != "The lab" || got.DefaultHostname != "" {
 		t.Errorf("the team's regions: %+v %v", got, err)
 	}
