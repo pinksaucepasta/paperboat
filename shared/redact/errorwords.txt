@@ -4533,6 +4533,7 @@ nativesession
 nativesignature
 nativeusage
 need
+need_domain
 need_grant
 needed
 needed_bytes
@@ -4578,11 +4579,13 @@ never
 new
 new-name
 new-root
+new_addresses
 new_flow_rate
 new_key_missing
 new_output
 new_owner
 new_password
+new_region
 new_set_id
 new_week
 newer
@@ -4817,6 +4820,7 @@ old
 old_close
 old_connection
 old_read_join
+old_region
 old_set_id
 old_version
 old_worker_generation
@@ -8352,6 +8356,7 @@ tunnel_public_ports_owner
 tunnel_readiness
 tunnel_reconnecting
 tunnel_recovery
+tunnel_region_domain
 tunnel_routes
 tunnel_routes_changed
 tunnel_routes_id_tunnel_unique
