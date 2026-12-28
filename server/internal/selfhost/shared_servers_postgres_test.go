@@ -1124,7 +1124,7 @@ func TestATeamOfOthersClaimsNothingForAPerson(t *testing.T) {
 }
 
 // Lisa has the node herself and through her team, in two regions. When she stops having it herself, and when she has it again, her
-// tunnels stay on it with their numbers and what is pinned to it, and are in the region she has it in now.
+// tunnels stay on it with their numbers, and are in the region she has it in now.
 func TestANodeStaysThroughATeam(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
@@ -1137,16 +1137,12 @@ func TestANodeStaysThroughATeam(t *testing.T) {
 	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) SELECT 'tunnel',t.id,i.id FROM paperboat.tunnels t,paperboat.selfhost_installations i WHERE t.account_id=$1 AND i.node_id=$2`, f.lisa, f.edge)
-	t.Cleanup(func() {
-		f.exec(`DELETE FROM paperboat.selfhost_placements WHERE resource_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$1)`, f.lisa)
-	})
 	served := func(what, region string) {
 		t.Helper()
-		got := f.one(`SELECT concat_ws(' ',t.entry_region,array_to_string(s.regions,','),(SELECT count(*) FROM paperboat.selfhost_placements p WHERE p.resource_id=t.id),
+		got := f.one(`SELECT concat_ws(' ',t.entry_region,array_to_string(s.regions,','),
  paperboat.edge_entry_v1(n.id,t.account_id,NULL,t.entry_region)=ANY(paperboat.node_entries_v1(n.id))) FROM paperboat.tunnels t JOIN paperboat.workspace_edge_sets s ON s.scope_id=t.account_id,paperboat.control_tunnel_nodes n WHERE t.account_id=$1 AND n.id=$2`, f.lisa, f.edge)
-		if want := region + " " + region + " 1 t"; got != want || f.holds(f.lisa) != "1" || !f.mayUse(f.lisa, "tunnel") {
-			t.Errorf("%s: tunnel, pair, pins and served are %q, want %q; %s numbers; may use it: %v", what, got, want, f.holds(f.lisa), f.mayUse(f.lisa, "tunnel"))
+		if want := region + " " + region + " t"; got != want || f.holds(f.lisa) != "1" || !f.mayUse(f.lisa, "tunnel") {
+			t.Errorf("%s: tunnel, pair and served are %q, want %q; %s numbers; may use it: %v", what, got, want, f.holds(f.lisa), f.mayUse(f.lisa, "tunnel"))
 		}
 	}
 	served("herself", "cabin")

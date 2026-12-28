@@ -235,7 +235,7 @@ WHERE c.contype='f' AND c.confrelid IN ('paperboat.control_tunnel_nodes'::regcla
 		}
 		got = append(got, v)
 	}
-	want := []string{"runtime_carrier_attachments.edge_node_id", "selfhost_installations.node_id", "selfhost_placements.installation_id", "tunnel_certificate_edge_distributions.edge_node_id"}
+	want := []string{"runtime_carrier_attachments.edge_node_id", "selfhost_installations.node_id", "tunnel_certificate_edge_distributions.edge_node_id"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("foreign keys that block a node delete: %v, want %v", got, want)
 	}

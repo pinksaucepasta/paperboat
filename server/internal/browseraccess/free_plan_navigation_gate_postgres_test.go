@@ -175,14 +175,14 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		t.Fatal("revoked grant still lifts the gate")
 	}
 
-	// Free, placed on the owner's own self-hosted edge: exempt, fully public (a policy may say "public").
+	// Free, on the owner's own edges: exempt, fully public (a policy may say "public").
 	selfHosted := mk("selfhost", false)
 	node := "node_ng_" + suffix
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES($1,'default','1.0',$1)`, node)
 	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),sha256(convert_to($1::text,'UTF8')),'encrypted','ng fixture','tunnel','account',$2,$1,true)`, node, selfHosted.owner)
-	exec(`INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) VALUES('tunnel',$1,$2)`, selfHosted.tunnel, node)
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2])`, selfHosted.owner, node)
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_placements WHERE resource_id=$1`, selfHosted.tunnel)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1`, selfHosted.owner)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
 	})
@@ -197,11 +197,11 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		t.Fatal("free managed route not gated")
 	}
 
-	// Paid on a self-hosted edge: unchanged, public allowed.
+	// Paid on own edges: unchanged, public allowed.
 	paidSelf := mk("paidself", true)
-	exec(`INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) VALUES('tunnel',$1,$2)`, paidSelf.tunnel, node)
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2])`, paidSelf.owner, node)
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_placements WHERE resource_id=$1`, paidSelf.tunnel)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1`, paidSelf.owner)
 	})
 	if g, mode := gated(paidSelf); g || mode != "public" {
 		t.Fatalf("paid self-hosted route: gated=%v mode=%q", g, mode)

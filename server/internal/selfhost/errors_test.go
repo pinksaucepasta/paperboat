@@ -36,14 +36,6 @@ func TestSelfhostOperationalSQLFailuresKeepCause(t *testing.T) {
 			misclassed: nodeauth.ErrNotFound,
 		},
 		{
-			name: "placement owner lookup",
-			call: func() error {
-				_, err := service.SetPlacement(context.Background(), "account_fault_01", "tunnel_fault_01", nil)
-				return err
-			},
-			misclassed: ErrUnauthorized,
-		},
-		{
 			name: "team scope lookup",
 			call: func() error {
 				_, err := service.ListScoped(context.Background(), "account_fault_01", Scope{Kind: "team", ID: "team_fault_01"}, false)

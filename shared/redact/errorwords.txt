@@ -2965,7 +2965,6 @@ handler_stopped
 handles
 handoff
 handoff_failed
-handoffs
 handover
 handover_record
 handovers
@@ -7348,7 +7347,6 @@ shutdown_flush_timeout
 shutdown_submissions
 shutdown_timeout
 shutting
-sibling
 sid
 side_effects
 sids

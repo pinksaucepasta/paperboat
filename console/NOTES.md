@@ -476,7 +476,6 @@ listed first.
   browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
   confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
   ten tunnels': there is no workspace-wide hostname list).
-- Gap: per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet.
 
 ## Services
 
