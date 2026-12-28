@@ -15,7 +15,7 @@ import (
 func TestRegionNamesFollowTheEdgesPostgres(t *testing.T) {
 	f := newDrainFixture(t)
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
-	n := &NodeNames{DB: f.store, Domain: "nodes.example.test", Publisher: names, TunnelBaseDomain: "tunnels.example.test", TargetBaseDomain: "targets.example.test"}
+	n := &NodeNames{DB: f.store, Domain: "nodes.example.test", Publisher: names, TunnelBaseDomain: "tunnels.example.test"}
 	owner, region, own := f.user("regions"), "rn-"+f.stamp[:8], "rn_own_"+f.stamp[:8]
 	node := func(id, kind, scope, region, ip string) {
 		f.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,endpoint_host)
@@ -46,7 +46,7 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,ins
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT paperboat.tunnel_region_label_v1('account',$1,$2,true)`, owner, own).Scan(&ownLabel); err != nil {
 		t.Fatal(err)
 	}
-	managedHost, ownHost := region+".tunnels.example.test", ownLabel+".targets.example.test"
+	managedHost, ownHost := region+".tunnels.example.test", ownLabel+".tunnels.example.test"
 	// sync runs the leader's tick, checks what it wrote for host (nil: nothing) and records it as the provider does.
 	sync := func(what, host string, want []string) {
 		t.Helper()

@@ -10,7 +10,7 @@ import (
 )
 
 // A name under the shared tunnel domain is served by Paperboat's nodes only: a workspace's own nodes serve its tunnels at its own
-// domains, and the shared name is served again once the workspace is back on Paperboat's.
+// domains, never at the hidden name its DNS records point at (own-…), and the shared name is served again once the workspace is back on Paperboat's.
 func TestSharedNamesAreNotServedOnOwnNodesOnPostgres(t *testing.T) {
 	f, tunnel, _, _ := engineTunnelOnBothEdges(t)
 	f.controlSession(t)
@@ -24,6 +24,9 @@ func TestSharedNamesAreNotServedOnOwnNodesOnPostgres(t *testing.T) {
 		}
 		var got []string
 		for _, decision := range decisions {
+			if strings.HasPrefix(decision.Binding.Hostname, "own-") {
+				t.Fatalf("%s: the target of DNS records is served: %s", what, decision.Binding.Hostname)
+			}
 			if decision.Binding.RouteID == route {
 				got = append(got, decision.Binding.Hostname)
 			}

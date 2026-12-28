@@ -14,7 +14,7 @@ import (
 
 func (f *privatePolicyFixture) tunnels() *tunnelv1.Service {
 	f.t.Helper()
-	repository, err := tunnelv1.NewRepository(f.store, "targets.example.test")
+	repository, err := tunnelv1.NewRepository(f.store)
 	if err != nil {
 		f.t.Fatal(err)
 	}

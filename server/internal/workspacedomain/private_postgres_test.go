@@ -39,7 +39,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	must(exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner))
 	must(exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member))
 
-	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test", LocalDomain: "boats.example.test", SSHEndings: []string{"boats.example.test"}}
+	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test", LocalDomain: "boats.example.test", SSHEndings: []string{"boats.example.test"}}
 	service := New(database, cfg)
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
@@ -247,7 +247,7 @@ func TestPrivateDomainsOfTheInstallationOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@example.test','x','active','admin')`, operator)
 	t.Cleanup(func() { exec(`DELETE FROM paperboat.workspace_domains WHERE account_id IS NULL`) }) // every workspace of this database sees them
 
-	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test", LocalDomain: local, SSHEndings: []string{local}})
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test", LocalDomain: local, SSHEndings: []string{local}})
 	admin, personal := service.Installation(), workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
 	answers := map[string]string{} // the records people have made
 	worker, err := NewWorker(database, service.cfg, WorkerConfig{Issuer: &fakeIssuer{}, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/test": make([]byte, 32)}},

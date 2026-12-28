@@ -39,7 +39,7 @@ func e2eCertificateRuntime(t *testing.T, database *db.DB, cfg config.Config) *tu
 		t.Fatal(err)
 	}
 	c := cfg.Certificates
-	domains, err := workspacedomain.NewWorker(database, workspacedomain.Config{ChallengeZone: c.ChallengeZone, RoutingBase: cfg.Tunnel.TargetBaseDomain, ServedBase: cfg.Tunnel.BaseDomain, LocalDomain: cfg.LocalAccessBaseDomain}, workspacedomain.WorkerConfig{
+	domains, err := workspacedomain.NewWorker(database, workspacedomain.Config{ChallengeZone: c.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain, LocalDomain: cfg.LocalAccessBaseDomain}, workspacedomain.WorkerConfig{
 		// The tests' domains have no records anywhere: no answer keeps what a test stored about them.
 		Lookup: func(context.Context, string, uint16) ([]string, error) { return nil, errors.New("no DNS in this test") },
 		Issuer: issuer, CAA: caa, Keys: secrets, MasterKeyReference: c.MasterKeyReference, IssuerName: c.Issuer, OwnerID: c.OwnerID,

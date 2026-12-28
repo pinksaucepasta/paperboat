@@ -397,6 +397,7 @@ func TestRegionNamesAndTunnelNamesNeverMeetOnPostgres(t *testing.T) {
 	}
 	refused(name(strings.ReplaceAll(p.r1, "_", "-")), "managed_hostname_reserved")
 	refused(name("own-garage-1a2b3c4d"), "managed_hostname_reserved")
+	refused(name("own-0123456789abcdef0123456789abcdef"), "managed_hostname_reserved")
 	refused(p.exec(`INSERT INTO paperboat.tunnel_address_holds(hostname,tunnel_id,operation_id,kind,until) VALUES($1||'.example.test',$2,'op','incoming',now()+interval '1 minute')`, strings.ReplaceAll(p.r1, "_", "-"), p.ta), "managed_hostname_reserved")
 	taken := "ports-name-" + strings.ReplaceAll(p.suffix, "_", "-")
 	if err := name(taken); err != nil {

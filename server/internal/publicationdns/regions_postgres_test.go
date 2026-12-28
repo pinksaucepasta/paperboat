@@ -34,7 +34,7 @@ func TestWorkspaceTargetUsesOnePublishedName(t *testing.T) {
 	}
 	stamp := strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 	account, managedAccount := "pubdns_"+stamp, "pubdns_m_"+stamp
-	const base = "targets.example.test"
+	const base = "tunnels.example.test"
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {

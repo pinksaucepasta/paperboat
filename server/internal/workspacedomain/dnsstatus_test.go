@@ -209,7 +209,7 @@ func TestObserveRootName(t *testing.T) {
 // The record of a region of the workspace's own edges is looked up and has a status, but the domain is healthy without it. A lookup that
 // fails keeps the last answer: tunnel addresses follow it.
 func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
-	const host, region, target = "example.test", "eu.example.test", "own-eu-1a2b3c4d.targets.example.test"
+	const host, region, target = "example.test", "eu.example.test", "own-eu-1a2b3c4d.tunnels.example.test"
 	row := dbsqlc.WorkspaceDomain{Hostname: host, OwnershipState: "verified", DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
 	for answer, want := range map[string]string{target: RecordVerified, "": RecordMissing, "other.example.net": RecordWrongAddress, "fails": RecordPending, "fails after " + target: RecordVerified} {
 		recs := []Record{{Name: "*." + host, Type: "A", Value: "192.0.2.1", Purpose: "routing", Required: true}, {Name: region, Type: "CNAME", Value: target, Purpose: regionRouting}}

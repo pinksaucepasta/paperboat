@@ -6,39 +6,39 @@ import (
 	"database/sql"
 	"errors"
 	"golang.org/x/net/publicsuffix"
+	"net/url"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// ResolveTargetTx is the name a tunnel's own hostnames point at: the one name of its workspace under base (config Tunnel.TargetBaseDomain).
-// It stays the same when the workspace moves between Paperboat's edges and its own: for its own the server keeps their addresses in it
-// (selfhost.NodeNames), without them the wildcard of base answers with Paperboat's.
-func ResolveTargetTx(ctx context.Context, tx *db.Tx, tunnel, base string) (string, error) {
-	if base == "" {
-		return "", errors.New("publication DNS target is unavailable: tunnel.target_base_domain is not set")
-	}
-	if err := ServedTx(ctx, tx, tunnel); err != nil {
+// TargetTx is the name a tunnel's own hostnames point at: the one name of its workspace, under the same base domain as endpoint. It
+// stays the same when the workspace moves between Paperboat's edges and its own: for its own the server keeps their addresses in it
+// (selfhost.NodeNames), without them the platform wildcard answers with Paperboat's.
+func TargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
+	managed, err := Target(endpoint)
+	if err != nil {
 		return "", err
 	}
+	_, base, _ := strings.Cut(managed, ".")
 	var target string
-	err := tx.QueryRow(ctx, `SELECT paperboat.own_workspace_label_v1(CASE WHEN w.team IS NULL THEN 'account' ELSE 'team' END,coalesce(w.team,t.account_id))||'.'||$2::text
+	err = tx.QueryRow(ctx, `SELECT paperboat.own_workspace_label_v1(CASE WHEN w.team IS NULL THEN 'account' ELSE 'team' END,coalesce(w.team,t.account_id))||'.'||$2::text
  FROM paperboat.tunnels t CROSS JOIN LATERAL (SELECT paperboat.publication_workspace_team('tunnel',t.id) AS team) w WHERE t.id=$1`, tunnel, base).Scan(&target)
 	return target, err
 }
 
-// ServedTx refuses a tunnel with a hostname whose workspace uses its own edges while none can serve it. The resource lock fences this
-// against mode changes.
-func ServedTx(ctx context.Context, tx *db.Tx, tunnel string) error {
+// ResolveTargetTx is TargetTx for a tunnel that is about to get or move a hostname: on own edges at least one must be able to
+// serve it. The resource lock fences this against mode changes.
+func ResolveTargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
 	var own, served bool
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team('tunnel',id))<>'managed-only',
  EXISTS(SELECT 1 FROM paperboat.publication_edge_nodes('tunnel',$1)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&own, &served); err != nil {
-		return err
+		return "", err
 	}
 	if own && !served {
-		return ErrSelfhostPlacementRequired
+		return "", ErrSelfhostPlacementRequired
 	}
-	return nil
+	return TargetTx(ctx, tx, tunnel, endpoint)
 }
 
 type Record struct {
@@ -54,6 +54,27 @@ func Records(target, hostname, provider string) []Record {
 }
 
 var ErrSelfhostPlacementRequired = errors.New("self-hosted DNS target is unavailable; select eligible servers with verified public ingress before configuring the domain")
+
+type targetParseError struct{ cause error }
+
+func (e targetParseError) Error() string { return "publication DNS target is unavailable" }
+func (e targetParseError) Unwrap() error { return e.cause }
+
+// Target is the host of a tunnel's stable endpoint.
+func Target(endpoint string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", targetParseError{cause: err}
+	}
+	host := strings.TrimSuffix(parsed.Hostname(), ".")
+	if host == "" {
+		return "", errors.New("publication DNS target is unavailable")
+	}
+	if strings.ContainsAny(host, "/: \t\r\n") {
+		return "", errors.New("publication DNS target is invalid")
+	}
+	return strings.ToLower(host), nil
+}
 
 // DomainRecordType is the type of the record that points hostname at a name: a CNAME, or at the root of a domain, which
 // takes none, what the provider calls its alias.
@@ -72,7 +93,7 @@ func DomainRecordType(hostname, provider string) string {
 	return "ANAME"
 }
 
-// WorkspaceTargetTx is where a workspace domain's names point: the one name of the workspace under base (ResolveTargetTx). On its own edges it
+// WorkspaceTargetTx is where a workspace domain's names point: the one name of the workspace under base (TargetTx). On its own edges it
 // is ErrSelfhostPlacementRequired until the name is published with an edge behind it.
 func WorkspaceTargetTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, base string) (string, error) {
 	var own, published bool

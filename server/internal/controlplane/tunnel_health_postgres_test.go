@@ -107,7 +107,7 @@ func TestTunnelHealthFollowsObservedRoutesOnPostgres(t *testing.T) {
 
 	// The host reports its local app: unreachable holds the tunnel in origin_unreachable (the create
 	// operation stays succeeded), a stale report ages out, and a ready report clears it.
-	repository, err := tunnelv1.NewRepository(database, "targets.example.test")
+	repository, err := tunnelv1.NewRepository(database)
 	if err != nil {
 		t.Fatal(err)
 	}

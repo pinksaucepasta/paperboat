@@ -113,7 +113,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	cursorKey := sha256.Sum256([]byte("search-test"))
-	tunnelRepository, err := tunnelv1.NewRepository(store, "targets.example.test")
+	tunnelRepository, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	}
 	accounts := auth.NewService(store, writer, nil, []string{"test-search-key"}, false)
 	handler := NewRouter(Options{Config: cfg, Auth: accounts, Workspaces: workspace.New(store, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
-		TunnelLeases: leases, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "targets.example.test"}),
+		TunnelLeases: leases, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
 		MachineServices: machineservices.New(store, "local.example.test"), Recordings: recordings.New(store, cfg.Recordings, signer, "https://api.example.test"),
 		Recipes: recipes.New(store, writer, nil), APITokens: apitokens.New(store, writer, cfg.APITokens, "test-encryption-key-0123456789abcdef"), Teams: teams.NewService(store),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})

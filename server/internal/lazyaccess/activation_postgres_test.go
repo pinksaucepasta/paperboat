@@ -254,7 +254,7 @@ func TestActivationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repository, err := tunnelv1.NewRepository(database, "targets.example.test")
+	repository, err := tunnelv1.NewRepository(database)
 	if err != nil {
 		t.Fatal(err)
 	}

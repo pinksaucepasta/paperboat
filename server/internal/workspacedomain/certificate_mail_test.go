@@ -51,7 +51,7 @@ func TestALostVerificationRecordIsMailedOncePerLossOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'admin',true),($1,$4,1,'member',true)`, team, owner, admin, member)
 
-	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"}
+	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}
 	service := New(database, cfg)
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	hostname := "lost-" + suffix + ".example.com"
@@ -127,7 +127,7 @@ func TestRenewalFailureIsMailedOncePerCertificateOnPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'admin',true),($1,$4,1,'member',true)`, team, owner, admin, member)
-	worker, err := NewWorker(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"}, WorkerConfig{Mail: testMail})
+	worker, err := NewWorker(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}, WorkerConfig{Mail: testMail})
 	if err != nil {
 		t.Fatal(err)
 	}

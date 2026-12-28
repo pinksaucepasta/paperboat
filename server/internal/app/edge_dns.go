@@ -25,7 +25,7 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 		return nil, err
 	}
 	var bases []string
-	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.Tunnel.TargetBaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], cfg.TestFixtures.Domain) {
+	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], cfg.TestFixtures.Domain) {
 		if base != "" {
 			bases = append(bases, base)
 		}
@@ -68,7 +68,7 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 		local = ""
 	}
 	return &selfhost.NodeNames{LocalDomain: local, DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
-		TunnelBaseDomain: cfg.Tunnel.BaseDomain, TargetBaseDomain: cfg.Tunnel.TargetBaseDomain, PartNames: installationNames(cfg), Reserved: reservedNodeIDs(cfg, domain), Served: func(ctx context.Context, name string, addresses []string) error {
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Reserved: reservedNodeIDs(cfg, domain), Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
 }
@@ -76,7 +76,7 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 // reservedNodeIDs are the labels under domain that are Paperboat's own: those no tunnel takes either, and those this server is set up with.
 func reservedNodeIDs(cfg config.Config, domain string) []string {
 	labels := append([]string{"errors", "tunnel"}, cfg.Tunnel.ReservedSubdomains...)
-	hosts := []string{cfg.Tunnel.BaseDomain, cfg.Tunnel.TargetBaseDomain, cfg.RuntimeBaseDomain, cfg.LocalAccessBaseDomain, cfg.Certificates.ChallengeZone}
+	hosts := []string{cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.LocalAccessBaseDomain, cfg.Certificates.ChallengeZone}
 	for _, host := range installationNames(cfg) {
 		hosts = append(hosts, host)
 	}
@@ -122,7 +122,7 @@ func infrastructureDomain(cfg config.Config) string {
 		return ""
 	}
 	_, domain, _ := strings.Cut(strings.ToLower(base.Hostname()), ".")
-	if !strings.Contains(domain, ".") || domain == cfg.Tunnel.BaseDomain || domain == cfg.Tunnel.TargetBaseDomain || domain == cfg.RuntimeBaseDomain {
+	if !strings.Contains(domain, ".") || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
 		return ""
 	}
 	return domain

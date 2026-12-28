@@ -163,9 +163,6 @@ Required in production:
 Overrides, only where a deployment differs from the derived names:
 
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
-- `PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN` (default `targets.<domain>`): the domain of the names customers point their DNS
-  records at, one for each workspace and one for each region of its own nodes. They may lead to a customer's own node, so the
-  server refuses one that overlaps the tunnel domain
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
 - `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
 - `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`

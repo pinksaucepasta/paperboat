@@ -46,7 +46,7 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 	if err != nil {
 		return err
 	}
-	target, err := publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, r.targetBase)
+	target, err := publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, input.StableEndpoint)
 	if err != nil {
 		return err
 	}

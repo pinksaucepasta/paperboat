@@ -36,8 +36,6 @@ type NodeNames struct {
 	Publisher         namePublisher
 	// TunnelBaseDomain is the domain tunnels are named under; "" publishes no region names.
 	TunnelBaseDomain string
-	// TargetBaseDomain is the domain of the names of the workspaces' own edges, which customer DNS records point at.
-	TargetBaseDomain string
 	// LocalDomain is the local-access domain when it is under Domain: every name in it leads to the computer that asks. "" makes no record.
 	LocalDomain string
 	// PartNames are the names of the installation's own parts, published at the machine that runs each (installation_machines).
@@ -184,33 +182,32 @@ func (n *NodeNames) syncTunnelNames(ctx context.Context) error {
 }
 
 // syncRegionNames does the same for the regions TCP and UDP tunnels come in on: <region>.<TunnelBaseDomain> lists the serving
-// edges of each of Paperboat's regions, and a name under TargetBaseDomain those of each region a workspace
-// has nodes of its own in, from the first edge that serves there, also before it uses them: its DNS is ready first.
+// edges of each of Paperboat's regions and of each region a workspace has nodes of its own in, from the first edge that serves there, also before it uses them: its DNS is ready first.
 // A down, draining or removed edge leaves; the last one stays listed, because without the record the wildcard above would answer
 // with edges where the tunnel's number can be a stranger's. The name goes with the region, once
 // nobody holds a number there any more. Run on every tick: nobody adds a record by hand.
 func (n *NodeNames) syncRegionNames(ctx context.Context) error {
-	if n.TunnelBaseDomain == "" || n.TargetBaseDomain == "" {
+	if n.TunnelBaseDomain == "" {
 		return nil
 	}
 	rows, err := n.DB.Pool().Query(ctx, `WITH edges AS (
- SELECT replace(s.region,'_','-')||'.'||$1::text AS host,s.id AS node FROM `+edgeset.ServingNodes+` s
- UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$3::text,n.id FROM paperboat.own_node_regions_v1 o
+ SELECT s.region AS label,s.id AS node FROM `+edgeset.ServingNodes+` s
+ UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true),n.id FROM paperboat.own_node_regions_v1 o
  JOIN paperboat.control_tunnel_nodes n ON n.id=o.node_id
  WHERE n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
- SELECT e.host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+ SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
  CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
 ), regions AS (
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
- UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$3::text FROM paperboat.own_node_regions_v1 o
+ UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$1::text FROM paperboat.own_node_regions_v1 o
  -- a region somebody gave up, while one of its numbers is in use or held for its last owner: old addresses still name it
- UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)||'.'||$3::text
-  ELSE replace(c.pool,'_','-')||'.'||$1::text END) FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:' AND c.pool NOT LIKE 'node:%')
+ UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)
+  ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:' AND c.pool NOT LIKE 'node:%')
 SELECT r.host,coalesce(s.addresses,published.desired_addresses) FROM regions r LEFT JOIN serving s ON s.host=r.host
 LEFT JOIN paperboat.edge_dns_publications published ON published.hostname=r.host AND published.owner_id LIKE 'tunnel\_region:%'
-WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.host`, n.TunnelBaseDomain, tunnelcert.MaxDesiredAddressRecords, n.TargetBaseDomain)
+WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.host`, n.TunnelBaseDomain, tunnelcert.MaxDesiredAddressRecords)
 	if err != nil {
 		return err
 	}
@@ -234,7 +231,7 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 		return err
 	}
 	for _, name := range own {
-		hosts, owners, addresses = append(hosts, name.label+"."+n.TargetBaseDomain), append(owners, regionNameOwner+name.label), append(addresses, name.addresses)
+		hosts, owners, addresses = append(hosts, name.label+"."+n.TunnelBaseDomain), append(owners, regionNameOwner+name.label), append(addresses, name.addresses)
 	}
 	return n.syncOwned(ctx, regionNameOwner, hosts, owners, addresses)
 }

@@ -211,7 +211,7 @@ func TestChoosingPublicEndsTheListOfEveryHostnamePostgres(t *testing.T) {
 // whoever an access rule of the team allows. What the view says is what a sign-in gets.
 func TestPrivateTunnelSaysWhomItLetsInPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	repository, err := tunnelv1.NewRepository(f.store, "targets.example.test")
+	repository, err := tunnelv1.NewRepository(f.store)
 	if err != nil {
 		t.Fatal(err)
 	}

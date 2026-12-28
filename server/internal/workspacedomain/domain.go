@@ -54,8 +54,7 @@ var (
 // Config is the server configuration the DNS instructions come from.
 type Config struct {
 	ChallengeZone string // Paperboat-owned zone the _acme-challenge CNAMEs point into
-	RoutingBase   string // the domain of the names the routing CNAMEs point at (config Tunnel.TargetBaseDomain)
-	ServedBase    string // the shared tunnel domain, no name of which can be a workspace's
+	RoutingBase   string // the platform tunnel wildcard base the routing CNAME points into
 	// LocalDomain and SSHEndings are the names every machine already has; a private domain is neither above nor below one.
 	LocalDomain string
 	SSHEndings  []string
@@ -274,8 +273,7 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			return err
 		}
 		if !allowed || hostname == s.cfg.ChallengeZone || strings.HasSuffix(hostname, "."+s.cfg.ChallengeZone) ||
-			hostname == s.cfg.RoutingBase || strings.HasSuffix(hostname, "."+s.cfg.RoutingBase) ||
-			s.cfg.ServedBase != "" && (hostname == s.cfg.ServedBase || strings.HasSuffix(hostname, "."+s.cfg.ServedBase)) {
+			hostname == s.cfg.RoutingBase || strings.HasSuffix(hostname, "."+s.cfg.RoutingBase) {
 			return ErrReserved
 		}
 		if s.installation {

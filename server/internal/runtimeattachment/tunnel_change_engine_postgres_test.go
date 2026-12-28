@@ -47,7 +47,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if n := assignments(); n != 2 {
 		t.Fatalf("assignments after attach = %d, want 2", n)
 	}
-	repo, err := tunnelv1.NewRepository(f.database, "targets.example.test")
+	repo, err := tunnelv1.NewRepository(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}

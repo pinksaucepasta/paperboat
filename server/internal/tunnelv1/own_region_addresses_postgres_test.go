@@ -93,8 +93,6 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	needsDomain(own(), "DNS record of "+label+"."+first)
 	inDNS(first, "*."+first+" A 192.0.2.1", label+"."+first+" CNAME elsewhere.example.net")
 	announced("a wildcard and a wrong record", "")
-	inDNS(first, label+"."+first+" CNAME "+mark+".example.test")
-	announced("a record to the shared tunnel domain", "")
 	inDNS(later, record(later))
 	announced("the record under one domain", label+"."+later)
 	if err := own(); err != nil {
@@ -143,7 +141,7 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	// workspace uses Paperboat's edges, so that they are there when it changes.
 	records := func(what string) {
 		t.Helper()
-		domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test"}).
+		domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
 			List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
 		if err != nil || len(domains) != 2 {
 			t.Fatalf("%s: domains = %+v, %v", what, domains, err)

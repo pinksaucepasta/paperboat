@@ -64,25 +64,26 @@ func refuseLiveEdgeChange(ctx context.Context, tx *db.Tx, account string, team a
 
 // workspaceResourcesSQL names a workspace's stopped-or-running tunnels that still have domains
 // (args: account, team or NULL): which a change of edge ownership must not leave without an edge.
-const workspaceResourcesSQL = `SELECT t.id FROM paperboat.tunnels t WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text AND t.deleted_at IS NULL
+const workspaceResourcesSQL = `SELECT t.id,t.stable_endpoint FROM paperboat.tunnels t WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text AND t.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=t.id AND d.deleted_at IS NULL)`
 
 // ErrNewEdgesNotAddressable means a workspace's domains cannot lead to the new edges yet.
 var ErrNewEdgesNotAddressable = fmt.Errorf("%w: your domains cannot point at the new servers yet because none has a verified public address; wait until a server shows as ready, then try again", ErrInvalid)
 
 // requireAddressableEdges runs after a workspace's edge mode flips, in the flipping transaction: every tunnel with a domain needs an edge
-// that can serve it. The domains themselves stay as they are: they point at the workspace's one name (publicationdns.ResolveTargetTx).
+// that can serve it. The domains themselves stay as they are: they point at the workspace's one name (publicationdns.TargetTx).
 func requireAddressableEdges(ctx context.Context, tx *db.Tx, account string, team any) error {
 	rows, err := tx.Query(ctx, workspaceResourcesSQL, account, team)
 	if err != nil {
 		return err
 	}
-	tunnels, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type resource struct{ ID, Endpoint string }
+	resources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
 	if err != nil {
 		return err
 	}
-	for _, id := range tunnels {
-		err = publicationdns.ServedTx(ctx, tx, id)
+	for _, r := range resources {
+		_, err = publicationdns.ResolveTargetTx(ctx, tx, r.ID, r.Endpoint)
 		if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
 			return ErrNewEdgesNotAddressable
 		}

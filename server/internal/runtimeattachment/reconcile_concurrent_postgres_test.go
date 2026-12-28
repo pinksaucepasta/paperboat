@@ -49,7 +49,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if err := writer.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := tunnelv1.NewRepository(f.database, "targets.example.test")
+	repo, err := tunnelv1.NewRepository(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}

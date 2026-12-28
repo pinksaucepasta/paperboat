@@ -15,17 +15,6 @@ func CheckRouteDomains(tunnel, runtime string) error {
 	return nil
 }
 
-// CheckTargetDomain refuses a domain for the names customer DNS records point at that shares names with a domain Paperboat's nodes serve:
-// those names may lead to a customer's own node, which could then get certificates for them.
-func CheckTargetDomain(target string, served ...string) error {
-	for _, domain := range served {
-		if domainsOverlap(target, domain) {
-			return fmt.Errorf("the domain of customers' DNS targets %q and the domain %q must not overlap (be equal, or one inside the other)", target, domain)
-		}
-	}
-	return nil
-}
-
 func domainsOverlap(a, b string) bool {
 	// The server and edge accept lowercase names without a trailing dot only; compare the way they will read them.
 	a, b = strings.TrimSuffix(strings.ToLower(a), "."), strings.TrimSuffix(strings.ToLower(b), ".")

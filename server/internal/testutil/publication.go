@@ -50,8 +50,8 @@ func OwnRegionDomain(t testing.TB, store *sql.DB, account, team, region string) 
 	domain := VerifiedWorkspaceDomain(t, store, account, team, base)
 	if err := store.QueryRowContext(t.Context(), `WITH n AS (SELECT paperboat.tunnel_region_label_v1($1,$2,$3,true) AS label,rtrim(replace($3::text,'_','-'),'-')||'.'||$4::text AS host),
  p AS (INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
-  SELECT label||'.targets.example.test','tunnel_region:'||label,1,'test',now(),1,'["192.0.2.1"]','[]','verified',now(),now() FROM n ON CONFLICT DO NOTHING)
- UPDATE paperboat.workspace_domains w SET observed_records=coalesce(w.observed_records,'[]')||to_jsonb(n.host||' CNAME '||n.label||'.targets.example.test')
+  SELECT label||'.example.test','tunnel_region:'||label,1,'test',now(),1,'["192.0.2.1"]','[]','verified',now(),now() FROM n ON CONFLICT DO NOTHING)
+ UPDATE paperboat.workspace_domains w SET observed_records=coalesce(w.observed_records,'[]')||to_jsonb(n.host||' CNAME '||n.label||'.example.test')
  FROM n WHERE w.id=$5 RETURNING n.host`, kind, id, region, base, domain).Scan(&host); err != nil {
 		t.Fatalf("domain of own region %s: %v", region, err)
 	}

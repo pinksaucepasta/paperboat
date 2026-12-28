@@ -361,14 +361,14 @@ The records look like this (the hash is fixed for your workspace and domain):
 
 ```text
 _acme-challenge.dev.example.com  CNAME  dev.example.com.<hash>.<challenge zone>
-*.dev.example.com                CNAME  own-<32 hex>.<target base domain>
-dev.example.com                  ALIAS/ANAME  own-<32 hex>.<target base domain>   (only to serve dev.example.com itself)
+*.dev.example.com                CNAME  own-<32 hex>.<tunnel base domain>
+dev.example.com                  ALIAS/ANAME  own-<32 hex>.<tunnel base domain>   (only to serve dev.example.com itself)
 ```
 
 The `_acme-challenge` CNAME proves you control the domain and lets Paperboat
 issue one certificate for the domain and every name one level under it. The
-`*.dev.example.com` record points at your workspace's one `own-<32 hex>.<target base domain>`
-name (under `tunnel.target_base_domain`, default `targets.<domain>`) on Paperboat's edges and on your own edges alike (with no A or AAAA records
+`*.dev.example.com` record points at your workspace's one `own-<32 hex>.<tunnel base domain>`
+name on Paperboat's edges and on your own edges alike (with no A or AAAA records
 for your domain), so switching between them does not change your DNS records.
 Edges route by the visitor's hostname. A root domain cannot have a CNAME: add the root record as ALIAS, ANAME
 or flattened CNAME. If your DNS provider refuses this for `@`, use

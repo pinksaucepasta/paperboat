@@ -294,7 +294,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if err := observe(row.AssignmentGeneration, row.ConnectorSessionID); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := tunnelv1.NewRepository(f.database, "targets.example.test")
+	repo, err := tunnelv1.NewRepository(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -783,7 +783,7 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 	// An address change is make before break: the old host stays the route's name and the new one rides along as a
 	// second name of the same route on every edge until each edge has observed it, then the new host is the name
 	// and the old one is retired. A move the edges do not confirm in time is undone.
-	repo, err = tunnelv1.NewRepository(f.database, "targets.example.test")
+	repo, err = tunnelv1.NewRepository(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -392,9 +392,6 @@ type TestFixtures struct {
 
 type Tunnel struct {
 	BaseDomain string `json:"base_domain"`
-	// TargetBaseDomain is the domain of the hidden names customer DNS records point at: one for each workspace and one for each region of a
-	// workspace's own nodes. They lead to a customer's node, so it is apart from BaseDomain, whose names lead to Paperboat's nodes only.
-	TargetBaseDomain string `json:"target_base_domain"`
 	// SharedFileMaxBytes is the largest Inbox file or folder that can be shared as a link.
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// ReservedSubdomains are labels under BaseDomain no tunnel owner may choose as their address (our own
@@ -724,7 +721,7 @@ func Default() Config {
 		BreakGlass:        BreakGlass{PickupThreshold: 0.9, PickupTimeout: 20 * time.Minute, OnlineWindow: 2 * time.Hour, MintDrain: 65 * time.Minute, Batch: 500, Interval: 2 * time.Second},
 		UserMachines:      UserMachines{PairingLifetime: 10 * time.Minute, OfflineAfter: 90 * time.Second, ExpiredAccessSessionRetention: 7 * 24 * time.Hour, AllowedPlatforms: []string{"darwin", "linux", "windows"}, RuntimeListenPort: 38080},
 		TerminalSessions:  TerminalSessions{OperationTimeout: 15 * time.Second, RetryBackoff: time.Second, WorkerInterval: time.Second, MaxAttemptsBeforeAlert: 10, OperationMaxAge: 30 * 24 * time.Hour},
-		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", TargetBaseDomain: "targets.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
+		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
 			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
@@ -1094,11 +1091,6 @@ func (c Config) Validate() error {
 	}
 	if !validEndpointBaseDomain(c.Tunnel.BaseDomain) {
 		errs = append(errs, fmt.Errorf("tunnel.base_domain must be a DNS hostname"))
-	}
-	if !validEndpointBaseDomain(c.Tunnel.TargetBaseDomain) {
-		errs = append(errs, fmt.Errorf("tunnel.target_base_domain (PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN) must be a DNS hostname: the domain of the names customer DNS records point at"))
-	} else if err := edgeports.CheckTargetDomain(c.Tunnel.TargetBaseDomain, c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
-		errs = append(errs, fmt.Errorf("%w: set PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN (tunnel.target_base_domain) to another domain or subdomain whose DNS this server manages", err))
 	}
 	if c.Tunnel.AddressMoveTimeout < 30*time.Second || c.Tunnel.AddressCooldown < time.Minute {
 		errs = append(errs, fmt.Errorf("tunnel.address_move_timeout must be at least 30s and tunnel.address_cooldown at least 1m"))

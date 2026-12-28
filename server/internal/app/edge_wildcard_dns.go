@@ -62,9 +62,7 @@ func newEdgeWildcards(database *db.DB, cfg config.Config, publisher wildcardPubl
 	}
 	return &edgeWildcards{db: database, log: slog.Default(), now: time.Now,
 		outPercent: cfg.NodeCapacity.LoadOutPercent, inPercent: cfg.NodeCapacity.LoadInPercent, maxNodes: cfg.NodeCapacity.EdgeWildcardMaxNodes,
-		names: []wildcardName{{"*." + cfg.Tunnel.BaseDomain, publisher}, {"*." + cfg.RuntimeBaseDomain, publisher},
-			// a workspace on Paperboat's nodes has no record of its own there (publicationdns.ResolveTargetTx)
-			{"*." + cfg.Tunnel.TargetBaseDomain, publisher}}}
+		names: []wildcardName{{"*." + cfg.Tunnel.BaseDomain, publisher}, {"*." + cfg.RuntimeBaseDomain, publisher}}}
 }
 
 // wildcardNode is one ready managed edge: its verified public ingress addresses, region and load (nil: unknown).

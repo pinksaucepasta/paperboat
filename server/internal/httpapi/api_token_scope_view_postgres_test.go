@@ -299,7 +299,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	}
 
 	// Temporary tunnels, tunnels and recordings: their stores filter by the token of the request.
-	tunnels, err := tunnelv1.NewRepository(store, "targets.example.test")
+	tunnels, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
 	}

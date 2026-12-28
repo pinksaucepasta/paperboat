@@ -14,7 +14,7 @@ import (
 func TestWorkspaceNameFollowsItsEdgesPostgres(t *testing.T) {
 	f := newDrainFixture(t)
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
-	n := &NodeNames{DB: f.store, Domain: "nodes.example.test", Publisher: names, TunnelBaseDomain: "tunnels.example.test", TargetBaseDomain: "targets.example.test"}
+	n := &NodeNames{DB: f.store, Domain: "nodes.example.test", Publisher: names, TunnelBaseDomain: "tunnels.example.test"}
 	owner, stranger := f.user("ownname"), f.user("ownstranger")
 	label := func(account string) (out string) {
 		t.Helper()
@@ -23,7 +23,7 @@ func TestWorkspaceNameFollowsItsEdgesPostgres(t *testing.T) {
 		}
 		return out
 	}
-	host := label(owner) + ".targets.example.test"
+	host := label(owner) + ".tunnels.example.test"
 	id := func(name string) string { return name + "_" + f.stamp }
 	add := func(name, account, region, ip string) {
 		f.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,endpoint_host,tls_spki_sha256,public_ingress_ipv4,public_ingress_verified_at)
