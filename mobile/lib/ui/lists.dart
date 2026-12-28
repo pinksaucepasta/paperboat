@@ -146,10 +146,7 @@ class TerminalsList extends StatelessWidget {
             t.state,
             machine ?? models.machines.byId(t.machineId),
           );
-          final note = [
-            ?t.activity,
-            if (t.shared) 'Shared',
-          ].join(' · ');
+          final note = [?t.activity, if (t.shared) 'Shared'].join(' · ');
           return ListItem(
             title: t.label,
             subtitle: [
@@ -240,9 +237,10 @@ class TunnelsList extends StatelessWidget {
             state: state,
             tone: tone,
             note: [
-              t.pausedByPlan
-                  ? 'Starts again when you upgrade'
-                  : tunnelAccess(t.access),
+              if (t.state != 'ended')
+                t.pausedByPlan
+                    ? 'Starts again when you upgrade'
+                    : tunnelAccess(t.access),
               if (ends != null && t.state != 'ended')
                 'Ends ${untilText(ends, DateTime.now())}',
             ].where((s) => s.isNotEmpty).join(' · '),

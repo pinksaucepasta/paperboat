@@ -238,7 +238,6 @@ const sharedFile = temporary("file", "paper-crane-12", {
 const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
   const at = ago((i + 1) * 9 * hour)
   return temporary(`e${i}`, `ended-reef-${i}`, {
-    stable_endpoint: "",
     expires_at: at,
     lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
   })

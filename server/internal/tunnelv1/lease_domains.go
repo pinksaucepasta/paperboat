@@ -129,7 +129,7 @@ func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
 		State: "connecting", EndpointState: "ready", RouteID: newRouteID(view.ID)}
 	switch {
 	case l.EndReason != "":
-		lease.State, lease.EndpointState, view.StableEndpoint = "stopped", "ended", ""
+		lease.State, lease.EndpointState = "stopped", "ended"
 		if l.EndReason == "expired" {
 			lease.State = "expired"
 		} else if l.EndReason == "owner_lost" {

@@ -16,9 +16,9 @@ func TestLeaseViewStates(t *testing.T) {
 		{"served, still pending", leaseFacts{Served: true}, "pending", address, "connecting", "ready", address},
 		{"local app stopped", leaseFacts{Served: true}, "origin_unreachable", address, "origin_unavailable", "ready", address},
 		{"no address yet", leaseFacts{Served: true}, "ready", "", "connecting", "custom_domain_not_ready", ""},
-		{"stopped", leaseFacts{Served: true, EndReason: "stopped"}, "origin_unreachable", address, "stopped", "ended", ""},
-		{"expired", leaseFacts{EndReason: "expired"}, "ready", address, "expired", "ended", ""},
-		{"owner lost", leaseFacts{EndReason: "owner_lost"}, "ready", address, "owner_disconnected", "ended", ""},
+		{"stopped", leaseFacts{Served: true, EndReason: "stopped"}, "origin_unreachable", address, "stopped", "ended", address},
+		{"expired", leaseFacts{EndReason: "expired"}, "ready", address, "expired", "ended", address},
+		{"owner lost", leaseFacts{EndReason: "owner_lost"}, "ready", address, "owner_disconnected", "ended", address},
 	} {
 		view := TunnelView{ID: "tun_1", SummaryCode: tc.summary, StableEndpoint: tc.endpoint}
 		tc.facts.describe(&view, nil)

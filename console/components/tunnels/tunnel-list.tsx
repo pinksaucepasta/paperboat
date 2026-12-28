@@ -6,15 +6,7 @@ import Link from "next/link"
 import { useDeferredValue } from "react"
 import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import {
-  endedTunnelsQuery,
-  hostOf,
-  isTemporary,
-  originLabel,
-  publicationsQuery,
-  tunnelAddress,
-  type Tunnel,
-} from "@/lib/tunnels"
+import { endedTunnelsQuery, hostOf, originLabel, publicationsQuery, tunnelAddress, type Tunnel } from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
@@ -185,18 +177,28 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Address",
-                className: "hidden w-[24%] lg:table-cell xl:w-[25%] min-[1400px]:w-[21%]",
+                className:
+                  state === "ended"
+                    ? "hidden w-[24%] lg:table-cell xl:w-[25%] min-[1400px]:w-[36%]"
+                    : "hidden w-[24%] lg:table-cell xl:w-[25%] min-[1400px]:w-[21%]",
                 bar: "w-48",
                 cell: (tunnel) => {
-                  const address = shownAddress(tunnel, now)
-                  return (
-                    address && (
-                      <CopyText
-                        value={hostOf(address)}
-                        title={hostOf(address)}
-                        className="font-mono text-xs text-muted-foreground"
-                      />
+                  const address = tunnelAddress(tunnel)
+                  if (!address) return null
+                  if (state === "ended" || isOver(tunnel, now)) {
+                    const host = hostOf(address)
+                    return (
+                      <span className="block truncate font-mono text-xs text-muted-foreground" title={host}>
+                        {host}
+                      </span>
                     )
+                  }
+                  return (
+                    <CopyText
+                      value={hostOf(address)}
+                      title={hostOf(address)}
+                      className="font-mono text-xs text-muted-foreground"
+                    />
                   )
                 },
               },
@@ -225,14 +227,14 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                     bar: "w-20",
                     cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
                   },
-              {
+              state !== "ended" && {
                 header: "Who can open it",
                 className: "hidden w-52 min-[1400px]:table-cell min-[1400px]:w-[15%]",
                 cellClassName: "py-2",
                 bar: "w-32",
                 // Nobody can open what has ended.
                 cell: (tunnel) =>
-                  (isOpen(tunnel, now) || shownAddress(tunnel, now)) && (
+                  !isOver(tunnel, now) && (
                     <span className="block truncate" title={who(tunnel)}>
                       {who(tunnel)}
                     </span>
@@ -302,10 +304,6 @@ const typeOf = (tunnel: Tunnel) =>
     .map((each) => typeNames[each] ?? each)
     .join(" + ")
 
-/** Its address, unless it is over: the server sends none once a temporary one ended. */
-const shownAddress = (tunnel: Tunnel, now: number) =>
-  isTemporary(tunnel) && isOver(tunnel, now) ? "" : tunnelAddress(tunnel)
-
 /** Whether its address is meant to answer now. */
 const isOpen = (tunnel: Tunnel, now: number) => tunnel.desired_state === "active" && !isOver(tunnel, now)
 
@@ -335,7 +333,7 @@ function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
           {type}
         </Badge>
       )}
-      {(open || shownAddress(tunnel, now)) && linkAudience(tunnel) !== "anyone" && (
+      {!isOver(tunnel, now) && linkAudience(tunnel) !== "anyone" && (
         <Badge
           variant="outline"
           title={who}

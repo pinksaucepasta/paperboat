@@ -683,6 +683,23 @@ for (const { name: view, ...device } of views)
         `${at}: Ended lists only what ended`,
         await rows.evaluateAll((all) => all.every((row) => row.querySelector('[aria-label="Ended"]') !== null)),
       )
+      pass(
+        `${at}: Ended has no Who can open it column or badge`,
+        (await page.getByRole("columnheader", { name: "Who can open it" }).count()) === 0 &&
+          (await rows.evaluateAll((all) =>
+            all.every((row) => !/Only me|People I choose|My team|Anyone with the/.test(row.innerText)),
+          )),
+      )
+      if (view === "desktop")
+        pass(
+          `${at}: Ended shows each former address as plain text`,
+          await rows.evaluateAll((all) =>
+            all.every((row) => {
+              const cell = row.querySelectorAll("td")[1]
+              return Boolean(cell?.textContent?.trim()) && !cell.querySelector("a, button")
+            }),
+          ),
+        )
       await shot("tunnels-ended")
       await liveTab.click()
       await page.waitForURL(`${origin}/tunnels`)

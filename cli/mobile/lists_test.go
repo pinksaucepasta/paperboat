@@ -153,7 +153,7 @@ func TestTunnelRows(t *testing.T) {
 			t.Errorf("leaseStatus(%s) = %s, want %s", state, got, want)
 		}
 	}
-	if row := tunnelRow(lease, true); row["state"] != "ended" || row["url"] != "" {
+	if row := tunnelRow(lease, true); row["state"] != "ended" || row["url"] != lease.StableEndpoint {
 		t.Errorf("ended row = %v", row)
 	}
 }
