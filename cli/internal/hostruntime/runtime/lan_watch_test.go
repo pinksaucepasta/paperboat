@@ -160,29 +160,6 @@ func TestLANWatchConfirmsAMove(t *testing.T) {
 	}
 }
 
-// A dial that finds nothing looks for the device once and, when the server moved it, says so.
-func TestLANDialLooksForAMovedDevice(t *testing.T) {
-	x := newWatchTest(t)
-	x.moved = []wire.Moved{{From: "10.0.0.5", To: "10.0.0.31"}}
-	if !x.follows(netip.MustParseAddr("10.0.0.5")) || x.follows(netip.MustParseAddr("10.0.0.20")) {
-		t.Fatal("only a followed device is looked for")
-	}
-	var dialed []string
-	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "10.0.0.5"}, nil, &dialed)
-	d.follows, d.movedFrom = x.follows, x.movedFrom
-	failure := errors.New("no route to host")
-	d.dial = func(context.Context, string, string) (net.Conn, error) { return nil, failure }
-	for range 2 { // the second failure shares the look
-		err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "10.0.0.5:22"))
-		if !errors.Is(err, server.ErrPrivateTargetMoved) || !errors.Is(err, failure) {
-			t.Fatal(err)
-		}
-	}
-	if !slices.Equal(x.scans, []bool{true}) {
-		t.Fatalf("scans %v", x.scans)
-	}
-}
-
 // A full check reports every open port of a private device, keeps the first of too many, and gives up when the device
 // stops answering. A name that leads to the internet is never swept.
 func TestLANFullCheck(t *testing.T) {
@@ -214,5 +191,28 @@ func TestLANFullCheck(t *testing.T) {
 	request.Target = "nas.example.test"
 	if _, err = x.checkPorts(t.Context(), request); !errors.Is(err, lanscan.ErrRefusedTarget) {
 		t.Fatalf("a public address: %v", err)
+	}
+}
+
+// A dial that finds nothing looks for the device once and, when the server moved it, says so.
+func TestLANDialLooksForAMovedDevice(t *testing.T) {
+	x := newWatchTest(t)
+	x.moved = []wire.Moved{{From: "10.0.0.5", To: "10.0.0.31"}}
+	if !x.follows(netip.MustParseAddr("10.0.0.5")) || x.follows(netip.MustParseAddr("10.0.0.20")) {
+		t.Fatal("only a followed device is looked for")
+	}
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "10.0.0.5"}, nil, &dialed)
+	d.follows, d.movedFrom = x.follows, x.movedFrom
+	failure := errors.New("no route to host")
+	d.dial = func(context.Context, string, string) (net.Conn, error) { return nil, failure }
+	for range 2 { // the second failure shares the look
+		err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "10.0.0.5:22"))
+		if !errors.Is(err, server.ErrPrivateTargetMoved) || !errors.Is(err, failure) {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(x.scans, []bool{true}) {
+		t.Fatalf("scans %v", x.scans)
 	}
 }
