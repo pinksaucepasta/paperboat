@@ -113,7 +113,7 @@ func TestPostgresStoredRejectsPhoneSessionBoundToMachine(t *testing.T) {
 	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
 		t.Fatal(err)
 	}
-	session, phone := "app_bound_"+f.sender, "phone_bound_"+f.sender
+	session, phone := "app_bound_"+f.sender, "machine_app_bound_"+f.sender
 	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at)
  VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, session, f.sender)
 	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, phone, f.sender, session)
