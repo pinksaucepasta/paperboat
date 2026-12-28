@@ -13,7 +13,7 @@ when you are signed out. --name chooses the machine name (the policy decides who
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a
 hostname such as Name.local is shortened to its first label for the machine name.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb setup [flags]
@@ -35,15 +35,6 @@ pb setup [flags]
       --name string         machine name
       --ssh-port uint       existing loopback sshd port (default 22)
       --state-root string   runtime state directory
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

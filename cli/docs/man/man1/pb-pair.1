@@ -10,13 +10,10 @@ pb-pair - Pair this machine from a recipe token or a one-shot enrollment token
 
 
 .SH DESCRIPTION
-Pair this machine from a recipe token or a one-shot enrollment token
-
-.PP
 Pair from a recipe token (the argument, or PB_RECIPE in the environment): the machine joins as the recipe says (tags, reach, ENV, config, tunnels) with no prompt, and running it again on a paired machine does nothing. Or enroll with a one-shot token from the dashboard Add machine command or pb machine add, optionally reading it from a private file. pb login is the way to add a computer with browser approval. Name, shell, and state-root options target the local installation; enrollment binds a new machine identity to the account.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -32,11 +29,11 @@ JSON output is supported with --json.
 	absolute protected file containing a single-use pairing token
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for pair
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -48,25 +45,8 @@ JSON output is supported with --json.
 	runtime state directory
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

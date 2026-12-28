@@ -27,7 +27,7 @@ type teamAPI interface {
 	Attach(context.Context, string, string, teams.AttachRequest) (teams.Team, error)
 }
 
-const teamSuspendedMessage = "Ask the team owner to restore billing or resume the team."
+const teamSuspendedMessage = "This team is suspended. Contact support."
 
 func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(http.Handler) http.Handler) {
 	registerTeamInvitationRoutes(mux, service, read, write)
@@ -134,8 +134,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusNotFound, "not_found", "Team or resource is unavailable.")
 			case expectedHTTPErrorOnly(err, teams.ErrBillingActive):
 				writeError(w, r, http.StatusConflict, "team_subscription_active", "Cancel the team subscription or resolve its pending checkout before deleting the team.")
-			case expectedHTTPErrorOnly(err, teams.ErrMachineAliasConflict):
-				writeError(w, r, http.StatusConflict, "machine_name_conflict", teams.ErrMachineAliasConflict.Error())
+			case writeMachineNameTaken(w, r, err):
 			case expectedHTTPErrorOnly(err, teams.ErrMachinePublication):
 				writeError(w, r, http.StatusConflict, "machine_publication_active", teams.ErrMachinePublication.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineTeamResources):
@@ -145,7 +144,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
-				writeError(w, r, http.StatusConflict, "already_member", "Invite step: this person is already a member of the team. Nothing to do.")
+				writeError(w, r, http.StatusConflict, "already_member", "This person is already in the team.")
 			case expectedHTTPErrorOnly(err, teams.ErrConflict):
 				writeError(w, r, http.StatusConflict, "team_changed", "Team changed. Refresh its current state before retrying.")
 			case expectedHTTPErrorOnly(err, teams.ErrExpired):

@@ -1,6 +1,6 @@
 // Package lanscan runs on-demand discovery of the hosts on a machine's LAN for Services: the OS neighbour (ARP/NDP)
-// table plus one-shot mDNS answers as name hints, and an opt-in ARP warm of the machine's own private subnets. It
-// never sweeps ports. It also sends Wake-on-LAN magic packets.
+// table plus one-shot mDNS answers, what names them (mDNS, UPnP, the router, NetBIOS, the maker of the card), and an
+// opt-in ARP warm of the machine's own private subnets. It never sweeps ports. It also sends Wake-on-LAN magic packets.
 package lanscan
 
 import (
@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -42,13 +43,15 @@ var ErrLocalNetworkBlocked = errors.New("macOS does not let Paperboat reach the 
 // sources is where a scan reads from.
 type sources struct {
 	greet func(context.Context) error
-	mdns  func(context.Context) (map[netip.Addr]*mdnsHint, error)
+	mdns  func(ctx context.Context, whole bool) (map[netip.Addr]*mdnsHint, error)
 	table func() ([]neighbor, error)
+	names *namer
 }
 
 // Scan reads the neighbour table and mDNS answers, bounded by MaxDuration and MaxItems. It greets every address nearby
-// first (an ARP warm) when warm is set, and by itself when the table held no one but, at most, the router. It fails
-// when neither source answered or macOS blocks the local network.
+// first (an ARP warm) when warm is set, and by itself when the table held no one but, at most, the router. It asks for the
+// names of the devices that are new or were not asked for long. It fails when neither source answered or macOS blocks
+// the local network.
 func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	ctx, cancel := context.WithTimeout(ctx, MaxDuration)
 	defer cancel()
@@ -58,18 +61,35 @@ func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	}
 	return scan(ctx, warm, own, sources{
 		greet: func(ctx context.Context) error { return greet(ctx, own) },
-		mdns:  func(ctx context.Context) (map[netip.Addr]*mdnsHint, error) { return queryMDNS(ctx, own, mdnsWait) },
+		mdns: func(ctx context.Context, whole bool) (map[netip.Addr]*mdnsHint, error) {
+			return queryMDNS(ctx, own, mdnsWait, whole)
+		},
 		table: readNeighbors,
+		names: devices,
 	})
 }
 
 func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]wire.Neighbor, error) {
-	if warm {
-		if err := from.greet(ctx); err != nil {
-			return nil, err
-		}
+	before, _ := from.table() // failing again below, it is reported there
+	whole := from.names.wants(before, own, time.Now())
+	greeted := make(chan error, 1)
+	greeted <- nil
+	if warm { // beside mDNS: a sweep that answers a failed dial has to be quick
+		<-greeted
+		go func() { greeted <- from.greet(ctx) }()
 	}
-	hints, mdnsErr := from.mdns(ctx)
+	upnp := make(chan map[netip.Addr]facts, 1)
+	go func() { // beside mDNS, in the same time
+		defer safego.Report()
+		defer close(upnp)
+		if whole {
+			upnp <- from.names.ssdp(ctx, own)
+		}
+	}()
+	hints, mdnsErr := from.mdns(ctx, whole)
+	if err := <-greeted; err != nil {
+		return nil, err
+	}
 	if errors.Is(mdnsErr, ErrLocalNetworkBlocked) {
 		return nil, mdnsErr // what the table still holds could not be reached either
 	}
@@ -80,7 +100,8 @@ func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]w
 		}
 		found := merge(table, hints, own, time.Now().UTC())
 		if warm || len(found) > 1 {
-			return found, nil
+			from.names.name(ctx, found, own, hints, <-upnp, whole, time.Now())
+			return bounded(found), nil
 		}
 		warm = true
 		if err := from.greet(ctx); err != nil {
@@ -147,8 +168,7 @@ func lookup(ctx context.Context, target netip.Addr, own []netip.Prefix, table fu
 
 // merge joins table rows and mDNS hints by IP, drops what Services can never publish (this machine, loopback,
 // link-local, multicast, broadcast, metadata) and bounds the result. An mDNS answer only names hosts on this
-// machine's own subnets: a spoofed record cannot add a far address. The result stays within MaxItems and
-// MaxReport bytes.
+// machine's own subnets: a spoofed record cannot add a far address. The result stays within MaxItems.
 func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix, now time.Time) []wire.Neighbor {
 	byIP := map[netip.Addr]*wire.Neighbor{}
 	get := func(ip netip.Addr) *wire.Neighbor {
@@ -185,11 +205,6 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 		if !slices.Contains(n.Sources, "mdns") { // an IPv4-mapped AAAA record is the same host again
 			n.Sources = append(n.Sources, "mdns")
 		}
-		for _, name := range hint.names {
-			if len(n.Names) < MaxNames && wire.NameHint(name) && !slices.Contains(n.Names, name) {
-				n.Names = append(n.Names, name)
-			}
-		}
 		for _, service := range hint.services {
 			if len(n.MDNSServices) < wire.MaxMDNSServices && wire.MDNSHint(service) && !slices.Contains(n.MDNSServices, service) {
 				n.MDNSServices = append(n.MDNSServices, service)
@@ -203,6 +218,11 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 	slices.SortFunc(out, func(a, b wire.Neighbor) int {
 		return netip.MustParseAddr(a.IP).Compare(netip.MustParseAddr(b.IP))
 	})
+	return out
+}
+
+// bounded cuts what would not fit in a report.
+func bounded(out []wire.Neighbor) []wire.Neighbor {
 	size := 0
 	for index, n := range out {
 		encoded, _ := json.Marshal(n)
@@ -237,6 +257,10 @@ func InterfacePrefixes() ([]netip.Prefix, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read this machine's interface addresses: %w", err)
 	}
+	return prefixesOf(addrs), nil
+}
+
+func prefixesOf(addrs []net.Addr) []netip.Prefix {
 	var prefixes []netip.Prefix
 	for _, addr := range addrs {
 		if network, ok := addr.(*net.IPNet); ok {
@@ -247,7 +271,7 @@ func InterfacePrefixes() ([]netip.Prefix, error) {
 			}
 		}
 	}
-	return prefixes, nil
+	return prefixes
 }
 
 // Broadcast is the highest address of an IPv4 prefix (its directed broadcast).

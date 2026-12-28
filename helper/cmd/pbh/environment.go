@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -133,7 +132,7 @@ func useOwnEnvironment() {
 			shellProxy = value
 		}
 	}
-	noTelemetry = slices.Contains(os.Args[1:], noTelemetryFlag)
+	noTelemetry = argNoTelemetry(os.Args[1:])
 	env := append(ownEnvironment(os.Getenv, file), reportSwitch(file, err, defaultState)...)
 	os.Clearenv()
 	for _, line := range env {
@@ -142,16 +141,33 @@ func useOwnEnvironment() {
 	}
 }
 
+// argNoTelemetry reports whether the command line turns telemetry off, in
+// any spelling the flag parser accepts (--no-telemetry, -no-telemetry, with
+// =true; =false does not), before a "--".
+func argNoTelemetry(args []string) bool {
+	off := false
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		name, value, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "--"), "-"), "=")
+		if name != "no-telemetry" {
+			continue
+		}
+		off = value != "false"
+	}
+	return off
+}
+
 // lineProxy is the proxy of an install line, "" without one. The installer hands it over in a file: it may hold a password, and
 // everybody on the machine can read a command line.
-func lineProxy(fs *flag.FlagSet) (string, error) {
-	path := fs.Lookup("proxy-file").Value.String()
+func lineProxy(path string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
 	data, err := settings.ReadBounded(path)
 	if err != nil {
-		return "", withMessage("read the proxy failed; run the install command again", err)
+		return "", withMessage("could not read the proxy settings; run the install command again", err)
 	}
 	proxy := strings.TrimSpace(string(data))
 	if !containers.ValidProxy(proxy) {
@@ -225,8 +241,8 @@ func checkProxy(ctx context.Context, file *settings.File, out io.Writer) error {
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if used, err := containers.DockerUsesProxy(bounded); err == nil && !used {
-		fmt.Fprintf(out, "Docker does not use your internet proxy, so it may not download the images. Write this into /etc/docker/daemon.json with the values of %s, then run: sudo systemctl restart docker\n"+
-			"  {\"proxies\": {\"http-proxy\": \"…\", \"https-proxy\": \"…\"}}\n", settingsPath)
+		fmt.Fprintf(out, "Docker does not use your internet proxy, so it may not download the images. Add this to /etc/docker/daemon.json (keep what is there) with the values of %s, then run: sudo systemctl restart docker\n"+
+			"  {\"proxies\": {\"http-proxy\": \"<http proxy>\", \"https-proxy\": \"<https proxy>\"}}\n", settingsPath)
 	}
 	return nil
 }

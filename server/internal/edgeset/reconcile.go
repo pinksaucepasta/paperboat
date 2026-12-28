@@ -37,11 +37,14 @@ AND n.carrier_server_spki_sha256 IS NOT NULL AND n.carrier_server_certificate_ch
 AND n.public_ingress_verified_at IS NOT NULL`
 }
 
+// scopeRegion is the region node n is in for the workspace whose account is $2 and team $3.
+const scopeRegion = `paperboat.node_region_v1(n.id,CASE WHEN $3::text IS NULL THEN 'account' ELSE 'team' END,coalesce($3::text,$2))`
+
 // usableRegionsSQL lists the regions in which some edge can serve the workspace right now.
-var usableRegionsSQL = `SELECT DISTINCT n.region FROM control_tunnel_nodes n
+var usableRegionsSQL = `SELECT DISTINCT ` + scopeRegion + ` FROM control_tunnel_nodes n
 WHERE ` + usableEdge("$1") + `
 AND paperboat.node_workspace_edge_candidate(n.id,$2,$3)
-ORDER BY n.region`
+ORDER BY 1`
 
 // retainsRegion is the test that a node keeps its region in a workspace's pair, now being the SQL placeholder holding the
 // observation time and window the one holding how long a silent node is waited for: an edge seen within the window that
@@ -55,7 +58,7 @@ AND (n.state<>'draining' OR n.drain_deadline>` + now + `)`
 
 // retainedRegionsSQL lists the regions with an eligible edge that retainsRegion (window $4): a region keeps its place in a
 // workspace's pair while any of its nodes does.
-var retainedRegionsSQL = `SELECT DISTINCT n.region FROM control_tunnel_nodes n
+var retainedRegionsSQL = `SELECT DISTINCT ` + scopeRegion + ` FROM control_tunnel_nodes n
 WHERE ` + retainsRegion("$1", "$4") + `
 AND paperboat.node_workspace_edge_candidate(n.id,$2,$3)`
 
@@ -140,12 +143,12 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 // machine cannot decide placement. Every Paperboat region has a relay and a machine measures all of them, so the regions
 // outside its pair are measured too. An even count takes the lower middle value.
 const latencySQL = `SELECT region,percentile_disc(0.5) WITHIN GROUP (ORDER BY best) FROM (
- SELECT n.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
- JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL
- WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL
+ SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
+ CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(l.node_id,$1,$2) AS region) x
+ WHERE x.region IS NOT NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
   AND l.measured_at>$3::timestamptz-make_interval(secs=>$4::float8)
- GROUP BY n.region,l.machine_id) per_machine
+ GROUP BY x.region,l.machine_id) per_machine
 GROUP BY region`
 
 // ReadLatency reads the ranking outside the reconcile transaction (a plain read on the pool or any
@@ -243,7 +246,8 @@ func equal(a, b []string) bool {
 //
 // full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node). The quick
 // form leaves it out: a region that stopped being eligible without going silent, or a self-hosted workspace's free
-// place, is found by the next full pass. Mode is read from the pool policy row, not through workspace_edge_mode.
+// place, is found by the next full pass. A self-hosted workspace's edges are the ones in its pool, each in the region the
+// workspace has it in. Mode is read from the pool policy row, not through workspace_edge_mode.
 func scopesSQL(full bool) string {
 	eligible := func(node string) string {
 		if !full {
@@ -280,10 +284,13 @@ WHERE (s.kind,s.id)>($1,$2) AND (
   AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + eligible("n.id") + `))`
 	}() + `
  OR cardinality(e.regions)>$4
- OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE NOT EXISTS (
-  SELECT 1 FROM control_tunnel_nodes n WHERE n.region=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `))
+ OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE CASE WHEN e.mode='self-hosted-only' THEN NOT EXISTS (
+  SELECT 1 FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id
+  WHERE i.id=ANY(pool.installation_ids) AND paperboat.node_region_v1(n.id,s.kind,s.id)=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `)
+ ELSE NOT EXISTS (
+  SELECT 1 FROM control_tunnel_nodes n WHERE n.region=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `) END)
  OR (cardinality(e.regions)<$4` + managedOnly + ` AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + `
-   AND n.region<>ALL(e.regions)` + eligible("n.id") + `))` + rebalance + `)
+   AND CASE WHEN e.mode='self-hosted-only' THEN paperboat.node_region_v1(n.id,s.kind,s.id) ELSE n.region END<>ALL(e.regions)` + eligible("n.id") + `))` + rebalance + `)
 ORDER BY s.kind,s.id LIMIT $3`
 }
 

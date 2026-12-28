@@ -14,7 +14,8 @@ import { safeReturnPath } from "@/lib/return-path"
 const workosLogout = { origin: "https://api.workos.com", pathname: "/user_management/sessions/logout" }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isSameOrigin(request)) return new Response("Invalid request origin.", { status: 403 })
+  if (!isSameOrigin(request))
+    return new Response("Sign-out must start from this console. Return to the console and try again.", { status: 403 })
   const home = new URL("/", consoleOrigin()).toString()
   // return_to (a console path): the next sign-in lands there; used to switch accounts on the edge's login page.
   const returnTo = safeReturnPath((await request.formData().catch(() => null))?.get("return_to") as string | null)

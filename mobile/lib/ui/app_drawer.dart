@@ -45,6 +45,11 @@ const webGroups = <(String, List<WebPage>)>[
     [
       (label: 'Team', icon: Icons.groups_outlined, path: '/team'),
       (label: 'Access', icon: Icons.verified_user_outlined, path: '/access'),
+      (
+        label: 'AI agents',
+        icon: Icons.smart_toy_outlined,
+        path: '/settings/agents',
+      ),
       (label: 'Billing', icon: Icons.credit_card_outlined, path: '/billing'),
     ],
   ),

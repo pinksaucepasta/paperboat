@@ -129,3 +129,53 @@ func TestABrokenWebsiteIsLeftOutWhenTheProxyStarts(t *testing.T) {
 		t.Errorf("without the website:\n%s", got)
 	}
 }
+
+// When Caddy still manages other names (the owner's websites or get.<domain>) alongside certificates over DNS, every site
+// whose certificate proxycert keeps uses the internal issuer so Caddy never asks a public CA for Paperboat's own names.
+func TestOwnNamesNeverUseACMEBesideOtherWebsites(t *testing.T) {
+	dir, c := t.TempDir(), testServerConfig()
+	c.OverDNS, c.BehindEdge, c.Storage = true, true, true
+	c.Images.Console, c.Images.Admin = "registry.example.test/console:1", "registry.example.test/admin:1"
+	web := map[string]string{"console": "127.0.0.1:3101", "admin": "127.0.0.1:3200"}
+	shop := Site{File: "shop.caddy", Text: "shop.example.test {\n\treverse_proxy 127.0.0.1:8000\n}\n", Hosts: []string{"shop.example.test"}}
+	own := []string{c.APIHost(), c.ConsoleHost(), c.AdminHost(), c.FilesHost()}
+	wantOwn := importCertificate + "\n\ttls {\n\t\tissuer internal\n\t}"
+
+	config := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, web, []Site{shop})
+	if strings.Contains(config, "disable_certs") || !strings.Contains(config, shop.Text) {
+		t.Fatalf("expected Caddy to manage the owner's website without disable_certs:\n%s", config)
+	}
+	for _, host := range own {
+		if !strings.Contains(config, host+" {\n\t"+wantOwn+"\n") {
+			t.Errorf("%s lacks the internal issuer:\n%s", host, config)
+		}
+	}
+	if strings.Count(config, "issuer internal") != len(own) {
+		t.Errorf("expected %d internal issuers, got:\n%s", len(own), config)
+	}
+	if dropped := withoutSites(config, []Site{shop}); strings.Count(dropped, "issuer internal") != len(own) {
+		t.Errorf("dropping a broken website removed the internal issuer:\n%s", dropped)
+	}
+
+	alone := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, web, nil)
+	if !strings.Contains(alone, "disable_certs") || strings.Contains(alone, "issuer internal") {
+		t.Errorf("without other names disable_certs alone suffices:\n%s", alone)
+	}
+
+	plain := c
+	plain.OverDNS = false
+	if got := proxyConfig(plain, dir, serverRoute{Serving: serverSlots["a"]}, web, []Site{shop}); strings.Contains(got, "issuer internal") {
+		t.Errorf("without certificates over DNS own names should keep ACME:\n%s", got)
+	}
+
+	publishTestReleases(t)
+	withGet := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, web, nil)
+	if strings.Contains(withGet, "disable_certs") || strings.Count(withGet, "issuer internal") != len(own) {
+		t.Errorf("with get.%s published, own names should keep the internal issuer and get. should not:\n%s", c.Domain, withGet)
+	}
+	for _, host := range own {
+		if !strings.Contains(withGet, host+" {\n\t"+wantOwn+"\n") {
+			t.Errorf("%s lacks the internal issuer beside get.%s:\n%s", host, c.Domain, withGet)
+		}
+	}
+}

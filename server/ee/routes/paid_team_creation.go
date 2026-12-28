@@ -21,7 +21,7 @@ func paidTeamCreation(s *billing.WorkspaceService, origins []string) http.Handle
 		}
 		key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 		if key == "" || key != in.OperationID || !billingReturnAllowed(in.SuccessURL, origins) || !billingReturnAllowed(in.CancelURL, origins) {
-			writeError(w, r, 400, "validation_failed", "Provide matching operation and idempotency IDs and configured console return URLs.")
+			writeError(w, r, 400, "validation_failed", "Couldn’t start checkout. Reload the Billing page and try again.")
 			return
 		}
 		if refuseWithoutConsent(w, r, in.TermsVersion) {

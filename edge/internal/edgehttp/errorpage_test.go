@@ -135,10 +135,10 @@ func TestHoldForRouteWaitsOnlyWithinTheGrace(t *testing.T) {
 // X-Paperboat-Reference header and in the edge log line are one value; the page keeps the brand screen in both color schemes.
 func TestErrorPageTitleReferenceAndDarkMode(t *testing.T) {
 	titles := map[int]string{
-		400: "This link doesn't work", 401: "Sign in to continue", 403: "You don't have access to this app",
-		404: "Page not found", 409: "Paperboat couldn't finish this request", 413: "Request too large",
-		429: "Too many requests", 502: "This app isn't responding", 503: "Paperboat couldn't finish this request",
-		504: "Paperboat couldn't finish this request",
+		400: "This link doesn’t work", 401: "Sign in to continue", 403: "You don’t have access to this app",
+		404: "Page not found", 409: "Paperboat couldn’t finish this request", 413: "Request too large",
+		429: "Too many requests", 502: "This app isn’t responding", 503: "This app isn’t available right now",
+		504: "This app isn’t available right now",
 	}
 	actions := map[int]string{401: "Sign in", 409: "Try again", 429: "Try again", 502: "Try again", 503: "Try again", 504: "Try again"}
 	reference := regexp.MustCompile(`^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

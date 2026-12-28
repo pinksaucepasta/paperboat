@@ -59,6 +59,7 @@ var allowedEnvironment = map[string]bool{
 	"TERM": true, "COLORTERM": true, "TERM_PROGRAM": true, "TERM_PROGRAM_VERSION": true,
 	"LANG": true, "LC_ALL": true, "LC_CTYPE": true, "NO_COLOR": true,
 	"SSL_CERT_FILE": true, "CURL_CA_BUNDLE": true, "GIT_SSL_CAINFO": true, "NODE_EXTRA_CA_CERTS": true, // usermode.CABundleVariables
+	"XDG_STATE_HOME": true, "XDG_RUNTIME_DIR": true, "TMPDIR": true, // usermode.DirectoryVariables
 	"PAPERBOAT_RUNTIME_AGENT_TOKEN_FILE": true,
 	"PAPERBOAT_FILE_TRANSFER_ENDPOINT":   true, "PAPERBOAT_FILE_TRANSFER_STAGING_ENDPOINT": true, "PAPERBOAT_WORKSPACE_ROOT": true, "PAPERBOAT_TERMINAL_SESSION_ID": true,
 }

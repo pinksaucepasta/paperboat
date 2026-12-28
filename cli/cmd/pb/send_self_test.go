@@ -104,6 +104,20 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 			t.Fatalf("%s in the Inbox: %q %v", name, content, err)
 		}
 	}
+	// A folder lands with its files, and a second one beside it.
+	folder := filepath.Join(filepath.Dir(file), "photos")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"photos", "photos (2)"} {
+		run("send", folder, "--to", "thiscomputer")
+		if content, err := os.ReadFile(filepath.Join(inboxPath, name, "a.txt")); err != nil || string(content) != "one" {
+			t.Fatalf("%s in the Inbox: %q %v", name, content, err)
+		}
+	}
 	for _, path := range requests() {
 		if path != "/v1/machines" && path != "/v1/team-inbox/requests" {
 			t.Fatalf("requests=%v", requests())

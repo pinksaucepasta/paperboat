@@ -14,6 +14,12 @@ import (
 	"github.com/libdns/libdns"
 )
 
+// statusError is a refusal that failure() reads the HTTP status from.
+type statusError int
+
+func (s statusError) Error() string       { return fmt.Sprintf("status %d", int(s)) }
+func (s statusError) HTTPStatusCode() int { return int(s) }
+
 // goDaddy adds records with GoDaddy's own call for that. The module writes the whole set of a name and type for each record, so the
 // others of the set are lost, and it cannot write a set of several.
 type goDaddy struct{ *godaddy.Provider }
@@ -46,7 +52,7 @@ func (g goDaddy) AppendRecords(ctx context.Context, zone string, records []libdn
 	}
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d", response.StatusCode)
+		return nil, statusError(response.StatusCode)
 	}
 	return records, nil
 }

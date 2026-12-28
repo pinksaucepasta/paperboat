@@ -111,7 +111,7 @@ try {
   await button(page, "New service").click()
   log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
   await chooseMachine("homelab")
-  const running = dialog.getByRole("group", { name: "Running on homelab" })
+  const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
       (await running.getByRole("button").count()) === 3,
@@ -136,17 +136,77 @@ try {
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("Port 8124 on every machine")), "a port is published on every machine and opens")
   await closePanel()
-  await menu("app", "Change port…")
+  await menu("app", "Change port")
   await dialog.getByLabel("Port").fill("8125")
   await button(dialog, "Save").click()
   log(await seen(row("app").getByText("8125", { exact: true })), "Change port changes it in place")
-  await menu("app", "Rename…")
+  await menu("app", "Rename")
   await dialog.getByLabel("Name").fill("app2")
   await button(dialog, "Rename").click()
   log(await seen(row("app2")), "Rename changes the name")
-  await menu("app2", "Unpublish…")
+  await menu("app2", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
+
+  // A device is named without its machine unless the other name is chosen; every machine is an app's choice only.
+  await button(page, "New service").click()
+  await chooseMachine("homelab")
+  await button(dialog, "Device").click()
+  await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
+  await dialog.getByLabel("Name", { exact: true }).fill("tv")
+  log(await seen(shows("tv.boats.example.test")), "a device has the short name")
+  await shows("tv.boats.example.test").click()
+  log(await page.getByRole("menuitemradio", { name: /apps only/ }).isDisabled(), "and cannot be named on every machine")
+  await page.getByRole("menuitemradio", { name: /^tv\.homelab\.boats/ }).click()
+  log(await seen(shows("tv.homelab.boats.example.test")), "or the name under its machine")
+  await button(dialog, "Cancel").click()
+
+  // An app on another device: chosen under Runs on, named short or under the device, and it ends with the device.
+  await menu("nas", "New app on it")
+  const runsOn = (name) => dialog.getByRole("button", { name, exact: true })
+  log(await seen(runsOn("nas")), "a device's menu opens New service with the app running on it")
+  const openPorts = dialog.getByRole("group", { name: "Open ports" })
+  log(
+    (await seen(openPorts.getByRole("button", { name: /^Port 5432/ }))) && (await gone(running)),
+    "its ports are offered",
+  )
+  await dialog.getByLabel("Port", { exact: true }).fill("8000")
+  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
+  await shows("coolify.nas.homelab.boats.example.test").click()
+  log(
+    await seen(page.getByRole("menuitemradio", { name: /Under nas/ })),
+    "the address under the device is said in words",
+  )
+  log((await page.getByRole("menuitemradio").count()) === 2, "beside the short name, and no other")
+  await page.getByRole("menuitemradio", { name: /^coolify\.boats/ }).click()
+  await runsOn("nas").click()
+  await page.getByRole("option", { name: /raspberrypi/ }).click()
+  log(
+    await seen(openPorts.getByRole("button", { name: /^Port 8123/ })),
+    "a device found in a network can be chosen too",
+  )
+  await dialog.getByLabel("Name", { exact: true }).fill("home")
+  log(await seen(shows("home.homelab.boats.example.test")), "and its app is named under the machine")
+  await runsOn("192.168.1.64").click()
+  await page.getByRole("option", { name: /^nas/ }).click()
+  await dialog.getByLabel("Port", { exact: true }).fill("8000")
+  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
+  await button(dialog, "Publish").click()
+  log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "it is published as an app and opens")
+  await closePanel()
+  await menu("coolify", "Change port")
+  await dialog.getByLabel("Port").fill("8001")
+  await button(dialog, "Save").click()
+  log(await seen(row("coolify").getByText("Port 8001 on nas")), "Change port keeps it on the device")
+  await menu("nas", "Unpublish")
+  log(
+    await seen(page.getByRole("alertdialog").getByText(/The app published on it ends too\./)),
+    "unpublishing the device says its app ends",
+  )
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
+  await menu("coolify", "Unpublish")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
+  await gone(row("coolify"))
 
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
@@ -161,11 +221,11 @@ try {
     (await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))),
     "it opens with how to use it",
   )
-  await button(panel, "Phone").click()
+  await button(panel, "App").click()
   const steps = (await panel.locator("dd").first().textContent()).replace(/\s+/g, " ")
   log(
     steps === "Paperboat app, then VPN on, then Exit node, then homelab",
-    "on a phone too, in words a screen reader says",
+    "on the app too, in words a screen reader says",
     steps,
   )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")
@@ -185,13 +245,32 @@ try {
   // A subnet: its hosts, one that was not found yet, and ssh to any of them.
   await button(row("office"), "office").click()
   log(await seen(button(panel, "Copy 127.100.128.64")), "a subnet lists its hosts with their addresses")
-  log(await seen(panel.getByText("ssh user@<ip>.homelab.ssh.example.test")), "and says how ssh reaches any host")
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.2.9")
+  log(
+    await seen(panel.getByText("ssh user@192.168.1.20.homelab.ssh.example.test")),
+    "and shows ssh by a device’s own IP",
+  )
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.2.9")
   log(await seen(panel.getByText("No devices match")), "an IP outside the range is not offered")
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.1.90")
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.1.90")
   await button(panel, "Add device").click()
   log(await seen(button(panel, "Copy 127.100.128.90")), "a host in the range gets an address and opens")
   log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.ssh.example.test")), "with its own ssh name")
+  await closePanel()
+
+  // The laptop is in another network: said in the list and in the panel, until its manager says this is the one.
+  await page.evaluate(() =>
+    fetch("/api/v1/services/svc3?workspace=personal", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ elsewhere: true }),
+    }),
+  )
+  await goto("/?tab=services")
+  log(await seen(row("office").getByText("In another network")), "a network the machine is not in says so in the list")
+  await button(row("office"), "office").click()
+  log(await seen(panel.getByText(/^homelab is in another network now\./)), "and in its panel")
+  await button(panel, "This is its network").click()
+  log(await gone(panel.getByText(/^homelab is in another network now\./)), "a replaced router is confirmed there")
   await closePanel()
 
   // The machine's tab: the same dialog without the machine; a scan, a device from it, its port check.
@@ -202,7 +281,7 @@ try {
   await button(dialog, "Device").click()
   await button(dialog, "Scan").click()
   log(await seen(dialog.getByText("Looking around.")), "a scan says it is running")
-  log(await seen(dialog.getByRole("button", { name: /^Unnamed device/ })), "and lists the devices, named and not")
+  log(await seen(dialog.getByRole("button", { name: /^Network device/ })), "and lists the devices, named and not")
   log(await seen(dialog.getByRole("button", { name: "Copy 127.100.128.7" })), "one that is published shows its address")
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   log(
@@ -211,8 +290,13 @@ try {
     "a click fills in its address and name",
   )
   await button(dialog, "Network").click()
-  await dialog.getByRole("group", { name: "Networks homelab is on" }).waitFor()
+  await dialog.getByRole("group", { name: "Networks" }).waitFor()
   log(await seen(dialog.getByText("192.168.1.0/24")), "the scan's networks are offered too")
+  await dialog.getByLabel("Range").fill("192.168.31.0/24")
+  log(
+    await seen(dialog.getByText("192.168.31.10.homelab.boats.example.test")),
+    "a network shows an example address made from its range",
+  )
   await button(dialog, "Device").click()
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   await button(dialog, "Publish").click()
@@ -220,7 +304,7 @@ try {
   await closePanel()
   log(await seen(row("office-printer").getByText("631, checking…")), "its ports are being checked")
   log(await seen(row("office-printer").getByText("22, 80")), "and appear when the check ends")
-  await menu("office-printer", "Unpublish…")
+  await menu("office-printer", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("office-printer")), "the published device is unpublished again")
 

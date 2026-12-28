@@ -57,12 +57,14 @@ func (s *runtimeObservationSender) nativePrivateGrant(ctx context.Context, bindi
 }
 
 // nativePrivateAuthority is the server's answer for a live private flow. Service is set for machine_lan_service:
-// the published service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+// the published service, its kind ("host" or "subnet"), target (IP, DNS name or CIDR) and network.
 type nativePrivateAuthority struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Service   *struct {
-		Kind   string `json:"kind"`
-		Target string `json:"target"`
+		ID      string `json:"id"`
+		Kind    string `json:"kind"`
+		Target  string `json:"target"`
+		Network string `json:"network"`
 	} `json:"service,omitempty"`
 	Denied []string `json:"denied,omitempty"` // targets a deny rule closes to this grant (IP, DNS name or CIDR)
 }

@@ -4,13 +4,9 @@ Remove a config repository assignment
 
 ### Synopsis
 
-Remove a config repository assignment
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.
 
-Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change.
-
-Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
-
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config unassign <machine> [flags]
@@ -28,15 +24,6 @@ pb config unassign <machine> [flags]
   -h, --help   help for unassign
       --json   print JSON
       --yes    do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

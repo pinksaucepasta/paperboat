@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -19,10 +20,30 @@ type InventoryOptions struct {
 	MachineID       string // the terminal catalog's machine filter
 	// After is the machine list's keyset cursor: the page starts after this machine's Position.
 	After *InventoryPosition
-	// Platform (linux, darwin, windows, android) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
+	// Platform (linux, macos, windows, android, or app) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
 	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
 	Source string
+}
+
+// appPlatforms is the one mapping from the Paperboat app kind to operating systems. The app filter
+// includes current and planned app platforms; each machine still reports its own OS.
+var appPlatforms = []string{"android", "ios", "ipados", "tvos"}
+
+func inventoryPlatformFilter(platform string) string {
+	if platform == "app" {
+		return strings.Join(appPlatforms, ",")
+	}
+	return platform
+}
+
+func isAppPlatform(platform string) bool {
+	for _, appPlatform := range appPlatforms {
+		if platform == appPlatform {
+			return true
+		}
+	}
+	return false
 }
 
 // InventoryPosition is a machine list keyset position: the sort key (online machines first, then the lowercased
@@ -74,12 +95,10 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	if opts.After != nil {
 		afterKey, afterID = opts.After.Key, opts.After.ID
 	}
-	n := len(args) + 1
-	seen := s.phoneSeen()
+	n := len(args)
 	// Phones are a branch of their own, only ever the account's own: the access rules above never see them.
-	rowsOf := `(SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,false AS phone` + predicate + fmt.Sprintf(`
- UNION ALL SELECT p.id,CASE WHEN s.last_used_at>$%d THEN '0' ELSE '1' END||lower(p.name),true`, n) + phoneFilter(fmt.Sprintf("$%d", n)) + `) i`
-	args = append(args, seen)
+	rowsOf := `(SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,false AS phone` + predicate + `
+ UNION ALL SELECT p.id,CASE WHEN ` + phoneOnline + ` THEN '0' ELSE '1' END||lower(p.name),true` + phoneFilter + `) i`
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
 	var loaded []dbsqlc.UserMachine
@@ -132,7 +151,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		if loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids); err != nil || len(phoneIDs) == 0 {
 			return err
 		}
-		found, err := phones(ctx, tx, account, phoneIDs, seen)
+		found, err := phones(ctx, tx, account, phoneIDs, s.now().UTC().Add(-collectWithin))
 		for _, phone := range found {
 			phonesByID[phone.ID] = phone
 		}
@@ -177,13 +196,13 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 }
 
 // phoneFilter is the machine list's filters ($1..$10, inventoryFilter) over the account's own signed-in phones: personal,
-// never in a team's list, for a scoped token ($10), without tags and not from a recipe. seen is the parameter phoneSeen is in.
-func phoneFilter(seen string) string {
-	return ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
+// never in a team's list, for a scoped token ($10), and not from a recipe.
+const phoneFilter = ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
  AND ($4='' OR position(lower($4) in lower(p.name||' '||p.id))>0)
- AND ($5='' OR $5=CASE WHEN s.last_used_at>` + seen + ` THEN 'online' ELSE 'offline' END)
- AND $6 IN ('','mine',$1) AND $7 IN ('',p.os) AND $8='' AND $9<>'recipe' AND $10::text IS NULL`
-}
+ AND ($5='' OR $5=CASE WHEN ` + phoneOnline + ` THEN 'online' ELSE 'offline' END)
+ AND $6 IN ('','mine',$1) AND ($7='' OR p.os=ANY(string_to_array($7,','))) AND $9<>'recipe' AND $10::text IS NULL
+ AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies o ON o.id=tg.policy_id
+  WHERE o.owner_account=$1 AND tg.machine_id=p.id AND tg.tag='tag:'||$8))`
 
 func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, machineID string, opts InventoryOptions) ([]TerminalSession, int, error) {
 	if opts.Limit < 1 || opts.Limit > 200 || opts.Offset < 0 {
@@ -298,10 +317,10 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  UNION SELECT b.resource_id FROM rules r JOIN workspace_policy_tags tg ON tg.policy_id=r.policy_id AND tg.tag=r.target_id
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=tg.machine_id WHERE r.target_kind='tag'
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active WHERE r.target_kind='all_machines'
- UNION SELECT b.resource_id FROM rules r JOIN machine_port_names n ON n.id=r.target_id AND n.scope='machine'
+ UNION SELECT b.resource_id FROM rules r JOIN machine_port_names n ON n.id=r.target_id AND (n.scope='machine' OR n.kind<>'port')
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=n.machine_id WHERE r.target_kind='service'
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active
-  WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND n.scope='machine')
+  WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND (n.scope='machine' OR n.kind<>'port'))
 ) `
 	// The team branch is team_machine_capability_allowed's body: the binding once per machine, then the policy per
 	// capability (the private_access switch does not apply to these six). Nested in SQL functions, every call planned
@@ -321,12 +340,12 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  AND ($5='' OR m.state=$5)
  AND ($6='' OR ($6='mine' AND m.user_id=$1 AND m.owner_team_id IS NULL) OR ($6='shared' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL)) OR m.user_id=$6)
  AND (($7='' AND $8='' AND $9='') OR machine_details_visible($1,m.id))
- AND ($7='' OR m.platform=$7)
+ AND ($7='' OR m.platform=ANY(string_to_array($7,',')))
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies p ON p.id=tg.policy_id
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
    OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
  AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))
  AND ($10::text IS NULL OR api_token_scope_sees($10,m.id,NULL))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source, auth.ScopedToken(ctx)}
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, inventoryPlatformFilter(opts.Platform), opts.Tag, opts.Source, auth.ScopedToken(ctx)}
 }

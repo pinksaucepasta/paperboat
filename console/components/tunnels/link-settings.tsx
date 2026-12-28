@@ -163,13 +163,19 @@ function useAddress(
     return {
       hostname,
       addressProblem: problem,
-      addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined,
+      addressNote:
+        taken && !problem
+          ? `Another tunnel uses ${hostname}.`
+          : name
+            ? "With HTTPS."
+            : `Leave it empty for a random name, or type @ for ${own} itself.`,
     }
   }
   if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
   if (fixed) return { addressNote: "On your own machines you can choose the name." }
   if (!subdomain) return {}
+  if (subdomain === "@") return { addressProblem: "@ works only with a domain of your own." }
   if (!wellFormed) return { addressProblem: nameRules }
   const answer = settled === subdomain ? check.data : undefined
   return {
@@ -260,6 +266,7 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           <p
             id="tunnel-address-note"
             role="status"
+            data-sentence
             className={cn(
               "text-xs break-all text-muted-foreground",
               settings.addressProblem && "break-normal text-destructive",

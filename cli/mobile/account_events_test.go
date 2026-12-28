@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,6 +20,7 @@ type eventsServer struct {
 	replies   chan eventsReply
 	cancelled chan struct{}
 	stopped   chan struct{}
+	goodbyes  chan string // the bodies of the app's device reports
 }
 
 type eventsReply struct {
@@ -27,6 +29,12 @@ type eventsReply struct {
 }
 
 func (s *eventsServer) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut && r.URL.Path == "/v1/apps/machine_1/device" {
+		body, _ := io.ReadAll(r.Body)
+		s.goodbyes <- strings.TrimSpace(string(body))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.URL.Path != "/v1/account/events/wait" || r.URL.Query().Has("workspace") {
 		refuse(w, http.StatusBadRequest, "invalid_request")
 		return
@@ -76,7 +84,7 @@ func (s *eventsServer) none(t *testing.T) {
 // eventsCore is a signed-in core whose delays are recorded, not slept (delays), with its loop not yet started.
 func eventsCore(t *testing.T) (*Core, *apiPlatform, *eventsServer, chan time.Duration) {
 	t.Helper()
-	s := &eventsServer{bodies: make(chan map[string]int64, 64), replies: make(chan eventsReply, 64), cancelled: make(chan struct{}, 64), stopped: make(chan struct{})}
+	s := &eventsServer{bodies: make(chan map[string]int64, 64), replies: make(chan eventsReply, 64), cancelled: make(chan struct{}, 64), stopped: make(chan struct{}), goodbyes: make(chan string, 8)}
 	c, p := apiCore(t, s.serve)
 	t.Cleanup(func() { close(s.stopped) }) // before the server closes: a held request must not block it
 	delays := make(chan time.Duration, 64)
@@ -120,8 +128,9 @@ func kindsOf(t *testing.T, event map[string]any) []string {
 	return kinds
 }
 
-// learn answers the first request, which names every waited topic at 0 and gets the current generations back.
-func learn(t *testing.T, s *eventsServer) {
+// learn answers the first request, which names every waited topic at 0 and gets the current generations back. The
+// answer is announced: a change may have come after the app read its lists and before this.
+func learn(t *testing.T, s *eventsServer, p *apiPlatform) {
 	t.Helper()
 	first := s.next(t)
 	if len(first) != len(topicKinds) {
@@ -133,16 +142,19 @@ func learn(t *testing.T, s *eventsServer) {
 		}
 	}
 	s.reply(200, `{"topics":{"inventory":4,"tunnel_routes":2,"stored_files":9}}`)
+	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"machines", "terminals", "tunnels"}) {
+		t.Fatalf("learned kinds %v; want [machines terminals tunnels]", kinds)
+	}
 }
 
-func TestAccountEventsFirstAnswerIsSilentThenMovedTopicsEmitOnceMapped(t *testing.T) {
+func TestAccountEventsFirstAnswerIsAnnouncedThenMovedTopicsEmitOnceMapped(t *testing.T) {
 	c, p, s, delays := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 
-	known := s.next(t) // the loop passed the learning answer: it announced nothing
-	if len(p.events) != 0 || known["inventory"] != 4 || known["tunnel_routes"] != 2 || known["tunnels"] != 0 {
-		t.Fatalf("known %v, %d events after learning; want the learned generations and no event", known, len(p.events))
+	known := s.next(t)
+	if known["inventory"] != 4 || known["tunnel_routes"] != 2 || known["tunnels"] != 0 {
+		t.Fatalf("known %v; want the learned generations", known)
 	}
 	if _, asked := known["stored_files"]; asked {
 		t.Fatalf("known %v waits on stored_files, which the app does not read from events", known)
@@ -191,6 +203,7 @@ func TestAccountEventsBacksOffOnErrorsAndRecovers(t *testing.T) {
 	}
 	s.next(t) // still the learning request: errors teach nothing
 	s.reply(200, `{"topics":{"inventory":1}}`)
+	nextEvent(t, p) // the first answer is announced
 	if known := s.next(t); known["inventory"] != 1 {
 		t.Fatalf("known %v", known)
 	}
@@ -221,7 +234,7 @@ func TestAccountEventsBackoffIsBounded(t *testing.T) {
 func TestAccountEventsPauseInTheBackgroundAndCatchUpOnReturn(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 
 	call(t, c, "app.foreground", `{"foreground":false}`)
@@ -254,10 +267,68 @@ func TestAccountEventsStartPausedWhenTheAppIsInTheBackground(t *testing.T) {
 	s.next(t)
 }
 
-func TestAccountEventsRestartForAnotherWorkspaceLearnsAgainSilently(t *testing.T) {
+func (s *eventsServer) saidGoodbye(t *testing.T) {
+	t.Helper()
+	select {
+	case body := <-s.goodbyes:
+		if body != `{"offline":true}` {
+			t.Fatalf("the goodbye is %s", body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the phone said no goodbye")
+	}
+}
+
+// The wait is the phone's presence: off screen with the VPN off it ends and the phone says goodbye; with the VPN on it
+// stays, for the inventory alone, and reads nothing until the app is back.
+func TestAccountEventsHoldThePhoneOnlineWhileOnScreenOrOnTheVPN(t *testing.T) {
+	c, p, s, _ := eventsCore(t)
+	startEvents(c)
+	learn(t, s, p)
+	s.next(t) // held
+
+	call(t, c, "app.foreground", `{"foreground":false}`)
+	s.saidGoodbye(t)
+	s.none(t)
+
+	vpn := func(on bool) {
+		c.mu.Lock()
+		if c.vpn = nil; on {
+			c.vpn = &vpnStack{}
+		}
+		c.mu.Unlock()
+		c.presenceChanged()
+	}
+	defer vpn(false)
+	vpn(true)
+	if known := s.next(t); len(known) != 1 || known["inventory"] != 4 {
+		t.Fatalf("off screen on the VPN it waits for %v; want the inventory alone", known)
+	}
+	s.reply(200, `{"topics":{"inventory":6}}`)
+	if known := s.next(t); known["inventory"] != 6 {
+		t.Fatalf("known off screen %v", known)
+	}
+	if len(p.events) != 0 {
+		t.Fatalf("the app off screen was told of %v", <-p.events)
+	}
+
+	call(t, c, "app.foreground", `{"foreground":true}`)
+	if known := s.next(t); len(known) != len(topicKinds) || known["inventory"] != 4 {
+		t.Fatalf("back on screen it waits for %v; want every topic from what the app last heard", known)
+	}
+	call(t, c, "app.foreground", `{"foreground":false}`) // on the VPN: no goodbye
+	vpn(false)                                           // and now the VPN goes off too
+	s.saidGoodbye(t)
+	s.none(t)
+	if len(s.goodbyes) != 0 {
+		t.Fatal("a second goodbye")
+	}
+}
+
+func TestAccountEventsRestartForAnotherWorkspaceLearnsAgain(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	e := startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held for the old workspace
 
 	e.s.scopeMu.Lock()
@@ -276,15 +347,16 @@ func TestAccountEventsRestartForAnotherWorkspaceLearnsAgainSilently(t *testing.T
 		}
 	}
 	s.reply(200, `{"topics":{"inventory":40,"tunnels":7}}`)
-	if known := s.next(t); known["inventory"] != 40 || known["tunnels"] != 7 || len(p.events) != 0 {
-		t.Fatalf("known %v, %d events; want the new workspace's generations, announced as nothing", known, len(p.events))
+	nextEvent(t, p)
+	if known := s.next(t); known["inventory"] != 40 || known["tunnels"] != 7 {
+		t.Fatalf("known %v; want the new workspace's generations", known)
 	}
 }
 
 func TestAccountEventsStopLeavesNothingRunning(t *testing.T) {
-	c, _, s, _ := eventsCore(t)
+	c, p, s, _ := eventsCore(t)
 	e := startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 
 	stopped := make(chan struct{})
@@ -369,7 +441,7 @@ func TestAccountEventsStopWhenTheSignInIsGoneFromSecureStorage(t *testing.T) {
 func TestAccountEventsDoNotAnnounceAfterSignOut(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 	c.mu.Lock()
 	signedOut := c.session
@@ -391,7 +463,7 @@ func TestAccountEventsBeginSpendsAStaleWakeToken(t *testing.T) {
 	_, scope := c.session.selected()
 	e := &accountEvents{core: c, s: c.session, wake: make(chan struct{}, 1)}
 	e.wake <- struct{}{}
-	request, end := e.begin(context.Background(), scope)
+	request, end, _ := e.begin(context.Background(), scope)
 	if request == nil {
 		t.Fatal("begin refused while the app is in front")
 	}

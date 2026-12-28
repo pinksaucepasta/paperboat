@@ -17,8 +17,9 @@ self-hosted-only mode only the selected self-hosted relays appear, including una
 ones, and Paperboat's regions are never used instead.
 
 .PP
-STATUS is reported_ready when a signed control-plane observation of one of the region's relays
-is under 15 seconds old; it is not a live connection test. LATENCY is the best connect time this
+STATUS is reported_ready when the control plane lists a relay of the region ready and either
+its signed observation is under 15 seconds old or this machine reached it within the last
+5 minutes; it is not a live connection test. LATENCY is the best connect time this
 machine last measured to the region's relays, as its daemon reported it (measured about every
 15 minutes, shown while under an hour old). It is "-" until a measurement exists. The numbers
 are for display and never choose a path.
@@ -28,33 +29,16 @@ Sign-in and the local daemon are required. With --json the output is paperboat.r
 the pool mode and the relays, each with latency_ms once measured.
 
 .PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for list
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

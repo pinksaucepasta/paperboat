@@ -15,6 +15,7 @@ import {
   nameFromFile,
   nameHint,
   updateRecipe,
+  nameProblem,
   validName,
   type FileProblem,
   type Recipe,
@@ -32,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 const maxBytes = 64 << 10
 const listPath = sections.recipes.href
@@ -97,19 +99,14 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
   const taken = failed instanceof ApiError && failed.code === "recipe_name_taken"
   const locked = failed instanceof VaultLockedError && !unlocked
   const missing = save.error ? unknownVault(save.error) : undefined
-  const nameError = taken ? failed.message : name && !validName(name) ? nameHint : undefined
+  const nameError = taken ? failed.message : nameProblem(name)
   const other =
     failed && !found.length && !taken && !problem && !(failed instanceof VaultLockedError) ? (
       <ErrorMessage error={failed} />
     ) : undefined
 
-  if (created) {
-    return (
-      <div className="flex max-w-xl flex-col gap-4">
-        <TokenOnce token={created} onDone={() => router.push(`${listPath}/${encodeURIComponent(name)}`)} />
-      </div>
-    )
-  }
+  if (created)
+    return <TokenOnce token={created} onDone={() => router.push(`${listPath}/${encodeURIComponent(name)}`)} />
 
   function read(file: File) {
     if (file.size > maxBytes) return setProblem("This file is over 64 KB. A recipe is a small file.")
@@ -149,7 +146,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
               spellCheck={false}
               placeholder="ci"
               aria-invalid={Boolean(nameError)}
-              onChange={(event) => setName(event.target.value.toLowerCase())}
+              onChange={(event) => setName(cleanInput(event.target))}
             />
             {nameError ? (
               <FieldError>{nameError}</FieldError>

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"html/template"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
+
+func testURL(host string) template.URL { return nameAddr("https", host).URL }
+
+func testLink(host string) pageAddr { return nameAddr("https", host) }
 
 func pageTestProxy(t *testing.T, consoleURL string) *Proxy {
 	t.Helper()
@@ -177,15 +184,15 @@ func renderPage(t *testing.T, data pageData, name string) string {
 }
 
 func TestPagesEmptyStates(t *testing.T) {
-	machine := renderPage(t, machinePageData("laptop."+testBrowserDomain, testBrowserDomain, nil, nil), "machine")
+	machine := renderPage(t, machinePageData("laptop."+testBrowserDomain, testBrowserDomain, nil, nil, testLink), "machine")
 	if !strings.Contains(machine, "No open ports on laptop yet. Start a server and it appears here.") {
 		t.Fatalf("machine empty state missing:\n%s", machine)
 	}
-	root := renderPage(t, rootPageData(testBrowserDomain, "https://console.example.test/", nil, nil), "root")
+	root := renderPage(t, rootPageData(testBrowserDomain, "https://console.example.test/", nil, nil, testLink), "root")
 	if !strings.Contains(root, `<a href="https://console.example.test/">Open the Paperboat console</a>`) {
 		t.Fatalf("root empty state lacks the console link:\n%s", root)
 	}
-	plain := renderPage(t, rootPageData(testBrowserDomain, "", nil, nil), "root-no-console")
+	plain := renderPage(t, rootPageData(testBrowserDomain, "", nil, nil, testLink), "root-no-console")
 	if strings.Contains(plain, "<a ") || !strings.Contains(plain, "Add one from the Paperboat console.") {
 		t.Fatalf("root empty state without console:\n%s", plain)
 	}
@@ -193,15 +200,19 @@ func TestPagesEmptyStates(t *testing.T) {
 
 func TestPagesEscapeHostileNames(t *testing.T) {
 	hostile := `<script>alert(1)</script>"><img src=x onerror=alert(2)>`
-	data := pageData{Title: hostile, Machine: true, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, hostURL("3000.laptop." + testBrowserDomain)}}}}}
+	data := pageData{Title: hostile, Machine: true, Tab: "ports", Services: []pageService{{Name: hostile, Kind: hostile, Text: hostile}}, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, testURL("3000.laptop." + testBrowserDomain)}}}}}
 	machine := renderPage(t, data, "machine")
-	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Count: hostile, Host: hostile, URL: hostURL("laptop." + testBrowserDomain), Addrs: []pageAddr{{hostile, hostURL("laptop." + testBrowserDomain)}}, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, hostURL("3000.laptop." + testBrowserDomain)}}}}}}}, "root")
+	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Count: hostile, Host: hostile, URL: testURL("laptop." + testBrowserDomain), Addrs: []pageAddr{{hostile, testURL("laptop." + testBrowserDomain)}}, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, testURL("3000.laptop." + testBrowserDomain)}}}}}}}, "root")
 	for _, body := range []string{machine, root} {
 		if strings.Contains(body, "<script>") || strings.Contains(body, "<img") || !strings.Contains(body, "&lt;script&gt;") {
 			t.Fatalf("hostile name not escaped:\n%s", body)
 		}
 	}
-	empty := renderPage(t, pageData{Title: hostile, Machine: true}, "empty")
+	services := renderPage(t, pageData{Title: hostile, Machine: true, Tab: "services", Services: data.Services}, "services")
+	if strings.Contains(services, "<script>") || !strings.Contains(services, "&lt;script&gt;") {
+		t.Fatalf("hostile service not escaped:\n%s", services)
+	}
+	empty := renderPage(t, pageData{Title: hostile, Machine: true, Tab: "ports"}, "empty")
 	if strings.Contains(empty, "<script>") {
 		t.Fatalf("empty state not escaped:\n%s", empty)
 	}
@@ -210,7 +221,7 @@ func TestPagesEscapeHostileNames(t *testing.T) {
 			t.Fatalf("safeConsoleURL(%q) = %q", bad, got)
 		}
 	}
-	if bytes.Contains([]byte(renderPage(t, rootPageData(testBrowserDomain, "javascript:alert(1)", nil, nil), "js-console")), []byte("javascript")) {
+	if bytes.Contains([]byte(renderPage(t, rootPageData(testBrowserDomain, "javascript:alert(1)", nil, nil, testLink), "js-console")), []byte("javascript")) {
 		t.Fatal("javascript console URL rendered")
 	}
 }
@@ -225,30 +236,12 @@ func TestProxyAdmitsTheBareDomainForTLS(t *testing.T) {
 	}
 }
 
-// The phone's gateway must show the laptop's pages, not a copy (phone test 2026-12-15: 100.127.0.1 showed one line).
-func TestGatewayPageIsTheProxyPage(t *testing.T) {
-	proxy := pageTestProxy(t, "")
-	for _, host := range []string{testBrowserDomain, "laptop." + testBrowserDomain} {
-		want := getPage(t, proxy, host)
-		got := httptest.NewRecorder()
-		if !GatewayPage(got, httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil), testBrowserDomain, host, proxy.routes) {
-			t.Fatalf("%s: no page", host)
-		}
-		if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("Content-Security-Policy") != want.Header().Get("Content-Security-Policy") {
-			t.Fatalf("%s: gateway page differs from the laptop's", host)
-		}
-	}
-	if GatewayPage(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://x/", nil), testBrowserDomain, "nobody."+testBrowserDomain, proxy.routes) {
-		t.Fatal("a machine with no published port got a page")
-	}
-}
-
 // The pages are one shared template for laptops and phones: a phone gets its layout from the viewport, not from
 // another page. These are the pieces that make it fit 360 dp without sideways scrolling.
 func TestPagesFitPhoneWidths(t *testing.T) {
 	long := "3000.a-very-long-machine-name-for-a-phone." + testBrowserDomain
-	machine := renderPage(t, machinePageData("a-very-long-machine-name-for-a-phone."+testBrowserDomain, testBrowserDomain, []string{long}, nil), "machine")
-	root := renderPage(t, rootPageData(testBrowserDomain, "", map[string][]string{"a-very-long-machine-name-for-a-phone." + testBrowserDomain: {long}}, nil), "root")
+	machine := renderPage(t, machinePageData("a-very-long-machine-name-for-a-phone."+testBrowserDomain, testBrowserDomain, []string{long}, nil, testLink), "machine")
+	root := renderPage(t, rootPageData(testBrowserDomain, "", map[string][]string{"a-very-long-machine-name-for-a-phone." + testBrowserDomain: {long}}, nil, testLink), "root")
 	for name, body := range map[string]string{"machine": machine, "root": root} {
 		for _, want := range []string{
 			`<meta name="viewport" content="width=device-width,initial-scale=1">`,
@@ -326,4 +319,109 @@ func TestMachineAddressIsThePageOnlyWhenPort80IsNotAnnounced(t *testing.T) {
 			t.Fatalf("%s: port 80 announced: status %d, the address showed the machine page", prefix, got.Code)
 		}
 	}
+}
+
+// A machine's name shows what is published there and, on a second tab, its ports; it opens on the services when the
+// viewer has any. A device that lists neither 80 nor 443 shows its own page at its name instead of an error.
+func TestMachinePageTabsAndDevicePage(t *testing.T) {
+	domain := testBrowserDomain
+	address := netip.MustParseAddr("127.100.1.2")
+	device := func(id string, port int) BrowserRoute {
+		return BrowserRoute{Address: ServiceDialKey(id), Port: port, MachineID: "mch_1", ServiceID: id}
+	}
+	listing := api.MachineServicesMachine{MachineID: "mch_1", Alias: "Laptop", ExitNode: true, BlockedServices: []string{"secretbox"},
+		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}, {Name: "coolify", Port: 8080}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8080}},
+		LANServices: []api.LANService{
+			{ID: "svc_test", Name: "test", Names: []string{"test.laptop"}, Kind: "host", Target: "192.168.1.20", Ports: "22,53/udp"},
+			{ID: "svc_nas", Name: "nas", Names: []string{"nas", "nas.laptop"}, Kind: "host", Target: "192.168.1.22", Ports: "22"},
+			{ID: "svc_photos", Name: "photos", Names: []string{"photos.nas", "photos.nas.laptop"}, Kind: "host_port", Target: "192.168.1.22", Port: 2283},
+			{ID: "svc_web", Name: "web", Names: []string{"web.laptop"}, Kind: "host", Target: "192.168.1.21", Ports: "443"},
+			{ID: "svc_net", Name: "office", Kind: "subnet", Target: "192.168.1.0/24"},
+		}}
+	dialed := 0
+	proxy, err := NewProxy(ProxyConfig{Domain: domain,
+		Routes: map[string]BrowserRoute{
+			"8080.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "jellyfin.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"},
+			"coolify." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "test.laptop." + domain: device("svc_test", 80), "web.laptop." + domain: device("svc_web", 443),
+			"nas." + domain: device("svc_nas", 80), "nas.laptop." + domain: device("svc_nas", 80), "photos.nas." + domain: {Address: ServiceDialKey("svc_photos"), Port: 2283, MachineID: "mch_1", ServiceID: "svc_photos", OnePort: true},
+		},
+		Listing: func(alias, machineID string) (api.MachineServicesMachine, bool) {
+			return listing, alias == "laptop" || machineID == "mch_1"
+		},
+		DialContext: func(_ context.Context, _, target string) (net.Conn, error) {
+			dialed++
+			if target != net.JoinHostPort(address.String(), "8080") {
+				return nil, errors.New("nothing answers")
+			}
+			conn, other := net.Pipe()
+			return conn, other.Close()
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(url string) string {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, url, nil))
+		var body string
+		t.Run(strings.NewReplacer("://", "-", "/", "-", "?", "-").Replace(url), func(t *testing.T) { body = assertPageSecurity(t, recorder) })
+		return body
+	}
+	check := func(page, body string, has []string, lacks ...string) {
+		t.Helper()
+		for _, want := range has {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q:\n%s", page, want, body)
+			}
+		}
+		for _, never := range lacks {
+			if strings.Contains(body, never) {
+				t.Errorf("%s has %q", page, never)
+			}
+		}
+	}
+	services := get("http://laptop." + domain + "/")
+	check("the machine page", services, []string{`href="?tab=services" aria-current="page"`, `href="?tab=ports">All ports`,
+		`href="https://jellyfin.laptop.` + domain + `/"`, "App, port 8080", `href="https://coolify.` + domain + `/"`,
+		`title="dns.laptop.` + domain + `:53"`, `href="https://test.laptop.` + domain + `/"`, "Device, 192.168.1.20",
+		"Network", "192.168.1.0/24", "Exit node", "pb exit use laptop",
+		`href="https://nas.` + domain + `/"`, "App on 192.168.1.22", `href="https://photos.nas.` + domain + `/"`},
+		"secretbox", "This machine", "coolify.laptop", "nas.laptop")
+	// A device opened by its longer name shows its short one, and the app on it.
+	for _, name := range []string{"nas", "nas.laptop"} {
+		check("the device as "+name, get("http://"+name+"."+domain+"/?tab=services"), []string{"<h1>nas</h1>", `href="https://photos.nas.` + domain + `/"`}, "nas.laptop")
+	}
+	check("the ports tab", get("http://laptop."+domain+"/?tab=ports"), []string{`href="?tab=ports" aria-current="page"`, "This machine", "Port 8080"}, "Exit node")
+
+	// Only the ports tab has something to show for the device: no App stands on it.
+	check("the device page", get("http://test.laptop."+domain+"/"), []string{"<h1>test.laptop</h1>", `href="?tab=ports" aria-current="page"`,
+		`href="https://22.test.laptop.` + domain + `/"`, "Port 22"}, "Port 53", "jellyfin", "This machine", "Open ports on this machine")
+	check("the device's services", get("http://test.laptop."+domain+"/?tab=services"), []string{"No published services."}, "jellyfin", "Exit node")
+	if dialed != 1 { // the machine page's one reachability check
+		t.Errorf("pages dialed %d times", dialed)
+	}
+	// A port of a device is proxied, under its short name too.
+	recorder := httptest.NewRecorder()
+	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://22.nas."+domain+"/", nil))
+	if recorder.Code != http.StatusBadGateway || dialed != 2 {
+		t.Errorf("a port of a device: status %d after %d dials, want it proxied", recorder.Code, dialed)
+	}
+	// A device that lists 443 keeps opening its site.
+	recorder = httptest.NewRecorder()
+	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://web.laptop."+domain+"/", nil))
+	if recorder.Code != http.StatusBadGateway || dialed != 3 {
+		t.Errorf("a device with a website: status %d after %d dials, want it proxied", recorder.Code, dialed)
+	}
+	for _, query := range []string{"tab=other", "tab=ports&x=1", "x=1"} {
+		refused := httptest.NewRecorder()
+		proxy.ServeHTTP(refused, httptest.NewRequest(http.MethodGet, "http://laptop."+domain+"/?"+query, nil))
+		if refused.Code != http.StatusNotFound {
+			t.Errorf("?%s: status %d", query, refused.Code)
+		}
+	}
+	// A machine with only a published Device still has a page.
+	if err := proxy.SetRoutes(map[string]BrowserRoute{"test.laptop." + domain: device("svc_test", 80)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("a machine with a device only", get("http://laptop."+domain+"/?tab=services"), []string{"Device, 192.168.1.20"})
 }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { inboxNames, shareInboxFiles, sharedTooLarge, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
-import { linkEnds, opensInBrowser } from "@/lib/tunnels"
+import { linkEnds } from "@/lib/tunnels"
 import { viewerListProblem } from "@/lib/viewer-access"
 import { AccessList } from "@/components/access-list"
 import { Choice } from "@/components/choice"
@@ -31,7 +31,7 @@ import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Share a file or folder as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
+ * Share files as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
  * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
  * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
  * listed under Tunnels.
@@ -87,9 +87,9 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
   const [open, setOpen] = useShellState("files/share-dialog.tsx:open", false)
   return (
     <>
-      <Button variant="secondary" size="lg" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
-        Share a file or folder
+        Share files
       </Button>
       {open && <ShareDialog source={{ kind: "upload", machine }} onClose={() => setOpen(false)} />}
     </>
@@ -98,7 +98,7 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
 
 const nameOf = (files: File[]) => (files.length === 1 ? files[0].name : countItems(files))
 
-type Shared = { id: string; hostName: string; name: string; opens: boolean }
+type Shared = { id: string; hostName: string; name: string }
 
 /** The one share dialog: the same rows of defaults and the same going-live step for a new file and an Inbox file. */
 export function ShareDialog({ source, onClose }: { source: ShareSource; onClose: () => void }) {
@@ -138,16 +138,14 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     >
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {source.kind === "inbox" ? `Share ${inboxNames(source.files)}` : "Share a file or folder"}
-          </DialogTitle>
+          <DialogTitle>{source.kind === "inbox" ? `Share ${inboxNames(source.files)}` : "Share files"}</DialogTitle>
         </DialogHeader>
         {shared ? (
           <Starting
             id={shared.id}
             machineName={shared.hostName}
             label={shared.name}
-            note={shared.opens ? "Opens in the browser." : "Downloads when opened."}
+            note={`Works while ${shared.hostName} is online.`}
             onDone={onClose}
           />
         ) : source.kind === "upload" ? (
@@ -240,9 +238,6 @@ function InboxBody({
   onCancel: () => void
 }) {
   const workspace = useWorkspace()
-  const [first, ...more] = source.files
-  const listed = more.length > 0 || Boolean(first.folder)
-  const opens = listed || opensInBrowser({ name: first.name, type: "" })
   const maxBytes = useApiQuery(clientConfigQuery).data?.shared_file_max_bytes
   const share = useMutation({
     mutationFn: async () => {
@@ -264,27 +259,19 @@ function InboxBody({
         id,
         hostName: source.machine.alias,
         name: inboxNames(source.files),
-        opens,
       }),
   })
   return (
     <>
       <SettingsRows settings={settings} />
-      <p className="text-xs text-muted-foreground">
-        {listed
-          ? "It opens as a page that lists the files and downloads them all as a zip."
-          : opens
-            ? "It opens in the browser."
-            : "It downloads when opened."}{" "}
-        {source.machine.alias} serves it while the link lasts.
-      </p>
+      <p className="text-xs text-muted-foreground">Works while {source.machine.alias} is online.</p>
       {share.isError && (
         <p className="text-sm text-destructive">
           <ErrorMessage error={share.error} />
         </p>
       )}
       <DialogFooter>
-        <Button variant="secondary" size="lg" onClick={onCancel} disabled={share.isPending}>
+        <Button variant="outline" size="lg" onClick={onCancel} disabled={share.isPending}>
           Cancel
         </Button>
         <Button size="lg" onClick={() => share.mutate()} disabled={share.isPending}>
@@ -347,7 +334,6 @@ function UploadBody({
           id,
           hostName: destination.label,
           name: nameOf(next),
-          opens: next.length > 1 || isFolder(next[0]) || opensInBrowser(next[0]),
         })
       },
       (failure: Error) => {
@@ -423,13 +409,13 @@ function UploadBody({
           <ErrorMessage error={error} />
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">
-          {destination
-            ? "A folder, or several files, open as a page that lists them. Web pages, Markdown, PDFs and images open in the browser; other files download."
-            : source.machine
+        !destination && (
+          <p className="text-xs text-muted-foreground" data-sentence>
+            {source.machine
               ? `${source.machine.alias} cannot host files right now. Bring it online to share.`
               : "No machine can host files right now. Bring a machine online to share."}
-        </p>
+          </p>
+        )
       )}
     </>
   )

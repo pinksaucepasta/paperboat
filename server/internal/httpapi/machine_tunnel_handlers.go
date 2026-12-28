@@ -89,7 +89,7 @@ func writeMachineTunnelError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, tunneldispatch.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline, or it is not one of your own machines that may create tunnels in this workspace.")
 	case errors.Is(err, tunneldispatch.ErrMachineUnreachable):
-		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine did not create the tunnel. Check that Paperboat is up to date on it, then try again.", err)
+		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine could not create the tunnel. Try again; if it keeps failing, run `pb doctor` on it.", err)
 	default:
 		writeTunnelError(w, r, err)
 	}

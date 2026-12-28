@@ -92,15 +92,11 @@ func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(writer, "ADDRESS\tNAME\tMAC\tVIA\tPUBLISH")
 	for _, n := range found.Items {
-		name := "-"
-		if len(n.Names) > 0 {
-			name = n.Names[0]
-		}
 		publish := publishHint(alias, n)
 		if n.PublishedServiceID != "" {
 			publish = "already published"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", n.IP, name, strings.TrimSpace(n.MAC+" "+n.Vendor), strings.Join(n.Sources, ","), publish)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", n.IP, n.Name, strings.TrimSpace(n.MAC+" "+n.Vendor), strings.Join(n.Sources, ","), publish)
 	}
 	return writer.Flush()
 }
@@ -134,7 +130,7 @@ func announcedPorts(n api.Neighbor) string {
 func wakeCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "wake <service>", Short: "Wake a published LAN host with Wake-on-LAN", Long: `Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
 machine must be online on the same network as the host. It learns how to wake the host the
-first time it sees it turned on. <service> is <name>.<machine> or its id.`, Example: "  pb wake nas.homelab",
+first time it sees it turned on. <service> is its name in pb service ls, or its id.`, Example: "  pb wake nas.homelab",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {

@@ -245,7 +245,7 @@ export function filePasteMessage(code: string): string {
     case "busy":
       return "A file transfer is already running. Wait for it to finish or cancel it first."
     case "capability_disabled":
-      return "File transfer is unavailable for this terminal. Check that the machine's file transfer capability is enabled."
+      return "This machine doesn’t accept files. Enable file transfer on it, then try again."
     case "capability_required":
       return "Update Paperboat on this machine to upload files from the web terminal."
     case "file_busy":
@@ -253,7 +253,7 @@ export function filePasteMessage(code: string): string {
     case "file_limit":
     case "invalid_size":
     case "batch_limit":
-      return "The selected files exceed this machine's file transfer limits. Choose fewer or smaller files."
+      return "The selected files exceed this machine’s file transfer limits. Choose fewer or smaller files."
     case "hash_failed":
     case "file_read_failed":
       return "The selected file could not be read. Choose it again and retry."
@@ -263,7 +263,7 @@ export function filePasteMessage(code: string): string {
     case "storage_unavailable":
       return "The machine cannot receive files right now. Try again later."
     case "unsafe_remote_path":
-      return "The files uploaded, but a remote path needs shell-specific quoting, so no paths were pasted. Open the machine's Paperboat Inbox to locate them."
+      return "The files uploaded, but a remote path needs shell-specific quoting, so no paths were pasted. Open the machine’s Paperboat Inbox to locate them."
     case "not_found_or_forbidden":
     case "stale_generation":
       return "The terminal changed or closed during upload. Reopen the current terminal and choose the files again."

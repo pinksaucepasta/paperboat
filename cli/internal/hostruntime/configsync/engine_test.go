@@ -65,7 +65,7 @@ func TestEngineRunsInitialSyncAndBoundedShutdownFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional,
+		Mode:         ModeBidirectional,
 		RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment",
 		MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
@@ -127,7 +127,7 @@ func TestEngineRestoresAndAdvancesSyncRevision(t *testing.T) {
 	}
 	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
 		Policy: RuntimePolicy{
@@ -177,7 +177,7 @@ func TestEngineRecordsFailedSyncRevisionWithoutSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
 		Policy: RuntimePolicy{
@@ -209,7 +209,7 @@ func TestEngineRetriesSafeFailuresAndReportsLeaseContention(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
 		Policy: RuntimePolicy{
 			Format: "paperboat-config-plaintext-v1", Revision: "policy", ManifestContract: ManifestContractVersion,
@@ -264,7 +264,7 @@ func TestEngineDoesNotRetryUncertainPublication(t *testing.T) {
 
 func testEngineDescriptor(retryLimit int) RuntimeDescriptor {
 	return RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
 		Policy: RuntimePolicy{
 			Format: "paperboat-config-plaintext-v1", Revision: "policy", ManifestContract: ManifestContractVersion,

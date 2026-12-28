@@ -8,8 +8,11 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -17,9 +20,9 @@ import (
 // The server lists every domain the machines' names work under. The device answers those names itself,
 // once DNS says they are nobody else's.
 
-// machineNames are the endings of the machines' names in workspace, and the first domain the server lists that this device does
-// not take from it (domainAllowed), or "". checked is the network's checker that answered, nil without an answer.
-func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
+// machineNames are the endings of the names in workspace that lead here (local: localNames), and the first domain the server lists that this device does
+// not take from it (proven), or "". checked is the network's checker that answered, nil without an answer.
+func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, local func() []string) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
 	c.mu.Lock()
 	checker := c.names
 	c.mu.Unlock()
@@ -36,13 +39,13 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 		if item.ID == workspace {
 			var allowed []string
 			for _, other := range item.MachineDomains {
-				if other == domain || c.domainAllowed(other) {
+				if other == domain || domain != "" && c.proven(ctx, client, other) {
 					allowed = append(allowed, other)
 				} else if refused == "" {
 					refused = other
 				}
 			}
-			answered := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
+			answered := checker.Domains(ctx, domain, allowed, local(), func(ctx context.Context, host string) (bool, error) {
 				if ours, err := client.CheckPrivateName(ctx, host); err != nil || !ours {
 					return false, err
 				}
@@ -58,6 +61,34 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 		}
 	}
 	return names, "", checker
+}
+
+// proven reports whether domain passed the check computers make before they answer names under it and sign for them (privatedomain):
+// public DNS and the server agree that it is a workspace's, so the server's word alone gives it no other site's names.
+func (c *Core) proven(ctx context.Context, client *api.Client, domain string) bool {
+	if clean, err := splitdns.NormalizeBrowserDomain(domain); err != nil || clean != domain {
+		return false
+	}
+	key := c.issuer + " " + domain
+	c.mu.Lock()
+	proof := c.proofs[key]
+	if proof == nil {
+		proof = &privatedomain.Proof{}
+		c.proofs[key] = proof
+	}
+	due := proof.Due(time.Now(), privatedomain.Retry)
+	c.mu.Unlock()
+	var ok bool
+	var err error
+	if due {
+		ok, err = privatedomain.Check(ctx, client.CheckPrivateName, domain)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if due && ctx.Err() == nil {
+		proof.Record(ok, err, time.Now(), privatedomain.Grace)
+	}
+	return proof.State() == privatedomain.Ready
 }
 
 // leadsHere asks the network's own DNS servers in turn, as computers ask theirs: a company's internal wiki.<domain> stays the
@@ -84,14 +115,17 @@ func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
 	return false, err
 }
 
-// aliases are the machines' names, each once. A phone has none.
-func aliases(machines []api.UserMachine) []string {
+// localNames are the names of the machines and the short ones of services, each once. A phone has none.
+func localNames(machines []api.UserMachine, services []api.MachineServicesMachine) []string {
 	var names []string
+	owner := map[string]string{}
 	for _, m := range machines {
 		if m.Phone == nil {
 			names = append(names, strings.ToLower(m.Alias))
+			owner[strings.ToLower(m.Alias)] = m.ID
 		}
 	}
+	names = slices.AppendSeq(names, slices.Values(lanroute.ShortNames(services, lanroute.Names(services, owner, map[string]bool(nil), ""), owner, map[string]bool(nil))))
 	slices.Sort(names)
 	return slices.Compact(names)
 }
@@ -166,11 +200,5 @@ type shownNames struct{ sshnames.Endings }
 func (n shownNames) show(row map[string]any) {
 	if host, ok := row["dnsName"].(string); ok {
 		row["dnsName"] = n.BrowserHost(host)
-	}
-	services, _ := row["services"].([]map[string]any)
-	for _, service := range services {
-		if host, ok := service["host"].(string); ok {
-			service["host"] = n.BrowserHost(host)
-		}
 	}
 }

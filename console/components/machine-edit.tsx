@@ -12,13 +12,16 @@ import { Input } from "@/components/input"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** Name editing shared by the in-place title and the Edit dialog. */
 export function useMachineEdit(machine: Machine, onSaved: () => void) {
   const queryClient = useQueryClient()
   const [name, setNameRaw] = useShellState("machine-edit.tsx:name", machine.alias)
-  const finalName = name.replace(/-+$/, "")
-  const problem = finalName ? nameProblem(finalName) : "A machine needs a name"
+  // An app's name is shown, not addressed: it is kept as typed, with its spaces and capitals.
+  const app = Boolean(machine.app)
+  const finalName = app ? name.trim() : name.replace(/-+$/, "")
+  const problem = !finalName ? "A machine needs a name" : app ? undefined : nameProblem(finalName)
   const [deviceType, setDeviceType] = useShellState("machine-edit.tsx:deviceType", machine.device_type_override ?? "")
   const nameChanged = finalName !== machine.alias
   const typeChanged = deviceType !== (machine.device_type_override ?? "")
@@ -37,7 +40,7 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
   })
   return {
     name,
-    setName: (value: string) => setNameRaw(normalizeName(value)),
+    setName: (input: HTMLInputElement) => setNameRaw(app ? input.value : cleanInput(input, normalizeName)),
     finalName,
     deviceType,
     setDeviceType,
@@ -73,7 +76,8 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
             <Input
               id="edit-name"
               value={edit.name}
-              onChange={(event) => edit.setName(event.target.value)}
+              maxLength={machine.app ? 120 : undefined}
+              onChange={(event) => edit.setName(event.target)}
               aria-invalid={Boolean(edit.problem)}
               autoComplete="off"
               spellCheck={false}
@@ -82,7 +86,7 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
               <FieldError>{edit.problem}</FieldError>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {domain && (
+                {domain && !machine.app && (
                   <>
                     Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
                   </>

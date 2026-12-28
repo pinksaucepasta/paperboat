@@ -9,7 +9,7 @@ import { TunnelsList } from "@/components/customers/tunnels"
 import { Details } from "@/components/details"
 import { ErrorBlock } from "@/components/error-block"
 import { Owner } from "@/components/links"
-import { Facts, NeedsAttention, Page, RecordHeader, Tabbed } from "@/components/page"
+import { Copied, Facts, NeedsAttention, Page, RecordHeader, Tabbed } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -55,7 +55,7 @@ export default function MachinePage() {
             facts={
               m
                 ? [
-                    <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />,
+                    <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} withEmail />,
                     !m.ready && (
                       <>
                         Last seen <LastSeen key="s" machine={m} />
@@ -94,7 +94,7 @@ export default function MachinePage() {
                 <>
                   <Facts
                     rows={[
-                      Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} />],
+                      Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} withEmail />],
                       ["System", systemOf(m)],
                       ["Version", m.version || "Unknown"],
                       ["Added", <Time key="a" iso={m.enrolled_at ?? m.created_at} day />],
@@ -102,7 +102,7 @@ export default function MachinePage() {
                   />
                   <Details
                     rows={[
-                      ["Machine ID", m.id],
+                      ["Machine ID", <Copied key="id" value={m.id} />],
                       ["Service version", m.host_service_version],
                       ["Connection", words(m.connector_state)],
                       ["Update state", words(m.update_health)],

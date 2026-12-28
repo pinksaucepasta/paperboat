@@ -53,7 +53,7 @@ export const ownStatusProvider: StatusProvider = (() => {
     if (!res.ok)
       throw new StatusProviderError(
         res.status === 401 ? 502 : res.status,
-        parsed.error ?? `The status service answered ${res.status}.`,
+        parsed.error ?? "The status service couldn’t finish that request. Try again.",
       )
     return parsed
   }

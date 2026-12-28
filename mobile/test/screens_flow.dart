@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -258,11 +256,12 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
+    await tap(find.text('Details'));
+    await shot('09a-machine-details');
     await tap(find.text('Change icon'));
     await shot('09b-machine-icon-picker');
     await tester.tapAt(const Offset(10, 10)); // the scrim closes it
     await settle();
-    await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Rename'));
     await shot('09c-machine-rename');
     core.renameError = failure(
@@ -273,26 +272,25 @@ Future<List<String>> screensFlow(
     await tap(find.text('Save'));
     await shot('09d-machine-rename-taken');
     await tap(find.text('Cancel'));
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Open in browser'));
-    await shot('10-browser-http');
-  });
-
-  await step(() async {
-    core = home()..caInstalled = true;
-    await boot(core);
-    core.emit(vpnOn);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Open in browser'));
-    await shot('11-browser-https');
   });
 
   await step(() async {
     core = home();
     await boot(core);
     await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Details'));
+    await shot('10-details-vpn-off');
     await tap(find.text('Open in browser'));
-    await shot('12-browser-vpn-off');
+    await shot('12-open-in-browser-vpn-off');
+  });
+
+  await step(() async {
+    core = home();
+    await boot(core);
+    core.emit(vpnOn);
+    await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Details'));
+    await shot('11-details-open-in-browser');
 
     // Machine details, and why something is not available.
   });
@@ -415,10 +413,25 @@ Future<List<String>> screensFlow(
   ]) {
     await step(() async {
       core = home()
-        ..wake = {
-          's1': WakeStatus(mac: mac, state: state),
-          's2': const WakeStatus(),
-        }
+        ..services = [
+          PublishedService(
+            id: 's1',
+            name: 'desk-pc',
+            target: '192.168.1.30',
+            ports: '22,3389',
+            host: named ? 'desk-pc.nas.example.test' : '',
+            localAddress: '127.100.128.7',
+            address: '100.127.128.7',
+            mac: mac,
+            wakeState: state,
+          ),
+          const PublishedService(
+            id: 's2',
+            name: 'printer',
+            target: '192.168.1.20',
+            ports: '80',
+          ),
+        ]
         ..onMachines = () async => MachineList([
           Machine.fromJson({
             'id': 'm1',
@@ -427,25 +440,6 @@ Future<List<String>> screensFlow(
             'platform': 'linux',
             'deviceType': 'server',
             'canTerminal': true,
-            'lanServices': [
-              {
-                'id': 's1',
-                'name': 'desk-pc',
-                'kind': 'host',
-                'target': '192.168.1.30',
-                'ports': '22,3389',
-                if (named) 'host': 'desk-pc.nas.example.test',
-                'localAddress': '127.100.128.7',
-                'address': '100.127.128.7',
-              },
-              {
-                'id': 's2',
-                'name': 'printer',
-                'kind': 'host',
-                'target': '192.168.1.20',
-                'ports': '80',
-              },
-            ],
           }),
         ], localDomain: 'example.test');
       final phone = tester.view.physicalSize;
@@ -467,11 +461,80 @@ Future<List<String>> screensFlow(
     });
   }
 
+  // Usage, the whole page: a self-hosted server first, then Paperboat's own with what it can say.
+  for (final (name, fixture) in [
+    ('39a-usage-self-hosted', usageFixture(selfHosted: true, sparse: true)),
+    (
+      '39b-usage-self-hosted-own-nodes',
+      usageFixture(selfHosted: true, ownNodes: true),
+    ),
+    ('39c-usage-managed', usageFixture()),
+    ('39d-usage-managed-own-nodes', usageFixture(ownNodes: true)),
+    ('39e-usage-slowed', usageFixture(usedUp: true)),
+    ('39f-usage-empty', usageFixture(empty: true)),
+  ]) {
+    await step(() async {
+      core = home()
+        ..onUsage = ((period, machine) => machine == null
+            ? fixture
+            : usageFixture(
+                selfHosted: fixture.noBilling,
+                sparse: name == '39a-usage-self-hosted',
+                machine: machine,
+              ))
+        ..features = fixture.noBilling ? {} : {'billing'};
+      final phone = tester.view.physicalSize;
+      tester.view.physicalSize = Size(412, 1400) * tester.view.devicePixelRatio;
+      await boot(core);
+      await goTo('Usage');
+      await shot(name);
+      if (name == '39a-usage-self-hosted') {
+        await tap(find.text('nas'));
+        await shot('39g-usage-machine');
+      }
+      tester.view.physicalSize = phone;
+    });
+  }
+
   // What a machine publishes, and a machine that publishes nothing.
   await step(() async {
     const mac = '3c:5a:b4:12:9f:01';
     core = home()
-      ..wake = {'s1': const WakeStatus(mac: mac), 's2': const WakeStatus()}
+      ..services = const [
+        PublishedService(
+          id: 'a1',
+          name: 'jellyfin',
+          kind: 'port',
+          ports: '8096',
+          host: 'jellyfin.nas.example.test',
+          address: '100.127.0.5:8096',
+          localAddress: '127.100.0.5:8096',
+        ),
+        PublishedService(
+          id: 's1',
+          name: 'printer',
+          target: '192.168.1.20',
+          ports: '80',
+          address: '100.127.128.5',
+          host: 'printer.nas.example.test',
+          mac: mac,
+        ),
+        PublishedService(
+          id: 'n1',
+          name: 'office',
+          kind: 'subnet',
+          target: '192.168.1.0/24',
+          hostCount: 2,
+          host: 'office.nas.example.test',
+          noAccess: true,
+        ),
+        PublishedService(
+          id: 'exit:m1',
+          name: 'nas',
+          kind: 'exit',
+          command: 'pb exit use nas',
+        ),
+      ]
       ..onMachines = () async => MachineList([
         Machine.fromJson({
           'id': 'm1',
@@ -481,33 +544,6 @@ Future<List<String>> screensFlow(
           'deviceType': 'server',
           'canManage': true,
           'canTerminal': true,
-          'apps': [
-            {
-              'name': 'jellyfin',
-              'port': 8096,
-              'host': 'jellyfin.nas.example.test',
-            },
-          ],
-          'lanServices': [
-            {
-              'id': 's1',
-              'name': 'printer',
-              'kind': 'host',
-              'target': '192.168.1.20',
-              'ports': '80',
-              'address': '100.127.128.5',
-              'host': 'printer.nas.example.test',
-            },
-            {
-              'id': 's2',
-              'name': 'desk-pc',
-              'kind': 'host',
-              'target': '192.168.1.30',
-              'ports': '22,3389',
-              'address': '100.127.128.7',
-              'host': 'desk-pc.nas.example.test',
-            },
-          ],
         }),
         laptop,
       ], localDomain: 'example.test');
@@ -517,11 +553,10 @@ Future<List<String>> screensFlow(
     await shot('36-services');
     await tester.pageBack();
     await settle();
+    core.services = const [];
     await tap(machineNamed('laptop'));
     await tap(find.textContaining('Services').first);
     await shot('36b-services-empty');
-    await tap(find.byTooltip('Open in browser'));
-    await shot('36c-browser-nothing-published');
   });
 
   await step(() async {
@@ -856,45 +891,6 @@ Future<List<String>> screensFlow(
     await tester.enterText(find.byType(TextField), 'error');
     await shot('29b2-terminal-search');
     await tap(find.byTooltip('Close search'));
-    await tap(find.byTooltip('Write a prompt'));
-    await shot('29g-composer-empty');
-    core.onPick = () async => const [
-      LocalFile(uri: 'content://x/1', name: 'screen.png', size: 3),
-      LocalFile(uri: 'content://x/2', name: 'log.png', size: 3),
-    ];
-    core.thumbnails['content://x/1'] = _pixel(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwylsKAAIzAU6mNwY4AAAAAElFTkSuQmCC',
-    );
-    core.thumbnails['content://x/2'] = _pixel(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo7Y8CAALzAWciXiYJAAAAAElFTkSuQmCC',
-    );
-    await tester.enterText(
-      find.byType(TextField),
-      'The retry test fails since this morning. These are the screen and the log; find out why.',
-    );
-    await tap(find.byTooltip('Add a picture'));
-    await tap(find.text('Choose photos'));
-    await tap(find.text('Send'));
-    void upload(TransferPhase state, [String? message]) => core.emit(
-      TransferEvent(
-        Transfer(
-          id: 't1',
-          name: '2 files',
-          sent: 4,
-          size: 6,
-          phase: state,
-          message: message,
-        ),
-      ),
-    );
-    upload(TransferPhase.sending);
-    await shot('29h-composer-uploading');
-    upload(TransferPhase.failed, 'The connection to nas dropped.');
-    await shot('29i-composer-failed');
-    await tap(find.byTooltip('Remove screen.png'));
-    await tap(find.byTooltip('Remove log.png'));
-    await tester.enterText(find.byType(TextField), '');
-    await tap(find.byTooltip('Close the composer'));
     await tap(find.byTooltip('More'));
     await tap(find.text('Close terminal'));
     await shot('29c-terminal-close');
@@ -990,7 +986,7 @@ Future<List<String>> screensFlow(
     );
     await shot('33-remote-inbox');
     await tap(find.byTooltip('Actions for backup.tar'));
-    await tap(find.text('Share link…'));
+    await tap(find.text('Share link'));
     await tap(find.text('Create link'));
     await shot('33b-share-link-dialog');
   });
@@ -1000,7 +996,7 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await goTo('Files');
-    await tap(find.byTooltip('Share a file or folder'));
+    await tap(find.byTooltip('Share files'));
     await tap(find.text('Choose files'));
     if (find.byType(AlertDialog).evaluate().isEmpty) {
       await tap(
@@ -1126,9 +1122,6 @@ Future<List<String>> screensFlow(
 }
 
 Widget _same(Widget app) => app;
-
-/// A one-pixel PNG of one colour, stretched over a thumbnail.
-Uint8List _pixel(String base64) => base64Decode(base64);
 
 /// The native terminal is not here: a few rows stand in, drawn as the view draws a search (the marked match on the
 /// selection colour, the other matches underlined), so the pictures of what lies over a terminal can be judged.

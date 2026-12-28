@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:paperboat/core/licences.dart';
+import 'package:paperboat/core/licenses.dart';
 import 'package:paperboat/widgets/os_icon.dart';
 
 void main() {

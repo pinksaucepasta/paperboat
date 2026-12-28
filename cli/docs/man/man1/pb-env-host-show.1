@@ -10,46 +10,23 @@ pb-env-host-show - Show whether a machine has received its variables
 
 
 .SH DESCRIPTION
-Show whether a machine has received its variables
+PUBLISHED means the variables were sent, encrypted for this machine; APPLIED means the machine reported using them. Use --machine for another of your machines. Values are never shown here.
 
 .PP
-PUBLISHED means the variables were sent, encrypted for this machine; APPLIED means the machine reported using them. Use --machine for another of your machines.
-
-.PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for show
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print host delivery metadata without ciphertext or keys
 
 .PP
 \fB--machine\fP=""
 	machine name or ID; defaults to this enrolled machine
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

@@ -363,7 +363,7 @@ func (e accessEndedError) Unwrap() error { return e.cause }
 func accessEndedReason(code string) string {
 	switch code {
 	case "machine_revoked":
-		return "this machine was disconnected or revoked. Repair or reconnect it in the Paperboat dashboard."
+		return "this machine was disconnected or revoked. Reconnect it from Machines in the console."
 	case "workspace_unavailable":
 		return "this workspace is no longer available to your account (you were removed or the team's plan is suspended). Ask the team admin."
 	}

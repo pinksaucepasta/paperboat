@@ -55,7 +55,8 @@ func repinPlacements(ctx context.Context, tx *db.Tx, node string, only *Scope) e
  AND n.roles @> ARRAY['edge']::text[] AND n.transports @> ARRAY['http2','http3']::text[]
  AND n.public_ingress_verified_at IS NOT NULL AND (n.public_ingress_ipv4 IS NOT NULL OR n.public_ingress_ipv6 IS NOT NULL)
  AND paperboat.node_workspace_edge_eligible(i.node_id,$2,paperboat.publication_workspace_team('tunnel',$1))
- ORDER BY (n.region IS DISTINCT FROM (SELECT region FROM paperboat.control_tunnel_nodes WHERE id=$3)),coalesce(array_position(s.regions,n.region),9),i.id LIMIT 1`,
+ ORDER BY (paperboat.node_region_v1(n.id,s.scope_kind,s.scope_id) IS DISTINCT FROM paperboat.node_region_v1($3,s.scope_kind,s.scope_id)),
+  coalesce(array_position(s.regions,paperboat.node_region_v1(n.id,s.scope_kind,s.scope_id)),9),i.id LIMIT 1`,
 			p.tunnel, p.owner, node).Scan(&sibling)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue

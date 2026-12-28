@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
@@ -306,8 +308,8 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
-			if userMachineTerminalSessionUniqueViolation(err) {
-				return ErrMachineNameConflict
+			if taken := machinealias.Taken(err, ErrMachineNameConflict, *alias); taken != nil {
+				return taken
 			}
 			if err != nil {
 				return err
@@ -330,6 +332,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 		}
 		return nil
 	})
+	err = machinealias.Describe(ctx, s.db.SQL(), userID, userMachineID, auth.ScopedToken(ctx), err)
 	if err == nil {
 		err = s.describeMachineAccess(ctx, userID, &result)
 	}
@@ -563,7 +566,11 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			}
 		}
 		var n int64
-		var err error
+		var before string
+		err := tx.QueryRow(ctx, `SELECT coalesce((SELECT name FROM user_machine_terminal_sessions WHERE id=$1),'')`, id).Scan(&before)
+		if err != nil {
+			return err
+		}
 		if workspaceSet {
 			n, err = tx.Queries().RenameUserMachineTerminalSessionInWorkspace(ctx, dbsqlc.RenameUserMachineTerminalSessionInWorkspaceParams{ID: id, UserMachineID: userMachineID, OwnerAccount: userID, Name: name, WorkspaceTeamID: workspaceTeamID})
 		} else {
@@ -591,7 +598,11 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			}
 		}
 		result = mapTerminalSession(row)
-		return nil
+		if before == name {
+			return nil
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "terminal.renamed",
+			ResourceType: "terminal_session", ResourceID: id, Changes: []audit.Change{{Field: "name", Before: before, After: name}}})
 	})
 	return result, err
 }

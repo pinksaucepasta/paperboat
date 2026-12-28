@@ -19,6 +19,7 @@ var teamSlug = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 type TeamCreationInput struct {
 	OperationID string `json:"operation_id"`
 	TeamID      string `json:"team_id"`
+	Name        string `json:"name,omitempty"` // the team ID when empty
 	Seats       int    `json:"seats"`
 	Interval    string `json:"interval"`
 	SuccessURL  string `json:"success_url"`
@@ -46,7 +47,7 @@ func activeTeamCreator(ctx context.Context, tx *db.Tx, actor string) error {
 // CreatePaidTeam reserves identity without granting membership or workspace access.
 // The persisted encrypted request freezes catalog and redirects for provider retries.
 func (s *WorkspaceService) CreatePaidTeam(ctx context.Context, actor, email string, in TeamCreationInput) (CheckoutSession, error) {
-	if in.OperationID == "" || len(in.OperationID) > 200 || len(in.TeamID) > 63 || !teamSlug.MatchString(in.TeamID) || in.TeamID == "personal" || in.Seats < limits.Teams().Seats.Min || in.Seats > limits.Teams().Seats.Max || (in.Interval != "month" && in.Interval != "year") || in.SuccessURL == "" || in.CancelURL == "" {
+	if in.OperationID == "" || len(in.OperationID) > 200 || len(in.TeamID) > 63 || !teamSlug.MatchString(in.TeamID) || in.TeamID == "personal" || in.Name != "" && !teams.ValidName(in.Name) || in.Seats < limits.Teams().Seats.Min || in.Seats > limits.Teams().Seats.Max || (in.Interval != "month" && in.Interval != "year") || in.SuccessURL == "" || in.CancelURL == "" {
 		return CheckoutSession{}, ErrTeamCreationInvalid
 	}
 	if s.stripe == nil {

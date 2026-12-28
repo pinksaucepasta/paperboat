@@ -12,12 +12,14 @@ import {
   type Tunnel,
 } from "@/lib/tunnels"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** The pencil next to a tunnel's address; opens the dialog that picks a new one. */
 export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?: boolean }) {
@@ -95,7 +97,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
                 value={typed}
                 onChange={(event) => {
                   save.reset()
-                  setTyped(event.target.value.toLowerCase())
+                  setTyped(cleanInput(event.target))
                 }}
                 aria-invalid={Boolean(problem)}
                 autoComplete="off"
@@ -119,9 +121,9 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
                 <span className="flex items-center gap-1.5 text-destructive">
                   <WarningIcon className="size-3.5" />
                   <ErrorMessage error={check.error} />
-                  <Button type="button" variant="link" className="h-auto p-0" onClick={() => check.refetch()}>
-                    Try again
-                  </Button>
+                  <TextButton type="button" onClick={() => check.refetch()}>
+                    Retry
+                  </TextButton>
                 </span>
               ) : !unchanged && wellFormed ? (
                 <span className="text-muted-foreground">Checking…</span>
@@ -137,7 +139,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!available || save.isPending}>

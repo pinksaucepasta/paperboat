@@ -14,11 +14,9 @@ import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/sheets.dart';
-import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
-import 'rename_dialog.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
 import 'workspace_switcher.dart';
@@ -66,7 +64,7 @@ class SettingsScreen extends StatelessWidget {
         models.cert,
         models.vpn,
         models.files,
-        models.reportsAllowed,
+        models.reportsTo,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -77,15 +75,9 @@ class SettingsScreen extends StatelessWidget {
             padding: Space.screen(context),
             children: [
               if (account != null) _AccountCard(account: account),
-              if (models.session.deviceName.isNotEmpty)
-                _Value(
-                  label: 'This phone',
-                  value: models.session.deviceName,
-                  onTap: () => showRenamePhone(context),
-                ),
               if (models.vpn.state.address != null)
                 CopyRow(
-                  label: 'Phone IP',
+                  label: 'App IP',
                   value: models.vpn.state.address!,
                   marks: [
                     phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),
@@ -152,23 +144,19 @@ class SettingsScreen extends StatelessWidget {
                   horizontal: Space.x4,
                 ),
                 title: const Text('Send error reports'),
-                // Signed in, only an account on another server makes the core say no.
-                subtitle: Text(
-                  models.reportsAllowed.value || account == null
-                      ? 'Crash and error reports help fix problems. They never hold your files or terminal text.'
-                      : 'Your server isn’t run by Paperboat, so nothing is sent to us.',
-                ),
-                value: models.sendsReports,
-                onChanged: models.reportsAllowed.value
-                    ? settings.setErrorReports
-                    : null,
+                subtitle: Text(switch (models.reportsTo.value) {
+                  ReportsTo.server => 'Crash and error reports go to your server. They never hold your files or terminal text.',
+                  // Signed in to Paperboat, only another account on a server of its own makes the core say nobody.
+                  ReportsTo.nobody when account != null => 'Nothing is sent from this account while another one on this phone uses its own server.',
+                  _ => 'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                }),
+                value: settings.errorReports,
+                onChanged: settings.setErrorReports,
               ),
               NavRow(
                 icon: Icons.info_outline,
                 title: 'About Paperboat',
-                subtitle: info == null
-                    ? 'Version, privacy policy and licences'
-                    : 'Version ${info.version} (${info.build}), privacy policy and licences',
+                subtitle: info == null ? null : 'Version ${info.version}',
                 onTap: () => _push(context, const AboutScreen()),
               ),
               const Divider(height: Space.x6),
@@ -258,42 +246,7 @@ class _CertRow extends StatelessWidget {
   }
 }
 
-class _Value extends StatelessWidget {
-  const _Value({required this.label, required this.value, this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return TapRow(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                Text(value, style: text.bodyLarge),
-              ],
-            ),
-          ),
-          if (onTap != null)
-            Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
-        ],
-      ),
-    );
-  }
-}
-
-/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colours below it, on Android 12+.
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colors below it, on Android 12+.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker({required this.settings, required this.models});
 
@@ -339,7 +292,7 @@ class _ThemePicker extends StatelessWidget {
             ),
           ),
         ),
-        // Hidden where the OS gives no wallpaper colours: before Android 12, and off Android.
+        // Hidden where the OS gives no wallpaper colors: before Android 12, and off Android.
         DynamicColorBuilder(
           builder: (light, dark) => light == null
               ? const SizedBox.shrink()
@@ -347,9 +300,9 @@ class _ThemePicker extends StatelessWidget {
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: Space.x4,
                   ),
-                  title: const Text('Use wallpaper colours'),
+                  title: const Text('Use wallpaper colors'),
                   subtitle: const Text(
-                    'Take the app’s colours from your wallpaper instead of Paperboat blue.',
+                    'Take the app’s colors from your wallpaper instead of Paperboat blue.',
                   ),
                   value: settings.dynamicColor,
                   onChanged: (on) {

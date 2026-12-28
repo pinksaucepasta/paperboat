@@ -56,8 +56,8 @@ class TerminalModel internal constructor(val handle: String) {
           if (older != 0L) feedOlder(older, olderSizes, data, cellWidth, cellHeight)
           val replies = feedLocked(data)
           bell = GhosttyBridge.nativeTakeBells(session) > 0
-          // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
-          clearSelectionLocked()
+          // The selection stays on its text; it is over once that text is gone.
+          if (selecting && GhosttyBridge.nativeSelectionEnds(session) == null) selecting = false
           replaceLocked()
           replies
         }
@@ -114,6 +114,7 @@ class TerminalModel internal constructor(val handle: String) {
       if (session == 0L) {
         intArrayOf(0, -1)
       } else {
+        clearSelectionLocked() // the marked match takes the selection's place
         // The same needle and no step is a no-op for the matches.
         val result = GhosttyBridge.nativeSearch(session, text.toByteArray(Charsets.UTF_8), if (text == needle) step else 0)
         needle = text
@@ -219,17 +220,22 @@ class TerminalModel internal constructor(val handle: String) {
     changed(null)
   }
 
-  internal fun selectWordAt(col: Int, row: Int): Boolean =
-    selection { GhosttyBridge.nativeSelectWordAt(it, col, row) }
+  internal fun selectAt(col: Int, row: Int): Boolean =
+    selection { GhosttyBridge.nativeSelectAt(it, col, row) }
 
   internal fun selectAll(): Boolean = selection { GhosttyBridge.nativeSelectAll(it) }
 
-  internal fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int) {
-    selection {
-      GhosttyBridge.nativeExtendSelection(it, anchorCol, anchorRow, col, row)
-      true
-    }
+  internal fun anchorSelection(grabbed: Int) {
+    synchronized(lock) { if (selecting) GhosttyBridge.nativeAnchorSelection(session, grabbed) }
   }
+
+  internal fun extendSelection(col: Int, row: Int) {
+    synchronized(lock) { if (selecting) GhosttyBridge.nativeExtendSelection(session, col, row) }
+    changed(null)
+  }
+
+  internal fun selectionEnds(): IntArray? =
+    synchronized(lock) { if (selecting) GhosttyBridge.nativeSelectionEnds(session) else null }
 
   internal fun clearSelection() {
     synchronized(lock) {
@@ -254,10 +260,11 @@ class TerminalModel internal constructor(val handle: String) {
   /** The program is in the middle of a redraw it asked to show as one (mode 2026). */
   internal fun redrawing(): Boolean = mode(GhosttyBridge.MODE_SYNCHRONIZED_OUTPUT)
 
-  /** Typed text or keys: back to the live screen, then to the machine. */
+  /** Typed text, keys or a paste: the selection ends, back to the live screen, then to the machine. */
   internal fun input(text: String) {
     if (text.isEmpty()) return
     synchronized(lock) {
+      clearSelectionLocked()
       if (session != 0L) GhosttyBridge.nativeScrollToBottom(session)
       replaceLocked()
     }

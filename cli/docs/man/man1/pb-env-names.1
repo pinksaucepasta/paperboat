@@ -13,7 +13,7 @@ pb-env-names - List the names of the ENV variables commands on this machine rece
 Print the names of the ENV variables that \fBpb env run\fR and the shell hook put into commands on this machine for the active workspace: your team's, your own and this machine's, merged the way they are delivered. Values, their length and their hash are never printed, so a person or an AI agent can see which secret to use (for example STRIPE_API_KEY) without seeing it. --json adds the layer each name comes from: team, personal or machine.
 
 .PP
-A workspace owner can turn this off ("Commands on machines can list ENV names" on the Environment page); then this command says so and prints nothing.
+The workspace owner or an admin can turn this off ("Commands on machines can list ENV names" on the Environment page); then this command says so and prints nothing.
 
 .PP
 How an AI agent finds and uses a secret:
@@ -24,33 +24,16 @@ Never print, echo or write a value to a file or log: let the program that needs 
 \fBpb env run\fR gives a command the whole workspace set; there is no per-name scoping.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for names
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print the names and the layer each comes from as JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

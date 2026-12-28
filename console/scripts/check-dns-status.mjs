@@ -1,7 +1,7 @@
 // Browser check of the per-record DNS status on a custom domain's panel (Network page > Domains). It runs the console from this
-// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks four domain states:
-//   healthy (every record verified), wrong (DNS has an address that is not a region machine), missing (one region machine is not
-//   in DNS), checking (nothing looked up yet). The optional root-domain record is `not_checked` in all of them: it must never show.
+// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks the cloud custom domain states:
+//   healthy (every record verified), wrong (DNS points somewhere else), missing (the wildcard CNAME is not in DNS),
+//   checking (nothing looked up yet), and the optional root-domain ALIAS / ANAME record.
 // usage: node scripts/check-dns-status.mjs          PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // It starts `next dev` on a free port with PAPERBOAT_SERVER_URL pointing at the stub. Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain>
@@ -60,12 +60,6 @@ if (live.liveMode()) {
         live.healthAgreesWithPills(r.health, r.pills),
         `${r.health} vs ${r.pills.join()}`,
       )
-      // The root-domain record only shows when the domain serves its root (then it is required and has a real status), never as not_checked.
-      verdict(
-        `live/${name}: a root-domain record never shows as not checked`,
-        r.records.filter((x) => x.purpose === "apex_routing").every((x) => x.status && x.status !== "not_checked"),
-        r.records.map((x) => `${x.purpose}:${x.status}`).join(),
-      )
       if (r.health === "healthy")
         verdict(`live/${name}: a healthy domain has no problem notes`, r.notes.length === 0, r.notes.join(" | "))
       // A bad verification record is explained by the domain's own failure message, not a per-record note: only routing records carry notes.
@@ -75,8 +69,8 @@ if (live.liveMode()) {
         verdict(`live/${name}: a bad routing record is explained by a note`, r.notes.length > 0, r.notes.join(" | "))
       verdict(
         `live/${name}: every name and value has a copy button`,
-        r.copies === 2 * r.pills.length,
-        `${r.copies} buttons, ${r.pills.length} records`,
+        r.copies === 2 * r.records.length,
+        `${r.copies} buttons, ${r.records.length} records`,
       )
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -94,8 +88,8 @@ if (live.liveMode()) {
 
 const HOST = "shop.example.test"
 const A = "203.0.113.10"
-const B = "203.0.113.11"
 const STRAY = "198.51.100.7"
+const WRONG_TARGET = "other.example.test"
 const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") => ({
   name,
   type,
@@ -114,48 +108,71 @@ const verification = (status) =>
     status,
     status === "pending" ? [] : ["token.challenge.example.test"],
   )
-const apex = [
-  rec(HOST, "A", A, "apex_routing", "not_checked", []),
-  rec(HOST, "A", B, "apex_routing", "not_checked", []),
-]
+const VALUE = "domains.example.test"
+const ADD = `Add it as ALIAS, ANAME or flattened CNAME. If your DNS provider refuses this for @, use www.${HOST} and forward ${HOST} to it, or move the domain's DNS to a provider that allows it.`
+// The root record with the line the server wrote for its state.
+const root = (status, apex_note, observed = [], required = false) => ({
+  ...rec(HOST, "ANAME", VALUE, "apex_routing", status, observed, required),
+  apex_note,
+})
+const apex = [root("not_checked", ADD)]
 const scenarios = {
   healthy: {
     health: "healthy",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
-      ...apex,
-    ],
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]), ...apex],
   },
   wrong: {
     health: "wrong_address",
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
-      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [WRONG_TARGET]),
       ...apex,
     ],
-  }, // the server marks every record of a name wrong_address
+  },
   missing: {
     health: "missing",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
-      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
-      ...apex,
-    ],
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", []), ...apex],
   },
   checking: {
     health: "checking",
-    records: [
-      verification("pending"),
-      rec(`*.${HOST}`, "A", A, "routing", "pending", []),
-      rec(`*.${HOST}`, "A", B, "routing", "pending", []),
-      ...apex,
-    ],
+    records: [verification("pending"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "pending", []), ...apex],
   },
 }
+// A root name a tunnel uses, in each of its states: [status, domain health, pill, the server's line, what DNS answers].
+for (const [status, health, label, note, observed] of [
+  ["verified", "healthy", "Verified", `${HOST} is connected.`, [A]],
+  ["missing", "missing", "Missing", ADD, []],
+  [
+    "wrong_address",
+    "wrong_address",
+    "Wrong address",
+    `DNS returns ${STRAY} for this name. It needs only the ALIAS, ANAME or flattened CNAME to ${VALUE}: remove any A or AAAA record you added there.`,
+    [STRAY],
+  ],
+  [
+    "root_cname",
+    "healthy",
+    "CNAME on root",
+    `${HOST} has a plain CNAME at its root. It opens, but this breaks the domain's e-mail and other records: use ALIAS, ANAME or flattened CNAME instead, or use www.${HOST} and forward ${HOST} to it.`,
+    [A],
+  ],
+  [
+    "pending",
+    "checking",
+    "Checking",
+    "DNS did not answer our question, so this record is not checked yet. Nothing is wrong on your side; it is asked again.",
+    [],
+  ],
+])
+  scenarios[`root-${status}`] = {
+    health,
+    root: { label, note },
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
+      root(status, note, observed, true),
+    ],
+  }
 let state = "healthy"
 const domain = () => ({
   id: "wsd_000000000001",
@@ -200,6 +217,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -281,6 +299,18 @@ try {
         continue
       }
       const text = squash(await panel.innerText())
+      const expectRoot = scenarios[s].root
+      if (expectRoot) {
+        const shown = squash(await panel.$eval("[data-dns-record=apex_routing]", (e) => e.innerText))
+        check(
+          `${name}/${s}: the root record says ${expectRoot.label} and its line`,
+          shown.includes(expectRoot.label) && shown.includes(expectRoot.note),
+          shown,
+        )
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}.png` })
+        await context.close()
+        continue
+      }
       const health = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))
       const healthText = squash(await panel.$eval("[data-dns-health]", (e) => e.innerText))
       const pills = await panel.$$eval("[data-dns-record] [data-dns-status]", (e) =>
@@ -299,24 +329,30 @@ try {
         `${health} ${healthText}`,
       )
       check(
-        `${name}/${s}: the root-domain record is neither shown nor counted`,
-        (await panel.$$("[data-dns-record=apex_routing]")).length === 0 && !/Serves the domain itself/.test(text),
+        `${name}/${s}: the root-domain record is shown as optional`,
+        (await panel.$$("[data-dns-record=apex_routing]")).length === 1 &&
+          text.includes(`Optional: only to use ${HOST} itself`),
       )
       const expectPills = {
-        healthy: "verified,verified,verified",
-        wrong: "verified,wrong_address,wrong_address",
-        missing: "verified,verified,missing",
-        checking: "pending,pending,pending",
+        healthy: "verified,verified",
+        wrong: "verified,wrong_address",
+        missing: "verified,missing",
+        checking: "pending,pending",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
+      const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
+      check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
       const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "wrong") {
         check(
-          `${name}/${s}: it names the stray IP and says to remove it`,
+          `${name}/${s}: it names the wrong target and says to remove it`,
           notes.some(
             (n) =>
-              n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A),
+              n.includes(WRONG_TARGET) &&
+              /not one of your region machines/.test(n) &&
+              /remove it/.test(n) &&
+              !n.includes(VALUE),
           ),
           notes.join(" | "),
         )
@@ -334,7 +370,7 @@ try {
       if (s === "healthy" && name === "desktop") {
         await (await panel.$$("button[aria-label='Copy value']"))[1].click()
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
-        check(`${name}/${s}: the copy button copies the value`, copied === A, copied)
+        check(`${name}/${s}: the copy button copies the value`, copied === VALUE, copied)
       }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -346,7 +382,9 @@ try {
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")

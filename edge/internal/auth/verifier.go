@@ -77,6 +77,9 @@ type claims struct {
 	AccessMode             string   `json:"access_mode,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
+	TransferMode           string   `json:"transfer_mode,omitempty"`
+	MaxBytes               int64    `json:"max_bytes,omitempty"`
 	IntentID               string   `json:"intent_id"`
 	EndpointID             string   `json:"endpoint_id"`
 	PeerEndpointID         string   `json:"peer_endpoint_id"`
@@ -134,6 +137,14 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		if !guestRead && (parsed.ActorAccountID == "" || parsed.ActorAccountID != parsed.UserID) {
 			return admission.Claims{}, invalid()
 		}
+	}
+	// Only a hold names a delivery, the app that may collect it and its largest size; the machine enforces them.
+	if parsed.CredentialClass == "inbox_hold" {
+		if parsed.SessionID == "" || parsed.DeliveryClientID == "" || parsed.TransferMode != "automatic" || parsed.MaxBytes < 1 {
+			return admission.Claims{}, invalid()
+		}
+	} else if parsed.DeliveryClientID != "" || parsed.TransferMode != "" || parsed.MaxBytes != 0 {
+		return admission.Claims{}, invalid()
 	}
 	// The inbox and tunnel_create credentials are control-plane-to-host credentials: they bind the authenticated user but,
 	// coming from a console request, no CLI client session. Interactive terminal and transfer credentials bind one.

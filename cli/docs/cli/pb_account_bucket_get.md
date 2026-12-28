@@ -6,7 +6,7 @@ Show your bucket
 
 Show your own bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last checked it. The secret access key is never shown.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb account bucket get [flags]
@@ -23,15 +23,6 @@ pb account bucket get [flags]
 ```
   -h, --help   help for get
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

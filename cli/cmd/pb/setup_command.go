@@ -465,7 +465,7 @@ func setupCommand() *cobra.Command {
 			resume, err := bootstrap.PrepareAuthenticatedSetupResume(stateRoot, d.cfg.ServerURL, publicIdentityKey, strings.TrimSpace(name), machine.ID, machine.InstallationGeneration, time.Now().UTC())
 			if err != nil {
 				if errors.Is(err, bootstrap.ErrResumeBinding) {
-					return fmt.Errorf("machine setup cannot replace the protected unfinished installation: %w; run `pb bootstrap --state-root %s` to recover that installation before starting setup again", err, stateRoot)
+					return unfinishedInstallError{cause: err}
 				}
 				return setupFailure(fmt.Errorf("prepare authenticated machine setup recovery: %w", err))
 			}
@@ -780,3 +780,12 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 	}
 	return nil
 }
+
+// unfinishedInstallError is a protected unfinished installation that setup must not replace; the cause stays reachable.
+type unfinishedInstallError struct{ cause error }
+
+func (unfinishedInstallError) Error() string {
+	return "Machine setup cannot replace an unfinished installation here. Run `pb doctor --repair` (or `pb uninstall`) first, then run `pb setup` again."
+}
+
+func (e unfinishedInstallError) Unwrap() error { return e.cause }

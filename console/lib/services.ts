@@ -27,6 +27,27 @@ const at = (workspace: string) => `?${new URLSearchParams({ workspace })}`
 const awaitingMachine = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
   items?.some((item) => item.ports_checking || item.wake?.state === "waiting") ? 2_000 : false
 
+/** How often a services list refreshes: 2 s while a machine checks ports or wakes a host, else 15 s. */
+export const servicesPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
+  awaitingMachine(items) || 15_000
+
+/** How often a subnet's hosts refresh: 2 s while checking/waking, 3 s throughout the scan, else 15 s. */
+export const subnetHostsPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined, scanning: boolean) =>
+  awaitingMachine(items) || (scanning ? 3_000 : 15_000)
+
+/** Whether the temporary snapshot of a just-published service can be dropped once the list has it, answered without it, or the sheet closed. */
+export const shouldDropFreshService = ({
+  freshId,
+  openId,
+  foundInList,
+  settled,
+}: {
+  freshId: string
+  openId: string
+  foundInList: boolean
+  settled: boolean
+}) => freshId !== openId || foundInList || settled
+
 /** One server page of a workspace's services, or of one machine's. */
 export const servicesQuery = (workspace: string, machineId: string | undefined, q: string, page: number) =>
   queryOptions({
@@ -41,7 +62,7 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
     // Kept while searching and paging, never from another workspace's or machine's list.
     placeholderData: (previous, query) =>
       query?.queryKey[1] === workspace && query.queryKey[3] === (machineId ?? "all") ? previous : undefined,
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
     enabled: Boolean(workspace),
   })
 
@@ -55,7 +76,7 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
         { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) },
         signal,
       ),
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
   })
 
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
@@ -74,6 +95,20 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
+/** Moves a published device to another IP address or DNS name; its name and own address stay. */
+export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
+
+/** Says that the network the machine is in now is this service's, though its router is another one. */
+export const confirmNetwork = (workspace: string, id: string) => patchService(workspace, id, { same_network: true })
+
+/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most once a minute. */
+export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
+  apiAction(`services/${enc(id)}/check${at(workspace)}`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ ip }),
+  })
+
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (
   workspace: string,
@@ -81,9 +116,17 @@ export const changePorts = (
   change: { add_ports: string[] } | { remove_ports: string[] },
 ) => patchService(workspace, id, change)
 
-/** A port service's port is changed by publishing the same name again. */
-export const changePort = (workspace: string, { machine_id, name, scope }: Service, port: number) =>
-  publishService(workspace, { name, kind: "port", scope, port, ...(scope !== "all_machines" && { machine_id }) })
+/** An app's port is changed by publishing the same name again. */
+export const changePort = (workspace: string, { machine_id, name, kind, scope, on, target }: Service, port: number) =>
+  publishService(workspace, {
+    name,
+    kind,
+    scope,
+    port,
+    ...(scope !== "all_machines" && { machine_id }),
+    ...(on && { on: on.id }),
+    ...(on?.kind === "subnet" && { target }),
+  })
 
 export const unpublishService = (workspace: string, id: string) =>
   apiAction(`services/${enc(id)}${at(workspace)}`, { method: "DELETE" })
@@ -109,7 +152,7 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
       ),
     // Another subnet's hosts are never a placeholder for this one's.
     placeholderData: (previous, query) => (query?.queryKey[3] === id ? previous : undefined),
-    refetchInterval: ({ state: { data } }) => (scanning && data?.total === 0 ? 3_000 : awaitingMachine(data?.items)),
+    refetchInterval: ({ state: { data } }) => subnetHostsPoll(data?.items, scanning),
   })
 
 /** Gives one host of a subnet an address, for a host the scan does not see. */
@@ -172,7 +215,7 @@ export const validPort = (value: number) => Number.isInteger(value) && value >= 
 
 /**
  * "22, 80, 53/udp, 8000-8100" as the server stores it ("22,80,8000-8100,53/udp": TCP then UDP, sorted, merged, at most
- * 32 ranges), or undefined when it isn't a list of ports.
+ * 128 ranges), or undefined when it isn't a list of ports.
  */
 export function canonicalPorts(text: string): string | undefined {
   const ranges: { udp: boolean; from: number; to: number }[] = []
@@ -191,8 +234,18 @@ export function canonicalPorts(text: string): string | undefined {
     if (last?.udp === range.udp && range.from <= last.to + 1) last.to = Math.max(last.to, range.to)
     else merged.push({ ...range })
   }
-  if (merged.length === 0 || merged.length > 32) return undefined
+  if (merged.length === 0 || merged.length > 128) return undefined
   return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
+}
+
+/** What is wrong with ports typed to add to a service, or undefined when they can be added (or nothing is typed). */
+export function addPortsProblem(text: string, existing?: string): string | undefined {
+  if (!text.trim()) return undefined
+  const added = canonicalPorts(text)
+  if (!added) return "Use ports from 1 to 65535, like 8096 or 53/udp."
+  const current = existing ? canonicalPorts(existing) : undefined
+  if (current && canonicalPorts(`${current},${added}`) === current) return "Already in the list."
+  return undefined
 }
 
 const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
@@ -238,6 +291,13 @@ export function defaultName(kind: "host" | "subnet", target: string, hints: stri
   return hintLabel(target)
 }
 
+/** The TCP ports of a list to choose one from; a range too long to list is left out. */
+export const singlePorts = (ports: string | undefined): number[] =>
+  (ports ? ports.split(",") : []).flatMap((range) => {
+    const [from, to = from] = range.split("-").map(Number)
+    return to - from < 10 ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : []
+  })
+
 /** What usually listens on a port no other app is known for; `app-3000` for the rest. */
 const usualApps: Record<number, string> = {
   22: "ssh",
@@ -265,10 +325,6 @@ export const defaultAppName = (port: number) => usualApp(port) ?? `app-${port}`
 export const listeningPorts = (services: { port: number }[]): number[] =>
   [...new Set(services.map(({ port }) => port))].sort((a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b)
 
-/** What a found host is called in a list: its own name, else its maker, else nothing (its LAN address is shown). */
-export const neighborName = (neighbor: Neighbor) =>
-  neighbor.names.map((name) => name.replace(/\.(local|lan)\.?$/i, "")).find(Boolean) ?? neighbor.vendor
-
 /** The ports a found host announced for itself, as a port list ("22,5683/udp"); empty when it announced none. */
 export const neighborPorts = (neighbor: Neighbor) =>
   canonicalPorts(
@@ -289,9 +345,12 @@ export function foundSubnets(neighbors: Neighbor[]): string[] {
 /** `grafana.*.example.test` as people read it: every machine's own name goes in the middle. */
 export const readableName = (fqdn: string) => fqdn.replace(".*.", ".<any machine>.")
 
-/** The address a service gets, as the server names it (Service.fqdn). */
-export const serviceAddress = (name: string, scope: ServiceScope, machine: string, domain: string) =>
-  readableName([name, ...(scope === "top_level" ? [] : [scope === "machine" ? machine : "*"]), domain].join("."))
+/** The address a service gets, as the server names it (Service.fqdn). `under`: its machine, or the device it runs on. */
+export const serviceAddress = (name: string, scope: ServiceScope, under: string, domain: string) =>
+  readableName([name, ...(scope === "top_level" ? [] : [scope === "machine" ? under : "*"]), domain].join("."))
+
+/** What an app on another device runs on: the published device, or an address in the published network. */
+export const runsOn = ({ on, target }: Service) => (on?.kind === "host" ? on.name : target)
 
 /** The browser address of a port or host: a name with HTTPS for what the 127.100 address opens. */
 export const browserUrl = (service: Service): string | undefined =>
@@ -312,10 +371,28 @@ function hostLabels(ip: string): string {
   return groups.map((group) => group.padStart(4, "0")).join("-")
 }
 
+/** What a device of a network is named, made from the range typed so far: the .10 of it, or its first where it is small. */
+export function deviceExample(range: string): string {
+  const [address, bits] = range && !targetProblem("subnet", range) ? range.split("/") : ["192.168.1.0", "24"]
+  if (address.includes(":")) return hostLabels(address)
+  const step = Number(bits) <= 28 ? 10 : Number(bits) < 32 ? 1 : 0
+  return address.replace(/\d+$/, (last) => String(Number(last) + step))
+}
+
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
+}
+
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */
 export const hostName = (service: Service, ip = "<ip>") =>
   service.kind === "subnet" ? `${hostLabels(ip)}.${machineDomain(service)}` : service.fqdn
 
-/** How the access policy names a service, or undefined for a name of no single machine. */
+/** How the access policy names a service, or undefined for an app's name that is not one machine's. */
 export const policyTarget = (service: Service): string | undefined =>
-  service.scope === "machine" && service.machine_alias ? `service:${service.machine_alias}/${service.name}` : undefined
+  (service.scope === "machine" || service.kind !== "port") && service.machine_alias
+    ? `service:${service.machine_alias}/${service.name}${service.on?.kind === "host" ? `.${service.on.name}` : ""}`
+    : undefined

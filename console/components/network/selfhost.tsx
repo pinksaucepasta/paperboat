@@ -20,7 +20,7 @@ import {
 import type { Role, Selfhost, Server } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 
 /** The workspace's own servers, for the pages shared with the admin panel. */
@@ -90,9 +90,7 @@ export function RemoveServer({
     <>
       <div className="flex items-center justify-between gap-4">
         <p className="text-muted-foreground">Takes it out of this workspace now.</p>
-        <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-          Remove node
-        </Button>
+        <DangerButton onClick={() => setRemoving(true)}>Remove node</DangerButton>
       </div>
       <ConfirmAction
         open={removing}

@@ -39,7 +39,7 @@ export function OneTimeLink<T>({
   send: Send
   onUsed: (result: T) => void
   /** The heading and the button of a link. */
-  says: (link: LinkInfo) => { title: string; action: string }
+  says: (link: LinkInfo) => { title: string; action: string; pending: string }
   nameField: { maxLength: number; autoFocus?: boolean }
 }) {
   const token = useLinkToken()
@@ -81,7 +81,7 @@ export function OneTimeLink<T>({
         <Skeleton className="h-8 w-full" />
       </Card>
     )
-  const { title, action } = says(link.data)
+  const { title, action, pending } = says(link.data)
   return (
     <Card title={title}>
       <form
@@ -98,7 +98,7 @@ export function OneTimeLink<T>({
         {link.data.needs_password && <NewPassword value={password} onChange={setPassword} />}
         <Failed error={use.error} />
         <Button type="submit" size="lg" disabled={use.isPending}>
-          {action}
+          {use.isPending ? pending : action}
         </Button>
       </form>
     </Card>
@@ -152,8 +152,8 @@ export function ProviderReturnCard({
       ) : (
         <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>
       )}
-      <Button size="lg" onClick={toSignIn}>
-        Try again
+      <Button variant="outline" size="lg" onClick={toSignIn}>
+        Retry
       </Button>
     </Card>
   )

@@ -439,13 +439,23 @@ log edge_control {
 }
 `
 
+// ownCertificate is the certificate lines for a site whose certificate proxycert keeps. When Caddy also manages other names
+// (get.<domain> or the owner's websites), auto_https disable_certs cannot be set, so the internal issuer keeps Caddy from asking
+// a public CA for Paperboat's own names before LoadProxyCertificate writes tls.caddy.
+func ownCertificate(c ServerConfig, sites []Site) string {
+	if c.OverDNS && (len(sites) > 0 || c.publishesReleases()) {
+		return importCertificate + "\n\ttls {\n\t\tissuer internal\n\t}"
+	}
+	return importCertificate
+}
+
 // caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so the names must resolve to this
 // host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
 // whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
 // drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
 func caddyfile(c ServerConfig, route serverRoute, sites ...Site) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
-	api := importCertificate + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
+	api := ownCertificate(c, sites) + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "admin " + proxyAdmin
 	if c.Email != "" {
 		global = "email " + c.Email + "\n\t" + global

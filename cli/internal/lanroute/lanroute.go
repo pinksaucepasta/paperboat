@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
@@ -46,6 +47,12 @@ var (
 	ErrNotAnswering = errors.New("nothing is answering on this port")
 	// ErrPortClosed is ErrNotAnswering when the host itself refused the connection.
 	ErrPortClosed = fmt.Errorf("%w: the connection was refused", ErrNotAnswering)
+	// ErrMoved is ErrNotAnswering when the publishing machine has just found the device at another address.
+	ErrMoved = fmt.Errorf("%w: the device has another address now", ErrNotAnswering)
+	// ErrElsewhere is ErrNotAnswering while the publishing machine is not in the network of the service.
+	ErrElsewhere = fmt.Errorf("%w: the publishing machine is not in this network now", ErrNotAnswering)
+	// ErrTwoNetworks is ErrNotAnswering while the publishing machine is in two networks with the same addresses.
+	ErrTwoNetworks = fmt.Errorf("%w: the publishing machine is in two networks with the same addresses", ErrNotAnswering)
 	// ErrUnavailable: this daemon has no way to open LAN streams (no dialer configured).
 	ErrUnavailable = errors.New("LAN access through Paperboat is not available on this computer")
 )
@@ -79,6 +86,8 @@ func (r *Refusal) Title() string {
 		return "No access"
 	case ErrOffline:
 		return "The machine is offline"
+	case ErrElsewhere, ErrTwoNetworks:
+		return "The machine is in another network"
 	case ErrNotAnswering, ErrPortClosed:
 		return "Nothing is answering"
 	}
@@ -90,14 +99,21 @@ func (r *Refusal) Title() string {
 type Service struct {
 	ID        string
 	MachineID string
-	Machine   string // the publishing machine's name, for messages
-	Host      string // host: <name>.<machine>.<domain>; subnet: <machine>.<domain>; empty without a name
-	Kind      string // "host" or "subnet"
-	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
+	Machine   string   // the publishing machine's name, for messages
+	Hosts     []string // host: its names with the domain, the one to show first; subnet: <machine>.<domain>; empty without a name
+	Short     string   // host: the one of them that is <name>.<domain>, without the domain
+	Kind      string   // "host" or "subnet"
+	Target    string   // host: IP literal or DNS name; subnet: canonical CIDR
+	// ByAddress has the LAN address behind each Paperboat address of it, by <address>.<machine>.<domain>.
+	ByAddress map[string]string
+	Port      uint16 // the only one it opens (an app on another device, for browsers alone), 0 for any
+	// LANIPs are a subnet's hosts that have an address: its IP on that network, by the Paperboat address.
+	LANIPs map[string]string
 }
 
-// HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address).
-func HostID(serviceID string, host netip.Addr) string { return serviceID + "/" + host.Unmap().String() }
+// HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address). It is
+// named by its Paperboat address, which stays when the device's own address changes.
+func HostID(serviceID, address string) string { return serviceID + "/" + address }
 
 // Target is what one stream asks the publishing machine to dial: the grant kind, the machine, the service (LAN
 // services only) and the host:port it dials after its own checks (CONTRACT §4).
@@ -125,6 +141,8 @@ type ExitRule interface {
 type Routes struct {
 	Exit  string            `json:"exit,omitempty"`
 	Moved map[string]string `json:"moved,omitempty"`
+	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
+	Short []string `json:"short,omitempty"`
 }
 
 // Dialer opens one authorized stream to a Target (a fresh grant per stream). Its errors wrap ErrNotPublished,
@@ -139,20 +157,29 @@ type subnet struct {
 	prefix  netip.Prefix
 }
 
+// addressed is one published host, or one of a subnet, by its Paperboat address.
+type addressed struct {
+	service Service
+	target  string
+}
+
 // Router is the daemon's one route table.
 type Router struct {
 	dial    Dialer
 	packets PacketDialer
 
 	mu      sync.RWMutex
-	byHost  map[string]Service  // host services by name
-	byID    map[string]Service  // host services
-	subnets map[string][]subnet // by <machine>.<domain>, most specific range first
-	ranges  map[string]subnet   // subnet services by ID
+	byHost  map[string]Service   // host services by name
+	byAddr  map[string]addressed // published hosts by <127.100.128.x>.<machine>.<domain>
+	byID    map[string]Service   // host services
+	subnets map[string][]subnet  // by <machine>.<domain>, most specific range first
+	ranges  map[string]subnet    // subnet services by ID
 	exit    ExitRule
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
+	short   []string      // hosts named <name>.<domain>, sorted (Service.Short)
+	changed chan struct{} // closed when the services are replaced
 }
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
@@ -168,20 +195,29 @@ func (r *Router) WithPackets(packets PacketDialer) *Router {
 // out: a service the client cannot check is never routed.
 func (r *Router) SetServices(services []Service) {
 	byHost, byID := make(map[string]Service, len(services)), make(map[string]Service, len(services))
-	subnets, ranges := map[string][]subnet{}, map[string]subnet{}
+	subnets, ranges, byAddr := map[string][]subnet{}, map[string]subnet{}, map[string]addressed{}
+	var short []string
 	for _, service := range services {
 		if service.ID == "" || service.MachineID == "" {
 			continue
 		}
-		host, named := normalizeName(service.Host) // machines sharing a name have none: their services go by address
+		var hosts []string // machines sharing a name have none: their services go by address
+		for _, name := range service.Hosts {
+			if host, ok := normalizeName(name); ok {
+				hosts = append(hosts, host)
+			}
+		}
 		switch service.Kind {
 		case "host":
 			if service.Target == "" {
 				continue
 			}
 			byID[service.ID] = service
-			if named {
+			for _, host := range hosts {
 				byHost[host] = service
+			}
+			if service.Short != "" {
+				short = append(short, service.Short)
 			}
 		case "subnet":
 			prefix, err := netip.ParsePrefix(service.Target)
@@ -189,17 +225,32 @@ func (r *Router) SetServices(services []Service) {
 				continue
 			}
 			ranges[service.ID] = subnet{service, prefix}
-			if named {
+			for _, host := range hosts {
 				subnets[host] = append(subnets[host], subnet{service, prefix})
 			}
+		}
+		for name, target := range service.ByAddress {
+			byAddr[name] = addressed{service, target}
 		}
 	}
 	for _, list := range subnets {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].prefix.Bits() > list[j].prefix.Bits() })
 	}
+	sort.Strings(short)
 	r.mu.Lock()
-	r.byHost, r.byID, r.subnets, r.ranges = byHost, byID, subnets, ranges
+	r.byHost, r.byID, r.byAddr, r.subnets, r.ranges, r.short = byHost, byID, byAddr, subnets, ranges, short
+	if r.changed != nil {
+		close(r.changed)
+		r.changed = nil
+	}
 	r.mu.Unlock()
+}
+
+// Short are the names of the hosts reached without a machine's name, sorted. The slice is not changed afterwards.
+func (r *Router) Short() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.short
 }
 
 // SetRefused says why names the snapshot gives no route for are refused, instead of as not published: offline has the
@@ -235,7 +286,7 @@ func (r *Router) SetMoved(moved map[string]string) {
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	routes := Routes{Moved: r.moved}
+	routes := Routes{Moved: r.moved, Short: r.short}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
 	}
@@ -243,7 +294,7 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 }
 
 // Resolve picks the route for host:port: a published service's name, a host of a published subnet
-// (<address>.<machine>.<domain>), then the exit node. Every port is routed; the grant decides it. A host no route takes
+// (<address>.<machine>.<domain>, its own address or its Paperboat one), then the exit node. Every port is routed; the grant decides it. A host no route takes
 // is a Refusal.
 func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	target, _, err := r.resolve(host, port)
@@ -262,6 +313,9 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		host = name
 		if service, ok := r.byHost[name]; ok {
 			return service.target(service.Target, port), service.Machine, nil
+		}
+		if at, ok := r.byAddr[name]; ok {
+			return at.service.target(at.target, port), at.service.Machine, nil
 		}
 		if addr, machine, ok := lanaddr.CutHostLabels(name); ok {
 			for _, n := range r.subnets[machine] {
@@ -305,7 +359,11 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 	if err != nil {
 		return nil, err
 	}
-	return r.open(ctx, target, machine, host, port)
+	name := host
+	return r.open(ctx, target, machine, host, port, func() (Target, error) {
+		target, _, err := r.target(&name, port)
+		return target, err
+	})
 }
 
 // target resolves host:port, writing host as messages show it, and refuses an exit node that cannot be used now.
@@ -365,7 +423,10 @@ func (r *Router) OpenService(ctx context.Context, id string, port uint16) (net.C
 	if err != nil {
 		return nil, err
 	}
-	return r.open(ctx, target, machine, host, port)
+	return r.open(ctx, target, machine, host, port, func() (Target, error) {
+		target, _, _, err := r.service(id, port)
+		return target, err
+	})
 }
 
 // OpenServicePackets is OpenService for a UDP port.
@@ -382,33 +443,65 @@ func (r *Router) service(id string, port uint16) (target Target, machine, host s
 	r.mu.RLock()
 	service, ok := r.byID[id]
 	host = service.Target
-	if serviceID, text, isHost := strings.Cut(id, "/"); !ok && isHost {
-		addr, err := netip.ParseAddr(text)
+	if serviceID, address, isHost := strings.Cut(id, "/"); !ok && isHost {
 		found := r.ranges[serviceID]
-		if ok = err == nil && found.prefix.IsValid() && found.prefix.Contains(addr); ok {
+		addr, err := netip.ParseAddr(found.service.LANIPs[address])
+		if ok = err == nil && found.prefix.Contains(addr); ok {
 			service, host = found.service, addr.String()
 		}
 	}
 	r.mu.RUnlock()
-	if !ok || port == 0 {
+	if !ok || port == 0 || service.Port != 0 && port != service.Port {
 		return Target{}, "", "", &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
 	}
 	name := host
-	if named, ok := normalizeName(service.Host); ok && service.Kind == "host" {
-		name = named
+	if len(service.Hosts) > 0 && service.Kind == "host" {
+		name, _ = normalizeName(service.Hosts[0])
 	}
 	return service.target(host, port), service.Machine, name, nil
 }
 
-func (r *Router) open(ctx context.Context, target Target, machine, host string, port uint16) (net.Conn, error) {
+// movedWait is how long a moved device's new address may take to reach this computer.
+const movedWait = 5 * time.Second
+
+// open dials target. A device that just moved is dialed again once this computer has its new address (again).
+func (r *Router) open(ctx context.Context, target Target, machine, host string, port uint16, again func() (Target, error)) (net.Conn, error) {
 	if r.dial == nil {
 		return nil, ErrUnavailable
 	}
 	conn, err := r.dial(ctx, target)
+	if errors.Is(err, ErrMoved) && target.Kind == KindLANService {
+		if next, ok := r.retargeted(ctx, target, again); ok {
+			target = next
+			conn, err = r.dial(ctx, target)
+		}
+	}
 	if err != nil {
 		return nil, explain(err, target, machine, host, port)
 	}
 	return conn, nil
+}
+
+// retargeted waits for the services to give another address than old's.
+func (r *Router) retargeted(ctx context.Context, old Target, again func() (Target, error)) (Target, bool) {
+	ctx, cancel := context.WithTimeout(ctx, movedWait)
+	defer cancel()
+	for {
+		r.mu.Lock()
+		if r.changed == nil {
+			r.changed = make(chan struct{})
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		if next, err := again(); err == nil && next.Address != old.Address {
+			return next, true
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return Target{}, false
+		}
+	}
 }
 
 // explain is a failed dial as the Refusal to show, or err itself when no known reason applies.
@@ -425,6 +518,8 @@ func explain(err error, target Target, machine, host string, port uint16) error 
 		{ErrNoAccess, "You don't have access to " + where + ". A workspace admin can allow it with an access rule."},
 		{ErrNotPublished, host + " is no longer published by " + machine + ". `pb service ls` lists what you can reach."},
 		{ErrOffline, "Paperboat could not connect to " + machine + ", which publishes " + host + ". Check that it is online, then retry."},
+		{ErrElsewhere, machine + " is not in the network of " + host + " now. It works again once " + machine + " is back there. If the router there was replaced, open the service in the console and choose \"This is its network\"."},
+		{ErrTwoNetworks, machine + " is connected to two networks with the same addresses, so it cannot tell which one " + host + " is in. Disconnect one of them, then retry."},
 		{ErrPortClosed, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 		{ErrNotAnswering, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 	} {

@@ -12,8 +12,10 @@ import type { Machine } from "@/lib/api"
 import { terminalLabel, useShown } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { cn } from "@/lib/utils"
+import type { DragSource } from "@/components/terminal/drag"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
+import { SplitItems } from "@/components/terminal/split-menu"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
 import {
@@ -22,6 +24,9 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/context-menu"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
@@ -36,6 +41,7 @@ const longPressMs = 500
  */
 export function TabChip({
   tabKey,
+  panelKey,
   terminal,
   machine,
   showMachine,
@@ -46,11 +52,20 @@ export function TabChip({
   onCloseOthers,
   onNew,
   splits,
+  splitsHere,
   onSplit,
   onNextPane,
+  onToTab,
+  onMoveInto,
+  onMoveLeft,
+  onMoveRight,
+  drag,
+  over,
   onStep,
 }: {
   tabKey: string
+  /** The tab the chip shows: the same, except on a phone, where each pane of a split has a chip. */
+  panelKey: string
   terminal: { id: string; name: string; named?: boolean }
   machine?: Target
   /** The open tabs are on more than one machine. */
@@ -61,11 +76,21 @@ export function TabChip({
   onClose: (focus: "tab" | "terminal") => void
   onCloseOthers: () => void
   onNew?: () => void
-  /** The menu offers panes; not on a phone. */
+  /** The menu offers panes and moving; not on a phone, which has no dragging either. */
   splits: boolean
-  onSplit?: (direction: Direction) => void
+  /** A terminal can start on this tab's machine. */
+  splitsHere: boolean
+  onSplit: (direction: Direction, on?: Target) => void
   /** Only when the tab has several panes. */
   onNextPane?: () => void
+  onToTab?: () => void
+  /** Only when another tab is shown: this one's panes beside that tab's pane with the keyboard. */
+  onMoveInto?: (side: "right" | "down") => void
+  onMoveLeft?: () => void
+  onMoveRight?: () => void
+  drag?: DragSource
+  /** What a drag held over the chip does. */
+  over?: Pick<React.HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave">
   onStep: (to: 1 | -1 | "first" | "last") => void
 }) {
   const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
@@ -82,8 +107,10 @@ export function TabChip({
     <ContextMenu>
       <ContextMenuTrigger
         role="presentation"
+        {...drag}
+        {...over}
         className={cn(
-          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground sm:w-56",
+          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors select-none hover:text-foreground sm:w-56",
           selected && "bg-accent text-foreground",
         )}
         // The middle button closes a tab, as in a browser.
@@ -94,7 +121,7 @@ export function TabChip({
           role="tab"
           id={chipId(tabKey)}
           aria-selected={selected}
-          aria-controls={panelId(tabKey)}
+          aria-controls={panelId(panelKey)}
           tabIndex={selected ? 0 : -1}
           title={showMachine && machine ? `${name} on ${machine.name}` : name}
           onClick={onSelect}
@@ -139,21 +166,46 @@ export function TabChip({
         {splits && (
           <>
             <ContextMenuSeparator />
-            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("row"))}>
-              <SquareSplitHorizontalIcon />
-              Split right
-              {hint(names.row)}
-            </ContextMenuItem>
-            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("column"))}>
-              <SquareSplitVerticalIcon />
-              Split down
-              {hint(names.column)}
-            </ContextMenuItem>
+            <SplitItems
+              current={machine?.id}
+              here={splitsHere}
+              onSplit={(direction, on) => choose(() => onSplit(direction, on))()}
+            />
             {onNextPane && (
               <ContextMenuItem inset onClick={choose(onNextPane)}>
                 Next pane
                 {hint(names.move)}
               </ContextMenuItem>
+            )}
+            {onToTab && (
+              <ContextMenuItem inset onClick={choose(onToTab)}>
+                Move pane to new tab
+              </ContextMenuItem>
+            )}
+            {onMoveInto && (
+              <ContextMenuSub>
+                <ContextMenuSubTrigger inset>Move into split</ContextMenuSubTrigger>
+                <ContextMenuSubContent>
+                  <ContextMenuItem onClick={choose(() => onMoveInto("right"))}>
+                    <SquareSplitHorizontalIcon />
+                    Right
+                  </ContextMenuItem>
+                  <ContextMenuItem onClick={choose(() => onMoveInto("down"))}>
+                    <SquareSplitVerticalIcon />
+                    Down
+                  </ContextMenuItem>
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            )}
+            {(onMoveLeft || onMoveRight) && (
+              <>
+                <ContextMenuItem inset disabled={!onMoveLeft} onClick={onMoveLeft && choose(onMoveLeft)}>
+                  Move tab left
+                </ContextMenuItem>
+                <ContextMenuItem inset disabled={!onMoveRight} onClick={onMoveRight && choose(onMoveRight)}>
+                  Move tab right
+                </ContextMenuItem>
+              </>
             )}
           </>
         )}

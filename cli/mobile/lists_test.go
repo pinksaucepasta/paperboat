@@ -73,6 +73,13 @@ func TestTerminalRowsKeepWhatTheListShows(t *testing.T) {
 	if _, ok := row["lastActiveAt"]; ok {
 		t.Fatal("a session never used got a last-used time")
 	}
+	if row["state"] != "running" {
+		t.Fatalf("state = %v, want running while nobody is in it", row["state"])
+	}
+	s.InUse = true
+	if state := terminalRows([]api.SharedTerminalSession{s})[0]["state"]; state != "attached" {
+		t.Fatalf("state = %v, want attached before the machine answers", state)
+	}
 }
 
 func TestTerminalDetailRowsSayWhatTheMachineSaid(t *testing.T) {
@@ -111,6 +118,7 @@ func TestTunnelRows(t *testing.T) {
 	web.ID, web.Name, web.StableEndpoint, web.DesiredState, web.SummaryCode, web.AccessMode, web.AllowedViewers = "tun_1", "web", "https://web.example.test", "active", "ready", "private", &two
 	web.CreatedByHostID, web.Target, web.ExpiresAt = "mch_1", &tunnelv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, &ends
 	game.StableEndpoint, game.DesiredState, game.AccessMode, game.Target = "game.example.test:24567", "paused", "public", &tunnelv1.Target{Scheme: "udp", Address: "127.0.0.1:19132"}
+	game.PausedByPlan = true
 	var lease api.Tunnel
 	lease.ID, lease.Name, lease.StableEndpoint, lease.DesiredState, lease.AccessMode, lease.EffectiveAccess, lease.CreatedByHostID = "tun_2", "p", "https://p.example.test", "active", "public", tunnelv1.EffectiveAccessSignInFree, "mch_2"
 	lease.Lease = &tunnelv1.Lease{State: "origin_unavailable"}
@@ -119,7 +127,7 @@ func TestTunnelRows(t *testing.T) {
 		want map[string]any
 	}{
 		"web":       {web, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
-		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
+		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "pausedByPlan": true, "access": "anyoneAddress"}},
 		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
 		got := tunnelRow(tc.row, false)
@@ -134,6 +142,11 @@ func TestTunnelRows(t *testing.T) {
 		if got := tunnelRow(web, false)["access"]; got != want {
 			t.Errorf("a private tunnel without a list, open to access rules %v: %v, want %s", rules, got, want)
 		}
+	}
+	// A shared file's target is its id in the Inbox, which says nothing to anyone.
+	lease.Target = &tunnelv1.Target{Scheme: "file", Address: "0123456789abcdef"}
+	if got := tunnelRow(lease, false); got["target"] != "" || got["files"] != true {
+		t.Errorf("a shared file's row = %v, want files and no target", got)
 	}
 	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {
 		if got := leaseStatus(state); got != want {

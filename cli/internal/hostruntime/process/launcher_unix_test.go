@@ -109,3 +109,22 @@ func TestBaseEnvironmentNamesTheUserModeCertificateList(t *testing.T) {
 		}
 	}
 }
+
+// In a container the state is on its volume: a terminal without XDG_STATE_HOME ran a pb that said it is signed out.
+func TestBaseEnvironmentNamesTheUserModeDirectories(t *testing.T) {
+	for _, mode := range []string{"1", "0"} {
+		t.Setenv("PAPERBOAT_USER_MODE", mode)
+		for _, name := range usermode.DirectoryVariables {
+			t.Setenv(name, "/state")
+		}
+		environment, err := BaseEnvironment("/bin/sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range usermode.DirectoryVariables {
+			if slices.Contains(environment, name+"=/state") != (mode == "1") || !allowedEnvironment[name] {
+				t.Fatalf("user mode %s: %s in %q, allowed %t", mode, name, environment, allowedEnvironment[name])
+			}
+		}
+	}
+}

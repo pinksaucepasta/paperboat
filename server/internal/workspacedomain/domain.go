@@ -90,12 +90,10 @@ type Record struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing or private_access
 	Required bool   `json:"required"`
-	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
+	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending, RecordNotChecked or RecordRootCNAME.
 	Status         string   `json:"record_status"`
-	ObservedValues []string `json:"observed_values"` // what DNS answers for the record's name (at most 16 per type)
-	// Addresses is what an ANAME's value resolved to at the last check, IPv4 and IPv6: the A and AAAA records to add at a
-	// DNS provider without ALIAS, ANAME or CNAME flattening.
-	Addresses []string `json:"addresses,omitempty"`
+	ObservedValues []string `json:"observed_values"`     // what DNS answers for the record's name (at most 16 per type)
+	ApexNote       string   `json:"apex_note,omitempty"` // ANAME records only: what to do, or how the root name stands
 }
 
 // Use is a tunnel hostname under the domain.
@@ -342,7 +340,7 @@ func (s *Service) Search(ctx context.Context, account, q string, limit int) ([]V
 	}
 	out := make([]View, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, viewOf(row, nil))
+		out = append(out, viewOf(row, nil, nil))
 	}
 	return out, nil
 }
@@ -540,6 +538,10 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 	if err != nil {
 		return nil, err
 	}
+	edges, err := s.managedEdges(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]View, 0, len(rows))
 	waiting := []string{} // for a region's record: its owner may be adding it right now
 	for _, r := range rows {
@@ -547,7 +549,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		if err != nil {
 			return nil, err
 		}
-		v := viewOf(r, records)
+		v := viewOf(r, records, edges)
 		if u := uses[r.ID]; u != nil {
 			v.UsedBy = u
 		}
@@ -641,7 +643,7 @@ func RoutingTarget(base string) string {
 	return RoutingLabel + "." + base
 }
 
-func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
+func viewOf(r dbsqlc.WorkspaceDomain, records []Record, edges []string) View {
 	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Default: r.IsDefault, Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
 	if r.OwnerTeamID.Valid {
 		v.Workspace = r.OwnerTeamID.String
@@ -659,7 +661,7 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	if json.Unmarshal(r.ObservedRecords, &v.Observed) != nil || v.Observed == nil {
 		v.Observed = []string{}
 	}
-	v.DNSHealth = applyStatus(r, v.Records, v.Observed)
+	v.DNSHealth = applyStatus(r, v.Records, v.Observed, edges)
 	stamp := func(t sql.NullTime) *string {
 		if !t.Valid {
 			return nil
@@ -698,9 +700,9 @@ func dnsFailureMessage(code, name string) string {
 func CertificateFailureMessage(code string) string {
 	switch code {
 	case "caa_blocked":
-		return "A CAA record on the domain does not allow Let's Encrypt. Add letsencrypt.org to it or remove it."
+		return "A CAA record on the domain does not allow Let’s Encrypt. Add letsencrypt.org to it or remove it."
 	case "issuer_rate_limited":
-		return "Let's Encrypt is rate limiting this domain. Paperboat retries automatically."
+		return "Let’s Encrypt is rate limiting this domain. Paperboat retries automatically."
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
 	case "workspace_certificate_pending":

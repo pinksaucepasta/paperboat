@@ -134,59 +134,8 @@ func infraTestDB(t *testing.T) *db.DB {
 	return store
 }
 
-func TestOperatorNodeSiteIsSetByTheSiteAction(t *testing.T) {
-	store := infraTestDB(t)
-	ctx := context.Background()
-	x := fmt.Sprint(time.Now().UnixNano())
-	admin := "infra_admin_" + x
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@test.invalid','unused test login','active','admin')`, admin); err != nil {
-		t.Fatal(err)
-	}
-	s := NewService(store, "operator-infrastructure-test-key-32-bytes")
-	region, err := s.MutateRegion(ctx, admin, "region-create-"+x, RegionMutation{Action: "create", ID: "region_" + x, DisplayName: "Test region", Reason: "case:test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := struct {
-		NodeID, EdgePool, EndpointHost string
-		EndpointTCPPort                int32
-	}{"managed_" + x, "managed:" + region.ID, "edge.example.test", 24443}
-	addManagedNode(t, store, "operator-infrastructure-test-key-32-bytes", in.NodeID, region.ID, in.EdgePool, "zone-a", in.EndpointHost, []string{"edge"}, []string{"http3"})
-	site := func() string {
-		var v string
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(site,'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, in.NodeID).Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	// A node of a workspace's own pbh has no global installation; the action must not need one.
-	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.selfhost_installations WHERE node_id=$1`, in.NodeID); err != nil {
-		t.Fatal(err)
-	}
-	set := NodeMutation{Action: "site", NodeID: in.NodeID, Reason: "case:test", Site: "Mumbai"}
-	got, err := s.MutateNode(ctx, admin, "site-"+x, set)
-	if err != nil || site() != "Mumbai" {
-		t.Fatalf("site action: site=%q err=%v", site(), err)
-	}
-	// The response is the whole node (OperatorNode), read from the node row alone.
-	if n := got.Node; n.ID != in.NodeID || n.RegionID != region.ID || n.EdgePool != in.EdgePool || n.FailureDomain != "zone-a" || n.EndpointHost != in.EndpointHost || n.EndpointTCPPort != in.EndpointTCPPort || len(n.Roles) != 1 || n.Roles[0] != "edge" || len(n.Transports) != 1 || n.Transports[0] != "http3" || n.State == "" || n.RegistryExpiresAt.IsZero() || n.Revision != 0 {
-		t.Fatalf("site action returned %+v", n)
-	}
-	if replay, replayErr := s.MutateNode(ctx, admin, "site-"+x, set); replayErr != nil || fmt.Sprint(replay.Node) != fmt.Sprint(got.Node) {
-		t.Fatalf("site replay %+v err=%v, want %+v", replay.Node, replayErr, got.Node)
-	}
-	set.Site = " Mumbai"
-	if _, err = s.MutateNode(ctx, admin, "site-bad-"+x, set); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("site with surrounding space: %v", err)
-	}
-	set.Site, set.NodeID = "Mumbai", "no_such_"+x
-	if _, err = s.MutateNode(ctx, admin, "site-none-"+x, set); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown node: %v", err)
-	}
-}
-
 // A node's forwarding counters come from its latest observation: an edge's "forward", a relay's "mesh"; a node that
-// reports none has none, and the same read model serves the list and a mutation's answer.
+// reports none has none.
 func TestOperatorNodeListShowsForwardStats(t *testing.T) {
 	store := infraTestDB(t)
 	ctx := context.Background()
@@ -231,9 +180,5 @@ func TestOperatorNodeListShowsForwardStats(t *testing.T) {
 	raw, err := json.Marshal(page.Items[2])
 	if err != nil || strings.Contains(string(raw), `"forward"`) {
 		t.Fatalf("a node without counters must omit forward: %s err=%v", raw, err)
-	}
-	site, err := s.MutateNode(ctx, admin, "site-"+x, NodeMutation{Action: "site", NodeID: ids[0], Reason: "case:test", Site: "Mumbai"})
-	if err != nil || site.Node.Forward == nil || site.Node.Forward.Forwarded != 11 {
-		t.Fatalf("mutation answer forward %+v err=%v", site.Node.Forward, err)
 	}
 }

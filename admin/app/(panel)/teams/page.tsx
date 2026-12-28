@@ -3,11 +3,11 @@
 import { useState } from "react"
 import { NewTeam } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
-import { ProhibitIcon } from "@phosphor-icons/react"
+import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
-import { personName, teamHref, teamName } from "@/components/links"
+import { Owner, teamHref, teamName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { copyAction, type RowAction } from "@/components/row-menu"
@@ -43,7 +43,7 @@ export default function TeamsPage() {
   const [creating, setCreating] = useState(false)
   const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
-  const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state })
+  const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state }, { refetchMs: 60_000 })
   return (
     <Page title="Teams">
       <div className="flex flex-col gap-3">
@@ -67,6 +67,7 @@ export default function TeamsPage() {
         >
           {own && admin && (
             <Button size="lg" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           )}
@@ -91,14 +92,14 @@ export default function TeamsPage() {
             },
             {
               header: "Owner",
-              className: "hidden w-56 md:table-cell",
-              cell: (t) => (t.name ? personName(t.owner) : t.owner.email),
+              className: "hidden w-48 md:table-cell xl:w-[22%]",
+              cell: (t) => <Owner person={t.owner} />,
             },
             ...(sells
               ? [
                   {
                     header: "Plan",
-                    className: "hidden w-36 sm:table-cell",
+                    className: "hidden w-36 sm:table-cell xl:w-[15%]",
                     cell: (t: Team) =>
                       paymentFailed(t.billing_state) ? (
                         <span className="text-destructive">Payment failed</span>
@@ -108,11 +109,11 @@ export default function TeamsPage() {
                   },
                 ]
               : []),
-            { header: "Members", className: "w-28", cell: (t) => t.members },
-            { header: "Machines", className: "hidden w-28 md:table-cell", cell: (t) => t.machines },
+            { header: "Members", className: "w-24 xl:w-[10%]", cell: (t) => t.members },
+            { header: "Machines", className: "hidden w-24 md:table-cell xl:w-[10%]", cell: (t) => t.machines },
             {
               header: "Created",
-              className: "hidden w-36 lg:table-cell",
+              className: "hidden w-32 lg:table-cell xl:w-[14%]",
               cell: (t) => <Time iso={t.created_at} relative />,
             },
           ]}

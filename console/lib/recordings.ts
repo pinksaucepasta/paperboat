@@ -1,13 +1,13 @@
 "use client"
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, type Me } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { parsePolicy } from "@/lib/policy"
 import type { components } from "@/lib/api-schema"
 
 // Session recordings (contract: shared/recording). Recordings stay on their machine, encrypted to a recording key
-// (a team's, on the Teams plan, or the person's own in their personal workspace, on every plan); the server lists them
+// (a team's, on the Team plan, or the person's own in their personal workspace, on every plan); the server lists them
 // and hands each permitted viewer their sealed copy of that key.
 
 type Schemas = components["schemas"]
@@ -25,26 +25,26 @@ const json = { "content-type": "application/json" }
 
 /** Server refusals worded for what the person can do next. */
 export const recordingSentences: Record<string, string> = {
-  team_plan_required: "This team needs the Teams plan to record. Your personal recordings are free.",
-  recording_forbidden: "You can't replay recordings on this machine. In a team, ask an admin for replay access.",
+  team_plan_required: "This team needs the Team plan to record. Personal recordings are included on every plan.",
+  recording_forbidden: "You can’t replay recordings on this machine. In a team, ask an admin for replay access.",
   recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
   recording_key_conflict: "Something changed while you were here. Reload and try again.",
-  recording_not_found: "This recording doesn't exist or isn't shared with you.",
+  recording_not_found: "This recording doesn’t exist or isn’t shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
-  machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
+  machine_unavailable: "The recording’s machine is offline. Replay works again once it’s back online.",
   recording_unavailable: "Paperboat on the machine cannot record right now. Run pb doctor there.",
   recording_storage_failed:
     "The machine could not write the recording to its disk. Free some space there, then try again.",
   recording_policy_pending:
     "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
-  recording_off: "This machine's team is suspended, so it does not record. The team's owner can fix that.",
+  recording_off: "This team is suspended. Contact support.",
   recording_key_unverified:
     "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
-  recording_owner_only: "Only this machine's owner can record it.",
+  recording_owner_only: "Only this machine’s owner can record it.",
   recording_active: "This terminal is already being recorded.",
-  recording_inactive: "This terminal isn't being recorded.",
+  recording_inactive: "This terminal isn’t being recorded.",
   credential_expired: "The replay link expired. Open the recording again.",
 }
 
@@ -79,20 +79,29 @@ export function recordingLoadError(error: Error | null): Error | null {
 /** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
 export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
 
-export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
+/** What the list's filter shows: one kind, or the deleted ones, which are left out otherwise. */
+export const recordingFilters = { terminal: "Terminals", exec: "Commands", deleted: "Deleted" }
+export type RecordingFilter = keyof typeof recordingFilters
+
+/** How often the recordings list refreshes: 3 s while one is actively recording, else 15 s. */
+export const recordingsPoll = (recordings: Pick<Recording, "state">[] | undefined) =>
+  recordings?.some((recording) => recording.state === "recording") ? 3_000 : 15_000
+
+export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, filter?: RecordingFilter) =>
   queryOptions({
-    queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
+    queryKey: ["recordings", teamId, machine ?? "", page, filter ?? ""],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         limit: String(recordingPageSize),
         offset: String((page - 1) * recordingPageSize),
         ...(machine && { machine }),
-        ...(kind && { kind }),
+        ...(filter === "deleted" ? { deleted: "true" } : filter && { kind: filter }),
       })
       return api<Schemas["RecordingList"]>(`${team(teamId)}/recordings?${params}`, { signal })
     },
     enabled: Boolean(teamId),
     placeholderData: keepPreviousData,
+    refetchInterval: (query) => recordingsPoll(query.state.data?.recordings),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 
@@ -268,7 +277,11 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 }
 
 export const recordingNeedsEnv =
-  "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
+  "Recordings are end-to-end encrypted. Choose an environment password first, then start the recording again."
+
+/** Of a team: the password would have to be a viewer's, and this person is none. */
+export const recordingNeedsViewerEnv =
+  "Nobody who may replay this team’s recordings has an environment password yet. One of them chooses it under Environment."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
 export const recordingNeedsViewer =
@@ -276,7 +289,7 @@ export const recordingNeedsViewer =
 
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
-  "This machine's team has no recording key yet. A team owner or admin creates it by recording once."
+  "This machine’s team has no recording key yet. A team owner or admin creates it by recording once."
 
 /**
  * Generation 1 is made when the first recording needs it, never by a separate step. Two browsers at once: the server keeps one generation 1 and refuses the
@@ -290,7 +303,12 @@ export async function ensureRecordingKey(teamId: string): Promise<void> {
   const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> =>
     Boolean(viewer.sharing_public_key),
   )
-  if (sealable.length === 0) throw new Error(recordingNeedsEnv)
+  if (sealable.length === 0) {
+    const me = await api<Me>("me")
+    throw new Error(
+      state.viewers.some((viewer) => viewer.account_id === me.id) ? recordingNeedsEnv : recordingNeedsViewerEnv,
+    )
+  }
   try {
     await createRecordingKey(teamId, sealable)
   } catch (error) {
@@ -449,7 +467,7 @@ export function parseCast(text: string): Cast {
     paperboat?: { kind?: unknown; argv?: unknown; run_as?: unknown }
   } | null
   if (!header || header.version !== 2 || !(Number(header.width) > 0) || !(Number(header.height) > 0))
-    throw new Error("The recording's header is invalid.")
+    throw new Error("The recording’s header is invalid.")
   const events: CastEvent[] = []
   for (const line of lines.slice(1)) {
     const [time, code, data] = JSON.parse(line) as [number, string, string]

@@ -79,11 +79,10 @@ var eraseSteps = []struct{ name, query string }{
 
 	{"personal tunnel routes", `UPDATE tunnel_routes SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
 	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL`},
-	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
+	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', paused_by_plan=false, deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
 	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1`},
 
 	{"config conflict resolutions", `DELETE FROM control_config_conflict_resolutions WHERE requested_by_user_id=$1`},
-	{"team config default adoptions", `DELETE FROM team_config_default_adoptions WHERE account_id=$1`},
 	{"personal config credentials", `DELETE FROM control_config_credentials WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
 	{"personal config assignments", `DELETE FROM control_config_assignments WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
 	{"config repositories", `DELETE FROM control_config_repositories WHERE owner_user_id=$1`},
@@ -99,7 +98,6 @@ var eraseSteps = []struct{ name, query string }{
 	{"GitHub native links", `DELETE FROM github_native_links WHERE user_id=$1`},
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
 	{"GitHub accounts", `DELETE FROM github_accounts WHERE user_id=$1`},
-	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
 
 	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the
 	// sums, and retention removes those in batches (deletedUsageTables). Charged totals stay with the billing record. In a

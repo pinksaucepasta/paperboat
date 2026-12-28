@@ -1,6 +1,6 @@
 "use client"
 
-import { PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
+import { PlusIcon, PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { Name, Table } from "@/components/data-table"
@@ -53,23 +53,24 @@ export function MainServers() {
   ]
   return (
     <Panel
-      title="Server machines"
+      title="API servers"
       action={
         admin && (
-          <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
-            Add main server
+          <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
+            Add API server
           </Button>
         )
       }
     >
       {servers.isError && !servers.data ? (
-        <ErrorBlock what="the main servers" error={servers.error} retry={() => servers.refetch()} />
+        <ErrorBlock what="the API servers" error={servers.error} retry={() => servers.refetch()} />
       ) : (
         <Table
           items={rows}
           placeholders={3}
           rowKey={(r) => r.key}
-          empty="No main servers yet."
+          empty="No API servers yet."
           columns={[
             {
               header: "Name",
@@ -98,11 +99,11 @@ export function MainServers() {
                 />
               ),
             },
-            { header: "Address", className: "hidden w-56 lg:table-cell", cell: (r) => r.below },
-            { header: "Version", className: "hidden w-44 md:table-cell", cell: (r) => r.version },
+            { header: "Address", className: "hidden w-56 lg:table-cell xl:w-[30%]", cell: (r) => r.below },
+            { header: "Version", className: "hidden w-44 md:table-cell xl:w-[20%]", cell: (r) => r.version },
             {
               header: "Last report",
-              className: "w-36",
+              className: "w-36 xl:w-[16%]",
               cell: (r) => (r.seen ? <Time iso={r.seen} relative /> : "Never"),
             },
           ]}
@@ -131,6 +132,7 @@ function actionsFor(n: ServerNode): RowAction[] {
                 description="Works only in the first seconds. After that, remove it and add a new one."
                 target={n.id}
                 submitLabel="Put back"
+                pendingLabel="Putting back…"
                 run={(h) => operatorAction("POST", path("resume"), h, {})}
               />
             ),
@@ -153,6 +155,7 @@ function actionsFor(n: ServerNode): RowAction[] {
                 destructive
                 reason
                 submitLabel="Take out"
+                pendingLabel="Taking out…"
                 run={(h) => operatorAction("POST", path("drain"), h, {})}
               />
             ),
@@ -174,6 +177,7 @@ function actionsFor(n: ServerNode): RowAction[] {
           reason
           confirmName={name}
           submitLabel="Remove"
+          pendingLabel="Removing…"
           run={(h) => operatorAction("POST", path("remove"), h, {})}
         />
       ),

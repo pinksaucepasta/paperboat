@@ -567,6 +567,16 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	}
 }
 
+// A server with its own CA only said "check the address and the connection".
+func TestServerWithAnUnknownCertificateSaysToInstallItsCA(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	_, err := testCore(t).Call("server.set", `{"url":"`+server.URL+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "Install the server's CA certificate") {
+		t.Fatalf("server.set = %v", err)
+	}
+}
+
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
@@ -614,7 +624,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 			t.Fatal(err)
 		}
 		tc.edit(&m)
-		row := machineRow(m, "local.example.test", nil)
+		row := machineRow(m, "local.example.test")
 		if (row["terminalBlocked"] == "") != tc.terminal || (row["filesBlocked"] == "") != tc.file {
 			t.Errorf("%s: blocked reasons %q %q disagree with canTerminal/canReceiveFiles", tc.name, row["terminalBlocked"], row["filesBlocked"])
 		}
@@ -625,7 +635,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 			t.Errorf("%s: canShare=%v, want %v", tc.name, row["canShare"], tc.file)
 		}
 		m.Shared = true
-		if machineRow(m, "", nil)["canShare"] != false {
+		if machineRow(m, "")["canShare"] != false {
 			t.Errorf("%s: another person's machine is offered to hold a share", tc.name)
 		}
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
@@ -667,11 +677,14 @@ func TestGatewayPagesShowBothAddresses(t *testing.T) {
 	c := testCore(t)
 	g, _ := testGateway(t, c)
 	want := []string{
-		`href="https://homelab.example.test/"`, `href="http://100.127.1.7/"`,
-		`href="https://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
+		`href="http://homelab.example.test/"`, `href="http://100.127.1.7/"`,
+		`href="http://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
 	}
 	for _, host := range []string{"100.127.0.1", "example.test", "100.127.1.7", "homelab.example.test"} {
-		body := serveGateway(g, host, "").Body.String()
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/?tab=ports", nil)
+		w := httptest.NewRecorder()
+		g.serveHTTP(w, r)
+		body := w.Body.String()
 		for _, link := range want {
 			if !strings.Contains(body, link) {
 				t.Errorf("page opened as %s lacks %s", host, link)
@@ -691,7 +704,7 @@ func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
 	g, _ := testGateway(t, c)
 	g.dialMachine = func(context.Context, string, int) (net.Conn, error) { return nil, noPathDial{} }
 	body := serveGateway(g, "homelab.example.test", "").Body.String()
-	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
+	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?tab=services&amp;retry=1"`, "8000"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}
@@ -726,18 +739,67 @@ func serveGateway(g *gateway, host, sni string) *httptest.ResponseRecorder {
 	return w
 }
 
-// A machine lists its published ports with full host names, so the app opens a real URL (phone test 2026-12-15:
-// "Open in browser" only copied a bare name).
-func TestMachineRowListsPublishedServices(t *testing.T) {
+// The phone's page for a machine's name has the services this viewer may use and, on a second tab, its ports. A phone
+// without Paperboat's certificate opens it over http, and its links then stay http.
+func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	c := testCore(t)
-	m, _ := c.inventory.machineNamed("homelab")
-	raw, err := json.Marshal(machineRow(m, "example.test", c.inventory.browserRoutes())["services"])
+	g, dialed := testGateway(t, c)
+	online := func(id, alias, address string) api.UserMachine {
+		return api.UserMachine{ID: id, Alias: alias, State: "online", Online: true, NetworkApproved: true, AssignedIP: address}
+	}
+	c.inventory.set(0, []api.UserMachine{online("mch_1", "homelab", "127.100.1.7"), online("mch_2", "idle", "127.100.1.8")},
+		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true,
+			Services: []api.MachineServicePort{{Port: 8000}}, PortNames: []api.PortName{{Name: "photos", Port: 8000}},
+			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}, BlockedServices: []string{"secretbox"},
+			LANServices: []api.LANService{
+				{ID: "svc_nas", Name: "nas", Names: []string{"nas.homelab"}, Kind: "host", Target: "192.168.1.20", Ports: "22,8000-8001", Address: "127.100.128.5"},
+				{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"},
+				{ID: "svc_net", Name: "office", Kind: "subnet", Target: "192.168.1.0/24"},
+				{ID: "svc_app", Name: "wiki", Names: []string{"wiki.nas.homelab"}, Kind: "host_port", Target: "192.168.1.20", Port: 8000},
+			}}}, "example.test")
+	has := func(page, body string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s lacks %q:\n%s", page, w, body)
+			}
+		}
+	}
+	secure := serveGateway(g, "homelab.example.test", "homelab.example.test").Body.String()
+	has("the machine page", secure, `aria-current="page">Published services`, `href="https://photos.homelab.example.test/"`, "App, port 8000",
+		`href="https://coolify.example.test/"`, `href="https://web.example.test/"`, `href="https://wiki.nas.homelab.example.test/"`,
+		`href="https://nas.homelab.example.test/"`, "Device, 192.168.1.20", "Network", "192.168.1.0/24", "App on 192.168.1.20", "Exit node")
+	for _, never := range []string{"secretbox", "pb exit use", "coolify.homelab", "web.homelab"} {
+		if strings.Contains(secure, never) {
+			t.Errorf("the phone's page has %q", never)
+		}
+	}
+	plain := serveGateway(g, "homelab.example.test", "").Body.String()
+	has("the page over http", plain, `href="http://photos.homelab.example.test/"`, `href="http://nas.homelab.example.test/"`)
+	dialed()
+	has("the device's address over http", serveGateway(g, "100.127.128.5", "").Body.String(), "<h1>nas.homelab</h1>")
+	device := serveGateway(g, "nas.homelab.example.test", "nas.homelab.example.test")
+	has("the device page", device.Body.String(), "<h1>nas.homelab</h1>", "wiki", "App on 192.168.1.20")
+	if device.Code != http.StatusOK || strings.Contains(device.Body.String(), "photos") {
+		t.Errorf("device page: status %d, or it lists another target's Apps:\n%s", device.Code, device.Body.String())
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://nas.homelab.example.test/?tab=ports", nil)
+	r.TLS = &tls.ConnectionState{ServerName: "nas.homelab.example.test"}
+	ports := httptest.NewRecorder()
+	g.serveHTTP(ports, r)
+	has("the device's ports", ports.Body.String(), `href="https://22.nas.homelab.example.test/"`, `href="https://8000.nas.homelab.example.test/"`, `href="https://8001.nas.homelab.example.test/"`)
+	if dialed() != "" {
+		t.Error("a device page dialed the machine")
+	}
+	// A machine with nothing published still has a page: the app's "Open in browser" opens it.
+	idle := serveGateway(g, "idle.example.test", "idle.example.test")
+	has("an idle machine's page", idle.Body.String(), "No open ports on idle yet")
+	p, err := g.currentProxy()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"host":"8000.homelab.example.test","names":["photos"],"port":8000},{"host":"9000.homelab.example.test","names":[],"port":9000}]`
-	if string(raw) != want {
-		t.Fatalf("services = %s; want %s", raw, want)
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: "idle.example.test"}); err != nil {
+		t.Errorf("an idle machine's page has no certificate: %v", err)
 	}
 }
 
@@ -786,7 +848,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
 		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
 		edit(&m, &s)
-		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, nil, "example.test"); len(routes) != 0 {
 			t.Errorf("%s: routed %v", name, routes)
 		}
 	}

@@ -79,7 +79,10 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Create(ctx, owner, CreateRequest{OperationID: "other", TeamID: other})
+	other2, err := s.Create(ctx, owner, CreateRequest{OperationID: "other", TeamID: other, Name: "Other Inc"})
+	if state.DisplayName != team || other2.DisplayName != "Other Inc" {
+		t.Fatalf("a team's name is %q and %q, want its ID when none was given", state.DisplayName, other2.DisplayName)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +124,7 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	exec(`INSERT INTO paperboat.environment_vault_team_members(team_id,account_id,grant_epoch) VALUES($1,$2,1)`, team, departing)
 	repo := "lc_repo_" + suffix
 	exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name) VALUES($1,$2,'github',$1,'fixture')`, repo, departing)
-	exec(`INSERT INTO paperboat.team_config_defaults(team_id,provider,external_repository_id,display_name,branch,updated_by) VALUES($1,'github','fixture','fixture','main',$2)`, team, owner)
 	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by) VALUES($1,'4242',77,'fixture','https://git.example.test/fixture.git','main',$2)`, team, departing)
-	exec(`INSERT INTO paperboat.team_config_default_adoptions(team_id,account_id,default_version,repository_id) VALUES($1,$2,1,$3)`, team, departing, repo)
 
 	source, destination := "lc_source_"+suffix, "lc_destination_"+suffix
 	for _, pair := range [][2]string{{source, departing}, {destination, remaining}} {
@@ -153,7 +154,6 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND owner_account=$2 AND active`, 1, team, remaining)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND active`, 1, other)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_grants WHERE team_id=$1 AND active`, 1, team)
-	assertCount(`SELECT count(*) FROM paperboat.team_config_default_adoptions WHERE team_id=$1`, 0, team)
 	assertCount(`SELECT count(*) FROM paperboat.team_config_repositories WHERE team_id=$1`, 1, team) // stays when the person who connected it leaves
 
 	assertCount(`SELECT count(*) FROM paperboat.team_inbox_requests WHERE team_id=$1 AND status='revoked'`, 3, team)
@@ -172,7 +172,6 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	assertCount(`SELECT count(*) FROM paperboat.tunnels WHERE id=$1 AND account_id=$2 AND deleted_at IS NULL`, 1, "depart_tunnel_"+team, departing)
 	join(departing, "rejoin")
 	assertCount(`SELECT count(*) FROM paperboat.team_terminal_session_grants WHERE team_id=$1 AND active`, 0, team)
-	assertCount(`SELECT count(*) FROM paperboat.team_config_default_adoptions WHERE team_id=$1`, 0, team)
 	if _, err = s.Mutate(ctx, owner, team, MutationRequest{OperationID: "leave_owner", ExpectedGeneration: state.Generation, Action: "leave"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("owner departure=%v", err)
 	}
@@ -191,7 +190,6 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	if !state.Deleted || state.ENVStatus != "deleted" {
 		t.Fatalf("deleted state=%+v", state)
 	}
-	assertCount(`SELECT count(*) FROM paperboat.team_config_defaults WHERE team_id=$1`, 0, team)
 	assertCount(`SELECT count(*) FROM paperboat.team_config_repositories WHERE team_id=$1`, 0, team)
 	assertCount(`SELECT count(*) FROM paperboat.control_config_repositories WHERE id=$1 AND owner_user_id=$2 AND state='active'`, 1, repo, departing)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND active`, 1, other)

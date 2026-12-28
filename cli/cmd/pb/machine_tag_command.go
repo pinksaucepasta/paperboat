@@ -23,7 +23,7 @@ may tag only machines they shared.`, Example: "  pb machine tag db\n  pb machine
 			if err != nil {
 				return err
 			}
-			machine, err := resolveUserMachine(command.Context(), client, args[0])
+			machine, err := resolveMachineOrPhone(command.Context(), client, args[0]) // an app is tagged too
 			if err != nil {
 				return friendlyCommandError(err)
 			}

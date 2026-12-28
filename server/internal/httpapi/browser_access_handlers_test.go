@@ -28,7 +28,7 @@ func TestBrowserAccessErrorMapsAmbiguousTeamAccess(t *testing.T) {
 	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Error.Code != "ambiguous_team_access" || response.Error.Message != "More than one team grants access to this resource. Use a resource with one team grant until team selection is available." {
+	if response.Error.Code != "ambiguous_team_access" || response.Error.Message != "More than one team gives you access to this item. Ask an admin to keep access in one team for now." {
 		t.Fatalf("error=%+v", response.Error)
 	}
 }

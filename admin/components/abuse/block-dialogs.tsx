@@ -11,7 +11,7 @@ import { mails } from "@/lib/customers"
 import { useNow } from "@/lib/use-now"
 
 export const isIP = (text: string) => /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]*)(\/\d{1,3})?$/i.test(text)
-export const isAddress = (text: string) => /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(text)
+export const isAddress = (text: string) => /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(text)
 
 /** Take a tunnel's address off the internet; `report` closes the abuse report it answers. */
 export function BlockAddressDialog({
@@ -38,6 +38,7 @@ export function BlockAddressDialog({
       mail={(reason) => mails.blocked(address, reason)}
       confirmName={address}
       submitLabel="Block"
+      pendingLabel="Blocking…"
       valid={!before.isPending}
       run={(h) =>
         operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(address)}/block`, h, {
@@ -68,6 +69,7 @@ export function BlockIPDialog({ address, ...control }: { address: string } & Dia
       destructive
       reason
       submitLabel="Block"
+      pendingLabel="Blocking…"
       valid={ends !== undefined}
       run={(h) => operatorAction("POST", "/v1/admin/ip-blocks", h, { cidr: address, ...(ends && { ends_at: ends }) })}
     >
@@ -88,17 +90,23 @@ export function BlockDialog({ admin, ...control }: { /** Only admins block IPs. 
     )
   const value = typed
     .trim()
-    .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/^([^/]*[a-z][^/]*)\/.*$/, "$1")
   const ip = isIP(value)
   const ok = isAddress(value) || (ip && admin)
+  const problem =
+    ip && !admin
+      ? "Only an admin can block an IP."
+      : typed && !ok
+        ? `Enter a full address like shop.example.com${admin ? ", or an IP or range" : ""}.`
+        : undefined
   return (
     <ActionDialog
       {...control}
       title="Block an address or IP"
       target="block"
       submitLabel="Continue"
+      pendingLabel="Continuing…"
       valid={ok}
       keepOpen
       run={async () => setChosen(value)}
@@ -106,16 +114,13 @@ export function BlockDialog({ admin, ...control }: { /** Only admins block IPs. 
       <TextField
         label={admin ? "Address or IP" : "Address"}
         value={typed}
+        lowercase
         onChange={setTyped}
         autoComplete="off"
         spellCheck={false}
         placeholder={admin ? "shop.example.com or 203.0.113.0/24" : "shop.example.com"}
-        wrong={ip && !admin}
-        hint={
-          ip && !admin
-            ? "Only an admin can block an IP."
-            : "The address of a tunnel blocks that tunnel; an IP or range blocks sign-ins from it."
-        }
+        wrong={Boolean(problem)}
+        hint={problem ?? "The address of a tunnel blocks that tunnel; an IP or range blocks sign-ins from it."}
       />
     </ActionDialog>
   )

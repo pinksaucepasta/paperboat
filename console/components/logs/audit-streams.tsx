@@ -20,6 +20,7 @@ import { S3Fields } from "@/components/s3-fields"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Row, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Switch } from "@/components/switch"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -161,9 +162,9 @@ function Destination({
             </p>
           )}
           {canConfigure && (
-            <Button variant="ghost" className="mt-2 self-start text-destructive" onClick={() => setRemoving(true)}>
+            <DangerButton className="mt-2 self-start" onClick={() => setRemoving(true)}>
               Stop streaming
-            </Button>
+            </DangerButton>
           )}
         </>
       )}
@@ -329,6 +330,7 @@ function StreamDialog({
                 value={{ ...draft, endpoint: draft.url }}
                 onChange={(name, value) => setDraft({ ...draft, [name === "endpoint" ? "url" : name]: value })}
                 keepsSecret={keepsSecret}
+                lowercaseRegion
               >
                 <p className="text-xs text-muted-foreground">
                   The key only needs permission to put objects in the folder.
@@ -341,8 +343,11 @@ function StreamDialog({
               </p>
             )}
             <DialogFooter>
+              <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={() => close(false)}>
+                Cancel
+              </Button>
               <Button type="submit" size="lg" disabled={save.isPending}>
-                {save.isPending ? "Checking…" : stream ? "Save" : "Start streaming"}
+                {save.isPending ? (stream ? "Saving…" : "Starting…") : stream ? "Save" : "Start streaming"}
               </Button>
             </DialogFooter>
           </form>

@@ -3,8 +3,9 @@
 import { XIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/button"
-import { SheetClose, SheetContent as UiSheetContent } from "@/components/ui/sheet"
+import { SheetClose, SheetContent as UiSheetContent, SheetTitle as UiSheetTitle } from "@/components/ui/sheet"
 import { useReturnFocus } from "@/hooks/use-return-focus"
+import { cn, wholeText } from "@/lib/utils"
 
 export * from "@/components/ui/sheet"
 
@@ -26,5 +27,16 @@ export function SheetContent({
         </SheetClose>
       )}
     </UiSheetContent>
+  )
+}
+
+/** One line, cut with an ellipsis, whole on hover. A title with a dot or button beside its words truncates the words' own span. */
+export function SheetTitle({ className, ...props }: React.ComponentProps<typeof UiSheetTitle>) {
+  return (
+    <UiSheetTitle
+      className={cn("truncate pr-8", className as string | undefined)}
+      title={wholeText(props.children as React.ReactNode)}
+      {...props}
+    />
   )
 }

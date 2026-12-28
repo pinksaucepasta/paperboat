@@ -65,6 +65,8 @@ const dateStyles = {
   seconds: { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false },
   /** Oct 22, 19:34:05, where only the second tells two apart */
   moment: { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false },
+  /** Oct 22, 2026, 7:34:05 PM, for a log line's details */
+  second: { dateStyle: "medium", timeStyle: "medium" },
   /** 7 PM */
   hour: { hour: "numeric" },
   /** October 2026 */
@@ -100,7 +102,7 @@ export function formatDateStable(iso: string, style: DateStyle): string {
   const text = date.toISOString()
   if (style === "time") return `${text.slice(11, 16)} UTC`
   if (style === "seconds") return `${text.slice(11, 19)} UTC`
-  if (style === "moment") return `${text.slice(0, 10)} ${text.slice(11, 19)} UTC`
+  if (style === "moment" || style === "second") return `${text.slice(0, 10)} ${text.slice(11, 19)} UTC`
   if (style === "hour") return `${text.slice(11, 13)}:00 UTC`
   if (style === "month") return text.slice(0, 7)
   return text.slice(0, 10)
@@ -167,3 +169,15 @@ export const count = (n: number, one: string, many: string) => `${formatCount(n)
 
 /** "12,480". */
 export const formatCount = (n: number) => n.toLocaleString("en-US")
+
+/** The text with a capital to start with. */
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** A name as an ID: "Acme Inc." is acme-inc. */
+export const slug = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")

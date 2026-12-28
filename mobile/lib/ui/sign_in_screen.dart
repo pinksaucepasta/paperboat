@@ -259,10 +259,7 @@ class _Frame extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: Space.x3),
-                            AnimatedSize(
-                              duration: Motion.of(context, Motion.short4),
-                              child: child,
-                            ),
+                            MotionSize(child: child),
                             const SizedBox(height: Space.x6),
                           ],
                         ),

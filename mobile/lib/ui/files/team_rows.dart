@@ -121,28 +121,33 @@ class _RequestRowState extends State<RequestRow> {
   }
 }
 
-String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
-  'destination_offline' =>
-    '${t.destinationName} is offline. It continues when it is back.',
-  'waiting_uploading' =>
-    'Not sent completely to ${t.holderName}. If it isn’t still sending, send it again.',
-  'waiting_approval' =>
-    'Waiting until the owner of ${t.destinationName} accepts.',
-  'waiting_holder_offline' =>
-    '${t.holderName} keeps the files and is offline. They arrive when both machines are on.',
-  'waiting_holder_signed_out' =>
-    'Nobody who may send files to ${t.destinationName} is signed in to pb on ${t.holderName}. Run pb login there.',
-  'waiting_destination_offline' =>
-    'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
-  'waiting_destination_starting' =>
-    'Waiting on ${t.holderName} until Paperboat has started on ${t.destinationName}.',
-  'waiting_phone' =>
-    'Waiting on ${t.holderName}, which must be on. If it does not arrive, open Paperboat on ${t.destinationName}.',
-  'waiting_delivering' => 'On its way from ${t.holderName}.',
-  'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
-  'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',
-  _ => 'Paused',
-};
+String _pauseText(ServerTransfer t) {
+  // A removed machine has no name (console lib/files.ts waitingText).
+  final holder = t.holderName.isEmpty ? 'a machine' : t.holderName;
+  return switch (t.pauseReason) {
+    'destination_offline' =>
+      '${t.destinationName} is offline. It continues when it is back.',
+    'waiting_uploading' =>
+      'Not sent completely to $holder. If it isn’t still sending, send it again.',
+    'waiting_approval' =>
+      'Waiting until the owner of ${t.destinationName} accepts.',
+    'waiting_holder_offline' =>
+      '$holder keeps the files and is offline. They arrive when both machines are on.',
+    'waiting_holder_signed_out' =>
+      'Nobody allowed to send to ${t.destinationName} is signed in on $holder. Run pb login there.',
+    'waiting_destination_offline' =>
+      'Waiting on $holder for ${t.destinationName}. $holder must be on when ${t.destinationName} comes back.',
+    'waiting_destination_starting' =>
+      'Waiting on $holder until Paperboat has started on ${t.destinationName}.',
+    'waiting_app' => 'Sending to ${t.destinationName}',
+    'waiting_app_overdue' => 'Waiting for ${t.destinationName}',
+    'waiting_app_holder_offline' => 'Waiting for $holder to come online',
+    'waiting_delivering' => 'On its way from $holder.',
+    'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
+    'no_eligible_path' => 'These machines can’t connect directly and you have no relay. Connect them to the same network or add a relay.',
+    _ => 'Paused',
+  };
+}
 
 /// A transfer between machines that the server tracks: progress, or why it is paused or failed.
 class ServerTransferRow extends StatefulWidget {
@@ -210,9 +215,14 @@ class _ServerTransferRowState extends State<ServerTransferRow> {
                   DotName(
                     t.title,
                     state: state,
-                    on: t.state == ServerTransferState.sending,
+                    // Files on their way to a phone are not a problem.
+                    on:
+                        t.state == ServerTransferState.sending ||
+                        t.pauseReason == 'waiting_app',
                     color: t.state == ServerTransferState.failed
                         ? cs.error
+                        : t.pauseReason == 'waiting_app'
+                        ? null
                         : !plain && t.state == ServerTransferState.paused
                         ? cs.warning
                         : null,

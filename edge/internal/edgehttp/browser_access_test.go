@@ -341,7 +341,7 @@ func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	w := httptest.NewRecorder()
 	b.callback(w, r, true)
 	body := w.Body.String()
-	if w.Code != 403 || !strings.Contains(body, "free plan") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
+	if w.Code != 403 || !strings.Contains(body, "This account doesn’t have access to this link") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
 		t.Fatalf("status=%d body=%s", w.Code, body)
 	} // A transaction control does not know (404) is not a refusal of this account: never the free-plan rule.
 	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_other&handoff=bah_test"))
@@ -364,6 +364,59 @@ func TestBrowserUnauthenticatedBeginStillRedirectsToSignIn(t *testing.T) {
 	b.begin(w, r, "app.example.test")
 	if w.Code != 303 || w.Header().Get("Location") != "https://login.example.test/.paperboat/access/login?transaction_id=bat_test" {
 		t.Fatalf("status=%d location=%s", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestAnonymousPrivateFileOrFolderLinkStartsSignInAndUnknownLinkIsNotFound(t *testing.T) {
+	match, _ := browserTestMatch()
+	authority := &browserAuthorityTest{}
+	b := BrowserAccess{Authority: authority}
+	navigation := func(host string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		return r
+	}
+
+	private := httptest.NewRecorder()
+	_, finish, ok := b.authorize(private, navigation(match.Host), match, "")
+	finish()
+	wantSignIn := testLoginOrigin + "/.paperboat/access/login?transaction_id=bat_test"
+	if ok || private.Code != http.StatusSeeOther || private.Header().Get("Location") != wantSignIn {
+		t.Fatalf("private link: allowed=%v status=%d location=%q", ok, private.Code, private.Header().Get("Location"))
+	}
+
+	unknownHost := "missing.example.test"
+	unknown := httptest.NewRecorder()
+	b.unknownName(unknown, navigation(unknownHost), unknownHost)
+	if unknown.Code != http.StatusSeeOther || unknown.Header().Get("Location") != private.Header().Get("Location") {
+		t.Fatalf(
+			"unknown link: status=%d location=%q, private location=%q",
+			unknown.Code, unknown.Header().Get("Location"), private.Header().Get("Location"),
+		)
+	}
+
+	var handoff *http.Cookie
+	for _, cookie := range unknown.Result().Cookies() {
+		if cookie.Name == browserHandoffCookie {
+			handoff = cookie
+		}
+	}
+	if handoff == nil {
+		t.Fatal("unknown link sign-in did not set its handoff cookie")
+	}
+	callback := httptest.NewRequest(
+		http.MethodPost,
+		"https://"+unknownHost+browserCallbackPath,
+		strings.NewReader("transaction_id=bat_test&handoff=bah_nothing"),
+	)
+	callback.Header.Set("Origin", testLoginOrigin)
+	callback.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	callback.AddCookie(handoff)
+	notFound := httptest.NewRecorder()
+	b.unknownName(notFound, callback, unknownHost)
+	if notFound.Code != http.StatusNotFound {
+		t.Fatalf("unknown link callback: status=%d body=%q", notFound.Code, notFound.Body.String())
 	}
 }
 

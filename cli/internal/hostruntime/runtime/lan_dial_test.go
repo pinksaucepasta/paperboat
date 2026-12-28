@@ -19,6 +19,7 @@ import (
 )
 
 type lanAuthorityAnswer struct {
+	id, network  string
 	kind, target string // empty kind: no service in the answer (exit)
 	denied       []string
 	err          error
@@ -34,9 +35,11 @@ func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *
 		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second), Denied: answer.denied}
 		if answer.kind != "" {
 			authority.Service = &struct {
-				Kind   string `json:"kind"`
-				Target string `json:"target"`
-			}{answer.kind, answer.target}
+				ID      string `json:"id"`
+				Kind    string `json:"kind"`
+				Target  string `json:"target"`
+				Network string `json:"network"`
+			}{answer.id, answer.kind, answer.target, answer.network}
 		}
 		return authority, nil
 	}, "machine_a", "boot_a", 7)
@@ -135,6 +138,9 @@ func TestLANDialDialsTheCheckedLiteralUnderRebinding(t *testing.T) {
 	lookup := d.lookup
 	d.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		lookups++
+		if end, ok := ctx.Deadline(); !ok || time.Until(end) < 6*time.Second {
+			t.Error("a dead first name server takes 5 s, and nothing is left to ask the next one")
+		}
 		addrs, err := lookup(ctx, host)
 		dns["nas.example.test"] = []string{"127.0.0.1"} // the next answer rebinds to loopback
 		return addrs, err

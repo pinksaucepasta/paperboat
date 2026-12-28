@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { AnnouncementDialog, EditDialog, type Announcement } from "@/components/announcements/announcement-dialog"
@@ -79,6 +80,7 @@ const actionsFor = ({ item }: Row): RowAction[] =>
               target={item.id}
               destructive
               submitLabel="Take back"
+              pendingLabel="Taking back…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})
               }
@@ -93,7 +95,7 @@ export default function AnnouncementsPage() {
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
   const shown = useAllPages<Announcement>("/v1/admin/announcements", "announcements", 60_000)
-  const mails = useAllPages<Mail>("/v1/admin/notices", "notices")
+  const mails = useAllPages<Mail>("/v1/admin/notices", "notices", 60_000)
   const failed = [shown, mails].find((q) => q.isError && !q.data)
   const rows =
     shown.data && mails.data
@@ -123,6 +125,7 @@ export default function AnnouncementsPage() {
           ]}
         >
           <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
             New announcement
           </Button>
         </ListToolbar>
@@ -136,11 +139,11 @@ export default function AnnouncementsPage() {
             actions={actionsFor}
             columns={[
               { header: "Announcement", cell: (r) => <Name title={r.title} /> },
-              { header: "Text", className: "hidden w-48 2xl:table-cell", cell: (r) => r.below },
-              { header: "Where", className: "hidden w-24 sm:table-cell", cell: (r) => places[r.place] },
+              { header: "Text", className: "hidden w-40 2xl:table-cell", cell: (r) => r.below },
+              { header: "Where", className: "hidden w-20 sm:table-cell", cell: (r) => places[r.place] },
               {
                 header: "Who gets it",
-                className: "hidden w-44 md:table-cell",
+                className: "hidden w-32 md:table-cell",
                 cell: (r) => <AudienceName {...r.audience} />,
               },
               { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
@@ -158,7 +161,7 @@ export default function AnnouncementsPage() {
                   </>
                 ),
               },
-              { header: "When", className: "hidden w-32 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
+              { header: "When", className: "hidden w-28 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
             ]}
           />
         )}

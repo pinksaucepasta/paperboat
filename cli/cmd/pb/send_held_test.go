@@ -20,7 +20,7 @@ func TestHeldSendsSayWhatTheyWaitFor(t *testing.T) {
 	if got := heldSendText(r, api.UserMachine{Alias: "homelab", Online: true}); !strings.Contains(got, "The files arrive when Paperboat has started there; this machine must be online then.") {
 		t.Errorf("to a computer whose Paperboat starts: %q", got)
 	}
-	if got := heldSendText(asked, api.UserMachine{Alias: "homelab"}); !strings.HasPrefix(got, "Waiting on nas for homelab's owner to accept (request_1).") || !strings.Contains(got, "nas must be online then") {
+	if got := heldSendText(asked, api.UserMachine{Alias: "homelab"}); !strings.HasPrefix(got, "Waiting on nas for homelab's owner to accept (request_1).") || !strings.Contains(got, "both homelab and nas are online") {
 		t.Errorf("kept on another machine until it is accepted: %s", got)
 	}
 	for waiting, want := range map[string]string{

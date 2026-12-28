@@ -20,7 +20,7 @@ export async function verifyTicketKey(
   if ("error" in inspected) throw new Error(inspected.message)
   const computed = inspected.fingerprint
   if (computed !== fingerprint || inspected.root_key_id !== keyID)
-    throw new Error("The terminal ticket's machine key does not match its fingerprint.")
+    throw new Error("The terminal ticket’s machine key does not match its fingerprint.")
   return {
     version: 1,
     ownerAccountID,

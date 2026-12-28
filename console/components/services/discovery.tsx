@@ -9,9 +9,9 @@ import {
   foundSubnets,
   listeningPorts,
   listeningQuery,
-  neighborName,
   scanMachine,
   servicesQuery,
+  singlePorts,
   usualApp,
   type Neighbor,
 } from "@/lib/services"
@@ -29,7 +29,9 @@ import { Button } from "@/components/button"
  */
 
 const matches = (item: Neighbor, q: string) =>
-  [item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
+  [item.name ?? "", item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) =>
+    text.toLowerCase().includes(q),
+  )
 
 /** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
@@ -60,7 +62,7 @@ export function ListeningApps({
   const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
   return (
     <PickList
-      title={`Running on ${machine.alias}`}
+      title="Running"
       loading={machine.online && listening.isPending}
       note={
         !machine.online
@@ -77,6 +79,39 @@ export function ListeningApps({
           detail={usualApp(each)}
           chosen={port === String(each)}
           done={asName(named.find((name) => name.port === each)?.name)}
+          onPick={() => onPick(each)}
+        />
+      ))}
+    </PickList>
+  )
+}
+
+/** The open ports known of a device an app runs on. */
+export function DevicePorts({
+  device,
+  port,
+  onPick,
+}: {
+  device?: { ports?: string; ports_checking: boolean }
+  port: string
+  onPick: (port: number) => void
+}) {
+  const ports = listeningPorts(singlePorts(device?.ports).map((each) => ({ port: each })))
+  return (
+    <PickList
+      title="Open ports"
+      loading={!device}
+      note={
+        !ports.length &&
+        (device?.ports_checking ? "Checking which ports are open…" : "None known yet. Type the port below.")
+      }
+    >
+      {ports.map((each) => (
+        <PickRow
+          key={each}
+          name={`Port ${each}`}
+          detail={usualApp(each)}
+          chosen={port === String(each)}
           onPick={() => onPick(each)}
         />
       ))}
@@ -132,13 +167,13 @@ export function OnItsNetwork({
   return (
     <div className="flex flex-col gap-1.5">
       <PickList
-        title={kind === "host" ? `Devices near ${machine.alias}` : `Networks ${machine.alias} is on`}
+        title={kind === "host" ? "Devices" : "Networks"}
         loading={result.isPending}
         note={!some && note}
         action={
           <span className="flex items-center gap-2">
             {data?.finished_at && !scanning && (
-              <span className="text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground">
                 <span className="max-sm:hidden">Scanned </span>
                 <Time iso={data.finished_at} relative />
               </span>
@@ -157,13 +192,15 @@ export function OnItsNetwork({
       >
         {kind === "host"
           ? devices.map((item) => {
-              const name = neighborName(item)
+              const name = item.name ?? item.ip
               const address = services.find((service) => service.id === item.published_service_id)?.address
               return (
                 <PickRow
                   key={item.ip}
-                  name={name ?? "Unnamed device"}
-                  detail={[item.vendor !== name && item.vendor, announced(item)].filter(Boolean).join(" · ")}
+                  name={name}
+                  detail={[!name.startsWith(item.vendor ?? "") && item.vendor, announced(item)]
+                    .filter(Boolean)
+                    .join(" · ")}
                   aside={item.ip}
                   chosen={target === item.ip}
                   done={

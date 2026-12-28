@@ -85,3 +85,29 @@ func parseIPNetTable2(table []byte) []neighbor {
 	}
 	return rows
 }
+
+const maxGateways = 16
+
+// parseProcRoute reads the default gateways from Linux /proc/net/route:
+//
+//	Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
+//	eth0	00000000	0101A8C0	0003	0	0	100	00000000	0	0	0
+//
+// where an address is its four bytes in the order of a little-endian number.
+func parseProcRoute(r io.Reader) []netip.Addr {
+	var out []netip.Addr
+	scanner := bufio.NewScanner(io.LimitReader(r, 1<<20))
+	scanner.Scan() // header
+	for scanner.Scan() && len(out) < maxGateways {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 8 || fields[1] != "00000000" || fields[7] != "00000000" {
+			continue
+		}
+		gateway, gatewayErr := strconv.ParseUint(fields[2], 16, 32)
+		flags, flagsErr := strconv.ParseUint(fields[3], 16, 32)
+		if gatewayErr == nil && flagsErr == nil && gateway != 0 && flags&0x2 != 0 { // RTF_GATEWAY
+			out = append(out, netip.AddrFrom4([4]byte(binary.LittleEndian.AppendUint32(nil, uint32(gateway)))))
+		}
+	}
+	return out
+}

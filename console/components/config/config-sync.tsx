@@ -27,7 +27,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { ApplyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
@@ -39,6 +39,7 @@ import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
@@ -63,8 +64,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const personal = workspace?.kind !== "team"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
-  // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
+  // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
+  const byToken = useFeature("github_token")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -144,9 +146,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
-      {github && (personal || teamAdmin) && <GitHubConnection />}
+      {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>
   )
 }
@@ -225,14 +227,13 @@ function AllMachines(props: {
       )}
       {idle.total > 0 && (
         <div className="flex flex-col gap-3">
-          <Button
-            variant="ghost"
-            className="self-start px-0 text-muted-foreground"
+          <TextButton
+            className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground"
             onClick={() => setShowIdle(!showIdle)}
           >
             <CaretRightIcon data-icon="inline-start" className={showIdle ? "rotate-90" : undefined} />
             Not syncing · {idle.total}
-          </Button>
+          </TextButton>
           {showIdle && (
             <MachineTable
               loading={false}
@@ -267,7 +268,7 @@ function MachineTable(props: {
         columns={[
           {
             header: "Machine",
-            className: "md:w-[16%]",
+            className: "md:w-[16%] xl:w-[20%]",
             bar: "w-28",
             second: "w-20 md:hidden",
             cell: (environment) => {
@@ -300,7 +301,7 @@ function MachineTable(props: {
           },
           {
             header: "Direction",
-            className: "hidden w-[17%] xl:table-cell",
+            className: "hidden w-[15%] xl:table-cell xl:w-[14%]",
             bar: "w-20",
             cell: ({ mode = "" }) => (
               <span className="block truncate" title={directionLabels[mode]}>
@@ -310,20 +311,20 @@ function MachineTable(props: {
           },
           {
             header: "Chosen by",
-            className: "hidden w-[12%] xl:table-cell",
+            className: "hidden w-[11%] xl:table-cell xl:w-[10%]",
             bar: "w-16",
             cell: ({ source = "" }) => sourceLabels[source],
           },
           {
             header: "Files",
-            className: "hidden w-[8%] text-right sm:table-cell",
+            className: "hidden w-[6%] text-right sm:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-6",
             cell: (environment) => environment.repository_name && environment.managed_path_count,
           },
           {
             header: "Status",
-            className: "w-[45%] sm:w-[20%]",
+            className: "w-[45%] sm:w-[16%] xl:w-[15%]",
             bar: "w-14",
             cell: (environment) => {
               const state = syncState(environment)
@@ -341,7 +342,7 @@ function MachineTable(props: {
           },
           {
             header: "Last synced",
-            className: "hidden w-36 sm:table-cell",
+            className: "hidden w-32 sm:table-cell xl:w-[12%]",
             cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (environment) =>
@@ -427,7 +428,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         source={source}
         mine={mine}
         // Without a repository yet, Start syncing above already has the command.
-        apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
+        apply={environment.repository_name ? environment.alias : undefined}
       />
 
       <SyncActions environment={environment} />
@@ -477,7 +478,14 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+function PolicyRule(props: {
+  machineId: string
+  workspace: string
+  source?: string
+  mine: boolean
+  /** The machine to apply on, where the page has no command for it yet. */
+  apply?: string
+}) {
   const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
@@ -519,7 +527,7 @@ function PolicyRule(props: { machineId: string; workspace: string; source?: stri
           {connecting && (
             <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
           )}
-          {apply && <CommandBlock command={apply} />}
+          {apply && <ApplyCommand machine={apply} />}
         </>
       )}
     </section>

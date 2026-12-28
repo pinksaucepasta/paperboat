@@ -692,7 +692,14 @@ func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID stri
 	if err != nil {
 		return EnrollmentStart{}, err
 	}
-	row, err := s.db.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+	var row dbsqlc.UserMachinePairing
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "pairing", ResourceID: row.ID})
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return EnrollmentStart{}, ErrEnrollmentState
 	}
@@ -985,6 +992,13 @@ func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Con
 	return machine, pairing, nil
 }
 
+// sweepStalePhones takes the phones not heard since $1 (a goodbye dates that back) and those of a server process that is
+// gone, and tells their accounts' lists.
+const sweepStalePhones = `WITH swept AS (UPDATE phones SET presence_server=NULL,seen_at=NULL
+ WHERE (presence_server IS NOT NULL OR seen_at IS NOT NULL) AND (seen_at<$1 OR presence_server IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM presence_servers v WHERE v.id=phones.presence_server)) RETURNING user_id)
+ SELECT paperboat.publish_account_topic(array_agg(DISTINCT user_id),'inventory') FROM swept HAVING count(*)>0`
+
 // sweepStaleMachines marks machines not seen for OfflineAfter offline. Only an observation brings a machine back (it
 // also restores the capabilities), and a running machine sends none until its 4 min heartbeat, so each swept machine's
 // config topic moves with the write: one that is still there (its wait is held, or its next one carries the older
@@ -994,6 +1008,9 @@ func (s *Service) sweepStaleMachines(ctx context.Context) error {
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
 		cutoff := s.now().UTC().Add(-s.policy.OfflineAfter)
 		if _, err = tx.Queries().ReleaseGonePresenceServers(ctx, cutoff); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, sweepStalePhones, cutoff); err != nil {
 			return err
 		}
 		swept, err = tx.Queries().MarkStaleUserMachinesOffline(ctx, sql.NullTime{Time: cutoff, Valid: true})

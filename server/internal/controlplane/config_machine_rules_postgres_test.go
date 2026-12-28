@@ -85,14 +85,12 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	credential, err := credentials.Issue(ctx, identity.Credential, proofFor("custom-credential", "/v1/config/credentials"), body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)
 	}
 	leases := NewConfigLeaseService(store, nil)
 	leases.ConfigureAuthentication(enrollment, signer, "https://api.example.test", "warning-7")
-	leases.ConfigureMode("leased_writes")
 	leases.clock = func() time.Time { return now }
 	access := NewConfigRepositoryAccessService(store, leases, nil, "config-credential-encryption-key")
 	access.clock = func() time.Time { return now }
@@ -110,7 +108,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	if err != nil || replayed != granted {
 		t.Fatalf("replay = %+v %v", replayed, err)
 	}
-	runtime := NewConfigRuntimeService(store, leases, config.ConfigSync{Mode: "leased_writes"})
+	runtime := NewConfigRuntimeService(store, leases, config.ConfigSync{})
 	descriptor, err := runtime.Get(ctx, identity.Credential, credential.Credential, proofFor("custom-runtime", "/v1/config/runtime"), body, "POST", "/v1/config/runtime")
 	if err != nil || len(descriptor.PathRules) != 1 || len(descriptor.RepositoryBindings) != 2 || descriptor.AssignmentVersion != assignment.Version || descriptor.MachineAlias != "machine" {
 		t.Fatalf("runtime machine rules = %+v %v", descriptor, err)
@@ -267,6 +265,44 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	current, err := assignments.Assignment(ctx, user, identity.MachineID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// What the issuer answers, also a whole access token, reaches only this machine: assigned, with consent, and with a
+	// repository its owner still has connected.
+	provider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
+		return ScopedRepositoryCredential{Token: secretProviderToken, ExpiresAt: now.Add(15 * time.Minute)}, nil
+	}}, "config-credential-encryption-key")
+	provider.clock = func() time.Time { return now }
+	ask := func(name string) (ConfigRepositoryAccess, error) {
+		operation := "provider-" + name + "-" + suffix
+		return provider.Issue(ctx, identity.Credential, providerCredential.Credential, proofFor(operation, "/v1/config/repository-access"), body, "POST", "/v1/config/repository-access", operation, "push")
+	}
+	if granted, err := ask("own"); err != nil || granted.Password != secretProviderToken || granted.RepositoryID != pushRepository.ID {
+		t.Fatalf("the owner's assigned machine: %v", err)
+	}
+	stranger := user + "_stranger"
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$1,$2,'active')`, stranger, stranger+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string][2]string{
+		"stranger":     {"owner_user_id='" + stranger + "'", "owner_user_id='" + user + "'"},
+		"disconnected": {"state='disconnected'", "state='active'"},
+	} {
+		for i, set := range change {
+			if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_config_repositories SET `+set+` WHERE id=$1`, pushRepository.ID); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				if granted, err := ask(name); !errors.Is(err, ErrConfigRepositoryAccessInvalid) || granted.Password != "" {
+					t.Fatalf("%s repository: %v", name, err)
+				}
+			}
+		}
+	}
+	if current, err = assignments.RemoveConsent(ctx, user, identity.MachineID, current.Version); err != nil {
+		t.Fatal(err)
+	}
+	if granted, err := ask("no-consent"); !errors.Is(err, ErrConfigRepositoryAccessInvalid) || granted.Password != "" {
+		t.Fatalf("without consent: %v", err)
 	}
 	if err = assignments.Clear(ctx, user, identity.MachineID, current.Version); err != nil {
 		t.Fatalf("unassign: %v", err)

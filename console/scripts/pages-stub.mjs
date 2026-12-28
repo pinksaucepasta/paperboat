@@ -2,14 +2,14 @@
 // Files, Config sync, Team, Usage, Billing, Account and CLI approval. Nothing real is read or sent.
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
-// The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
+// The pb-dev-session cookie picks the scenario: "rows" (default), "away" (rows, the phone not connected), "empty" (a new account), "many" (long names, several
 // pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
 // at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy; in Acme a member), "admin", "billing", "auditor" (that role in Acme). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
-import { selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
+import { github, selfhost, selfhostFeatures, signInChanged } from "./selfhost-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -75,6 +75,22 @@ const answerFor = (path) => {
   return body && "data" in body ? body.data : body
 }
 
+const agent = (n, client_name, write_toolsets, used) => ({
+  id: `agent_${n}`,
+  client_id: `client_01HXYZ${n}`,
+  client_name,
+  connected_at: ago(n * day),
+  last_used_at: used ? ago(used) : null,
+  write_toolsets,
+})
+/** Named as the apps name themselves. */
+export const agents = [
+  agent(1, "claude-code", ["machines", "tunnels"], 35 * minute),
+  agent(2, "opencode", [], 5 * hour),
+  agent(3, "Claude", ["machines", "tunnels", "network", "team", "account"], 3 * day),
+  agent(4, "An agent with a rather long name that somebody wrote", ["account"]),
+]
+
 const me = {
   id: "acc_0",
   email: "ana@example.test",
@@ -84,6 +100,10 @@ const me = {
   workos_subject: "sub_1",
 }
 const cap = { configured: true, observed: true }
+/** Real names and IDs are long: one machine of the rows has them, so a line that wraps shows in the checks. */
+export const longMachine = "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"
+const realName = "container-20261226t005315z"
+const node = { node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c", node_name: "Mumbai 1" }
 const machine = (id, alias, platform, online, over = {}) =>
   named("Machine", {
     id,
@@ -116,15 +136,16 @@ const machine = (id, alias, platform, online, over = {}) =>
 const machines = [
   machine("m1", "homelab", "linux", true),
   machine("m2", "macbook", "darwin", true),
-  machine("m3", "build-runner", "linux", true),
+  machine(longMachine, realName, "linux", true, { assigned_ip: "127.100.1.3" }),
   machine("m4", "old-thinkpad", "windows", false),
 ]
-/** A phone signed in with the app: a machine of the same list. */
+/** An app machine: one machine running the Paperboat app, listed with the computers. */
 const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
-  phone: {
+  tags: ["tag:prod"],
+  app: {
     model: "Google Pixel 9",
     os_version: "16",
     app_version: "0.9.0",
@@ -135,6 +156,7 @@ const phone = machine("m5", "Pixel 9", "android", true, {
     waiting: [],
   },
 })
+const awayPhone = { ...phone, online: false, state: "offline", last_seen_at: ago(26 * hour) }
 const alias = (id) => machines.find((m) => m.id === id).alias
 
 /** Two edges and four relays, for "many"; the other scenarios have no regions. */
@@ -203,7 +225,7 @@ const temporaries = [
     expires_at: null,
   }),
   temporary("p3", "misty-harbor-88", {
-    created_by_host_id: "m3",
+    created_by_host_id: longMachine,
     target: { scheme: "http", address: "localhost:8080" },
     expires_at: ahead(7 * hour),
     lease: { state: "origin_unavailable" },
@@ -226,7 +248,7 @@ const tunnels = [
   tunnel("t1", "grafana", { route_count: 2 }),
   tunnel("t2", "home-assistant", { access_mode: "private", target: { scheme: "http", address: "localhost:8123" } }),
   tunnel("t3", "staging-api", {
-    created_by_host_id: "m3",
+    created_by_host_id: longMachine,
     summary_code: "origin_unreachable",
     expires_at: ahead(8 * hour),
   }),
@@ -240,11 +262,25 @@ const tunnels = [
   }),
   tunnel("t6", "factorio", {
     stable_endpoint: "eu.tunnel.example.test:24999",
-    created_by_host_id: "m3",
+    created_by_host_id: longMachine,
     target: { scheme: "udp", address: "localhost:34197" },
     protocols: ["udp"],
     region: { id: "reg_eu", name: "Europe", online: true },
   }),
+  /** Paused by the server when Pro ended. */
+  ...["blog", "minecraft-old"].map((name, i) =>
+    tunnel(`t${7 + i}`, name, {
+      desired_state: "paused",
+      paused_by_plan: true,
+      upgrade_url: "http://127.0.0.1:3171/billing",
+      ...(i && {
+        stable_endpoint: "eu.tunnel.example.test:25570",
+        target: { scheme: "tcp", address: "localhost:25565" },
+        protocols: ["tcp"],
+        region: { id: "reg_eu", name: "Europe", online: true },
+      }),
+    }),
+  ),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -331,8 +367,8 @@ const terminal = (id, name, over = {}) => {
   })
 }
 const openTerminals = [
-  terminal("1", "api server", {}),
-  terminal("2", "deploy logs", { machine_id: "m3" }),
+  terminal("1", "api server", { in_use: true }),
+  terminal("2", "deploy logs", { machine_id: longMachine }),
   terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
   terminal("4", "backup job", {
     machine_id: "m4",
@@ -365,7 +401,7 @@ export const terminalDetails = {
       participants: [attached(me.id, "owner")],
     },
   },
-  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "tail", participants: [] } },
+  [longMachine]: { term_2: { title: "", current_directory: "/var/log", foreground_process: "tail", participants: [] } },
   m2: {
     term_3: {
       title: "",
@@ -425,7 +461,7 @@ const preferences = { file_transfer_mode: "automatic", env_names_listable: true,
 const recordings = [
   recording(1, "terminal", { state: "recording", ended_at: undefined, started_at: ago(6 * minute) }),
   recording(2, "exec"),
-  recording(3, "exec", { exit_code: 1, machine_id: "m3", machine_name: "build-runner", run_as: "root" }),
+  recording(3, "exec", { exit_code: 1, machine_id: longMachine, machine_name: realName, run_as: "root" }),
   recording(4, "terminal", {
     machine_id: "m2",
     machine_name: "macbook",
@@ -434,7 +470,7 @@ const recordings = [
     share: { audience: "specific_emails", expires_at: ago(-6 * day) },
   }),
   recording(5, "terminal", { state: "deleted" }),
-  recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
+  recording(6, "exec", { machine_id: longMachine, machine_name: realName }),
 ]
 
 /** Every machine's Inbox: the page reads it from the machine (scripts/machine-stub.mjs), not from this API. */
@@ -638,7 +674,7 @@ const syncs = [
     conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "both_changed" }],
   },
   {
-    machine_id: "m3",
+    machine_id: longMachine,
     state: "healthy",
     mode: "pull_only",
     repository_name: "acme/server-config",
@@ -761,8 +797,7 @@ const teamBilling = billing({
 const pathBytes = (mode, bytes) => ({
   mode,
   hosting: "managed",
-  node_id: "n",
-  node_name: "n",
+  ...node,
   upload_bytes: Math.round(bytes * 0.4),
   download_bytes: Math.round(bytes * 0.6),
 })
@@ -808,8 +843,7 @@ function usageOf(url, { empty, rest }) {
     : machines.slice(0, 3).map((m, i) => {
         const paths = totals.by_path.map((path) => ({
           ...path,
-          node_id: "n",
-          node_name: "n",
+          ...node,
           upload_bytes: share(path.upload_bytes, i),
           download_bytes: share(path.download_bytes, i),
         }))
@@ -968,7 +1002,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
       ),
       groups: ["group:platform"],
       tags: ["tag:prod"],
-      machines: machines.map((row) => `machine:${row.alias}`),
+      machines: machines.map((row) => row.alias),
     },
   })
 
@@ -1007,7 +1041,7 @@ function asRole(role, path, data) {
   return data
 }
 
-function answer(path, url, scenario, wrote) {
+function answer(path, url, scenario, wrote, workspace = "personal") {
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1017,7 +1051,8 @@ function answer(path, url, scenario, wrote) {
     (empty ? [] : many || big ? longer : rows).filter(
       (row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)),
     )
-  const own = empty ? [] : scenario === "rows" ? [...machines, phone] : (big?.machines ?? machines)
+  const phones = { rows: phone, away: awayPhone }
+  const own = empty ? [] : phones[scenario] ? [...machines, phones[scenario]] : (big?.machines ?? machines)
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) =>
     row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
@@ -1061,6 +1096,49 @@ function answer(path, url, scenario, wrote) {
             : []),
         ],
       }
+    case "activity":
+      return {
+        items: empty
+          ? []
+          : [
+              named("ActivityEvent", {
+                id: "event_f430af19-db74-4e36-8600-c860ff209681",
+                occurred_at: ago(3 * minute),
+                action: "machine.renamed",
+                area: "machines",
+                phrase: "Renamed the machine",
+                actor: { kind: "user", id: me.id, display_name: "Ana Kovač" },
+                target: { kind: "machine", id: longMachine, name: realName },
+                machine: { id: longMachine, name: realName },
+                result: "success",
+              }),
+            ],
+        retention_days: 30,
+      }
+    case "flows":
+      return {
+        flows: empty
+          ? []
+          : [
+              named("Flow", {
+                id: "1",
+                started_at: ago(5 * minute),
+                last_seen: ago(4 * minute),
+                ended_at: ago(4 * minute),
+                duration_ms: minute,
+                source: { account_id: me.id, email: me.email, machine_id: "m2", machine_name: "macbook" },
+                destination: { machine_id: longMachine, machine_name: realName, target: "" },
+                protocol: "terminal",
+                path: { mode: "relay", ...node },
+                outcome: "allowed",
+                count: 1,
+              }),
+            ],
+        retention_days: 30,
+        dropped: 0,
+      }
+    case "mcp-clients":
+      return { clients: empty ? [] : agents }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
@@ -1104,9 +1182,9 @@ function answer(path, url, scenario, wrote) {
       }
     case "machines/overview":
       return {
-        machine_count: own.filter((row) => !row.phone).length,
+        machine_count: own.filter((row) => !row.app).length,
         machine_limit: 100,
-        available_machines: own.filter((row) => row.online && !row.phone).length,
+        available_machines: own.filter((row) => row.online && !row.app).length,
         bootstrap_command: "curl -fsSL https://get.example.test | sh",
       }
     case "machines/summary": {
@@ -1117,8 +1195,14 @@ function answer(path, url, scenario, wrote) {
         total,
         by_state: { online, offline: total - online, pending: 0 },
         by_platform: many
-          ? { linux: 3000, macos: 96, windows: 1000, android: 0 }
-          : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
+          ? { linux: 3000, macos: 96, windows: 1000, android: 0, app: 0 }
+          : {
+              linux: on("linux"),
+              macos: on("darwin"),
+              windows: on("windows"),
+              android: on("android"),
+              app: on("android"),
+            },
       }
     }
     // What runs first, as server/internal/httpapi/publication_handlers.go lists it; `lifetime` narrows it to one kind.
@@ -1148,13 +1232,13 @@ function answer(path, url, scenario, wrote) {
     }
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
-      return paged(
+      const ownOnly = (url.searchParams.get("workspace") ?? workspace) === "personal"
+      const rows = (
         closed
           ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id)
-          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id),
-        url,
-        "sessions",
-      )
+          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id)
+      ).filter((row) => !ownOnly || row.owner_account === me.id)
+      return paged(rows, url, "sessions")
     }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
@@ -1358,6 +1442,7 @@ function answer(path, url, scenario, wrote) {
                 connected_by,
                 connected_at: ago(age * day),
                 state,
+                access_token: false,
                 machine_count,
               }),
             ),
@@ -1395,6 +1480,8 @@ function answer(path, url, scenario, wrote) {
           synced_at: ago(hour),
         },
       })
+    case "workspaces/personal/tags":
+      return { tags: [{ name: "tag:prod", machines: [phone.id] }], can_edit: "all", policy_version: 3 }
     case "workspaces/acme/policy":
     case "workspaces/personal/policy":
       {
@@ -1430,7 +1517,7 @@ function answer(path, url, scenario, wrote) {
   }
   if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
-    return m[1] === "m3"
+    return m[1] === longMachine
       ? {
           matched: true,
           team_id: "acme",
@@ -1444,8 +1531,9 @@ function answer(path, url, scenario, wrote) {
       : { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
+    const deleted = url.searchParams.get("deleted") === "true"
     const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter(
-      (row) => !kind || row.kind === kind,
+      (row) => (!kind || row.kind === kind) && (row.state === "deleted") === deleted,
     )
     return {
       recordings: paged(rows, url).items,
@@ -1527,7 +1615,7 @@ function answer(path, url, scenario, wrote) {
     return named("TunnelHealth", {
       overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready",
       summary: "Nothing answers on localhost:3000.",
-      repair_action: "Start the service on build-runner, or change where the tunnel sends traffic.",
+      repair_action: `Start the service on ${realName}, or change where the tunnel sends traffic.`,
     })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
@@ -1579,6 +1667,16 @@ function answer(path, url, scenario, wrote) {
           expires_at: ahead(9 * minute),
           created_at: ago(minute),
         }
+  if ((m = path.match(/^machine-enrollments\/([^/]+)$/)))
+    return named("MachineEnrollment", {
+      id: m[1],
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      expires_at: ahead(15 * minute),
+      created_at: ago(minute),
+      updated_at: ago(minute),
+    })
   return wrote ? {} : answerFor(path)
 }
 
@@ -1597,13 +1695,28 @@ const state = {
   viewers: {}, // the one list of people of a tunnel, by its id
   recordingShares: {},
   policy: {},
-  shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })),
+  shares: ["m1", "m2", longMachine].map((machine) => ({ team: "acme", machine })),
 }
 const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
 function change(method, path, body) {
   let m
+  if (method === "POST" && path === "machine-enrollments") {
+    return named("MachineEnrollmentStart", {
+      id: "enr_stub",
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      bootstrap_token: "stub-token",
+      bootstrap_command: "curl -fsSL https://get.example.test | PB_TOKEN='stub-token' sh",
+      server_url: "https://api.example.test",
+      expires_at: ahead(15 * minute),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+  }
+  if (method === "POST" && path.match(/^machine-enrollments\/[^/]+\/cancel$/)) return {}
   if (method === "POST" && path === "tunnels" && body.lease) {
     const created = temporary(`new${state.temporaries.length}`, `fresh-breeze-${state.temporaries.length}`, {
       created_by_host_id: body.lease.owner_machine_id,
@@ -1884,16 +1997,29 @@ export const server = createServer((request, response) => {
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
+      // A server without plans pauses nothing for one.
+      if (selfhosted && Array.isArray(body?.data?.items))
+        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
+      response.end(
+        selfhosted
+          ? text
+              .replaceAll('"role":"billing"', '"role":"auditor"')
+              .replaceAll('"access_token":false', '"access_token":true')
+          : text,
+      )
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
-      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail, me.id)
       if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor"))
         own.second_factor.on = false
+      if (path === "github/status" && request.headers.cookie.includes("pb-stub=selfhost-nogithub"))
+        return send(200, { data: github() })
+      const newApp = request.headers.cookie.includes("pb-stub=selfhost-newapp")
+      if (newApp && !wrote && signInChanged[path]) return send(200, { data: signInChanged[path] })
       if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.
@@ -1905,7 +2031,9 @@ export const server = createServer((request, response) => {
           complete(schemaOf(path), {
             data: {
               ...answer(path, url, scenario, wrote),
-              features: mail ? selfhostFeatures : selfhostFeatures.filter((name) => name !== "mail"),
+              features: selfhostFeatures
+                .filter((name) => mail || name !== "mail")
+                .map((name) => (newApp && name === "github_token" ? "github" : name)),
             },
           }),
         )
@@ -1925,9 +2053,10 @@ export const server = createServer((request, response) => {
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
-    const plain = answer(path, url, scenario, wrote)
+    const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
+    const plain = answer(path, url, scenario, wrote, workspace)
     const data =
-      plain && !wrote && teamRoles.includes(scenario) && !/pb-workspace=personal/.test(request.headers.cookie ?? "")
+      plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)
         : plain
     if (data?.refused)

@@ -108,6 +108,31 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err := port(member); !errors.Is(err, ErrDenied) {
 		t.Errorf("a rule on one service: the machine's own port: %v, want refused", err)
 	}
+	// An app on a device opens its one TCP port of its one target, and only to whom a rule on the app lets in.
+	web := "pn_coolify" + s
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,network_id) VALUES($1,'machine','coolify',$2,$3,'host_port','10.1.0.7',8000,$4)`, web, machine, publisher, subnet)
+	if _, err := grant(member, "machine_lan_service", web, "10.1.0.7:8000"); !errors.Is(err, ErrDenied) {
+		t.Errorf("an app no rule gives: %v", err)
+	}
+	rule(false, member, "service", web, "private_access", 1, 65535)
+	for _, actor := range []string{publisher, member} {
+		if got, err := grant(actor, "machine_lan_service", web, "10.1.0.7:8000"); err != nil || got.TargetAddress != "10.1.0.7:8000" {
+			t.Errorf("an app on a device: %+v %v", got, err)
+		}
+		for _, address := range []string{"10.1.0.7:22", "10.1.0.8:8000", "192.168.1.10:8000"} {
+			if _, err := grant(actor, "machine_lan_service", web, address); !errors.Is(err, ErrDenied) {
+				t.Errorf("an app on a device opens %s: %v", address, err)
+			}
+		}
+		protocol = "udp"
+		if _, err := grant(actor, "machine_lan_service", web, "10.1.0.7:8000"); !errors.Is(err, ErrDenied) {
+			t.Errorf("an app on a device over udp: %v", err)
+		}
+		protocol = "tcp"
+	}
+	if _, err := grant(member, "machine_lan_service", subnet, "10.1.0.7:8000"); !errors.Is(err, ErrDenied) {
+		t.Errorf("a rule on an app opens the network: %v", err)
+	}
 	rule(false, member, "machine_services", machine, "private_access", 445, 445)
 	for _, c := range []struct {
 		name, actor, kind, service, address string
@@ -178,7 +203,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	told("a new session once the last expired", 1, regrant)
 	current := func(target Target) error {
 		answer, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
-		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"kind":"host","target":"192.168.1.10"}`) != (target.ResourceKind == "machine_lan_service") {
+		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"id":"`+host+`","kind":"host","target":"192.168.1.10","network":""}`) != (target.ResourceKind == "machine_lan_service") {
 			t.Fatalf("the publishing machine is told %s for a %s grant", raw, target.ResourceKind)
 		}
 		return err

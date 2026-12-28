@@ -89,7 +89,7 @@ func TestControlClientCredentialAndLeaseLifecycle(t *testing.T) {
 		case "/v1/config/runtime":
 			assertLeaseAuthorization(t, r)
 			writeTestJSON(t, w, map[string]any{"data": RuntimeDescriptor{
-				AssignmentVersion: 1, WriteMode: "leased_writes", Mode: ModeBidirectional,
+				AssignmentVersion: 1, Mode: ModeBidirectional,
 				RepositoryID: "repo-1", AssignmentID: "assignment-1", EnvironmentID: "env-1", MachineID: "helper-1",
 				InstallationGeneration: 1,
 				WarningRevision:        "warning-1",

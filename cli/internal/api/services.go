@@ -76,6 +76,11 @@ func (c *Client) RenameService(ctx context.Context, id, name string) (Service, e
 	return c.changeService(ctx, id, wire.ServiceChange{Name: name})
 }
 
+// ChangeServiceTarget moves a published host to another IP address or DNS name and returns it.
+func (c *Client) ChangeServiceTarget(ctx context.Context, id, target string) (Service, error) {
+	return c.changeService(ctx, id, wire.ServiceChange{Target: target})
+}
+
 // ChangeServicePorts adds and removes ports ("22", "8000-8100") of a LAN service and returns it with its new port set.
 func (c *Client) ChangeServicePorts(ctx context.Context, id string, add, remove []string) (Service, error) {
 	return c.changeService(ctx, id, wire.ServiceChange{AddPorts: add, RemovePorts: remove})

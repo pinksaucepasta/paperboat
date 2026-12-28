@@ -22,6 +22,25 @@ type AppDelivery struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
+// WaitingDelivery is a send as its sender sees it while it waits for the phone.
+type WaitingDelivery struct {
+	AppDelivery
+	MachineOnline bool `json:"machine_online"`
+	Overdue       bool `json:"overdue"` // waking the phone has not got it collected
+}
+
+// Waits names what the send waits for: "app" while it is on its way to the phone, "app_overdue" once the phone has
+// not collected it, "app_holder_offline" while the machine that keeps the files is off.
+func (d WaitingDelivery) Waits() string {
+	switch {
+	case !d.MachineOnline:
+		return "app_holder_offline"
+	case d.Overdue:
+		return "app_overdue"
+	}
+	return "app"
+}
+
 // AppDeliveryGrant is the descriptor for one side of an app delivery: the sender's upload into its machine's
 // spool (send with session id DeliveryID) or the app's collection from it.
 type AppDeliveryGrant struct {
@@ -57,7 +76,7 @@ func (c *Client) FindPhone(ctx context.Context, requested string) (*UserMachine,
 		for i, phone := range named {
 			ids[i] = phone.ID
 		}
-		return nil, &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: fmt.Sprintf("%q names more than one phone (%s); use the machine ID.", requested, strings.Join(ids, ", "))}
+		return nil, &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: fmt.Sprintf("%q names more than one app machine (%s); use the machine ID.", requested, strings.Join(ids, ", "))}
 	}
 	return &named[0], nil
 }
@@ -74,7 +93,7 @@ func (c *Client) ListPhones(ctx context.Context, q string) ([]UserMachine, error
 
 // PhoneSend is a send that waits on a machine until one of the account's phones collects it.
 type PhoneSend struct {
-	AppDelivery
+	WaitingDelivery
 	PhoneID, PhoneName string
 }
 
@@ -87,7 +106,7 @@ func (c *Client) PhoneSends(ctx context.Context) ([]PhoneSend, error) {
 	var sends []PhoneSend
 	for _, phone := range phones {
 		for _, delivery := range phone.Phone.Waiting {
-			sends = append(sends, PhoneSend{AppDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
+			sends = append(sends, PhoneSend{WaitingDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
 		}
 	}
 	return sends, nil
@@ -99,7 +118,7 @@ func (c *Client) CancelPhoneSend(ctx context.Context, phoneID, deliveryID string
 }
 
 // PhoneRefused is the server's code for asking of a phone what only a computer has.
-const PhoneRefused = "machine_is_a_phone"
+const PhoneRefused = "machine_is_an_app"
 
 // IsPhoneRefusal reports that err is the answer of the server or of PhoneRefusal that a machine is a phone.
 func IsPhoneRefusal(err error) bool {
@@ -109,7 +128,7 @@ func IsPhoneRefusal(err error) bool {
 
 // PhoneRefusal says that a named machine is a phone, for a command that needs a computer.
 func PhoneRefusal(phone UserMachine) error {
-	return &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: phone.Alias + " is a phone: it has no terminal, commands or ports. Send it files with `pb send <file> --to " + strconv.Quote(phone.Alias) + "`."}
+	return &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: phone.Alias + " runs the Paperboat app and has no terminal, commands or ports. Send it files with `pb send <file> --to " + strconv.Quote(phone.Alias) + "`."}
 }
 
 // RenamePhone names a phone as typed: unlike a computer's, its name is no hostname.
@@ -139,9 +158,11 @@ func (c *Client) HoldAppDelivery(ctx context.Context, appID, deliveryID string) 
 
 // AppDevice is what an app says it runs on.
 type AppDevice struct {
-	Model      string `json:"model"`
-	OSVersion  string `json:"os_version"`
-	AppVersion string `json:"app_version"`
+	Model      string `json:"model,omitempty"`
+	OSVersion  string `json:"os_version,omitempty"`
+	AppVersion string `json:"app_version,omitempty"`
+	// Offline is the app's goodbye, sent alone.
+	Offline bool `json:"offline,omitempty"`
 	// PushAddress is where the server wakes the closed app; left out while the app does not know it.
 	PushAddress string `json:"push_address,omitempty"`
 }
@@ -151,13 +172,15 @@ func (c *Client) SetAppDevice(ctx context.Context, appID string, device AppDevic
 	return c.do(ctx, http.MethodPut, "/v1/apps/"+url.PathEscape(appID)+"/device", device, nil)
 }
 
-// AppDeliveries is GET /v1/app-deliveries: what waits for the calling app.
-func (c *Client) AppDeliveries(ctx context.Context) ([]AppDelivery, error) {
+// AppDeliveries is GET /v1/app-deliveries: what waits for the calling app, and whether the server has no address to
+// wake it at although it wakes phones.
+func (c *Client) AppDeliveries(ctx context.Context) (deliveries []AppDelivery, pushAddressMissing bool, err error) {
 	var out struct {
-		Deliveries []AppDelivery `json:"deliveries"`
+		Deliveries         []AppDelivery `json:"deliveries"`
+		PushAddressMissing bool          `json:"push_address_missing"`
 	}
-	err := c.do(ctx, http.MethodGet, "/v1/app-deliveries", nil, &out)
-	return out.Deliveries, err
+	err = c.do(ctx, http.MethodGet, "/v1/app-deliveries", nil, &out)
+	return out.Deliveries, out.PushAddressMissing, err
 }
 
 // CollectAppDelivery is POST /v1/app-deliveries/{id}/descriptor.
