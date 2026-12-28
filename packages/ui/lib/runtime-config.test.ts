@@ -44,7 +44,7 @@ test("the browser script holds the settings and no value can leave its string", 
 
 test("a self-hosted server marks the page, our cloud does not", () => {
   const mark = (raw?: string) => {
-    const document = { documentElement: { dataset: {} as Record<string, string> } }
+    const document = { documentElement: { dataset: {} as Record<string, string | undefined> } }
     new Function("window", "document", configScript(configFromEnv({ PAPERBOAT_SELF_HOSTED: raw })))({}, document)
     return document.documentElement.dataset.selfHosted
   }

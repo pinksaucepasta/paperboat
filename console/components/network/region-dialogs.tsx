@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import { useShellState } from "@/lib/use-shell-state"
 import { toast } from "sonner"
 import { useApiQuery } from "@/lib/api"
 import {
@@ -41,8 +42,8 @@ export function NewRegionDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const [name, setName] = useState("")
-  const [typed, setTyped] = useState<string>()
+  const [name, setName] = useShellState("network/region-dialogs.tsx:name", "")
+  const [typed, setTyped] = useShellState<string | undefined>("network/region-dialogs.tsx:id", undefined)
   const id = typed ?? regionIdFor(name)
   const domain = usableDomains(
     useApiQuery({ ...workspaceDomainsQuery(workspace), enabled: Boolean(workspace) }).data,
