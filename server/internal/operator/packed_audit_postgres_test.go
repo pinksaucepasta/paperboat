@@ -202,15 +202,18 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,targets,client_ip,created_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,'203.0.113.1',now()-$8*interval '1 second')`,
 			"aud_an_"+x+"_"+r.id, r.actor, r.actorType, r.event, r.resType, r.resID, r.targets, i)
 	}
+	since := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		page, err := readAudit(ctx, tx, "since="+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "", 50)
+		page, err := readAudit(ctx, tx, "since="+since, "", 50)
 		if err != nil {
 			return err
 		}
 		seen := 0
 		for _, e := range page.Events {
 			switch e.ID {
-			case "aud_an_" + x + "_cli", "aud_an_" + x + "_web":
+			case "aud_an_" + x + "_cli":
+				t.Errorf("unfiltered read included automatic event %s", e.ID)
+			case "aud_an_" + x + "_web":
 				seen++
 				if e.Target.Kind != "user" || e.Target.ID != uid || e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
 					t.Errorf("%s session target = %+v", e.ID, e.Target)
@@ -265,8 +268,24 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 				}
 			}
 		}
-		if seen != len(rows) {
-			t.Errorf("saw %d of %d audit rows", seen, len(rows))
+		if seen != len(rows)-1 {
+			t.Errorf("saw %d of %d non-automatic audit rows", seen, len(rows)-1)
+		}
+		cliPage, err := readAudit(ctx, tx, "action=cli.approved&since="+since, "", 50)
+		if err != nil {
+			return err
+		}
+		cliSeen := 0
+		for _, e := range cliPage.Events {
+			if e.ID == "aud_an_"+x+"_cli" {
+				cliSeen++
+				if e.Target.Kind != "user" || e.Target.ID != uid || e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
+					t.Errorf("%s session target = %+v", e.ID, e.Target)
+				}
+			}
+		}
+		if cliSeen != 1 {
+			t.Errorf("action=cli.approved saw %d rows for %s, want 1", cliSeen, "aud_an_"+x+"_cli")
 		}
 		return nil
 	}); err != nil {
