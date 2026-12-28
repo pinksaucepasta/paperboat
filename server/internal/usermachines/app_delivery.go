@@ -366,6 +366,10 @@ func (s *Service) recordAppFile(ctx context.Context, tx *db.Tx, event, userID, a
 
 // FinishAppDelivery forgets a delivery of one of the user's phones: collected, or its send came to nothing.
 func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
+	return s.endAppDelivery(ctx, userID, appID, deliveryID, false)
+}
+
+func (s *Service) endAppDelivery(ctx context.Context, userID, appID, deliveryID string, canceled bool) error {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var source string
 		var files int
@@ -375,9 +379,9 @@ func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, delivery
 			return err
 		}
 		switch {
-		case collected:
+		case collected && !canceled:
 			return s.recordAppFile(ctx, tx, "file.received", userID, appID, source, deliveryID, files)
-		case kept:
+		case kept || collected:
 			return s.recordAppFile(ctx, tx, "file.canceled", userID, appID, source, deliveryID, files)
 		}
 		return nil // an upload that never finished was no send yet
@@ -394,7 +398,7 @@ func (s *Service) CancelAppDelivery(ctx context.Context, userID, appID, delivery
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return err
 	}
-	return s.FinishAppDelivery(ctx, userID, appID, deliveryID)
+	return s.endAppDelivery(ctx, userID, appID, deliveryID, true)
 }
 
 // appHoldMachine is appDeliveryMachine for a machine the policy lets keep files for the user's phones.

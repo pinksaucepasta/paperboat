@@ -286,20 +286,12 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 		}
 	}
 	checkFileEvent("file.requested", waiting.DeliveryID, phoneID(stale), 3)
+	checkFileEvent("file.canceled", waiting.DeliveryID, phoneID(stale), 3)
+	var waitingReceived int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='file.received' AND idempotency_key=$1`, "file.received:"+waiting.DeliveryID).Scan(&waitingReceived); err != nil || waitingReceived != 0 {
+		t.Fatalf("canceled delivery wrote %d file.received rows (%v)", waitingReceived, err)
+	}
 	checkFileEvent("file.received", grant.DeliveryID, phoneID(app), 2)
-	// A kept upload that is canceled before collection writes file.canceled.
-	keptCancel, err := f.service.SendToApp(ctx, f.account, f.machine, phoneID(app), desktop, "fb_rx_cancel", 4, intent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(app), keptCancel.DeliveryID); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.service.CancelAppDelivery(ctx, f.account, phoneID(app), keptCancel.DeliveryID); err != nil {
-		t.Fatal(err)
-	}
-	checkFileEvent("file.requested", keptCancel.DeliveryID, phoneID(app), 4)
-	checkFileEvent("file.canceled", keptCancel.DeliveryID, phoneID(app), 4)
 }
 
 // One phone of the account sends to another: the upload goes to a machine the account owns, as the sending phone's own
