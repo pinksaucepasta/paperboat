@@ -4,6 +4,7 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
+import 'package:paperboat/ui/service_sheet.dart';
 import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
