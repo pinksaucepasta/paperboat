@@ -1217,6 +1217,41 @@ void main() {
       expect(find.byTooltip('Actions for old-app'), findsNothing);
     });
 
+    testWidgets(
+      'a terminal with a shell title shows its own name on line two',
+      (tester) async {
+        final core = FakeCore()
+          ..terminals = const [
+            TerminalRow(
+              id: 'term_1',
+              name: 'clean-desert-boat',
+              machineId: 'm1',
+              machine: 'nas',
+              state: 'attached',
+              title: 'anvit@hp: ~',
+              folder: '/home/anvit',
+            ),
+            TerminalRow(
+              id: 'term_2',
+              name: 'deploy',
+              named: true,
+              machineId: 'm1',
+              machine: 'nas',
+              state: 'detached',
+              title: 'vim main.go',
+              folder: '/srv',
+            ),
+          ];
+        await openDetails(tester, core);
+        await tab(tester, 'Terminals');
+        await settle(tester);
+        expect(find.text('anvit@hp: ~'), findsOneWidget);
+        expect(find.text('clean-desert-boat · /home/anvit'), findsOneWidget);
+        expect(find.text('deploy'), findsOneWidget);
+        expect(find.text('/srv'), findsOneWidget);
+      },
+    );
+
     testWidgets('a long list is searched and paged by the server', (
       tester,
     ) async {

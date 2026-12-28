@@ -95,6 +95,8 @@ export function TabChip({
 }) {
   const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
   const name = terminalLabel(terminal, useShown(terminal.id))
+  const ownName = name !== terminal.name ? terminal.name : undefined
+  const tabTitle = showMachine && machine ? `${name} on ${machine.name}` : name
   // An action chosen from the menu decides where focus goes; leaving the menu returns it to the tab.
   const chosen = useRef(false)
   const choose = (action: () => void) => () => {
@@ -123,7 +125,7 @@ export function TabChip({
           aria-selected={selected}
           aria-controls={panelId(panelKey)}
           tabIndex={selected ? 0 : -1}
-          title={showMachine && machine ? `${name} on ${machine.name}` : name}
+          title={ownName ? `${tabTitle} (${ownName})` : tabTitle}
           onClick={onSelect}
           onKeyDown={(event) => {
             if (event.key === "Delete" && closable) onClose("tab")

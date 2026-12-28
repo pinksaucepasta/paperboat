@@ -137,9 +137,10 @@ for (const [name, options] of [
   await row("deploy logs").locator('[aria-label="Idle"]').filter({ visible: true }).first().waitFor()
   if (name === "desktop") {
     check(
-      "desktop: title and folder come from the machine",
+      "desktop: title and folder come from the machine, with own name muted beside the title",
       /vim main\.go/.test(await row("api server").innerText()) &&
-        /\/home\/ana\/src\/api/.test(await row("api server").innerText()),
+        /\/home\/ana\/src\/api/.test(await row("api server").innerText()) &&
+        (await row("api server").locator("a span").nth(1).innerText()) === "api server",
     )
     await row("pairing with Ben").locator('[aria-label="Running"]').filter({ visible: true }).first().waitFor() // m2 answers nothing about it
   }
