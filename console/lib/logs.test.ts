@@ -117,6 +117,23 @@ test("a change reads as before and after", () => {
   ])
 })
 
+test("repeated change fields are numbered while single fields keep their name", () => {
+  const changes = [
+    {
+      field: "rule",
+      before: "allow role:admin on env:team: env_read",
+      after: "allow role:admin on env:team: env_read, env_write",
+    },
+    { field: "role", before: "member", after: "admin" },
+    { field: "rule", before: "", after: "allow role:member on machine:db1: exec" },
+  ]
+  expect(changeLines({ changes } as ActivityEvent)).toEqual([
+    ["Rule 1", "allow role:admin on env:team: env_read to allow role:admin on env:team: env_read, env_write"],
+    ["Role", "member to admin"],
+    ["Rule 2", "none to allow role:member on machine:db1: exec"],
+  ])
+})
+
 test("targets with a page link to it; others stay text", () => {
   expect(targetHref({ kind: "machine", id: "m/1" })).toBe("/machines/m%2F1")
   expect(targetHref({ kind: "machine_ssh_target", id: "m/1" })).toBe("/machines/m%2F1")
