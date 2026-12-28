@@ -71,7 +71,7 @@ BEGIN
   WHERE n.id = wanted_node
  ), subject AS MATERIALIZED (
   SELECT x.account, x.endpoint, m.id IS NOT NULL AS machine, coalesce(m.owner_team_id, '') AS team
-  FROM unnest(accounts, endpoints) x(account, endpoint) LEFT JOIN user_machines m ON m.id = x.endpoint
+  FROM unnest(accounts, endpoints) x(account, endpoint) LEFT JOIN user_machines m ON m.id = x.endpoint AND m.user_id = x.account
  ), eligible AS MATERIALIZED (
   SELECT w.account, w.machine, w.team FROM (SELECT DISTINCT s.account, s.machine, s.team FROM subject s) w
   LEFT JOIN selfhost_pool_policies p ON p.scope_kind = 'account' AND p.scope_id = w.account AND p.capability = 'relay'

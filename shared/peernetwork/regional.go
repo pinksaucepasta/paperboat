@@ -60,6 +60,9 @@ type RegionalNode struct {
 	// networks whose TLS-inspecting firewall blocks QUIC and the pinned WSS; set only for a relay that shares its node
 	// with an edge. The same pinned TLS runs inside it, so it adds no trust.
 	TunnelURL string `json:"tunnel_url,omitempty"`
+	// Partial: the relay carries only some of the endpoint's connections, those to machines of the teams that have it, so it is never
+	// the endpoint's home relay, where every peer looks for it.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // DialHost is what the node is dialed at: its verified IPv4, else its IPv6, else its name.

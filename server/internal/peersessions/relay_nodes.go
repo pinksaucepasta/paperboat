@@ -41,7 +41,8 @@ type relayNodeRow struct {
 
 type relayNodeEntry struct {
 	at   time.Time
-	seq  uint64 // policyCache.begin before the read: a notice for the account since then ends the entry
+	seq  uint64   // policyCache.begin before the read: a notice for one of keys since then ends the entry
+	keys []string // the account and the teams whose relays are in rows
 	rows []relayNodeRow
 }
 
@@ -70,7 +71,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	s.nodes.mu.Lock()
 	e, ok := s.nodes.entries[cached]
 	s.nodes.mu.Unlock()
-	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < relayNodeTTL && !s.cache.noticed(e.seq, "account:"+account) {
+	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < relayNodeTTL && !slices.ContainsFunc(e.keys, func(key string) bool { return s.cache.noticed(e.seq, key) }) {
 		return e.rows, nil
 	}
 	seq, _ := s.cache.begin()
@@ -81,13 +82,13 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
  x.only_teams,array_to_json(CASE WHEN x.only_teams THEN ARRAY(SELECT m.team_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL AND NOT t.suspended
   WHERE m.account_id=$1 AND m.active AND paperboat.relay_workspace_eligible_v1(id,$1,m.team_id) ORDER BY m.team_id) ELSE '{}' END)
  FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,CASE WHEN $4='' THEN 'account' ELSE 'team' END,CASE WHEN $4='' THEN $1 ELSE $4 END) AS region,
-  NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
+  NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,x.only_teams,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
 		account, now, maximumRelayNodeRows, team)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]relayNodeRow, 0, 8)
+	out, keys := make([]relayNodeRow, 0, 8), []string{"account:" + account, "team:" + team}
 	for rows.Next() {
 		var n relayNodeRow
 		var teams []byte
@@ -98,6 +99,11 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 		if err := json.Unmarshal(teams, &n.teams); err != nil {
 			return nil, err
 		}
+		for _, t := range n.teams {
+			if key := "team:" + t; !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
 		out = append(out, n)
 	}
 	if err := rows.Err(); err != nil {
@@ -107,7 +113,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	if s.nodes.entries == nil || len(s.nodes.entries) >= maxRelayNodeAccounts {
 		s.nodes.entries = freshRelayNodes(s.nodes.entries, now)
 	}
-	s.nodes.entries[cached] = relayNodeEntry{at: now, seq: seq, rows: slices.Clip(out)}
+	s.nodes.entries[cached] = relayNodeEntry{at: now, seq: seq, keys: keys, rows: slices.Clip(out)}
 	s.nodes.mu.Unlock()
 	return out, nil
 }
