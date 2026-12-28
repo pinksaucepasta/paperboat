@@ -29,9 +29,11 @@ func (h *SelfhostHandlers) serverRoute(code int, run func(w http.ResponseWriter,
 			return
 		}
 		q := r.URL.Query()
+		list := strings.HasPrefix(r.Pattern, "GET ") && strings.HasSuffix(r.Pattern, "/servers") // the one that is paged
 		for key, values := range q {
 			// An operator's are the nodes for everyone: a scope that is ignored would show ours as somebody else's.
-			if (key != "scope_kind" && key != "scope_id") || len(values) != 1 || strings.HasPrefix(r.URL.Path, "/v1/admin/") {
+			scoped := (key == "scope_kind" || key == "scope_id") && !strings.HasPrefix(r.URL.Path, "/v1/admin/")
+			if !scoped && !(list && (key == "limit" || key == "offset")) || len(values) != 1 {
 				selfhostError(w, r, selfhost.ErrInvalid)
 				return
 			}

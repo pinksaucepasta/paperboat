@@ -368,10 +368,10 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ours are one list, a customer's are part of their record: the first cannot be asked for the second.
-	for path, want := range map[string]int{"/v1/admin/selfhost/servers": 200, "/v1/admin/selfhost/servers?scope_kind=account&scope_id=" + user.ID: 400,
+	for path, want := range map[string]int{"/v1/admin/selfhost/servers?limit=200": 200, "/v1/admin/selfhost/servers?scope_kind=account&scope_id=" + user.ID: 400,
 		"/v1/admin/accounts/" + user.ID + "/servers?limit=5": 200, "/v1/admin/teams/team_none/servers": 200} {
 		listed := request("GET", path, "", false)
-		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/servers") {
+		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/servers?limit=200") {
 			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
 		}
 	}
