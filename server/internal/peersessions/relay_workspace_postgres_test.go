@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
@@ -174,6 +175,7 @@ func TestASharedMachineMeetsEachTeamOnTheTeamsRelayOnPostgres(t *testing.T) {
 		n++
 		request := f.request(endpoint)
 		request.UserID, request.OperationID = accounts[endpoint], fmt.Sprintf("shared_machine_%s_%d", f.account, n)
+		request.CapVersion = capver.Version // without one, the answer leaves out where a machine is found
 		if endpoint == host {
 			request.HomeRelay = home
 		}
