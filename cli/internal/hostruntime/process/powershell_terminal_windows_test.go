@@ -186,7 +186,9 @@ func powerShellTerminal(t *testing.T, shell string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = manager.Attach(created.ID, "attachment", 0); err != nil {
+	// As a client's window attaches: only such an attachment's size reaches the terminal.
+	owner := session.Participant{AttachmentID: "attachment", ClientID: "client", Role: "owner", ConnectedAt: time.Now()}
+	if _, err = manager.AttachParticipant(created.ID, owner, 0); err != nil {
 		t.Fatal(err)
 	}
 	h := &heldTerminal{t: t, manager: manager, id: created.ID, key: session.InputKey{ClientID: "client", AttachmentID: "attachment", Generation: created.Generation}}
