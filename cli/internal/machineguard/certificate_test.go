@@ -25,7 +25,7 @@ func certificateGuard(t *testing.T) (*guardServer, *certificateConnection) {
 	t.Helper()
 	ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(err, ": ", errors.Unwrap(err)) // the system's reason, which the message leaves out
 	}
 	owner := &certificateConnection{identity: "owner"}
 	return &guardServer{cfg: Config{StateDir: testStateDir(t)}, ca: ca, trustReady: true, connections: map[controlConn]string{owner: "owner"}, aliases: map[controlConn]map[string]string{owner: {"3000.laptop.local.example.test": splitdns.BrowserGatewayHostname}}, leases: map[string]*guardedLease{"gateway": {hostname: splitdns.BrowserGatewayHostname, ip: splitdns.BrowserGatewayIP, port: 443, uid: "owner", owner: owner}}}, owner
@@ -149,5 +149,30 @@ func TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway(t *testing.T) {
 	g.leases["gateway"].port = 80
 	if _, err := g.certificate(t.Context(), owner, "owner", "local.example.test"); err == nil {
 		t.Fatal("the bare-domain certificate outlived the gateway")
+	}
+}
+
+// An app on another device is served under its short name, its device's and its full name, and under no other.
+func TestCertificatesOfAnAppOnAnotherDevice(t *testing.T) {
+	g, owner := certificateGuard(t)
+	names := []string{"coolify.local.example.test", "coolify.nas.local.example.test", "coolify.nas.laptop.local.example.test"}
+	for _, name := range names {
+		g.aliases[owner][name] = splitdns.BrowserGatewayHostname
+	}
+	for _, name := range names {
+		bundle, err := g.certificate(t.Context(), owner, "owner", name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		block, _ := pem.Decode(bundle.CertificatePEM)
+		if leaf, err := x509.ParseCertificate(block.Bytes); err != nil || leaf.VerifyHostname(name) != nil {
+			t.Errorf("the certificate for %s does not cover it (%v)", name, err)
+		}
+	}
+	for _, name := range []string{"other.nas.laptop.local.example.test", "x.coolify.nas.laptop.local.example.test"} {
+		if _, err := g.certificate(t.Context(), owner, "owner", name); err == nil {
+			t.Errorf("a certificate for %s, which nothing serves", name)
+		}
 	}
 }

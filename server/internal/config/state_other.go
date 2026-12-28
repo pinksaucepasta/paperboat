@@ -16,3 +16,6 @@ func openNoFollow(path string) (*os.File, error) {
 }
 
 func ownedByUs(os.FileInfo) bool { return true }
+
+func holdState(string) (*os.File, error)                   { return nil, nil }
+func aloneWithState(_ *os.File, change func() error) error { return change() }

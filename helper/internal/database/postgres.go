@@ -421,7 +421,7 @@ func ensureRole(ctx context.Context, port int) (string, error) {
 		// The statement holds the password: it must not reach the server's log when it fails.
 		if _, err := psql(ctx, port, "postgres", "SET log_min_error_statement = panic; SET log_statement = none;\n"+
 			verb+" ROLE "+dbName+" LOGIN PASSWORD '"+password+"';"); err != nil {
-			return "", errors.New("set the database user's password failed")
+			return "", errors.New("could not set the database user's password")
 		}
 	}
 	database, err := psql(ctx, port, "postgres", "select count(*) from pg_database where datname = '"+dbName+"';")
@@ -564,7 +564,7 @@ func CheckExisting(ctx context.Context, connection string) error {
 	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return err
 	}
 	return judgeExisting(out)
 }

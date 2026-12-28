@@ -112,7 +112,7 @@ func grantAction(ctx context.Context, tx *db.Tx, kind, target string, in operato
 		return operatoractions.ErrConflict
 	}
 	var end time.Time
-	if err := tx.QueryRow(ctx, `UPDATE billing_workspaces SET product_code=$2,state='active',quantity=$3,period_start=now(),period_end=now()+make_interval(days => $4),cancel_at_period_end=true,grant_until=now()+make_interval(days => $4),provider_subscription_id=NULL,provider_item_id=NULL,scheduled_quantity=NULL,scheduled_quantity_at=NULL,pending_seat_capacity=NULL,renewal_grace_until=NULL,renewal_grace_invoice_id=NULL,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING period_end`, target, in.ProductCode, in.Quantity, in.Days).Scan(&end); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE billing_workspaces SET product_code=$2,state='active',quantity=$3,period_start=now(),period_end=now()+make_interval(days => $4),cancel_at_period_end=true,grant_until=now()+make_interval(days => $4),provider_subscription_id=NULL,provider_item_id=NULL,scheduled_quantity=NULL,scheduled_quantity_at=NULL,pending_seat_capacity=NULL,renewal_grace_until=NULL,renewal_grace_invoice_id=NULL,renewal_grace_expired_invoice_id='',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING period_end`, target, in.ProductCode, in.Quantity, in.Days).Scan(&end); err != nil {
 		return err
 	}
 	*out = operatoractions.Result{ResourceID: target, State: "granted", Version: revision + 1, ExpiresAt: &end}

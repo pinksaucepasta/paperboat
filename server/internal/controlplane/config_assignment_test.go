@@ -204,7 +204,6 @@ func TestConfigCredentialIsBoundReplaySafeAndRevokedWithAssignment(t *testing.T)
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	issued, err := credentials.Issue(ctx, identity.Credential, proof, body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +427,6 @@ func TestConfigUpdatePolicyPreservesBaselineIdentity(t *testing.T) {
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	issued, err := credentials.Issue(ctx, identity.Credential, proof, body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)

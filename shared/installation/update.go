@@ -84,7 +84,7 @@ type UpdateAnswer struct {
 	Run  *UpdateRun  `json:"run,omitempty"`
 }
 
-// UpdateStart is `pbh update` on the server's machine. The same RunID never starts a second update.
+// UpdateStart is `pbh update` on the server’s machine. The same RunID never starts a second update.
 type UpdateStart struct {
 	RunID     string `json:"run_id"`
 	Version   string `json:"version"`

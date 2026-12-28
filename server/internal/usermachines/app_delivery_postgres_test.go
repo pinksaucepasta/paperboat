@@ -37,8 +37,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.phone_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate})
 	})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 
@@ -175,6 +174,30 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	}
 	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || len(got.Phone.Waiting) != 1 || got.Phone.Waiting[0].ID != waiting.DeliveryID || got.Phone.Waiting[0].FileCount != 3 || got.Phone.Waiting[0].ExpiresAt.IsZero() {
 		t.Fatalf("what waits = %+v, %v", got.Phone, err)
+	}
+	// What its sender reads: the machine is on and the phone was just woken; a minute later it is overdue, until the
+	// phone, heard from again, is taking the files.
+	overdue := func() bool {
+		t.Helper()
+		got, err := f.service.Phone(ctx, f.account, phoneID(stale))
+		if err != nil || len(got.Phone.Waiting) != 1 || !got.Phone.Waiting[0].MachineOnline {
+			t.Fatalf("what waits = %+v, %v", got.Phone, err)
+		}
+		return got.Phone.Waiting[0].Overdue
+	}
+	if overdue() {
+		t.Fatal("a phone just woken is overdue")
+	}
+	exec(`UPDATE paperboat.phone_deliveries SET kept_at=now()-interval '2 minutes' WHERE id=$1`, waiting.DeliveryID)
+	if !overdue() {
+		t.Fatal("a phone that has not collected for two minutes is not overdue")
+	}
+	if _, err := f.service.CollectAppDelivery(ctx, f.account, stale, waiting.DeliveryID); err != nil || !overdue() {
+		t.Fatalf("a silent phone that once began is not overdue: %v", err)
+	}
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=$1`, stale)
+	if overdue() {
+		t.Fatal("a phone collecting the files is overdue")
 	}
 	// Cancel is its owner's, and names the phone.
 	for _, other := range [][2]string{{"acct_other", phoneID(stale)}, {f.account, phoneID(app)}} {
@@ -464,8 +487,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 			_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, id)
 		}
 	})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "exited": f.account, "mate": mate} {
@@ -505,7 +527,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	// delivery has expired.
 	other := "app_bd_other_" + f.suffix
 	addCLISession(t, f, other, f.account, "app")
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=$1`, other)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=$1`, other)
 	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, phoneID(other), sessions["own"], 1, intent); !errors.Is(err, ErrAppDeliveryTaken) {
 		t.Fatalf("a second app took the session's delivery: %v", err)
 	}

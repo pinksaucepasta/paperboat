@@ -59,7 +59,6 @@ type mergeRun struct {
 	remoteHome       string
 	baselineRevision string
 	mode             AssignmentMode
-	writesEnabled    bool
 	baseline         map[string]FileState
 	local, remote    map[string]FileState
 	ancestors        map[string]string // ancestor revision of conflicts released from a freeze
@@ -130,7 +129,7 @@ func (r *PlaintextWorkspaceReconciler) mergeGroup(
 	for _, conflict := range group {
 		run.baseHomes[conflict.Path] = baseHome
 	}
-	if run.writesEnabled && (run.mode == ModeBidirectional || r.mergeConcurrentEdits) {
+	if run.mode == ModeBidirectional || r.mergeConcurrentEdits {
 		var merged map[string]mergedContent
 		group, merged, err = r.mergeConflicts(ctx, baseHome, run.remoteHome, run.baseline, run.local, run.remote, group)
 		if err != nil {

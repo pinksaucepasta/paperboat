@@ -22,9 +22,10 @@ export function AddMainServerDialog(control: DialogControl) {
     <ActionDialog
       {...control}
       wide
-      title="Add a main server"
+      title="Add an API server"
       target={address}
       submitLabel="Add server"
+      pendingLabel="Adding server…"
       valid={ready && secret.trim() !== ""}
       run={(h) => operatorAction("POST", "/v1/admin/server-nodes/enrollments", h, { address, code: secret.trim() })}
     >

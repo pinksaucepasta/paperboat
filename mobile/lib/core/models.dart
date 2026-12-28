@@ -17,6 +17,11 @@ int asInt(Object? value, [int fallback = 0]) =>
 String? asText(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
+List<String> asTags(Object? value) => [
+  for (final t in value is List ? value : const [])
+    if (t is String && t.isNotEmpty) t,
+];
+
 T _named<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
     if (v.name == name) return v;
@@ -83,97 +88,107 @@ class MachineService {
   final List<String> names;
 }
 
-/// A port of a machine published under a name (`Machine.apps`), reached at [host] (`<name>.<machine>.<domain>`).
+/// One row of a machine's Services tab, as the console lists it (`services.list`), or one device of a published network.
 @immutable
-class PublishedApp {
-  const PublishedApp({
-    required this.name,
-    required this.port,
-    required this.host,
-  });
-
-  factory PublishedApp.fromJson(Json j) => PublishedApp(
-    name: asText(j['name']) ?? '',
-    port: asInt(j['port']),
-    host: asText(j['host']) ?? '',
-  );
-
-  final String name;
-  final int port;
-  final String host;
-}
-
-/// A host or subnet on a machine's network, published through it (`Machine.lanServices`), or one host of a subnet.
-@immutable
-class LanService {
-  const LanService({
+class PublishedService {
+  const PublishedService({
     this.id = '',
-    required this.name,
-    required this.target,
-    this.subnet = false,
+    this.name = '',
+    this.kind = 'host',
+    this.host = '',
+    this.target = '',
+    this.ports = '',
+    this.portsChecking = false,
     this.address,
     this.localAddress,
-    this.host,
-    this.ports = '',
-    this.hosts = const [],
+    this.noAccess = false,
+    this.everyMachine = false,
+    this.hostCount = 0,
+    this.devices = const [],
+    this.mac = '',
+    this.wakeState = '',
+    this.wakeError = '',
+    this.command = '',
   });
 
-  factory LanService.fromJson(Json j) => LanService(
+  factory PublishedService.fromJson(Json j) => PublishedService(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
+    kind: asText(j['kind']) ?? 'host',
+    host: asText(j['host']) ?? '',
     target: asText(j['target']) ?? '',
-    subnet: j['kind'] == 'subnet',
+    ports: asText(j['ports']) ?? '',
+    portsChecking: j['portsChecking'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
-    host: asText(j['host']),
-    ports: asText(j['ports']) ?? '',
-    hosts: [for (final h in asJsonList(j['hosts'])) LanService.fromJson(h)],
+    noAccess: j['noAccess'] == true,
+    everyMachine: j['everyMachine'] == true,
+    hostCount: asInt(j['hostCount']),
+    devices: [
+      for (final d in asJsonList(j['devices'])) PublishedService.fromJson(d),
+    ],
+    mac: asText(j['mac']) ?? '',
+    wakeState: asText(j['wakeState']) ?? '',
+    wakeError: asText(j['wakeError']) ?? '',
+    command: asText(j['command']) ?? '',
   );
 
+  /// '' for a device of a published network.
   final String id;
   final String name;
 
+  /// `port` (an app), `host_port` (an app on another device), `host` (a device), `subnet` (a network) or `exit` (the machine as an exit node).
+  final String kind;
+
+  /// Its name under the domain shown, `<service>.<machine>.<domain>`.
+  final String host;
+
   /// Its own address on the machine's network, a DNS name or a range: information only.
   final String target;
-  final bool subnet;
-
-  /// 100.127.128.x: works in every app while the VPN is on.
-  final String? address;
-
-  /// 127.100.128.x: the same on a computer running pb.
-  final String? localAddress;
-
-  /// Its name, `<service>.<machine>.<domain>`.
-  final String? host;
 
   /// "22,80,8000-8100", '' until known.
   final String ports;
-  final List<LanService> hosts;
+  final bool portsChecking;
+
+  /// The app IP, 100.127.x.y (an app's with its port): works in every app while the VPN is on.
+  final String? address;
+
+  /// The computer IP, 127.100.x.y: the same on a computer running pb.
+  final String? localAddress;
+  final bool noAccess, everyMachine;
+
+  /// A network's devices that have an address.
+  final int hostCount;
+  final List<PublishedService> devices;
+
+  /// A device's network card, '' until the publishing machine has seen it on, and what became of the last Wake-on-LAN:
+  /// `waiting`, `on`, `no_answer`, `not_sent`, or '' when nothing was asked lately.
+  final String mac, wakeState, wakeError;
+
+  /// What a computer runs to browse through the machine (`exit`).
+  final String command;
 
   String get label => name.isEmpty ? target : name;
 
-  /// Its name opens in a browser: a published host, not one of a subnet's (their names are for ssh).
+  /// Tells a row from the others across reads.
+  String get key => id.isEmpty ? 'device:$target' : id;
+
+  /// The console's Type (service-types.tsx).
+  String get type => switch (kind) {
+    'port' || 'host_port' => 'App',
+    'host' => 'Device',
+    'subnet' => 'Network',
+    _ => 'Exit node',
+  };
+
+  bool get wakeable => kind == 'host' && id.isNotEmpty;
+
+  /// Its name opens in a browser: an app or a device, not one of a network's (their names are for ssh).
   bool get opensInBrowser =>
-      id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
-}
-
-/// What a published host's last Wake-on-LAN became, and whether it can be woken at all.
-@immutable
-class WakeStatus {
-  const WakeStatus({this.mac = '', this.state = '', this.error = ''});
-
-  factory WakeStatus.fromJson(Json j) => WakeStatus(
-    mac: asText(j['mac']) ?? '',
-    state: asText(j['state']) ?? '',
-    error: asText(j['error']) ?? '',
-  );
-
-  /// '' until the publishing machine has seen the device on.
-  final String mac;
-
-  /// `waiting`, `on`, `no_answer`, `not_sent`, or '' when nothing was asked lately.
-  final String state;
-  final String error;
+      id.isNotEmpty &&
+      (kind == 'port' || kind == 'host_port' || kind == 'host') &&
+      !everyMachine &&
+      host.isNotEmpty;
 }
 
 /// What only a phone has: a signed-in Paperboat app, which receives files and hosts nothing.
@@ -218,9 +233,6 @@ class Machine {
     this.shared = false,
     this.teamOwned = false,
     this.services = const [],
-    this.udpPorts = const [],
-    this.lanServices = const [],
-    this.apps = const [],
     this.architecture,
     this.version,
     this.workspaceRoot,
@@ -254,22 +266,11 @@ class Machine {
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
     ],
-    udpPorts: [
-      for (final p in j['udpPorts'] is List ? j['udpPorts'] as List : const [])
-        if (p is int) p,
-    ],
-    lanServices: [
-      for (final s in asJsonList(j['lanServices'])) LanService.fromJson(s),
-    ],
-    apps: [for (final a in asJsonList(j['apps'])) PublishedApp.fromJson(a)],
     architecture: asText(j['architecture']),
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
     enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
-    tags: [
-      for (final t in j['tags'] is List ? j['tags'] as List : const [])
-        if (t is String && t.isNotEmpty) t,
-    ],
+    tags: asTags(j['tags']),
     phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
 
@@ -322,13 +323,6 @@ class Machine {
   /// Published ports, by port.
   final List<MachineService> services;
 
-  /// Its own UDP ports, reached at [address].
-  final List<int> udpPorts;
-
-  /// What it publishes from its network.
-  final List<LanService> lanServices;
-  final List<PublishedApp> apps;
-
   // What the console's machine page also shows; null until the core sends it.
   final String? architecture;
 
@@ -337,18 +331,6 @@ class Machine {
   final String? workspaceRoot;
   final DateTime? enrolledAt;
   final List<String> tags;
-
-  /// Where other apps reach its UDP ports.
-  List<String> get udpAddresses => [
-    if (address != null)
-      for (final p in udpPorts) '$address:$p',
-  ];
-
-  /// The same ports from a computer running pb.
-  List<String> get udpLocalAddresses => [
-    if (localAddress != null)
-      for (final p in udpPorts) '$localAddress:$p',
-  ];
 
   /// A terminal can be opened now.
   bool get terminalReady => online && canTerminal;
@@ -507,6 +489,17 @@ class TerminalRow {
       .firstOrNull;
 }
 
+/// Open terminals as every list shows them: those somebody is in (the green dot), then the others, then those whose
+/// machine is offline or not answering; each group in the order it came, which List.sort would not keep.
+List<TerminalRow> inUseFirst(List<TerminalRow> rows) {
+  int group(TerminalRow t) => switch (t.state) {
+    'attached' => 0,
+    'unavailable' => 2,
+    _ => 1,
+  };
+  return [for (var g = 0; g < 3; g++) ...rows.where((t) => group(t) == g)];
+}
+
 /// What a terminal is called on screen, as in the console (console/lib/terminal/details.ts terminalLabel): the name a
 /// person gave it, else the title its program set, else the program and its folder, else the name it was given.
 String terminalLabel(
@@ -556,11 +549,13 @@ class TunnelLink {
     required this.name,
     required this.url,
     this.target = '',
+    this.files = false,
     this.state = '',
     this.status = '',
     this.machineId = '',
     this.access = '',
     this.endsAt,
+    this.pausedByPlan = false,
   });
 
   factory TunnelLink.fromJson(Json j) => TunnelLink(
@@ -568,11 +563,13 @@ class TunnelLink {
     name: asText(j['name']) ?? '',
     url: asText(j['url']) ?? '',
     target: asText(j['target']) ?? '',
+    files: j['files'] == true,
     state: asText(j['state']) ?? '',
     status: asText(j['status']) ?? '',
     machineId: asText(j['machineId']) ?? '',
     access: asText(j['access']) ?? '',
     endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
+    pausedByPlan: j['pausedByPlan'] == true,
   );
 
   final String id;
@@ -583,6 +580,9 @@ class TunnelLink {
 
   /// What it leads to on the machine, e.g. "localhost:3000".
   final String target;
+
+  /// It shares files or folders of the machine, instead of leading to an app.
+  final bool files;
 
   /// active, paused, ended or deleted.
   final String state;
@@ -596,6 +596,9 @@ class TunnelLink {
 
   /// When it ends by itself; null when it lasts until it is deleted or stopped.
   final DateTime? endsAt;
+
+  /// The Free plan's limit paused it, not a person.
+  final bool pausedByPlan;
 }
 
 /// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the
@@ -975,6 +978,9 @@ class WorkspaceList {
 }
 
 /// The result of `core.init`.
+/// Where this phone's error reports go, as the core decided.
+enum ReportsTo { nobody, paperboat, server }
+
 @immutable
 class CoreState {
   const CoreState({
@@ -986,6 +992,7 @@ class CoreState {
     this.workspace,
     this.updateRequired = false,
     this.reportsAllowed = false,
+    this.reportsToServer = false,
     this.notice,
   });
 
@@ -1002,6 +1009,7 @@ class CoreState {
         : Workspace.fromJson(asJson(j['workspace'])),
     updateRequired: j['updateRequired'] == true,
     reportsAllowed: j['reportsAllowed'] == true,
+    reportsToServer: j['reportsToServer'] == true,
     notice: asText(j['notice']),
   );
 
@@ -1021,6 +1029,15 @@ class CoreState {
 
   /// The core's decision: every account signed in on this device is on the build's own server, and at least one is.
   final bool reportsAllowed;
+
+  /// The core's decision: the account in use is on a server of its own, which takes the error reports itself.
+  final bool reportsToServer;
+
+  ReportsTo get reportsTo => reportsAllowed
+      ? ReportsTo.paperboat
+      : reportsToServer
+      ? ReportsTo.server
+      : ReportsTo.nobody;
 
   /// What did not finish because Android stopped the app; said once.
   final String? notice;
@@ -1113,9 +1130,9 @@ class Transfer {
     this.phase = TransferPhase.preparing,
     this.message,
     this.incoming = false,
+    this.received = false,
     this.path,
     this.inboxId,
-    this.paths = const [],
     this.share = false,
     this.link,
     this.linkMade = false,
@@ -1131,13 +1148,9 @@ class Transfer {
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
     incoming: j['incoming'] == true,
+    received: j['received'] == true,
     path: ConnectionPath.parse(j['path']),
     inboxId: asText(j['inboxId']),
-    paths: [
-      if (j['paths'] case final List<Object?> paths)
-        for (final p in paths)
-          if (p is String) p,
-    ],
     share: j['share'] == true,
     link: j['link'] == null ? null : ShareLink.fromJson(asJson(j['link'])),
     linkMade: j['linkMade'] == true,
@@ -1154,17 +1167,17 @@ class Transfer {
   final TransferPhase phase;
   final String? message;
 
-  /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  /// Comes to this device, not from it.
   final bool incoming;
+
+  /// A file collected in the background (shown as the Inbox's "Receiving"), not a download the person started.
+  final bool received;
 
   /// How a send is travelling; set on `sending` and `done`.
   final ConnectionPath? path;
 
   /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
   final String? inboxId;
-
-  /// On a finished send to a machine: where it put the files, in the order sent.
-  final List<String> paths;
 
   /// It ends in a link to the files: [link], once it is done.
   final bool share;

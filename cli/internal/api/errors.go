@@ -162,7 +162,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "tunnel_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Stop one you no longer need, or upgrade.", int64(limit))
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Pause or stop one you no longer need, or upgrade.", int64(limit))
 		case "raw_tunnels_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
@@ -233,7 +233,7 @@ func (e *APIError) PublicCode() string {
 }
 
 var publicAPIMessages = map[string]string{
-	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
+	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb ls`, then `pb machine revoke`).",
 	"peer_network_conflict":           "This computer's peer network key changed while it was registering. Paperboat retries automatically.",
 	"clock_skew":                      "This computer's clock is off by more than a minute. Paperboat corrects for it and retries. Turn on automatic time (NTP) in the system settings; a clock set back by minutes can keep other machines from connecting to this one until it catches up.",
 	serverfeature.MissingCode:         "This server does not have this yet. It may be older than this pb, or its admin left it out.",
@@ -251,7 +251,7 @@ var publicAPIMessages = map[string]string{
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Pause or stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb tunnel 3000` (your app's port).",
 	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file or folder always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
 	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb tunnel make-permanent <tunnel>`, then change it.",
@@ -286,7 +286,7 @@ var publicAPIMessages = map[string]string{
 	"slow_down":                       "Authorization polling is too frequent. Wait before trying again.",
 	"team_subscription_active":        "This team still has an active subscription or a pending checkout. Cancel the subscription or resolve the checkout under Billing in the Paperboat console, then delete the team.",
 	"team_subscription_required":      "An active team subscription is required. Check team billing before trying again.",
-	"team_suspended":                  "This team is suspended, so it cannot be changed. Ask a team owner to restore billing; access returns when the team resumes.",
+	"team_suspended":                  "This team is suspended. Contact support.",
 	"tunnel_unavailable":              "The secure tunnel is not available yet. Try again shortly.",
 	"unauthenticated":                 "The server rejected the credential. Run `pb login` and try again.",
 	"workspace_unavailable":           "The selected workspace is unavailable. Run `pb switch personal` or choose another workspace.",

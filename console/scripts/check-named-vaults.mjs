@@ -55,7 +55,7 @@ async function step(name, run) {
 const check = (ok, message) => {
   if (!ok) throw new Error(message)
 }
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 const row = (name) => page.locator(`[data-variable="${name}"]`)
 
@@ -96,7 +96,7 @@ try {
       "the team's variables are on (turned on here when they are off), so a vault can be wrapped for the team",
       async () => {
         await tab("Settings")
-        const on = button("Turn on…")
+        const on = button("Turn on")
         await on.or(page.locator("[data-team-access] [data-member]")).first().waitFor(long)
         if (await on.isVisible()) {
           await on.click()
@@ -153,7 +153,7 @@ try {
   })
   await step("a variable is removed from the vault", async () => {
     await page.getByRole("button", { name: new RegExp(`^Actions for ${variable}`) }).click()
-    await page.getByRole("menuitem", { name: "Remove…" }).click()
+    await page.getByRole("menuitem", { name: "Remove" }).click()
     await dialog().getByRole("button", { name: "Remove", exact: true }).click()
     await page.getByText("No variables yet.").waitFor(long)
   })

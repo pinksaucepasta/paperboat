@@ -218,6 +218,17 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, actor, key, event strin
 // SystemCreator is the created_by of notices the platform writes itself (usage notices to a user or a team).
 const SystemCreator = "system"
 
+// Clip shortens text to at most n characters (announcements' limits), on a rune boundary.
+func Clip(text string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(text) <= n {
+		return text
+	}
+	return string([]rune(text)[:n-1]) + "…"
+}
+
 // SystemNoticeTx puts one notice in the bell of a user or the members of a team, written by the platform in the caller's
 // transaction. A repeat of the key is a no-op, so an event that is retried or seen twice notifies once. It stays until
 // ends (nil: until retention removes it).

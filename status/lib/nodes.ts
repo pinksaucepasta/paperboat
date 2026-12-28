@@ -24,8 +24,8 @@ export function parseNodes(body: unknown): StatusNode[] | null {
       !ROLES.includes(n.role as string) ||
       !short(n.region, 63) ||
       !short(n.region_name, 128) ||
-      typeof n.site !== "string" ||
-      n.site.length > 128 ||
+      typeof n.name !== "string" ||
+      n.name.length > 128 ||
       !short(n.host, 253) ||
       !HOST.test(n.host) ||
       typeof n.tcp_port !== "number" ||
@@ -41,7 +41,7 @@ export function parseNodes(body: unknown): StatusNode[] | null {
       role: n.role as StatusNode["role"],
       region: n.region,
       region_name: n.region_name,
-      site: n.site,
+      name: n.name,
       host: n.host,
       tcp_port: n.tcp_port,
     })
@@ -167,7 +167,7 @@ function readDevices(stored: string | undefined): string[] {
 
 /**
  * The static catalog with "@device" expanded to every registered device (each runs every check; its units are its own: `<device>:exec`, fed by the
- * `exec` it reports) plus one unit per listed node role, named by the node's region and site label.
+ * `exec` it reports) plus one unit per listed node role, named by the node's region and name.
  */
 export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] = []): Catalog {
   const each = (vantage: string) => (vantage === DEVICE ? devices : [vantage])
@@ -187,7 +187,7 @@ export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] 
           .filter((n) => n.role === spec.role)
           .map((n): UnitSpec => ({
             id: nodeUnitId(n, v),
-            name: `${n.region_name} · ${n.site || n.id}`,
+            name: `${n.region_name} · ${n.name || n.id}`,
             vantage: v,
             slowMs: spec.slowMs,
             host: { region: n.region, region_name: n.region_name },

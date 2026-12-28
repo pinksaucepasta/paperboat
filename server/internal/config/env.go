@@ -142,7 +142,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 		c.Database.StartupParams = &parsed
 	}
-	setString("PAPERBOAT_CONFIG_SYNC_MODE", &c.ConfigSync.Mode)
 	setString("PAPERBOAT_MINT_ACTIVE_KEY_ID", &c.CLIAuth.MintActiveKeyID)
 	setString("PAPERBOAT_GITHUB_APP_ID", &c.GitHub.AppID)
 	setString("PAPERBOAT_GITHUB_APP_SLUG", &c.GitHub.AppSlug)

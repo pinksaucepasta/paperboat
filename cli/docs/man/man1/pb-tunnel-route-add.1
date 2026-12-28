@@ -30,19 +30,19 @@ A change returns once the request is accepted, and the tunnel may still be conne
 status.
 
 .PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--clear-client-credential-reference\fP[=false]
+\fB--clear-client-credential-reference\fP
 	remove the origin mTLS credential reference
 
 .PP
-\fB--clear-host-header\fP[=false]
+\fB--clear-host-header\fP
 	remove the origin Host override
 
 .PP
-\fB--clear-tls-server-name\fP[=false]
+\fB--clear-tls-server-name\fP
 	remove the explicit origin TLS server name
 
 .PP
@@ -58,7 +58,7 @@ JSON output is supported with --json.
 	exact hostname or one-label wildcard match
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for add
 
 .PP
@@ -70,7 +70,7 @@ JSON output is supported with --json.
 	stream idle timeout
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -146,29 +146,12 @@ JSON output is supported with --json.
 	origin URL the route forwards to (required)
 
 .PP
-\fB--wait\fP[=false]
+\fB--wait\fP
 	wait for the operation to reach a terminal state
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

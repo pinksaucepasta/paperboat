@@ -24,7 +24,7 @@ esac
 	}
 	ask := func(parts ...string) (string, error) {
 		var out bytes.Buffer
-		err := adminCommand(t.Context(), append([]string{"machine", "--state-dir", dir}, parts...), &out)
+		err := run(t.Context(), append([]string{"admin", "machine", "--state-dir", dir}, parts...), &out)
 		return out.String(), err
 	}
 	if _, err := ask("console,admin"); err == nil || !strings.Contains(err.Error(), "does not run on this machine") {

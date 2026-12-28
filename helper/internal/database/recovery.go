@@ -38,7 +38,7 @@ const (
 
 var (
 	ErrRecoveryKey = errors.New("this is not a recovery key: it starts with pbrk- and has 64 letters and digits")
-	ErrWrongKey    = errors.New("this recovery key does not belong to this backup, or an older version of Paperboat made the backup")
+	ErrWrongKey    = errors.New("this recovery key does not match this backup; check that you entered the right one")
 
 	base32Text = base32.StdEncoding.WithPadding(base32.NoPadding)
 )

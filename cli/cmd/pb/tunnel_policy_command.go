@@ -75,7 +75,7 @@ func tunnelPolicyAllowCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Allowed %s access (policy %s, generation %d) at https://%s -> %s://%s until %s. Applications replacing the listener on this exact port inherit access; Paperboat will not start them.", out.AccessMode, out.ID, out.Generation, out.Hostname, out.Target.Scheme, out.Target.Address, out.ExpiresAt.Format(time.RFC3339)))
+		return tunnelOutput(command, out, fmt.Sprintf("Allowed %s access (policy %s, generation %d) at https://%s to %s://%s until %s. Applications replacing the listener on this exact port inherit access; Paperboat will not start them.", out.AccessMode, out.ID, out.Generation, out.Hostname, out.Target.Scheme, out.Target.Address, out.ExpiresAt.Format(time.RFC3339)))
 	}, SilenceUsage: true, SilenceErrors: true}
 	command.Flags().String("access", "private", "access audience: private or team")
 	command.Flags().Duration("expires", lazyPolicyDefaultLifetime, "policy lifetime")

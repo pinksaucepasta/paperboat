@@ -9,7 +9,7 @@ they cannot reach each other directly. The list combines the relays Paperboat ru
 self-hosted relays your account has selected, and shows how long this machine took to reach
 each one.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb relay [flags]
@@ -26,16 +26,6 @@ pb relay [flags]
 
 ```
   -h, --help   help for relay
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

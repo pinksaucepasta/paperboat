@@ -66,6 +66,7 @@ export function GiveDialog({
       target={workspace}
       reason
       submitLabel="Give"
+      pendingLabel="Giving…"
       valid={valid}
       run={(h) =>
         what === "plan"

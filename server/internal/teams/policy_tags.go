@@ -74,7 +74,7 @@ func (s *Service) SetMachineTags(ctx context.Context, account, ws, machineID str
 		if err != nil {
 			return policySave{}, err
 		}
-		if !slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == machineID }) {
+		if !slices.ContainsFunc(slices.Concat(inv.Machines, inv.Apps), func(m policy.Machine) bool { return m.ID == machineID }) {
 			return policySave{}, ErrPolicyMachineNotFound
 		}
 		name = "machine:" + inv.MachineName(machineID)

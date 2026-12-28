@@ -126,7 +126,8 @@ class RequireTest(unittest.TestCase):
         (tools / 'go').chmod(0o755)
         images = {part: f'example.test/{part}:1@sha256:{digit * 64}' for part, digit in (('server', 'a'), ('edge', 'b'), ('relay', 'c'), ('caddy', 'd'), ('server-ee', 'e'), ('console', 'f'), ('admin', '1'))}
         env = dict(ENV, PATH=f'{tools}{os.pathsep}{ENV["PATH"]}', PAPERBOAT_SELFHOST_ADDRESS_URL='https://api.example.test/selfhost/address',
-                   PAPERBOAT_SELFHOST_IMAGES='\n'.join(f'{part} {image}' for part, image in images.items()), PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf')
+                   PAPERBOAT_SELFHOST_IMAGES='\n'.join(f'{part} {image}' for part, image in images.items()), PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf',
+                   PAPERBOAT_SELFHOST_DOCS_URL='https://docs.example.test/')
         output = self.clone / '.build' / 'selfhost'
 
         def package():

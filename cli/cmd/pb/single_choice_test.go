@@ -76,9 +76,9 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 		open     func(*cobra.Command, *api.Client) error
 		first    string // the first thing shown: a menu's title, a question's, or nothing
 	}{
-		"services, one machine":   {[]api.UserMachine{online}, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Publish through homelab"},
-		"services, two machines":  {[]api.UserMachine{online, second}, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Publish through which machine?"},
-		"services, no machine":    {nil, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Publish through which machine?"},
+		"services, one machine":   {[]api.UserMachine{online}, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Services"},
+		"services, two machines":  {[]api.UserMachine{online, second}, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Services"},
+		"services, no machine":    {nil, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeServices(c) }, "Services"},
 		"hosts of a subnet, none": {nil, nil, func(c *cobra.Command, client *api.Client) error { return actionSubnetHosts(c, client, subnet) }, "Address in 192.168.1.0/24"},
 		"teams, none":             {nil, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeTeams(c) }, "Teams"},
 		"teams, one":              {nil, map[string]any{"/v1/teams": []api.Team{team}}, func(c *cobra.Command, _ *api.Client) error { return actionHomeTeams(c) }, "Alpha"},

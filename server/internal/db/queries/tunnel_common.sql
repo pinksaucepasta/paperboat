@@ -55,7 +55,7 @@ SELECT * FROM tunnels WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_
 
 -- name: UpdateTunnelDesiredState :one
 UPDATE tunnels
-SET desired_state = sqlc.arg(desired_state), generation = generation + 1,
+SET desired_state = sqlc.arg(desired_state), paused_by_plan = sqlc.arg(paused_by_plan), generation = generation + 1,
     updated_at = sqlc.arg(now)::timestamptz,
     deleted_at = CASE WHEN sqlc.arg(desired_state)::text = 'deleted'
       THEN sqlc.arg(now)::timestamptz ELSE NULL::timestamptz END

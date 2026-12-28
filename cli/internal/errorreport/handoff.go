@@ -183,7 +183,7 @@ func (r *Reporter) FlushHandingOff(ctx context.Context, handOff func(context.Con
 		return
 	}
 	r.flushHolding(ctx)
-	if r.disabled.Load() { // telemetry went off while these were held: do not hand them to the daemon
+	if (offGate{off: &r.disabled, server: &r.server}).closed() { // telemetry went off, or to another server, while these were held: do not hand them to the daemon
 		if held := r.hold.take(true); len(held) > 0 {
 			r.hold.done()
 		}
@@ -222,7 +222,7 @@ type forwarder struct {
 // taken from the sender but the bytes: the destination, key and headers are this reporter's; an envelope made for
 // another DSN, with an unknown item type or a malformed frame, is refused as a whole.
 func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
-	if !r.Enabled() || len(envelopes) == 0 || len(envelopes) > MaxHandoffEnvelopes {
+	if !r.Enabled() || (offGate{off: &r.disabled, server: &r.server}).closed() || len(envelopes) == 0 || len(envelopes) > MaxHandoffEnvelopes {
 		return ErrHandoffRefused
 	}
 	dsn, err := sentry.NewDsn(r.client.Options().Dsn)

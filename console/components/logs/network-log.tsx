@@ -8,7 +8,7 @@ import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { useCopy, CopyIcons } from "@/components/copy-button"
+import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
@@ -18,9 +18,21 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 const minute = 60_000
 
 /** Network: the connections to the workspace's machines, allowed and refused, newest first. A row opens its details. */
-export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<FlowPage> }) {
+export function NetworkLog({
+  place,
+  query,
+  onReadingChange,
+}: {
+  place: LogPlace
+  query: LogQuery<FlowPage>
+  onReadingChange?: (reading: boolean) => void
+}) {
   const time = useTimeFormat(minute)
   const [open, setOpen] = useState<Flow>()
+  const openFlow = (flow: Flow | undefined) => {
+    setOpen(flow)
+    onReadingChange?.(Boolean(flow))
+  }
   // A plan without flow logs (server: 409 plan_required) is an upgrade, not an error.
   if (query.error instanceof ApiError && query.error.code === "plan_required") return <Upgrade />
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
@@ -50,7 +62,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
         columns={[
           {
             header: "Time",
-            className: "w-36",
+            className: "w-32 xl:w-[12%]",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -68,7 +80,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
               <button
                 type="button"
                 className="block w-full truncate text-left after:absolute after:inset-0"
-                onClick={() => setOpen(flow)}
+                onClick={() => openFlow(flow)}
               >
                 {source(flow, place)}
               </button>
@@ -83,41 +95,41 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Protocol",
-            className: "hidden w-28 md:table-cell",
+            className: "hidden w-24 md:table-cell xl:w-[10%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
             header: "Path",
-            className: "hidden w-24 lg:table-cell",
+            className: "hidden w-36 lg:table-cell xl:w-[15%]",
             bar: "w-12",
             cell: (flow) => pathText(flow.path),
           },
           {
             header: "Bytes",
-            className: "hidden w-44 text-right lg:table-cell",
+            className: "hidden w-40 text-right lg:table-cell xl:w-[15%]",
             cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
             cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
           },
           {
             header: "Duration",
-            className: "hidden w-24 text-right md:table-cell",
+            className: "hidden w-20 text-right 2xl:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-10",
             cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
           },
           {
             header: "Result",
-            className: "w-[28%] md:w-36",
+            className: "w-[32%] md:w-28 xl:w-[10%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
           },
         ]}
       />
-      {open && <FlowDrawer flow={open} place={place} onClose={() => setOpen(undefined)} />}
+      {open && <FlowDrawer flow={open} place={place} onClose={() => openFlow(undefined)} />}
     </>
   )
 }
@@ -136,7 +148,9 @@ function destination(flow: Flow, withMachine = true) {
 }
 
 function Result({ flow }: { flow: Flow }) {
-  const times = flow.count > 1 && <span className="ml-2 text-muted-foreground tabular-nums">×{flow.count}</span>
+  const times = flow.count > 1 && (
+    <span className="ml-2 text-muted-foreground tabular-nums max-sm:hidden">×{flow.count}</span>
+  )
   if (flow.outcome !== "denied")
     return (
       <span className="text-muted-foreground">
@@ -149,19 +163,16 @@ function Result({ flow }: { flow: Flow }) {
       <Badge variant="destructive" className="font-normal">
         Denied
       </Badge>
-      <span className="ml-2 text-muted-foreground">{reasonText(flow.reason)}</span>
+      <span className="ml-2 text-muted-foreground max-sm:hidden" title={reasonText(flow.reason)}>
+        {reasonText(flow.reason)}
+      </span>
       {times}
     </>
   )
 }
 
 function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onClose: () => void }) {
-  const time = useTimeFormat()
-  const json = useCopy(JSON.stringify(flow, null, 2))
-  const at = (iso: string) => {
-    const exact = time.exact(iso)
-    return `${exact.local} (${exact.utc})`
-  }
+  const at = (iso: string) => <Time iso={iso} second />
   const end = Date.parse(flow.ended_at ?? flow.last_seen)
   return (
     <LogDrawer
@@ -169,6 +180,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
       title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      json={flow}
       fields={[
         ["Started", at(flow.started_at)],
         ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
@@ -184,10 +196,6 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}
     >
-      <Button variant="outline" onClick={json.copy}>
-        <CopyIcons copied={json.copied} />
-        Copy JSON
-      </Button>
       {flow.access_session_id && (
         <Button
           variant="outline"

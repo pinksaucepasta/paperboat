@@ -84,7 +84,7 @@ func writeVersionFile(repo, version, artifacts, app string) error {
 		return err
 	}
 	if filepath.Base(app) != releaseindex.AndroidAsset {
-		return fmt.Errorf("the phone app must be a file named %s", releaseindex.AndroidAsset)
+		return fmt.Errorf("the Paperboat app must be a file named %s", releaseindex.AndroidAsset)
 	}
 	files := map[string]string{app: version}
 	for _, arch := range []string{"amd64", "arm64"} {

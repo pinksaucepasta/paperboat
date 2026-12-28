@@ -351,6 +351,10 @@ func runMachineAction(command *cobra.Command, client *api.Client, machine *api.U
 		return actionHomeSendToMachine(command, *machine)
 	case "publish":
 		return actionPublish(command, machine)
+	case namePortRow:
+		return actionNamePort(command, machine)
+	case "front-desk":
+		return actionFrontDesk(command, client, *machine)
 	case "rename":
 		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Rename " + machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 			if strings.TrimSpace(value) == "" {
@@ -391,6 +395,9 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
+	if machine.CanManage {
+		actions = append(actions, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
+	}
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
@@ -403,12 +410,14 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	} else {
 		actions = append(actions, selector.Item{ID: "keep-awake", Title: "Stay awake: off", Description: "Select to keep it reachable when idle"})
 	}
-	return append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
+	return append(actions,
+		selector.Item{ID: "front-desk", Title: "Front desk", Description: "Where addresses go that match no service"},
+		selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
 }
 
 func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (item selector.Item, only bool, err error) {
 	subtitle := machineStatusSummary(machine)
-	if platform := platformLabel(machine.Platform); platform != "" {
+	if platform := machineSystemLabel(machine); platform != "" {
 		subtitle += " · " + platform
 	}
 	empty := "You may not use anything on this machine yet. Ask its owner for access."

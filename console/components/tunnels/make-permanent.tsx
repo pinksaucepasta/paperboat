@@ -74,7 +74,7 @@ export function MakePermanentDialog({ tunnel, onClose }: { tunnel: TemporaryTunn
             )
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={Boolean(nameProblem(final)) || save.isPending}>

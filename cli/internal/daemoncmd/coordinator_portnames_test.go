@@ -86,13 +86,13 @@ func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T)
 	if _, ok := web.browserRoutes["gateway."+testBrowserDomain]; ok {
 		t.Fatal("a top-level name took the gateway label")
 	}
-	// A machine named jellyfin joins: jellyfin.<domain> is that machine's, not the top-level name's.
+	// A machine named jellyfin that somebody shares: jellyfin.<domain> is that machine's, not the top-level name's.
 	c.machineAliases["jellyfin"] = 1
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
 	web = c.webRoutes[splitdns.BrowserGatewayHostname]
 	if _, ok := web.browserRoutes["jellyfin."+testBrowserDomain]; ok {
-		t.Fatal("a top-level name shadowed by a machine still routes")
+		t.Fatal("a short name that is a machine's still routes")
 	}
 }

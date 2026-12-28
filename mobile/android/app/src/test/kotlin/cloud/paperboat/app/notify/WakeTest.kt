@@ -1,6 +1,7 @@
 package cloud.paperboat.app.notify
 
 import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Looper
 import org.junit.After
@@ -54,6 +55,28 @@ class WakeTest {
         Transfers.checking(context, false)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    private fun asked() = shadowOf(context).broadcastIntents.mapNotNull { it.action?.substringAfter(".distributor.", "") }.filter { it.isNotEmpty() }
+
+    /** An unregister first would leave the phone with an address the push service answers 410. */
+    @Test
+    fun registeringNeverDropsTheRegistration() {
+        val kept = Wake.key
+        Wake.key = { "server-key" }
+        try {
+            Wake.register(context)
+            assertEquals(listOf("REGISTER"), asked())
+        } finally {
+            Wake.key = kept
+        }
+    }
+
+    /** A phone whose app is not opened after an update is still told to register. */
+    @Test
+    fun anUpdateOfTheAppIsHeard() {
+        val heard = context.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(context.packageName), 0)
+        assertTrue(heard.any { it.activityInfo.name == UpdatedReceiver::class.java.name })
     }
 
     /** Anyone could start the app otherwise. */

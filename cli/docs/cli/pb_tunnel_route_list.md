@@ -7,7 +7,7 @@ List tunnel routes
 List a tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
 with route update, route remove, domain add and inspect. Page with --cursor and --limit.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel route list <tunnel> [flags]
@@ -27,15 +27,6 @@ pb tunnel route list <tunnel> [flags]
   -h, --help            help for list
       --json            print canonical JSON
       --limit int       maximum results (1-200) (default 100)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -173,6 +173,11 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 				t.Fatalf("errors by %s: %s, want %s", filter, got, want)
 			}
 		}
+		exec(`UPDATE support_report_groups SET outcome='rejected' WHERE owner_id=$1`, ann)
+		exec(`UPDATE support_report_groups SET outcome='failed' WHERE owner_id='' AND fingerprint='f'||$1::text`, x)
+		if got := shown("failures=1"); strings.Contains(got, reference) || !strings.Contains(got, other("001")) {
+			t.Fatalf("failures without refusals: %s", got)
+		}
 		if got := shown(""); !strings.Contains(got, reference+" Ann") || !strings.Contains(got, other("001")) {
 			t.Fatalf("everyone's errors: %s", got)
 		}

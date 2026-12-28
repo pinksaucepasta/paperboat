@@ -18,7 +18,7 @@ export function ChooseFolder({
   if (typeof HTMLInputElement === "undefined" || !("webkitdirectory" in HTMLInputElement.prototype)) return null
   return (
     <>
-      <Button variant="secondary" size="lg" disabled={disabled} onClick={() => input.current?.click()}>
+      <Button variant="outline" size="lg" disabled={disabled} onClick={() => input.current?.click()}>
         <FolderIcon data-icon="inline-start" />
         {another ? "Add a folder" : "Choose a folder"}
       </Button>

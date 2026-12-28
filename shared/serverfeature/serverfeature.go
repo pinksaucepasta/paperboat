@@ -18,14 +18,21 @@ const (
 
 // What the operator connected.
 const (
-	Mail         = "mail"          // the server sends mail
-	GitHub       = "github"        // a GitHub app: picking GitHub repositories, and team repositories
+	Mail   = "mail"   // the server sends mail
+	GitHub = "github" // a GitHub app: picking GitHub repositories
+	// GitHubToken: no GitHub app; a person connects GitHub with an access token of their own and picks from its
+	// repositories, and a team connects a repository with a token for only that one.
+	GitHubToken  = "github_token"
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
 	Analytics    = "analytics"     // the admin panel reads PostHog
 )
 
 // OwnAccounts is a server with its own accounts: passwords, sign-in rules and providers. The hosted service never has it.
 const OwnAccounts = "own_accounts"
+
+// ClientReports is a server that takes the error reports of pb and the app itself (shared/clientreport). The hosted
+// service never has it: there they go to its error tracker.
+const ClientReports = "client_reports"
 
 // Where files go on a self-hosted server. On the hosted service only a team has a bucket, its own.
 const (

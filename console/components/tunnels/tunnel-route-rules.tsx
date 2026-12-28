@@ -111,12 +111,12 @@ function HeaderRows({
         {label}
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           aria-label={`Add ${label.toLowerCase()}`}
           disabled={rules.length >= MAX_HEADERS}
           onClick={() => onChange([...rules, { op: "set", name: "", value: "" }])}
         >
-          <PlusIcon />
+          <PlusIcon data-icon="inline-start" />
           Add
         </Button>
       </FieldLabel>
@@ -280,12 +280,12 @@ export function RouteRulesDialog({
               Redirects
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 aria-label="Add redirect"
                 disabled={redirects.length >= MAX_REDIRECTS}
                 onClick={() => setRedirects([...redirects, { from: "", code: 308, to: "" }])}
               >
-                <PlusIcon />
+                <PlusIcon data-icon="inline-start" />
                 Add
               </Button>
             </FieldLabel>
@@ -348,7 +348,7 @@ export function RouteRulesDialog({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || save.isPending}>

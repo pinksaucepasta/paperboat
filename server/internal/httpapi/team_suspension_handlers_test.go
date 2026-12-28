@@ -55,8 +55,8 @@ func TestTeamMutationSuspensionHTTP(t *testing.T) {
 			if !tc.authenticated && s.calls != 0 {
 				t.Fatal("anonymous request reached team service")
 			}
-			if tc.code == "team_suspended" && !strings.Contains(body.Error.Message, "team owner") {
-				t.Fatal("suspension error has no recovery")
+			if tc.code == "team_suspended" && body.Error.Message != teamSuspendedMessage {
+				t.Fatalf("suspension error = %q, want %q", body.Error.Message, teamSuspendedMessage)
 			}
 		})
 	}

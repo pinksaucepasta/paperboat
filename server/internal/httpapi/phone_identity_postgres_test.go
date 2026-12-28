@@ -51,7 +51,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	if !strings.HasPrefix(first.MachineID, "machine_") {
 		t.Fatalf("machine id = %q", first.MachineID)
 	}
-	if _, err := machines.RenamePhone(ctx, account, first.MachineID, "Pocket", 120); err != nil {
+	if _, err := machines.UpdatePhone(ctx, account, first.MachineID, new("Pocket"), nil, 120); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().Exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online) VALUES('um_phone_id',$1,'env_phone_id','linux','amd64','/w','online','occupied',true)`, account); err != nil {

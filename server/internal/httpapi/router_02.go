@@ -475,6 +475,8 @@ var signInRoutes = map[string]bool{
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
 	"POST /oauth2/revoke":                        true,
+	// Each try asks GitHub whose the pasted token is.
+	"POST /v1/github/accounts": true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
 }
@@ -503,6 +505,13 @@ var secretProvenRefusals = map[string]bool{
 	"user_machine_pairing_expired":  true,
 	"enrollment_token_used":         true,
 	"enrollment_token_expired":      true,
+}
+
+// signInLimited covers the routes above, the providers', and a team's pasted GitHub token, whose path carries the team's id.
+func signInLimited(r *http.Request) bool {
+	team, ok := strings.CutPrefix(r.URL.Path, "/v1/teams/")
+	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") ||
+		ok && r.Method == http.MethodPost && strings.HasSuffix(team, "/config-repositories")
 }
 
 type refusalCodeKey struct{}
@@ -534,7 +543,7 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
+		} else if signInLimited(r) {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

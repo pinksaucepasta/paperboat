@@ -78,16 +78,21 @@ export function nameProblem(name: string): string | undefined {
   if (reservedNames.has(value)) return `“${value}” is reserved`
 }
 
-/** The error for a name another machine in the selected workspace already uses (trimmed, case-insensitive). */
+/** The error for a name a machine, or a service by its short name, in the selected workspace has (trimmed, case-insensitive). */
 export function nameTakenProblem(
   name: string,
   machines: readonly { alias?: string | null }[] | undefined,
   workspaceLabel: string,
+  services: readonly { name: string; scope: string }[] = [],
 ): string | undefined {
   const value = name.trim().replace(/-+$/, "").toLowerCase()
-  if (!value || !machines) return
-  if (!machines.some((machine) => machine.alias?.trim().toLowerCase() === value)) return
-  return `A machine named ${value} already exists in ${workspaceLabel}. Choose another name.`
+  if (!value) return
+  const holder = machines?.some((machine) => machine.alias?.trim().toLowerCase() === value)
+    ? "machine"
+    : services.some((service) => service.scope === "top_level" && service.name === value)
+      ? "service"
+      : undefined
+  return holder && `A ${holder} named ${value} already exists in ${workspaceLabel}. Choose another name.`
 }
 
 /** Where the installer is, and what it needs besides a token: an own server's address and version (PB_SERVER, PB_VERSION). */

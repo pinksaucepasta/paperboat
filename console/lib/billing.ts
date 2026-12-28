@@ -113,6 +113,12 @@ function billingPath(workspace: Workspace) {
 
 export const billingKey = queryKeys.billing
 
+/** Whether Checkout confirmation is still waiting for the workspace's plan (or for a grant to be replaced). */
+export const isCheckoutPending = (
+  since: number | null,
+  billing: Pick<BillingWorkspace, "product_code" | "granted"> | undefined,
+) => since !== null && (!billing?.product_code || Boolean(billing.granted))
+
 /** The workspace's plan and its hosted relay + edge allowance for the current period. */
 export const billingQuery = (workspace: Workspace | undefined) =>
   queryOptions({
@@ -145,6 +151,45 @@ export function planEnded(billing: BillingWorkspace, now: number | undefined): b
     now &&
     Date.parse(billing.period_end) < now,
   )
+}
+
+export type RenewalPaymentStatus =
+  { state: "ok" } | { state: "unknown" } | { state: "grace" | "paused"; message: string }
+
+/**
+ * Renewal payment failure state and sentence, shared by QuotaBanner and BillingPage.
+ * Until `now` is known (non-zero after hydration), returns `{ state: "unknown" }` so
+ * neither view guesses grace vs paused before comparing `paid_benefits_until`.
+ */
+export function renewalPaymentStatus(
+  workspace: Pick<Workspace, "kind" | "name" | "role">,
+  billing: Pick<BillingWorkspace, "state" | "paid_benefits_until" | "can_manage">,
+  now: number,
+  formatDate: (iso: string) => string,
+): RenewalPaymentStatus {
+  if (billing.state !== "past_due" && billing.state !== "unpaid") return { state: "ok" }
+  if (!now) return { state: "unknown" }
+  const team = workspace.kind === "team"
+  const benefits = billing.paid_benefits_until
+  const until = benefits ? Date.parse(benefits) : NaN
+  const paused = !Number.isFinite(until) || until <= now
+  if (team && paused && (workspace.role === "member" || workspace.role === "auditor")) {
+    return {
+      state: "paused",
+      message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
+    }
+  }
+  let message = team
+    ? paused
+      ? `${workspace.name} is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.`
+      : `Payment for ${workspace.name} failed. If it isn't paid by ${formatDate(benefits!)}, the team pauses: nobody can reach its machines and tunnels until then.`
+    : paused
+      ? "Payment failed. This workspace is on Free until it is paid."
+      : `Payment failed. Pro stays until ${formatDate(benefits!)}, then this workspace is on Free until it is paid.`
+  if (team && !billing.can_manage) {
+    message += " Ask the owner or a billing admin to pay in Billing."
+  }
+  return { state: paused ? "paused" : "grace", message }
 }
 
 export function allowanceWindow(billing: BillingWorkspace): { start?: string; end?: string } {

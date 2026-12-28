@@ -78,6 +78,10 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/settings/sign-in/providers":                       {"admin", "", "sign-in-providers", "sign_in.provider_added", false},
 	"PUT /v1/admin/settings/sign-in/providers/{provider_id}":          {"admin", "provider_id", "", "sign_in.provider_changed", false},
 	"DELETE /v1/admin/settings/sign-in/providers/{provider_id}":       {"admin", "provider_id", "", "sign_in.provider_removed", false},
+	"GET /v1/admin/settings/github":                                   {"admin", "", "github-app", "", false},
+	"POST /v1/admin/settings/github/setups":                           {"admin", "", "github-app", "", false},
+	"POST /v1/admin/settings/github/app":                              {"admin", "", "github-app", "github_app.connected", false},
+	"DELETE /v1/admin/settings/github/app":                            {"admin", "", "github-app", "github_app.removed", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
@@ -96,16 +100,19 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/nodes/{node_id}/resume":                           {"admin", "node_id", "", "node.resumed", false},
 	"POST /v1/admin/nodes/{node_id}/retire":                           {"admin", "node_id", "", "node.removed", true},
 	"POST /v1/admin/nodes/{node_id}/verify-ingress":                   {"admin", "node_id", "", "node.address_checked", false},
-	"POST /v1/admin/nodes/{node_id}/site":                             {"admin", "node_id", "", "node.city_set", false},
 	"POST /v1/admin/managed-ssh/accounts/{account_id}/rotate-user-ca": {"admin", "account_id", "", "ssh.user_key_rotated", true},
 	"GET /v1/admin/breakglass/preview":                                {"admin", "", "breakglass", "", false},
 	"POST /v1/admin/breakglass/runs":                                  {"admin", "", "breakglass", "emergency.started", true},
+	"POST /v1/admin/breakglass/keys":                                  {"admin", "", "breakglass", "emergency.keys_added", false},
+	"POST /v1/admin/breakglass/keys/drop-old":                         {"admin", "", "breakglass", "emergency.keys_removed", false},
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", "", "", false},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 
 	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
+	"GET /v1/admin/sentry/issues/{project}/{issue_id}":                              {"support", "issue_id", "", "", false},
+	"GET /v1/admin/sentry/events/{event_id}":                                        {"support", "event_id", "", "", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
 	"GET /v1/admin/search":                                                          {"machines", "", "search", "", false},
 	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
@@ -339,9 +346,9 @@ func operatorTargetKind(pattern string) string {
 var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
-	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "users": "account", "users/invitations": "sign_in",
+	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
-	"notices": "customer_notice", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
+	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
@@ -381,6 +388,12 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	registerOperatorAnalytics(mux, opts)
 	if opts.OperatorReporting != nil {
 		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
+		mux.Handle("GET /v1/admin/sentry/issues/{project}/{issue_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.IssueDetail(r.Context(), r.PathValue("project"), r.PathValue("issue_id"))
+		})))
+		mux.Handle("GET /v1/admin/sentry/events/{event_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.Event(r.Context(), r.PathValue("event_id"))
+		})))
 	}
 	registerOperatorInfrastructure(mux, opts)
 	registerPrivateDomains(mux, opts)
@@ -439,11 +452,32 @@ func trackerIssues(service *operatorreporting.Service) http.Handler {
 			return
 		}
 		if err != nil {
-			writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+			writeTrackerDown(w, r, err)
 			return
 		}
 		writeJSON(w, 200, SuccessResponse{Data: page})
 	})
+}
+
+// trackerDetail is one issue or event of the error tracker.
+func trackerDetail(read func(*http.Request) (operatorreporting.Detail, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		detail, err := read(r)
+		switch {
+		case errors.Is(err, operatorreporting.ErrInvalid):
+			writeError(w, r, 400, "invalid_request", "Use a valid error tracker ID.")
+		case errors.Is(err, operatorreporting.ErrNotFound):
+			writeError(w, r, 404, "not_found", "The error tracker doesn’t have this error.")
+		case err != nil:
+			writeTrackerDown(w, r, err)
+		default:
+			writeJSON(w, 200, SuccessResponse{Data: detail})
+		}
+	})
+}
+
+func writeTrackerDown(w http.ResponseWriter, r *http.Request, err error) {
+	writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
 }
 
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
@@ -474,7 +508,7 @@ var operatorListFilters = map[string][]string{
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
-	"support_references": {"account", "q", "related"},
+	"support_references": {"account", "q", "related", "failures"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
@@ -583,6 +617,8 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
+	case expectedHTTPErrorOnly(err, operatoractions.ErrStaff):
+		writeError(w, r, 409, "operator_conflict", "They can open the admin panel. Shut them out under Settings, Operators first.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use the documented fields and current target revision.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound):

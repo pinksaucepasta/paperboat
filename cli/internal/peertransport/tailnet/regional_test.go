@@ -49,7 +49,7 @@ func TestRegionalCandidatesEligibilityExpiryAndReducedRedundancy(t *testing.T) {
 	node := func(id, region, domain, state string, used uint64) RegionalNode {
 		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch-1", Region: region, FailureDomain: domain,
 			Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: id + ".example.test", EndpointQUICPort: 443,
-			State: state, ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityUsed: used, CapacityObservedAt: now.Unix()}
+			State: state, ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityObservedAt: now.Unix()}
 	}
 	ready := node("ready", "hel", "hel-a", "ready", 20)
 	excluded := node("excluded", "bom", "bom-a", "ready", 20)
@@ -189,7 +189,7 @@ func TestRegionalCandidatesStaySelectableOfflineUntilTheSetExpires(t *testing.T)
 	node := func(id string, observedBefore time.Duration) RegionalNode {
 		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch", Region: id, FailureDomain: id, Roles: []string{"relay"}, Transports: []string{"derp_quic"},
 			EndpointHost: id + ".example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: issued.Add(-observedBefore).Unix(), ExpiresAt: issued.Add(time.Minute).Unix(),
-			CapacityUsed: 20, CapacityObservedAt: issued.Add(-observedBefore).Unix()}
+			CapacityObservedAt: issued.Add(-observedBefore).Unix()}
 	}
 	candidates := RegionalCandidates{IssuedAt: issued.Unix(), ExpiresAt: issued.Add(12 * time.Hour).Unix(), Nodes: []RegionalNode{node("fresh", 5*time.Second), node("late", -time.Second), node("stale", 16*time.Second)}}
 	for _, outage := range []time.Duration{2 * time.Second, 61 * time.Second, 10 * time.Minute, 11 * time.Hour} {

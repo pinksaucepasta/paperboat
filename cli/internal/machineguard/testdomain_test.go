@@ -3,6 +3,7 @@
 package machineguard
 
 import (
+	"errors"
 	"os"
 	"runtime"
 	"testing"
@@ -38,7 +39,7 @@ func recordTestDefaultDomain(t *testing.T, state string) {
 		t.Fatal(err)
 	}
 	if err := recordDefaultBrowserDomain(state, testBrowserDomain); err != nil {
-		t.Fatal(err)
+		t.Fatal(err, ": ", errors.Unwrap(err))
 	}
 }
 

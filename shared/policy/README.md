@@ -77,13 +77,13 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
-| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for a phone always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
+| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for an app machine always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
 | `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. |
 | `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
 | `groups` | `group:<name>` → list of `user:<email>`. |
-| `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
+| `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
 | `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
 | `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
@@ -115,8 +115,8 @@ all machines/tags, all tunnels, all services, or `env:team`.
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
 | `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
-| `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
-| `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
+| `record` | machines (team, Team plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
+| `recording_view` | machines (team, Team plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `*` | machines | every machine action above except `record`, `recording_view`, `publish_service` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
@@ -281,7 +281,7 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
   it) sees only what its scope covers. The lists of machines, terminals, tunnels, services,
-  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
+  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name an app machine, so it
   lists none. Anything outside the scope answers on every route like a thing that does not exist.
   A machine is seen when any entry covers something on it (itself, a tag, a service of it); a
   terminal with `terminal`, a recording with `recording_view`, a tunnel when named or

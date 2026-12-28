@@ -4,12 +4,11 @@ import { PencilSimpleIcon, PowerIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { deleteRoute, originLabel, patchRoute, tunnelKeys, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
-import { CopyText, wholeAddress } from "@/components/copy-button"
+import { CopyText } from "@/components/copy-button"
 import { errorToast } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
-import { AddressText } from "@/components/tunnels/link-page"
 import { isPortRoute, publicPort } from "@/components/tunnels/port-service"
 import { RouteDialog, RouteLine } from "@/components/tunnels/tunnel-hostnames"
 import { Button } from "@/components/button"
@@ -77,22 +76,14 @@ function Port({ tunnel, route, udp }: PortRow & { tunnel: Tunnel }) {
     <RowMenus
       label={`Actions for ${name} (${protocol})`}
       entries={[
-        { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
+        { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
         { kind: "item", label: off ? "Turn on" : "Turn off", icon: PowerIcon, onSelect: () => toggle.mutate() },
         { kind: "separator" },
         { kind: "item", label: "Remove port", icon: TrashIcon, destructive: true, onSelect: () => setDeleting(true) },
       ]}
       row={(actions) => (
         <RouteLine
-          address={
-            address ? (
-              <CopyText value={address} className={wholeAddress}>
-                <AddressText value={address} />
-              </CopyText>
-            ) : (
-              name
-            )
-          }
+          address={address ? <CopyText value={address} /> : name}
           off={off}
           phoneBadge={protocol}
           service={portService({ route, udp })}
@@ -129,7 +120,9 @@ export function PortTarget({ tunnel, row }: { tunnel: Tunnel; row: PortRow }) {
   const [editing, setEditing] = useState(false)
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <span className="min-w-0 wrap-anywhere">{portService(row)}</span>
+      <span className="min-w-0 truncate" title={portService(row)}>
+        {portService(row)}
+      </span>
       <Button
         variant="ghost"
         size="icon-lg"

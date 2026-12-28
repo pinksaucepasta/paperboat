@@ -47,7 +47,6 @@ func TestConfigRepositoryLeaseSerializesFencesAndRevokes(t *testing.T) {
 		}
 	}
 	service := NewConfigLeaseService(store, nil)
-	service.ConfigureMode("leased_writes")
 	service.clock = func() time.Time { return now }
 	holderA := ConfigLeaseHolder{RepositoryID: repositoryID, AssignmentID: assignmentA, EnvironmentID: environmentA, MachineID: "machine_" + environmentA, InstallationGeneration: 1, BaseRemoteRevision: "head-1"}
 	holderB := ConfigLeaseHolder{RepositoryID: repositoryID, AssignmentID: assignmentB, EnvironmentID: environmentB, MachineID: "machine_" + environmentB, InstallationGeneration: 1, BaseRemoteRevision: "head-1"}
@@ -152,7 +151,6 @@ func TestConfigSyncAccountSuspensionRevokesAndPreventsAuthority(t *testing.T) {
 		}
 	}
 	service := NewConfigLeaseService(store, nil)
-	service.ConfigureMode("leased_writes")
 	service.clock = func() time.Time { return now }
 	holder := ConfigLeaseHolder{RepositoryID: repositoryID, AssignmentID: assignmentID, EnvironmentID: environmentID, MachineID: "machine_" + suffix, InstallationGeneration: 1}
 	lease, err := service.Acquire(ctx, "account-acquire-"+suffix, holder, 30*time.Second)
@@ -237,7 +235,6 @@ func TestConfigLeaseUsesDistinctPushRepository(t *testing.T) {
 		}
 	}
 	service := NewConfigLeaseService(store, nil)
-	service.ConfigureMode("leased_writes")
 	holder := ConfigLeaseHolder{RepositoryID: push, AssignmentID: assignment, EnvironmentID: environment, MachineID: machine, InstallationGeneration: 1, BaseRemoteRevision: "push-head"}
 	wrong := holder
 	wrong.RepositoryID = pull

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -48,11 +49,30 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	for _, item := range items {
 		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	upgrade, choose := "", ""
+	for _, item := range items {
+		if item.PausedByPlan && item.UpgradeURL != "" {
+			upgrade = "\nTunnels over the Free plan's limit start again by themselves when you upgrade: " + item.UpgradeURL + "\n"
+			if tunnelv1.RunsOnFree(item.Protocols) {
+				choose = "To choose which web tunnels run on Free, pause one and resume another.\n"
+			}
+		}
+	}
+	_, err := io.WriteString(writer, upgrade+choose)
+	return err
 }
+
+// pausedByPlan is what every screen says about a tunnel its workspace's plan paused.
+const pausedByPlan = "paused: over the Free plan's limit"
 
 // tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
 func tunnelState(tunnel api.Tunnel) string {
+	if tunnel.PausedByPlan {
+		return pausedByPlan
+	}
 	if tunnel.Lease == nil {
 		return tunnel.DesiredState
 	}

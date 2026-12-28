@@ -72,6 +72,12 @@ func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	if leases.createRequest.OwnerSessionID != first {
 		t.Fatal("owner session must be derived from the Idempotency-Key")
 	}
+	// pb is signed in with a session of its own, which is not the machine the lease belongs to.
+	request := shareHTTP(t, validInboxFile, shareBody(8), "key-2")
+	handler.ServeHTTP(httptest.NewRecorder(), request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "user_1"}, Client: &auth.ClientPrincipal{SessionID: "cli_1", Scopes: []string{"tunnels:write"}}})))
+	if got := leases.createActor; leases.createRequest.IdempotencyKey != "key-2" || got.AccountID != "user_1" || got.MachineID != "" {
+		t.Fatalf("the lease is asked for by %+v", got)
+	}
 
 	// Several files and folders in one link: their ids in the order asked, each one's size asked for.
 	both := validInboxFile + ",0000000000000001"

@@ -21,7 +21,7 @@ line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 Everyone attached sees REC. The first recording sets up its encryption key and asks for a vault
 password if you have none. pb prints how to play it when you leave.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb connect <machine> [new] [flags]
@@ -48,16 +48,6 @@ pb connect <machine> [new] [flags]
       --status-bar string              status bar for this attach: auto, on, or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
       --status-bar-theme string        status bar theme: terminal, dark, light, or mono
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

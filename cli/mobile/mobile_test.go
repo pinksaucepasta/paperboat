@@ -567,6 +567,16 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	}
 }
 
+// A server with its own CA only said "check the address and the connection".
+func TestServerWithAnUnknownCertificateSaysToInstallItsCA(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	_, err := testCore(t).Call("server.set", `{"url":"`+server.URL+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "Install the server's CA certificate") {
+		t.Fatalf("server.set = %v", err)
+	}
+}
+
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
@@ -786,7 +796,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
 		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
 		edit(&m, &s)
-		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, nil, "example.test"); len(routes) != 0 {
 			t.Errorf("%s: routed %v", name, routes)
 		}
 	}

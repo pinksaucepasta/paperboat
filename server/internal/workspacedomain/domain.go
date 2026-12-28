@@ -698,9 +698,9 @@ func dnsFailureMessage(code, name string) string {
 func CertificateFailureMessage(code string) string {
 	switch code {
 	case "caa_blocked":
-		return "A CAA record on the domain does not allow Let's Encrypt. Add letsencrypt.org to it or remove it."
+		return "A CAA record on the domain does not allow Let’s Encrypt. Add letsencrypt.org to it or remove it."
 	case "issuer_rate_limited":
-		return "Let's Encrypt is rate limiting this domain. Paperboat retries automatically."
+		return "Let’s Encrypt is rate limiting this domain. Paperboat retries automatically."
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
 	case "workspace_certificate_pending":

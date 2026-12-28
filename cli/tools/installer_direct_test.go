@@ -102,7 +102,7 @@ func TestInstallerRunsOnlyTheVerifiedProduct(t *testing.T) {
 					t.Fatalf("installer continued after %s failure: %q", step, got)
 				}
 			case "wrong-hash":
-				if err == nil || !strings.Contains(output, "product digest mismatch") {
+				if err == nil || !strings.Contains(output, "does not match its signed checksum") {
 					t.Fatalf("tampered product accepted: %v %s", err, output)
 				}
 				if _, statErr := os.Stat(calls); !os.IsNotExist(statErr) {

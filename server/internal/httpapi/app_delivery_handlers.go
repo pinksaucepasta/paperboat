@@ -21,7 +21,7 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
 	// An app says what it runs on; only for itself.
-	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines)))
+	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines, presenceOf(opts))))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
 	// The console sends to an app through its own terminal connection: only a browser sign-in may hold one.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, appBrowserDelivery(opts.Machines)))))
@@ -43,7 +43,15 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	}
 }
 
-func appSetDevice(service *usermachines.Service) http.HandlerFunc {
+// presenceOf is nil, not a nil pointer in an interface, on a server without the runtime repository.
+func presenceOf(opts Options) accountPresence {
+	if opts.MeteringRepo == nil {
+		return nil
+	}
+	return opts.MeteringRepo
+}
+
+func appSetDevice(service *usermachines.Service, presence accountPresence) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok || p.Client == nil {
@@ -55,15 +63,18 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
+		if body.Offline && presence != nil {
+			presence.ForgetPresence(p.Client.SessionID)
+		}
 		switch err := service.SetPhoneDevice(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("app_id"), body); {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, usermachines.ErrNotFound):
-			writeError(w, r, http.StatusNotFound, "app_not_found", "That phone is not signed in to this account.")
+			writeError(w, r, http.StatusNotFound, "app_not_found", "That app machine is not signed in to this account.")
 		case errors.Is(err, usermachines.ErrInvalidPhoneDevice):
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks; push_address is an address of Google's push service.")
 		default:
-			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "What this phone runs on could not be saved. Retry.", err)
+			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "The app's device and OS could not be saved. Retry.", err)
 		}
 	}
 }
@@ -166,7 +177,15 @@ func appDeliveryList(service *usermachines.Service) http.HandlerFunc {
 		if writeAppDeliveryError(w, r, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"deliveries": deliveries}})
+		missing, err := service.PushAddressMissing(r.Context(), p.User.ID, p.Client.SessionID)
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		data := map[string]any{"deliveries": deliveries}
+		if missing {
+			data["push_address_missing"] = true
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}
 }
 
@@ -227,7 +246,7 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
 		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
 	case errors.Is(err, teaminbox.ErrHoldRefused):
-		writeError(w, r, http.StatusConflict, "hold_not_allowed", "The team's policy (hold_files) does not allow this machine to hold files for your phone. Send from one of your own machines.")
+		writeError(w, r, http.StatusConflict, "hold_not_allowed", "Your team’s access rules don’t allow this machine to hold files for an app machine. Send from one of your own machines.")
 	case errors.Is(err, usermachines.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
 	default:

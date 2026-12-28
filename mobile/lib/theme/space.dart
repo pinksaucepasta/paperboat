@@ -29,7 +29,7 @@ abstract final class Space {
       );
 }
 
-/// Online and relay colours. Material has no semantic green or amber, so these are fixed per brightness.
+/// Online and relay colors. Material has no semantic green or amber, so these are fixed per brightness.
 extension StatusColors on ColorScheme {
   Color get success => brightness == Brightness.dark
       ? const Color(0xFF6DD58C)
@@ -40,7 +40,7 @@ extension StatusColors on ColorScheme {
       : const Color(0xFF8A5100);
 }
 
-/// The console's path colours (globals.css --path-*) and the warning of its used-up bar, in sRGB.
+/// The console's path colors (globals.css --path-*) and the warning of its used-up bar, in sRGB.
 extension UsageColors on ColorScheme {
   bool get _dark => brightness == Brightness.dark;
   Color get pathDirect => Color(_dark ? 0xFF2E64EA : 0xFF0B3FD8);

@@ -34,7 +34,6 @@ type ConfigCredentialService struct {
 	encryptionKey   string
 	clock           func() time.Time
 	warningRevision string
-	mode            string
 }
 
 func NewConfigCredentialService(store *db.DB, signer *mint.Provider, issuer, encryptionKey string) *ConfigCredentialService {
@@ -43,9 +42,6 @@ func NewConfigCredentialService(store *db.DB, signer *mint.Provider, issuer, enc
 
 func (s *ConfigCredentialService) SetWarningRevision(revision string) {
 	s.warningRevision = strings.TrimSpace(revision)
-}
-func (s *ConfigCredentialService) SetMode(mode string) {
-	s.mode = strings.TrimSpace(mode)
 }
 
 type ConfigCredential struct {
@@ -66,9 +62,6 @@ func (s *ConfigCredentialService) Issue(ctx context.Context, identityToken strin
 	claims, err := (&EnrollmentService{store: s.store, signer: s.signer, issuer: s.issuer, clock: s.clock}).VerifyMachineRequest(ctx, identityToken, proof, method, path, body)
 	if err != nil {
 		return ConfigCredential{}, err
-	}
-	if s.mode != "read_only" && s.mode != "leased_writes" {
-		return ConfigCredential{}, ErrConfigCredentialInvalid
 	}
 	requestHash := sha256.Sum256(append([]byte(claims.MachineID+"\x00"+claims.EnvironmentID+"\x00"), body...))
 	operationKey := "config-credential:" + claims.MachineID + ":" + claims.OperationID
