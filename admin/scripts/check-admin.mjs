@@ -1090,7 +1090,7 @@ try {
     }
     await menu(domain, "Make default")
     await row(domain).getByText("Default", { exact: true }).filter({ visible: true }).waitFor()
-    await row(domain).getByText("Being checked").waitFor()
+    await row(domain).getByText("Being checked").filter({ visible: true }).waitFor()
     await shot("private-domains-waiting")
     await row(domain).getByRole("button", { name: domain, exact: true }).click()
     await dialog().getByRole("button", { name: "Check now" }).click()

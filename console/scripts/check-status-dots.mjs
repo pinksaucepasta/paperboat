@@ -10,7 +10,8 @@ const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const out = process.env.OUT
 if (out) mkdirSync(out, { recursive: true })
-const tolerance = 0.5 // CSS pixels
+// CSS pixels. A 1x screen rounds a box and its letters by half a pixel, and glyph hinting a little more.
+const tolerance = (scale) => (scale === 1 ? 0.6 : 0.5)
 const distance = 8 // CSS pixels between a name and its dot
 let failed = 0
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
@@ -163,7 +164,7 @@ async function run(scale) {
           return (await reader.evaluate(inkMiddle, (await page.screenshot({ clip })).toString("base64"))) / scale
         }
         const off = (await middle(at.dot)) - (await middle(at.text))
-        if (!(Math.abs(off) <= tolerance) || !(Math.abs(at.gap - distance) <= 1)) bad++
+        if (!(Math.abs(off) <= tolerance(scale)) || !(Math.abs(at.gap - distance) <= 1)) bad++
         measured.push(`${size ?? "own"}: ${off.toFixed(2)} at ${at.gap.toFixed(1)}`)
         if (out && !size && seen.size <= 3) {
           await page.evaluate(place, { index })
