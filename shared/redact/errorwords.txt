@@ -740,6 +740,7 @@ blocked
 blocked_services
 blocks
 body
+body_limit
 body_sha256
 bool_and
 bool_or
@@ -1187,6 +1188,7 @@ cipher
 ciphertext
 ciphertext_base64url
 claim
+claim_binding
 claim_code_expired
 claim_code_mismatch
 claim_id
@@ -1376,6 +1378,7 @@ config_not_assigned
 config_path
 config_path_invalid
 config_plan
+config_plan_failed
 config_provider_revoke
 config_provider_revoke_failed
 config_repo_branch
@@ -1396,6 +1399,7 @@ config_sync_oldest_pending_resolution_age_seconds
 config_sync_pending_paths
 config_sync_pending_provider_revocations
 config_sync_pending_resolutions
+config_sync_refused
 config_sync_reporting_environments
 config_sync_uncertain_publications
 configapply

@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
-// ErrConfigSyncPlanInvalid: the machine answered a plan that is not for what was asked.
-var ErrConfigSyncPlanInvalid = errors.New("machine answered an unusable config sync plan")
+// ErrConfigSyncPlanInvalid: what the machine worked out from the config files cannot be saved.
+var ErrConfigSyncPlanInvalid = errors.New("the config sync files make an unusable plan")
 
 // SyncStart is what a machine's owner chose in the console.
 type SyncStart struct {
@@ -78,14 +78,14 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 	if err != nil {
 		return none, err
 	}
-	if in.Mode != "" && string(planned.Mode) != in.Mode {
+	if in.Mode != "" && string(planned.Mode) != in.Mode || !validConfigurationRevision(planned.Revision) {
 		return none, ErrConfigSyncPlanInvalid
 	}
-	assigned, err := s.ConfigureProjection(ctx, userID, machineID, in.RepositoryID, in.RepositoryID, string(planned.Mode), planned.AutomaticUpdates, in.WarningRevision, in.ExpectedVersion, planned.PathRules, nil, planned.Revision, source)
-	if err != nil {
-		return none, err
+	started, err := s.assignProjection(ctx, userID, machineID, in.RepositoryID, in.RepositoryID, string(planned.Mode), planned.AutomaticUpdates, in.WarningRevision, in.ExpectedVersion, planned.PathRules, nil, planned.Revision, source, true)
+	if errors.Is(err, ErrAssignmentInvalid) {
+		return none, errors.Join(ErrConfigSyncPlanInvalid, err)
 	}
-	return s.AcceptConsent(ctx, userID, machineID, in.WarningRevision, assigned.Version)
+	return started, err
 }
 
 // readForPlan is IssueReadAccess without a credential in it: the plan request passes the edge, so the shared file of a

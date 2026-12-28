@@ -76,6 +76,8 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 	for name, tc := range map[string]struct{ file, shared, says string }{
 		"another repository in the file": {`{"pull": {"repository_id": "cfgrepo_2"}}`, `{}`, "name a repository"},
 		"turned off":                     {`{"enabled": false}`, `{}`, "turned off"},
+		"the direction twice":            {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "twice"},
+		"a path too long":                {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
 		"a broken file":                  {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
 		"a broken shared file":           {`{}`, `{"nope": 1}`, "The repository's"},
 	} {

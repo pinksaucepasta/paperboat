@@ -274,6 +274,12 @@ export const configRepositoriesQuery = (page: number) =>
       ),
     placeholderData: (previous) => previous,
   })
+/** Your repositories to choose from in one select. */
+export const configRepositoryChoicesQuery = queryOptions({
+  queryKey: ["config-sync", "repository-choices"] as const,
+  queryFn: ({ signal }) =>
+    api<Data<"/v1/config-repositories">>("config-repositories?workspace=personal&limit=100&offset=0", { signal }),
+})
 export type RepositoryCandidate = Schemas["ConfigRepositoryCandidate"]
 /** One page of the GitHub repositories you could connect, by cursor (the list has no total). */
 export const repositoryCandidatesQuery = (cursor: string) =>

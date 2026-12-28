@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import {
-  configRepositoriesQuery,
+  configRepositoryChoicesQuery,
   configRuleQuery,
   directionLabels,
   startConfigSync,
@@ -20,6 +20,8 @@ import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
+
+const directions = ["bidirectional", "pull_only", "push_only"]
 
 /** The command that applies config sync, run on the machine itself. */
 export function ApplyCommand({ machine, repository }: { machine: string; repository?: string }) {
@@ -56,10 +58,12 @@ export function StartSync({
   const queryClient = useQueryClient()
   const mine = useOwnMachine(machine)
   const rule = useQuery(configRuleQuery(machine.id, workspace))
-  const repositories = useApiQuery(configRepositoriesQuery(1))
+  const repositories = useApiQuery(configRepositoryChoicesQuery)
   const syncing = Boolean(environment?.repository_name)
   const [chosen, setChosen] = useState<string>()
-  const [direction, setDirection] = useState(syncing ? (environment?.mode ?? "") : "")
+  const [direction, setDirection] = useState(
+    syncing && directions.includes(environment?.mode ?? "") ? environment!.mode! : "",
+  )
   const [connecting, setConnecting] = useState(false)
   const [reading, setReading] = useState(false)
   if (!mine)
@@ -70,7 +74,18 @@ export function StartSync({
     return <LoadError what="repositories" error={repositories.error} retry={() => repositories.refetch()} />
   const matched = rule.data.matched
   // The empty value is the policy rule's repository.
-  const items = matched && !rule.data.allow_other_repository ? [] : (repositories.data.items ?? [])
+  const items = matched && !rule.data.allow_other_repository ? [] : [...(repositories.data.items ?? [])]
+  // The machine's own repository stays the choice also when the list ends before it.
+  if (syncing && environment?.source !== "tag_rule" && (!matched || rule.data.allow_other_repository))
+    if (environment?.repository_id && !items.some((item) => item.id === environment.repository_id))
+      items.unshift({
+        id: environment.repository_id,
+        provider: "",
+        external_ref: environment.repository_id,
+        display_name: environment.repository_name ?? "",
+        state: "active",
+        team_id: environment.adopted_team_id,
+      })
   if (!matched && !items.length)
     return (
       <>
@@ -120,8 +135,8 @@ export function StartSync({
             disabled={!machine.online || readOnly}
             onChange={(event) => setDirection(event.target.value)}
           >
-            {!syncing && <option value="">As the config files say</option>}
-            {["bidirectional", "pull_only", "push_only"].map((mode) => (
+            {(!syncing || !direction) && <option value="">As the config files say</option>}
+            {directions.map((mode) => (
               <option key={mode} value={mode}>
                 {directionLabels[mode]}
               </option>

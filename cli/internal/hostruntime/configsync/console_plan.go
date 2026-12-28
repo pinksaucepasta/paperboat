@@ -46,7 +46,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	}
 	var changed []byte
 	if request.Mode != "" && effective.Mode != request.Mode {
-		if changed, err = sourceWithMode(sourcePath, request.Mode); err != nil {
+		if changed, err = sourceWithMode(sourcePath, request.Mode, limits.MaxBytes); err != nil {
 			return wire.Plan{}, err
 		}
 		if machine, err = ParseSourceConfig(changed, limits); err != nil {
@@ -55,6 +55,9 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		if effective, err = MergeSourceConfigs(shared, machine, request.MachineName); err != nil {
 			return wire.Plan{}, err
 		}
+	}
+	if request.Mode != "" && effective.Mode != request.Mode {
+		return wire.Plan{}, &PlanRefusal{"This machine's config-sync.jsonc sets \"mode\" twice. Remove one of them, then try again."}
 	}
 	if !effective.Enabled {
 		return wire.Plan{}, &PlanRefusal{"Config sync is turned off in the config sync files (\"enabled\": false). Remove that line, then start again."}
@@ -72,6 +75,11 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		}
 		return wire.Plan{}, err
 	}
+	for _, rule := range effective.PathRules {
+		if len(rule.ID) > 128 { // the control plane's limit, refused here before the file changes
+			return wire.Plan{}, &PlanRefusal{"A path in the config sync files is too long: " + rule.RepositoryPath}
+		}
+	}
 	if changed != nil {
 		if err := writeSource(sourcePath, changed); err != nil {
 			return wire.Plan{}, err
@@ -87,7 +95,7 @@ func planRefusal(err error, file string) error {
 		message string
 	}{
 		{ErrSourceConfigInvalid, file + " is not a valid config sync file. Run `pb config sync validate` on the machine to see why."},
-		{ErrRepositoryEmpty, "The repository has no commits yet. Make a first commit, then start again."},
+		{ErrRepositoryEmpty, "The repository has no commits yet, or its branch does not exist. Make a first commit on that branch, then start again."},
 		{ErrRepositoryBranchMissing, "The repository's branch does not exist. Create it, or connect the repository with another branch."},
 		{ErrRepositoryCredentials, "The machine has no working credentials for this repository. Add them there with `pb config repository credentials set`."},
 		{ErrRepositoryUnavailable, "The machine could not reach the repository. Check that the address works from there."},
@@ -101,9 +109,13 @@ func planRefusal(err error, file string) error {
 }
 
 // sourceWithMode is the machine's file with its "mode" set and everything else, comments included, as it was.
-func sourceWithMode(path string, mode AssignmentMode) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+func sourceWithMode(path string, mode AssignmentMode, limit int) ([]byte, error) {
+	var data []byte
+	if _, err := os.Lstat(path); err == nil {
+		if data, _, err = secureReadFile(path, int64(limit)); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	value, err := hujson.Parse(data)

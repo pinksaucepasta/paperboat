@@ -58,7 +58,9 @@ func writeConfigSyncStartError(w http.ResponseWriter, r *http.Request, err error
 		writeError(w, r, http.StatusForbidden, "terminal_access_required", "You may not open a terminal on this machine, so you cannot set up its config sync here.")
 	case errors.Is(err, teams.ErrSSORequired), errors.Is(err, workspace.ErrSSORequired):
 		writeError(w, r, http.StatusForbidden, "team_sso_required", ssoRequiredMessage)
-	case errors.Is(err, tunneldispatch.ErrMachineUnreachable), errors.Is(err, controlplane.ErrConfigSyncPlanInvalid):
+	case errors.Is(err, controlplane.ErrConfigSyncPlanInvalid):
+		writeError(w, r, http.StatusConflict, "config_sync_refused", "The config sync files of the machine or the repository cannot be used as they are. Run `pb config sync validate` on the machine to see why.", err)
+	case errors.Is(err, tunneldispatch.ErrMachineUnreachable):
 		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine did not answer. Try again; if it keeps failing, run `pb doctor` on it.", err)
 	case errors.Is(err, controlplane.ErrAssignmentConflict):
 		writeError(w, r, http.StatusConflict, "version_conflict", "Config sync on this machine changed meanwhile. Reload the page and try again.")
