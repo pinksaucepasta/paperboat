@@ -2870,7 +2870,6 @@ github_link_unavailable
 github_link_used
 github_not_connected
 github_oauth_failed
-github_oauth_tokens
 github_reconnect_required
 github_required
 github_scope_denied
@@ -7862,7 +7861,6 @@ team_billing_reconcile
 team_bucket_unavailable
 team_buckets
 team_changed
-team_config_defaults
 team_config_repositories
 team_create
 team_created
