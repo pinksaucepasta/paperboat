@@ -482,6 +482,16 @@ func New(opts Options) (*App, error) {
 				}
 				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
 			},
+			ReadSharedWithToken: func(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadRepositoryFileWithToken(ctx, token, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
 			IssueTeamToken: func(ctx context.Context, sealedToken []byte, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueTeamTokenAccess(ctx, sealedToken, repositoryID)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
@@ -971,6 +981,7 @@ func New(opts Options) (*App, error) {
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
 		MachineTunnels:           tunnelDispatcher,
+		MachineConfig:            tunnelDispatcher,
 		Workspaces:               workspace.New(store, opts.Config.LocalAccessBaseDomain),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
