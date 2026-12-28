@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -110,31 +109,18 @@ func (h *heldTerminal) title(want string) {
 	})
 }
 
-// ownerProfiles writes a marker into both editions' profile.ps1 (the files pb env hook writes) and restores them.
-func ownerProfiles(t *testing.T) {
+// testProfiles writes a marker into both editions' profile.ps1 (the files pb env hook writes) under the test's own
+// USERPROFILE, which the shell is then given: Windows finds Documents through that variable.
+func testProfiles(t *testing.T, home string) {
 	t.Helper()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, profile := range envhook.RCFiles(home, envhook.PowerShell) {
-		before, readErr := os.ReadFile(profile)
-		if readErr != nil && !os.IsNotExist(readErr) {
-			t.Fatal(readErr)
-		}
+	for _, edition := range []string{"WindowsPowerShell", "PowerShell"} {
+		profile := filepath.Join(home, "Documents", edition, "profile.ps1")
 		if err := os.MkdirAll(filepath.Dir(profile), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(profile, append(append([]byte(nil), before...), "\r\n$global:PaperboatTestProfile = 'loaded'\r\n"...), 0o600); err != nil {
+		if err := os.WriteFile(profile, []byte("$global:PaperboatTestProfile = 'loaded'\r\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			if readErr != nil {
-				_ = os.Remove(profile)
-			} else if err := os.WriteFile(profile, before, 0o600); err != nil {
-				t.Error(err)
-			}
-		})
 	}
 }
 
@@ -148,7 +134,6 @@ func TestPowerShellTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownerProfiles(t)
 	for name, shell := range map[string]string{
 		"pwsh":       filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe"),
 		"powershell": filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
@@ -187,6 +172,9 @@ func powerShellTerminal(t *testing.T, shell string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := filepath.Join(root, "home")
+	testProfiles(t, home)
+	environment = replaceEnvironment(environment, "USERPROFILE", home)
 	launcher, err := NewShellLauncher(shell, environment, manager)
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +199,7 @@ func powerShellTerminal(t *testing.T, shell string) {
 	h.expect("start=start folder")
 	h.send("'env=' + $env:PB_ENV_VALUE + ' typed=' + '紙船'\r")
 	h.expect("env=λ-值 typed=紙船")
-	h.send("'profile=' + $global:PaperboatTestProfile\r")
+	h.send("'profile=' + $global:PaperboatTestProfile + ' from ' + $PROFILE.CurrentUserAllHosts\r")
 	h.expect("profile=loaded")
 
 	if err := manager.Resize(created.ID, "attachment", pty.Dimensions{Columns: 101, Rows: 37}); err != nil {
