@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"strconv"
 	"time"
@@ -21,7 +22,7 @@ const portMisses = 3
 const (
 	publishedCheckEvery = 24 * time.Hour
 	foundCheckEvery     = 7 * 24 * time.Hour
-	openedCheckEvery    = 10 * time.Minute
+	openedCheckEvery    = time.Minute // opening it sooner shows what that check found
 )
 
 // portSet is what is known of one device's ports (machine_port_names and machine_subnet_hosts).
@@ -202,13 +203,15 @@ func nextCheckTx(ctx context.Context, tx *sql.Tx, machine string) (*wire.ProbeRe
 	return &out, nil
 }
 
-// CheckLimitError refuses one more port check of a person or of a publishing machine for now.
-type CheckLimitError struct{ Wait time.Duration }
+// MaxWaitingChecks bounds the devices of one machine asked for and not yet checked, the one being checked among them
+// (a machine checks one device at a time).
+const MaxWaitingChecks = 16
 
-func (e *CheckLimitError) Error() string { return "too many port checks were asked for" }
+// ErrCheckQueueFull refuses one more device while that many wait.
+var ErrCheckQueueFull = errors.New("the machine's port check queue is full")
 
-// RequestPortCheck puts a device somebody opened first in its machine's queue, unless it was checked a short while ago:
-// a host service, or with ip the found device of a subnet. For whom may reach the service or manages its machine.
+// RequestPortCheck puts a device somebody opened first in its machine's queue, unless it waits there already, was checked
+// less than a minute ago or is gone: a host service, or with ip the found device of a subnet. For whom may reach the service or manages its machine.
 func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope workspace.Scope, id, ip string) error {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return e
@@ -235,7 +238,7 @@ func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope work
 				return e
 			}
 		}
-		const due = `ports_full_requested_at=now() WHERE ports_full_requested_at IS NULL AND (ports_full_at IS NULL OR ports_full_at<now()-$2::integer*interval '1 second')`
+		const due = `ports_full_requested_at=now() WHERE ports_full_requested_at IS NULL AND gone_at IS NULL AND (ports_full_at IS NULL OR ports_full_at<now()-$2::integer*interval '1 second')`
 		var result sql.Result
 		switch {
 		case c.kind == wire.KindHost && ip == "":
@@ -261,12 +264,14 @@ func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope work
 			}
 		}
 		if n > 0 {
-			// Only a check that would start counts: opening a device checked a moment ago costs nothing.
-			if ok, wait := s.PortChecksByPerson.Allow(actor); !ok {
-				return &CheckLimitError{wait}
-			}
-			if ok, wait := s.PortChecksByMachine.Allow(c.machine); !ok {
-				return &CheckLimitError{wait}
+			var waiting int
+			if e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.machine_port_names
+			  WHERE machine_id=$1 AND kind='host' AND gone_at IS NULL AND ports_full_requested_at IS NOT NULL)
+			 +(SELECT count(*) FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id
+			  WHERE n.machine_id=$1 AND h.gone_at IS NULL AND h.ports_full_requested_at IS NOT NULL)`, c.machine).Scan(&waiting); e != nil {
+				return e
+			} else if waiting > MaxWaitingChecks {
+				return ErrCheckQueueFull // rolled back: this one does not join
 			}
 			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {
 				return e
