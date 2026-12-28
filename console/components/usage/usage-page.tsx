@@ -2,7 +2,9 @@
 
 import Link from "next/link"
 import { useFeature } from "@/lib/features"
-import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { trafficBreakdown } from "@/lib/api"
+import { usageRows } from "@/lib/usage-rows"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -127,45 +129,6 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
 
 const topRows = 10
 
-type Row = {
-  key: string
-  name: string
-  detail: string
-  href?: string
-  paths: { mode: string; upload_bytes: number; download_bytes: number }[]
-  up: number
-  down: number
-}
-
-/** The ranked rows: one per machine on the workspace page, one per resource on a machine's tab; with a source, only its traffic. */
-function rowsOf(usage: Usage, perMachine: boolean, source: TrafficSource): Row[] {
-  const rows = new Map<string, Row>()
-  for (const resource of usage.resources) {
-    const { upload, download } = trafficBreakdown({ ...resource, by_path: resource.paths }, source)
-    if (source !== "all" && !upload && !download) continue
-    const key = perMachine
-      ? resource.machine_id
-      : `${resource.resource_kind}:${resource.resource_id}:${resource.resource_route_id ?? ""}`
-    const row = rows.get(key) ?? {
-      key,
-      name: perMachine
-        ? resource.machine_name || resource.machine_id || "Not on a machine"
-        : resource.resource_name || resource.resource_id,
-      detail: perMachine ? "" : (kindLabels[resource.resource_kind] ?? "Other"),
-      href:
-        perMachine && resource.machine_id ? `/machines/${encodeURIComponent(resource.machine_id)}/usage` : undefined,
-      paths: [],
-      up: 0,
-      down: 0,
-    }
-    row.paths.push(...resource.paths.filter((path) => source === "all" || path.hosting === source))
-    row.up += upload
-    row.down += download
-    rows.set(key, row)
-  }
-  return [...rows.values()].sort((a, b) => b.up + b.down - (a.up + a.down))
-}
-
 function Loaded({
   usage,
   source,
@@ -180,7 +143,7 @@ function Loaded({
 }) {
   const { upload, download, byPath } = trafficBreakdown(usage.totals, source)
   const total = upload + download
-  const rows = rowsOf(usage, perMachine, source)
+  const rows = usageRows(usage, perMachine, source, kindLabels)
   const named = namedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
   // The biggest few answer "what used my bandwidth"; the long tail opens on request.
   const [all, setAll] = useShellState("usage/usage-page.tsx:all", false)

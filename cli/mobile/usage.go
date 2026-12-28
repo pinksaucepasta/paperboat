@@ -315,13 +315,28 @@ func usageRows(resources []api.UsageResource, source string, perMachine bool) []
 			continue
 		}
 		key, id, name, kind := r.MachineID, r.MachineID, r.MachineName, ""
-		if !perMachine {
+		if perMachine && r.MachineID == "" {
+			if r.Kind == "tunnel" && r.Name != "" {
+				key, name = "tunnel:"+r.ID, r.Name
+			} else {
+				key, name = "removed", ""
+			}
+		} else if !perMachine {
 			key, id = r.Kind+":"+r.ID+":"+r.RouteID, r.ID
-			name, kind = firstNonEmpty(r.Name, r.ID), r.Kind
+			kind = r.Kind
+			if r.Kind == "route" {
+				name = ""
+			} else {
+				name = firstNonEmpty(r.Name, r.ID)
+			}
 		}
 		m := byKey[key]
 		if m == nil {
-			m = &row{id: id, name: firstNonEmpty(name, id), kind: kind}
+			rowName := name
+			if id != "" && r.Kind != "route" {
+				rowName = firstNonEmpty(name, id)
+			}
+			m = &row{id: id, name: rowName, kind: kind}
 			byKey[key] = m
 			all = append(all, m)
 		}

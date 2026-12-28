@@ -120,8 +120,8 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8) ON CONFLICT (edge_node_id, counter_epoch, env
 		}); err != nil {
 			return fmt.Errorf("advance usage counter: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `SELECT paperboat.record_edge_bandwidth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, report.OperationID, workspace, actor,
-			report.EdgeNodeID, report.RouteID, report.RouteRevision, report.Direction, delta, report.IntervalStart, report.IntervalEnd); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT paperboat.record_edge_bandwidth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, report.OperationID, workspace, actor,
+			report.EdgeNodeID, report.RouteID, report.RouteRevision, report.Direction, delta, report.IntervalStart, report.IntervalEnd, report.AuthorityID); err != nil {
 			return fmt.Errorf("record resource bandwidth: %w", err)
 		}
 		return nil

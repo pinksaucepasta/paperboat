@@ -176,12 +176,12 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM control_tunnel_nodes WHERE id=$1`, edgeNode)
 	}()
 	for range 2 {
-		exec(`SELECT record_edge_bandwidth($1,$2,NULL,$3,'retained-route',1,'ingress',111,$4,$5)`, edgeOperation, "personal:"+a, edgeNode, now, now.Add(30*time.Second))
+		exec(`SELECT record_edge_bandwidth($1,$2,NULL,$3,'retained-route',1,'ingress',111,$4,$5,NULL)`, edgeOperation, "personal:"+a, edgeNode, now, now.Add(30*time.Second))
 	}
 	q.Mode = "edge"
 	q.Hosting = "managed"
 	got, err = service.Get(ctx, a, scope, q)
-	if err != nil || got.Totals.Bytes != (Bytes{Upload: 111}) || len(got.Resources) != 1 || got.Resources[0].Paths[0].NodeID != edgeNode {
+	if err != nil || got.Totals.Bytes != (Bytes{Upload: 111}) || len(got.Resources) != 1 || got.Resources[0].Paths[0].NodeID != edgeNode || got.Resources[0].Name != "" {
 		t.Fatalf("accepted edge projection=%+v %v", got, err)
 	}
 	terminal, attachment := "terminal_"+suffix, "attachment_"+suffix
@@ -382,5 +382,103 @@ func TestUsageBounds(t *testing.T) {
 	r.IntervalStart = r.IntervalStart.Add(time.Second)
 	if validateNativeReport(r, now.Add(time.Minute)) == nil {
 		t.Fatal("accepted unbounded interval key")
+	}
+}
+
+func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL required")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
+	suffix := strings.ToLower(t.Name()) + "_" + now.Format("150405")
+	user, env, machine, edgeNode := "user_"+suffix, "env_"+suffix, "machine_"+suffix, "edge_"+suffix
+	terminal, termAuth, chanAuth := "term_"+suffix, "auth_term_"+suffix, "auth_chan_"+suffix
+	controlRoute, tunnelID, tunnelRoute := "route_ctrl_"+suffix, "tun_"+suffix, "route_tun_"+suffix
+	legacyRoute := "route_legacy_" + suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@usage.invalid','active')`, user)
+	exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$2,$3,'active')`, env, "personal:"+user, user)
+	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'hp','linux','amd64','/workspace','online','occupied',true,1)`, machine, user, env)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'clean-desert-boat',$3)`, terminal, machine, user)
+	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready) VALUES($1,'test','1.0','usage-epoch','ready',true)`, edgeNode)
+	exec(`INSERT INTO control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss','hp.example.test','127.0.0.1',8080)`, controlRoute, env)
+	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,deleted_at) VALUES($1,$2,'docs','endpoint_00000000-0000-4000-8000-000000000001','https://docs-'||md5($1)||'.example.test',$3,$2,now())`, tunnelID, user, machine)
+	exec(`INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at,deleted_at)
+ VALUES($1,$2,'web',1,'http','managed','docs-'||md5($2)||'.example.test','http','127.0.0.1:3000','not_applicable',1,'deleted',$3,$3,now(),now(),now())`, tunnelRoute, tunnelID, user)
+	defer func() {
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, "personal:"+user)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM native_usage_authorities WHERE machine_id=$1`, machine)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM tunnels WHERE id=$1`, tunnelID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM control_tunnel_nodes WHERE id=$1`, edgeNode)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM user_machine_terminal_sessions WHERE id=$1`, terminal)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM user_machines WHERE id=$1`, machine)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM control_environments WHERE id=$1`, env)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
+	}()
+
+	svc := New(store)
+	if err := svc.RecordBrowserAdmission(ctx, termAuth, machine, terminal, edgeNode, user, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RecordBrowserChannel(ctx, chanAuth, machine, edgeNode, user, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// 1. Browser terminal file upload over control_routes with terminal authority.
+	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,$5,1,'ingress',10,$6,$7,$8)`, "op_term_"+suffix, "personal:"+user, user, edgeNode, controlRoute, now, now.Add(time.Second), termAuth)
+	// 2. Counted browser channel (recording / Inbox download) with machine authority.
+	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,$5,1,'ingress',20,$6,$7,$8)`, "op_chan_"+suffix, "personal:"+user, user, edgeNode, controlRoute, now, now.Add(time.Second), chanAuth)
+	// 3. control_routes fallback when authority is absent.
+	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,$5,1,'ingress',30,$6,$7,NULL)`, "op_ctrl_"+suffix, "personal:"+user, user, edgeNode, controlRoute, now, now.Add(time.Second))
+	// 4. Soft-deleted tunnel route still resolves its tunnel and machine.
+	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,$5,1,'egress',40,$6,$7,NULL)`, "op_tun_"+suffix, "personal:"+user, user, edgeNode, tunnelRoute, now, now.Add(time.Second))
+	// 5. Truly unmatched route stores empty resource_name (never the route id).
+	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,'route_missing',1,'egress',50,$5,$6,NULL)`, "op_miss_"+suffix, "personal:"+user, user, edgeNode, now, now.Add(time.Second))
+	// 6. Legacy row already holding route_<uuid> as resource_name is blanked on read.
+	exec(`SELECT record_bandwidth('edge:'||$1,$2,'route',$3,$3,'','','','edge','managed',$4,$4,0,60,$5,$6,$7)`, "op_legacy_"+suffix, "personal:"+user, legacyRoute, edgeNode, now, now.Add(time.Second), user)
+
+	scope, err := workspace.Parse("personal:" + user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, user, scope, Query{ActorAccountID: user, Start: now.Add(-time.Minute), End: now.Add(time.Minute), Limit: 20, PathLimit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Resource{}
+	for _, r := range got.Resources {
+		byID[r.Kind+"/"+r.ID] = r
+	}
+	for key, want := range map[string]struct {
+		name, machineID, machineName string
+		upload, download             int64
+	}{
+		"terminal/" + terminal: {"clean-desert-boat", machine, "hp", 10, 0},
+		"machine/" + machine:   {"hp", machine, "hp", 50, 0},
+		"tunnel/" + tunnelID:   {"docs", machine, "hp", 0, 40},
+		"route/route_missing":  {"", "", "", 0, 50},
+		"route/" + legacyRoute: {"", "", "", 0, 60},
+	} {
+		r, ok := byID[key]
+		if !ok || r.Name != want.name || r.MachineID != want.machineID || r.MachineName != want.machineName || r.Upload != want.upload || r.Download != want.download {
+			t.Errorf("%s: got %+v (found=%v), want %+v", key, r, ok, want)
+		}
 	}
 }

@@ -273,6 +273,10 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			if !found {
 				continue
 			}
+			// Legacy unmatched route rows stored route_<uuid> in resource_name; never expose a route id.
+			if r.Kind == "route" {
+				r.Name = ""
+			}
 			key := r.Kind + "\x00" + r.ID + "\x00" + r.RouteID + "\x00" + r.MachineID
 			index, ok := indexes[key]
 			if !ok {

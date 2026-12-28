@@ -329,3 +329,21 @@ func TestUsageSeriesCoversTheWindow(t *testing.T) {
 		t.Fatalf("by hour: %d rows", len(rows))
 	}
 }
+
+func TestUsageRowsRemovedMachineAndTunnel(t *testing.T) {
+	resources := []api.UsageResource{
+		{Kind: "tunnel", ID: "tun_1", Name: "docs", UsageBytes: api.UsageBytes{Download: 300}},
+		{Kind: "tunnel", ID: "tun_2", Name: "api", UsageBytes: api.UsageBytes{Download: 200}},
+		{Kind: "route", ID: "route_aaa", Name: "route_aaa", UsageBytes: api.UsageBytes{Upload: 10, Download: 40}},
+		{Kind: "route", ID: "route_bbb", Name: "", UsageBytes: api.UsageBytes{Upload: 5, Download: 5}},
+		{Kind: "machine", ID: "m1", Name: "hp", MachineID: "m1", MachineName: "hp", UsageBytes: api.UsageBytes{Upload: 500}},
+	}
+	got := usageRows(resources, sourceAll, true)
+	if len(got) != 4 || got[0]["name"] != "hp" || got[1]["name"] != "docs" || got[2]["name"] != "api" || got[3]["name"] != "" || got[3]["downBytes"] != int64(45) {
+		t.Fatalf("perMachine rows = %+v", got)
+	}
+	perResource := usageRows(resources[2:3], sourceAll, false)
+	if len(perResource) != 1 || perResource[0]["name"] != "" {
+		t.Fatalf("perResource route row = %+v", perResource)
+	}
+}

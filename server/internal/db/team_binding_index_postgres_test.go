@@ -45,7 +45,7 @@ func TestRecordEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
 		AND l.lanname='plpgsql' AND p.proconfig @> ARRAY['plan_cache_mode=force_generic_plan']`) != 1 {
 		t.Fatal("record_edge_bandwidth is not PL/pgSQL with plan_cache_mode=force_generic_plan")
 	}
-	f.exec(`SELECT paperboat.record_edge_bandwidth($1,NULL,NULL,'n','no-such-route',1,'ingress',5,now(),now())`, "no-owner")
+	f.exec(`SELECT paperboat.record_edge_bandwidth($1,NULL,NULL,'n','no-such-route',1,'ingress',5,now(),now(),NULL)`, "no-owner")
 	if f.value(`SELECT count(*) FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key('edge:no-owner')`) != 0 {
 		t.Fatal("a report without an owner recorded a bandwidth event")
 	}
