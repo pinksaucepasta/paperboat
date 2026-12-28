@@ -213,7 +213,7 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 	desired := c.desired
 	c.mu.RUnlock()
 	switch capability {
-	case "terminal.v1":
+	case "terminal.v1", "config.plan.v1": // setting up config sync from the console takes the terminal right
 		return desired.Terminal
 	case terminaldetails.Capability: // terminals' details or file lists; the answer asks for the one
 		return desired.Terminal || desired.Files

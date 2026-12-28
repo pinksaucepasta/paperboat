@@ -2,11 +2,8 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -14,7 +11,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
 const (
@@ -42,50 +38,10 @@ func NewTunnelCreateHandler(config TunnelCreateHandlerConfig) (http.Handler, err
 	if config.Authorizer == nil || config.MachineID == "" || config.Create == nil {
 		return nil, errors.New("invalid tunnel create handler configuration")
 	}
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		reject := func(status int, stage string) {
-			log.Printf("tunnel create request rejected stage=%s status=%d", stage, status)
-			writer.WriteHeader(status)
-		}
-		if request.Method != http.MethodPost {
-			reject(http.StatusMethodNotAllowed, "method")
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(request.Body, maxTunnelCreateBytes+1))
-		if err != nil || len(body) > maxTunnelCreateBytes {
-			reject(http.StatusRequestEntityTooLarge, "body_limit")
-			return
-		}
-		token, ok := bearerToken(request.Header.Values("Authorization"))
-		if !ok {
-			reject(http.StatusUnauthorized, "bearer")
-			return
-		}
-		authorizer, err := config.Authorizer(token)
-		if err != nil {
-			reject(http.StatusUnauthorized, "authorizer")
-			return
-		}
-		if closer, ok := authorizer.(interface{ CloseAuthorization() }); ok {
-			defer closer.CloseAuthorization()
-		}
-		operation := request.Header.Get("X-Paperboat-Operation-Id")
-		authorized, err := authorizer.Authorize(request.Context(), protocol.Frame{Type: "request", Version: protocol.ProtocolVersion, OperationID: operation, Capability: TunnelCreateCapability})
-		if err != nil || authorized.MachineID != config.MachineID {
-			reject(http.StatusForbidden, "authorization")
-			return
-		}
-		claims, ok := authorized.Value.(auth.Claims)
-		digest := sha256.Sum256(body)
-		if !ok || claims.CredentialClass != "tunnel_create" || claims.MachineID != config.MachineID || operation == "" || claims.OperationID != operation ||
-			claims.AccountID == "" || claims.UserID != claims.AccountID || claims.ActorID != claims.AccountID || claims.Subject != claims.AccountID ||
-			claims.IdempotencyKey == "" || claims.IdempotencyKey != request.Header.Get("Idempotency-Key") || claims.RequestHash != hex.EncodeToString(digest[:]) || claims.ExpiresAt <= 0 {
-			reject(http.StatusForbidden, "claim_binding")
-			return
-		}
+	return personRequest{config.Authorizer, config.MachineID, TunnelCreateCapability, "tunnel_create", maxTunnelCreateBytes}.handler(func(writer http.ResponseWriter, request *http.Request, body []byte, claims auth.Claims) {
 		var input api.TunnelCreateInput
 		if decodeStrict(body, &input) != nil {
-			reject(http.StatusBadRequest, "body_decode")
+			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		ctx, cancel := context.WithTimeout(request.Context(), tunnelCreateTimeout)

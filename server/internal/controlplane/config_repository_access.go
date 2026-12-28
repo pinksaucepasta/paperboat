@@ -41,6 +41,9 @@ type ConfigRepositoryAccessIssuer interface {
 	// ReadSharedFile reads the shared config file for an account whose credential cannot be narrowed to reading; nil when
 	// it can, and IssueRepositoryAccess is the way.
 	ReadSharedFile(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error)
+	// ReadSharedFileWithToken reads the shared config file with the credential IssueRepositoryAccess or
+	// IssueTeamRepositoryAccess gave.
+	ReadSharedFileWithToken(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error)
 	// IssueTeamRepositoryAccess reads one repository through an installation of the provider's App.
 	IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error)
 	// IssueTeamTokenAccess gives a machine the access token a team gave for one repository, and ReadTeamSharedFile reads the
@@ -55,6 +58,8 @@ type ConfigRepositoryAccessIssuerFuncs struct {
 	// IssueTeamToken and ReadTeamShared are for a server without a provider App.
 	IssueTeamToken func(ctx context.Context, sealedToken []byte, repositoryID string) (ScopedRepositoryCredential, error)
 	ReadTeamShared func(ctx context.Context, sealedToken []byte, repositoryID, branch string) (*configsync.SharedFile, error)
+	// ReadSharedWithToken reads it with an issued credential.
+	ReadSharedWithToken func(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error)
 	// ReadShared may be nil: every credential can be narrowed.
 	ReadShared func(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error)
 }
@@ -64,6 +69,10 @@ func (f ConfigRepositoryAccessIssuerFuncs) ReadSharedFile(ctx context.Context, u
 		return nil, nil
 	}
 	return f.ReadShared(ctx, userID, providerAccountID, repositoryID, branch)
+}
+
+func (f ConfigRepositoryAccessIssuerFuncs) ReadSharedFileWithToken(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error) {
+	return f.ReadSharedWithToken(ctx, token, repositoryID, branch)
 }
 
 func (f ConfigRepositoryAccessIssuerFuncs) IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error) {

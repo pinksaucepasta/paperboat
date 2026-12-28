@@ -1,0 +1,92 @@
+package configsync
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
+)
+
+func consolePlan(t *testing.T, path, shared string, mode AssignmentMode) (wire.Plan, error) {
+	t.Helper()
+	return PlanForConsole(context.Background(), path, t.TempDir(), t.TempDir(), t.TempDir(), wire.PlanRequest{
+		MachineName: "laptop", RepositoryID: "cfgrepo_1", CloneURL: "https://git.example.test/me/dotfiles.git", Branch: "main", Transport: "https",
+		Mode: mode, SharedConfig: &wire.SharedFile{Revision: "head", Content: shared},
+	})
+}
+
+func machineSource(t *testing.T, content string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "config-sync.jsonc")
+	if content != "" {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+// The plan is what the sync worker computes from the same files afterwards; otherwise it pauses at once.
+func TestPlanForConsoleMatchesWhatTheWorkerReads(t *testing.T) {
+	const shared = `{"paths": {"shell/zshrc": {"local_path": "~/.zshrc", "kind": "file"}}}`
+	for name, tc := range map[string]struct {
+		file string
+		mode AssignmentMode
+		want AssignmentMode
+		keep string // text of the file that has to survive
+	}{
+		"no file":              {"", "", ModeBidirectional, ""},
+		"no file, a direction": {"", ModePullOnly, ModePullOnly, ""},
+		"only comments":        {"// mine\n", ModePushOnly, ModePushOnly, "// mine"},
+		"the files decide":     {`{"mode": "pull_only"}`, "", ModePullOnly, ""},
+		"another direction":    {"{\n  // why\n  \"mode\": \"pull_only\", // here\n  \"automatic_updates\": true,\n}\n", ModeBidirectional, ModeBidirectional, "// why"},
+	} {
+		path := machineSource(t, tc.file)
+		plan, err := consolePlan(t, path, shared, tc.mode)
+		if err != nil || plan.Mode != tc.want || len(plan.PathRules) != 1 {
+			t.Errorf("%s: %+v, %v", name, plan, err)
+			continue
+		}
+		machine, err := LoadSourceConfig(path, DefaultSourceConfigLimits())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		source, err := ParseSourceConfig([]byte(shared), DefaultSourceConfigLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if effective, err := MergeSourceConfigs(source, machine, "laptop"); err != nil || effective.Revision != plan.Revision {
+			t.Errorf("%s: the worker reads revision %s, planned %s (%v)", name, effective.Revision, plan.Revision, err)
+		}
+		if data, _ := os.ReadFile(path); !strings.Contains(string(data), tc.keep) || strings.Contains(tc.file, "automatic_updates") && !plan.AutomaticUpdates {
+			t.Errorf("%s: file is now %s", name, data)
+		}
+	}
+}
+
+func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
+	for name, tc := range map[string]struct{ file, shared, says string }{
+		"another repository in the file": {`{"pull": {"repository_id": "cfgrepo_2"}}`, `{}`, "name a repository"},
+		"turned off":                     {`{"enabled": false}`, `{}`, "turned off"},
+		"a broken file":                  {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
+		"a broken shared file":           {`{}`, `{"nope": 1}`, "The repository's"},
+	} {
+		path := machineSource(t, tc.file)
+		_, err := consolePlan(t, path, tc.shared, ModePushOnly)
+		var refused *PlanRefusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.Message, tc.says) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if data, _ := os.ReadFile(path); string(data) != tc.file {
+			t.Errorf("%s: the file was changed to %s", name, data)
+		}
+	}
+}

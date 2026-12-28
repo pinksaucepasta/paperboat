@@ -79,4 +79,20 @@ func TestOnlyThePersonsOwnOnlineMachineIsAskedForATunnelOnPostgres(t *testing.T)
 	if err := ask(owner, ""); err != nil {
 		t.Fatalf("back as it was: %v", err)
 	}
+
+	// Config sync asks for the terminal right instead, and only of the person's own machine.
+	plan := func(actor string) error {
+		_, err := dispatcher.terminalEnvironment(ctx, Request{ActorID: actor, MachineID: machine})
+		return err
+	}
+	if err := plan(owner); err != nil {
+		t.Errorf("own machine's config sync: %v", err)
+	}
+	if err := plan(other); !errors.Is(err, ErrTerminalDenied) {
+		t.Errorf("another account's config sync: %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
+	if err := plan(owner); !errors.Is(err, ErrMachineOffline) {
+		t.Errorf("config sync of an offline machine: %v", err)
+	}
 }

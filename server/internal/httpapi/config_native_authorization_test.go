@@ -20,6 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
 // Uses real session/machine authentication and assignment authority; only the
@@ -47,7 +49,7 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"config-native-machine"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	assignments := controlplane.NewConfigAssignmentService(store, writer, "native-warning")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, MachineConfig: neverPlans{t}, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
 		return controlplane.ScopedRepositoryCredential{Token: "private-provider-fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}}, "")})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -142,6 +144,13 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 		t.Fatal("native consent did not persist")
 	}
 
+	// Starting from the console takes the person's own browser session with its CSRF proof, never a CLI login.
+	startPath := "/v1/machines/" + machine + "/config-assignment/start"
+	startBody := map[string]any{"repository_id": connected.Data.ID, "warning_revision": "native-warning", "expected_version": current.Version}
+	call("", nil, startPath, startBody, http.StatusUnauthorized)
+	call(ownerToken, nil, startPath, startBody, http.StatusUnauthorized)
+	call("", ownerCookies, startPath, startBody, http.StatusForbidden)
+
 	customBody := map[string]any{"provider": "git", "external_ref": "ssh://git@private-lan/config.git", "display_name": "LAN config", "branch": "settings"}
 	call(readToken, nil, repoPath, customBody, http.StatusForbidden)
 	call(ownerToken, nil, repoPath, map[string]any{"provider": "git", "external_ref": "https://secret@private-lan/config.git", "display_name": "Unsafe"}, http.StatusBadRequest)
@@ -189,4 +198,11 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 		t.Fatal("explicit rules lost across HTTP", err)
 	}
 	put(ownerToken, http.StatusConflict)
+}
+
+type neverPlans struct{ t *testing.T }
+
+func (n neverPlans) PlanConfigSync(context.Context, tunneldispatch.Request, configsync.PlanRequest) (configsync.Plan, error) {
+	n.t.Error("a machine was asked")
+	return configsync.Plan{}, nil
 }

@@ -141,6 +141,7 @@ type Options struct {
 	Machines                 *usermachines.Service
 	Inbox                    InboxAPI
 	MachineTunnels           MachineTunnelCreator
+	MachineConfig            MachineConfigPlanner
 	Workspaces               *workspace.Service
 	BrowserTerminal          *browserterminal.Gateway
 	MintKeys                 *mint.Provider
@@ -606,6 +607,10 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/config-repositories/{repository_id}", configAuth("machines:connect", requireCSRF(opts.Auth, configRepositoryDisconnect(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment", configAuth("machines:read", configAssignmentGet(opts.ConfigAssignments)))
 				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentSet(opts.ConfigAssignments))))
+				if opts.MachineConfig != nil && opts.ConfigRepositoryAccess != nil {
+					// It changes a file on the machine, so only the person does it, in the console: no token, CLI login or agent.
+					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
+				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))

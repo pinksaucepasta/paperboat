@@ -442,6 +442,7 @@ var credentialPolicies = map[string]struct {
 	"exec_operation":                {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
 	"ssh_operation":                 {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
 	"tunnel_create":                 {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
+	"config_plan":                   {audience: "paperboat-machine", scopes: []string{"config:plan"}, maxTTL: 2 * time.Minute},
 	"inbox_read":                    {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                  {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
 	"inbox_send":                    {audience: "paperboat-machine", scopes: []string{"inbox:send"}, maxTTL: 2 * time.Minute},
@@ -801,9 +802,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 			claims["session_id"], claims["delivery_client_id"] = input.SessionID, input.DeliveryClientID
 			claims["transfer_mode"], claims["max_bytes"] = input.TransferMode, input.MaxBytes
 		}
-	case "tunnel_create":
-		if !validTunnelCreate(input.AccountID, input.UserID, input.ActorID, input.Subject, input.MachineID, input.OperationID, input.IdempotencyKey, input.RequestHash, input.RequestID, input.CorrelationID) {
-			return "", errors.New("tunnel create bindings are required")
+	case "tunnel_create", "config_plan":
+		if !validPersonRequest(input.AccountID, input.UserID, input.ActorID, input.Subject, input.MachineID, input.OperationID, input.IdempotencyKey, input.RequestHash, input.RequestID, input.CorrelationID) {
+			return "", errors.New("machine request bindings are required")
 		}
 		claims["account_id"], claims["machine_id"], claims["user_id"], claims["actor_id"] = input.AccountID, input.MachineID, input.UserID, input.ActorID
 		claims["operation_id"], claims["idempotency_key"], claims["request_hash"] = input.OperationID, input.IdempotencyKey, input.RequestHash
@@ -1022,8 +1023,8 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "tunnel_create":
-		if !validTunnelCreate(claims.AccountID, claims.UserID, claims.ActorID, claims.Subject, claims.MachineID, claims.OperationID, claims.IdempotencyKey, claims.RequestHash, claims.RequestID, claims.CorrelationID) {
+	case "tunnel_create", "config_plan":
+		if !validPersonRequest(claims.AccountID, claims.UserID, claims.ActorID, claims.Subject, claims.MachineID, claims.OperationID, claims.IdempotencyKey, claims.RequestHash, claims.RequestID, claims.CorrelationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "private_access":
@@ -1124,9 +1125,10 @@ func validateInboxInput(class, accountID, machineID, userID, actorID, subject, o
 	return nil
 }
 
-// validTunnelCreate: a tunnel_create credential lets one machine create one tunnel for the person it belongs to, from
+// validPersonRequest: a tunnel_create credential lets one machine create one tunnel, and a config_plan credential has it
+// work out its config sync once, for the person it belongs to, from
 // exactly one request body, once.
-func validTunnelCreate(accountID, userID, actorID, subject, machineID, operationID, idempotencyKey, requestHash, requestID, correlationID string) bool {
+func validPersonRequest(accountID, userID, actorID, subject, machineID, operationID, idempotencyKey, requestHash, requestID, correlationID string) bool {
 	return validCredentialBindingID(accountID) && userID == accountID && actorID == accountID && subject == accountID && validCredentialBindingID(machineID) &&
 		ValidOperationID(operationID) && validRequestHash(requestHash) && validTrace(idempotencyKey, 1, 256) &&
 		validTrace(requestID, 3, 128) && validTrace(correlationID, 3, 128)

@@ -485,10 +485,8 @@ func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID
 	item, err := s.store.Queries().GetControlConfigWarningContext(ctx, dbsqlc.GetControlConfigWarningContextParams{
 		EnvironmentID: environmentID, OwnerUserID: sql.NullString{String: userID, Valid: true},
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return ConfigWarningFacts{}, ErrAssignmentForbidden
-	}
-	if err != nil {
+	// Without an assignment there is no repository to name yet: the owner reads the warning before starting in the console.
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ConfigWarningFacts{}, err
 	}
 	return ConfigWarningFacts{

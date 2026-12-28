@@ -92,7 +92,9 @@ type HostDependencies struct {
 	LeaseRoutesChanged func()
 	PrivateTCPAccess   http.Handler
 	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
-	CreateTunnel              server.TunnelCreator
+	CreateTunnel server.TunnelCreator
+	// PlanConfigSync works out this machine's config sync for the web console (nil: not served).
+	PlanConfigSync            server.ConfigPlanner
 	LeaseRecovery             Service
 	LeaseOwnerSessions        *tunnellease.OwnerSessionLeaseManager
 	RuntimeObservationService Service
@@ -598,6 +600,13 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, createErr
 		}
 		mux.Handle("/v1/tunnel-creates", adoptSupportReference(tunnelCreateHandler))
+	}
+	if dependencies.PlanConfigSync != nil {
+		configPlanHandler, planErr := server.NewConfigPlanHandler(dependencies.Authorizer, config.MachineID, dependencies.PlanConfigSync)
+		if planErr != nil {
+			return nil, planErr
+		}
+		mux.Handle("/v1/config-plans", adoptSupportReference(configPlanHandler))
 	}
 	if inboxHandler != nil {
 		mux.Handle("/v1/inbox-files/", inboxHandler)
