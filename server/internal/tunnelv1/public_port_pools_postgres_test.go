@@ -512,11 +512,14 @@ func TestLeavingAndRejoiningATeamKeepsPortsClaimedOnPostgres(t *testing.T) {
 	if facts, err := p.repository.HealthFacts(t.Context(), p.a, p.ta, p.now); err != nil || !facts.NoRegion {
 		t.Fatalf("no edge is left for the tunnel: %+v, %v", facts, err)
 	}
-	if err := p.add(p.ta, 28612); err != nil { // outside the team, in no region
-		t.Fatal(err)
+	if err := p.add(p.ta, 28612); err == nil {
+		t.Fatal("a port was added outside the team, where the tunnel has no node")
 	}
 	member(true)
 	if err := p.database.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error { return chooseEntryRegionTx(ctx, tx, p.ta, p.own) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.add(p.ta, 28612); err != nil {
 		t.Fatal(err)
 	}
 	claimed(28611, 28612)

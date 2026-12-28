@@ -183,7 +183,7 @@ func TestSelfhostRelayPoolModes(t *testing.T) {
 					fmt.Fprint(w, tc.body)
 					return
 				}
-				fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
+				fmt.Fprint(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
 			}))
 			defer server.Close()
 			_, pool, err := New(server.URL, config.Credential{AccessToken: "test"}, server.Client()).SelfhostInventory(context.Background(), "relay")

@@ -276,7 +276,7 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 			return err
 		}
 		cliSeen := 0
-		for _, e := range cliPage.Events {
+		for _, e := range cliPage.Items {
 			if e.ID == "aud_an_"+x+"_cli" {
 				cliSeen++
 				if e.Target.Kind != "user" || e.Target.ID != uid || e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
