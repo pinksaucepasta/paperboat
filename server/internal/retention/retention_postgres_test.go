@@ -137,8 +137,7 @@ func TestDeletedTeamsAreTrimmedAfterTheirWindowOnPostgres(t *testing.T) {
 	for table, why := range map[string]string{
 		"teams": "the tombstone: the name stays so history reads", "billing_workspaces": "billing record", "billing_team_orders": "billing record",
 		"team_resource_grants": "cascades from team_members", "team_terminal_session_grants": "cascades from team_members", "team_machine_grants": "cascades from team_members",
-		"team_config_default_adoptions": "cascades from team_config_defaults",
-		"environment_vault_teams":       "removed at deletion", "environment_vault_team_grants": "removed at deletion", "environment_vault_team_members": "removed at deletion",
+		"environment_vault_teams": "removed at deletion", "environment_vault_team_grants": "removed at deletion", "environment_vault_team_members": "removed at deletion",
 		"recording_keys": "removed at deletion", "recording_key_grants": "removed at deletion", "session_recordings": "removed at deletion; Recordings window",
 		"team_inbox_requests": "InboxRequests window", "browser_access_sessions": "a day after its sign-in ended", "browser_access_transactions": "swept by the next sign-in",
 		"browser_machine_credentials": "unused; dropped by the next deploy", "preview_leases": "unused; dropped by the next deploy", "inspector_credentials": "ExpiredCredentials window", "user_machine_access_sessions": "EndedAccessSessions window",
