@@ -84,8 +84,14 @@ func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope
 		if open >= shareCodesOpen {
 			return &regionError{message: fmt.Sprintf("%d codes for this node are still unused. Wait until they expire.", open), base: ErrLimit}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_share_codes(code_hash,server_id,scope_kind,scope_id,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, digest(code), id, scope.Kind, scope.ID, actor, out.ExpiresAt)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_share_codes(code_hash,server_id,scope_kind,scope_id,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, digest(code), id, scope.Kind, scope.ID, actor, out.ExpiresAt); err != nil {
+			return err
+		}
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(name),'') FROM paperboat.selfhost_server_accounts WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID).Scan(&name); err != nil {
+			return err
+		}
+		return s.auditShare(ctx, tx, "server.share_code_created", id, name, actor, scope)
 	})
 	if err != nil {
 		return ShareCode{}, err

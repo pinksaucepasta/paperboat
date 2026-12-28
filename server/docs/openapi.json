@@ -1864,6 +1864,7 @@
           "owner_account",
           "can_manage",
           "role",
+          "in_use",
           "browser_only",
           "sharing",
           "desired_state",
@@ -1927,6 +1928,10 @@
               "viewer",
               "interactive"
             ]
+          },
+          "in_use": {
+            "type": "boolean",
+            "description": "Somebody is attached to the running session, as its machine last reported; false for a viewer who may not know who is attached."
           },
           "browser_only": {
             "type": "boolean",
@@ -6995,7 +7000,8 @@
               "required": [
                 "id",
                 "state",
-                "generation"
+                "generation",
+                "in_use"
               ],
               "properties": {
                 "id": {
@@ -7016,6 +7022,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "The session's process generation; a share made at another generation ends."
+                },
+                "in_use": {
+                  "type": "boolean",
+                  "description": "Somebody is attached. Who it is stays on the machine."
                 }
               }
             }
@@ -12280,6 +12290,7 @@
               "network",
               "files",
               "environment",
+              "recipes",
               "team",
               "agents",
               "billing",
@@ -16257,6 +16268,7 @@
               "network",
               "files",
               "environment",
+              "recipes",
               "team",
               "agents",
               "billing",
@@ -17498,9 +17510,10 @@
                     "wrong_address",
                     "missing",
                     "pending",
-                    "not_checked"
+                    "not_checked",
+                    "root_cname"
                   ],
-                  "description": "What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain)."
+                  "description": "What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain). root_cname: a plain CNAME at the root leads here but breaks the domain's e-mail and other records."
                 },
                 "observed_values": {
                   "type": "array",
@@ -17510,12 +17523,9 @@
                   },
                   "description": "What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>)."
                 },
-                "addresses": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records."
+                "apex_note": {
+                  "type": "string",
+                  "description": "ANAME records only: what to do, or how the root name stands, in one line."
                 }
               }
             }
@@ -58125,6 +58135,7 @@
                 "network",
                 "files",
                 "environment",
+                "recipes",
                 "team",
                 "agents",
                 "billing",
@@ -58306,6 +58317,7 @@
                 "network",
                 "files",
                 "environment",
+                "recipes",
                 "team",
                 "agents",
                 "billing",

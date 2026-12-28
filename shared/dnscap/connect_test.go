@@ -50,11 +50,15 @@ func deadFirst(t *testing.T) (silent string) {
 	t.Helper()
 	wait, old := dnsServerWait, lookup
 	dnsServerWait = 1100 * time.Millisecond
-	t.Cleanup(func() {
-		dnsServerWait, lookup = wait, old
+	forget := func() { // another test's silent servers are on loopback too
 		mutedMu.Lock()
 		defer mutedMu.Unlock()
 		clear(muted)
+	}
+	forget()
+	t.Cleanup(func() {
+		dnsServerWait, lookup = wait, old
+		forget()
 	})
 	silent = dnsStub(t, true)
 	working := dnsStub(t, false)

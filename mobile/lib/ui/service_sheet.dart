@@ -10,13 +10,13 @@ import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
-import 'browser_sheet.dart';
 import 'ca_tutorial_screen.dart';
 import 'exit_node.dart';
 import 'format.dart';
 import 'machine_info.dart';
 import 'open_url.dart';
 import 'paged_list.dart';
+import 'vpn_card.dart';
 
 /// What the Services tab and its details read: the console's list for the machine, read again while a wake or a port
 /// check is under way.
@@ -282,7 +282,7 @@ class _Actions extends StatelessWidget {
     final buttons = [
       if (host != null)
         FilledButton(
-          // As the browser sheet: https once this phone's certificate is installed.
+          // https once this phone's certificate is installed.
           onPressed: !canOpen
               ? null
               : () => openUrl(
@@ -409,3 +409,47 @@ Widget _oneLine(String text, {TextStyle? style}) => FittedBox(
   alignment: Alignment.centerLeft,
   child: Text(text, maxLines: 1, softWrap: false, style: style),
 );
+
+/// Which scheme an address opens with, and the way to https.
+class HttpsNote extends StatelessWidget {
+  const HttpsNote({
+    super.key,
+    required this.installed,
+    required this.forced,
+    required this.onSetUp,
+  });
+
+  final bool? installed;
+  final bool forced;
+  final VoidCallback onSetUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    if (installed == true) {
+      return Row(
+        children: [
+          Icon(Icons.lock_outline, size: 18, color: cs.success),
+          const SizedBox(width: Space.x2),
+          Expanded(child: Text('Opens over https', style: muted)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          forced
+              ? 'Opens over http. Chrome sends .dev and .app names to https, '
+                    'which needs this phone’s certificate.'
+              : 'Opens over http. Install this phone’s certificate for https.',
+          style: muted,
+        ),
+        const SizedBox(height: Space.x2),
+        OutlinedButton(onPressed: onSetUp, child: const Text('Set up HTTPS')),
+      ],
+    );
+  }
+}

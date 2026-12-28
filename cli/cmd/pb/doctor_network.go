@@ -27,7 +27,7 @@ func doctorNetworkProbes(command *cobra.Command, snapshot localapi.Snapshot) []d
 			// behind a slow lookup.
 			resolver := dnscap.New()
 			resolver.PreferGo = true
-			return doctorDNSCheck(ctx, host, func(ctx context.Context) error {
+			return doctorDNSServersCheck(ctx, host, func(ctx context.Context) error {
 				_, err := resolver.LookupNetIP(ctx, "ip", host)
 				return err
 			}, dnscap.SilentServers)
@@ -48,7 +48,7 @@ func doctorNetworkProbes(command *cobra.Command, snapshot localapi.Snapshot) []d
 	}
 }
 
-func doctorDNSCheck(ctx context.Context, host string, lookup func(context.Context) error, silent func() []string) doctorpkg.Check {
+func doctorDNSServersCheck(ctx context.Context, host string, lookup func(context.Context) error, silent func() []string) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "network", Code: "dns_servers", Status: doctorpkg.StatusPass, Summary: "This computer's DNS servers answer."}
 	if host == "" || net.ParseIP(host) != nil {
 		check.Status, check.Summary = doctorpkg.StatusUnavailable, "DNS servers were not checked: the server is given by address."

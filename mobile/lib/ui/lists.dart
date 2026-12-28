@@ -137,7 +137,6 @@ class TerminalsList extends StatelessWidget {
           offset: int.tryParse(next ?? '') ?? 0,
         ),
         fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
-        order: inUseFirst,
         toItem: (t) {
           final seen = t.lastActiveAt;
           final (state, tone) = terminalState(

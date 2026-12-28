@@ -44,6 +44,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 type Mode = "full" | "limited"
 type Form = {
@@ -134,7 +135,7 @@ export function NewToken() {
               autoFocus
               placeholder="ci-runner"
               value={form.name}
-              onChange={(event) => change({ name: event.target.value.toLowerCase() })}
+              onChange={(event) => change({ name: cleanInput(event.target) })}
               aria-invalid={Boolean(tried && nameProblem)}
               autoComplete="off"
               spellCheck={false}

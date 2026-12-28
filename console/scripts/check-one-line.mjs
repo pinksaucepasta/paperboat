@@ -49,6 +49,23 @@ const recipe = {
   public_key: "cHVibGlj",
 }
 
+/**
+ * Opens a page and waits until it is live. The server's first HTML can show a copy of the page that takes no input
+ * (WithSession's shell): a click there does nothing and typed text is lost when the page replaces it.
+ */
+async function visit(page, path) {
+  await page.goto(`${origin}${path}`, { timeout: 90_000 })
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(".shell-delay") &&
+      [...document.querySelectorAll("button, input")]
+        .filter((element) => element.checkVisibility())
+        .every((element) => Object.keys(element).some((key) => key.startsWith("__reactProps"))),
+    undefined,
+    { timeout: 90_000 },
+  )
+}
+
 async function open(browser, device, me) {
   const context = await browser.newContext({ ...device, colorScheme: "light", reducedMotion: "reduce" })
   await context.addCookies([
@@ -126,7 +143,7 @@ const posted = (page, method, path) =>
 
 /** Fills the token form up to Limited with one area and one machine action. */
 async function limited(page) {
-  await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
+  await visit(page, "/access/tokens/new")
   await page.locator("#token-name:visible").fill("ci-runner")
   await page.getByRole("button", { name: "Limited", exact: true }).click()
   await page
@@ -147,7 +164,7 @@ const machines = (page) => page.getByRole("button", { name: /^Machines / })
 const rows = (page) => page.locator("[data-slot=command-item]")
 
 async function tokens(page, view) {
-  await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
+  await visit(page, "/access/tokens/new")
   await page.locator("#token-name:visible").fill("ci-runner")
   await page.getByRole("button", { name: "Full access", exact: true }).click()
   pass(`${view}: Full access has no Machines row`, (await machines(page).count()) === 0)
@@ -192,7 +209,7 @@ async function tokens(page, view) {
 }
 
 async function recipes(page, view) {
-  await page.goto(`${origin}/recipes/new`, { timeout: 90_000 })
+  await visit(page, "/recipes/new")
   await page.locator("#recipe-name:visible").fill("ci")
   await page.locator("#recipe-file:visible").fill(recipe.source)
   await page.getByRole("button", { name: "Create recipe" }).click()
@@ -209,7 +226,7 @@ async function recipes(page, view) {
   pass(`${view}: the created recipe fills the page`, card > main - 80, `${card} of ${main}`)
   await shot(page, `recipe-created-${view}`)
 
-  await page.goto(`${origin}/recipes/ci`)
+  await visit(page, "/recipes/ci")
   await page.getByRole("button", { name: "Rotate token" }).first().click()
   const dialog = page.locator("[role=dialog], [role=alertdialog]")
   await dialog.locator("input").fill("a1b2")
@@ -220,7 +237,7 @@ async function recipes(page, view) {
 }
 
 async function vaultPicker(page, view) {
-  await page.goto(`${origin}/environment`, { timeout: 90_000 })
+  await visit(page, "/environment")
   await page.getByLabel("Environment password").fill("anything at all here")
   await page.getByRole("button", { name: "Unlock" }).click()
   await page
@@ -243,7 +260,7 @@ async function vaultPicker(page, view) {
 }
 
 async function people(context, page, view) {
-  await page.goto(`${origin}/tunnels/tunnel_p1`, { timeout: 90_000 })
+  await visit(page, "/tunnels/tunnel_p1")
   const access = page.getByRole("button", { name: /^Who can open it/ })
   await access.click()
   await page.getByRole("menuitemradio", { name: /People I choose/ }).click()
@@ -361,7 +378,7 @@ async function network(context, page, view) {
       pagination: { limit: 50, offset: 0, total: 3, next_offset: null },
     }),
   )
-  await page.goto(`${origin}/?tab=services`, { timeout: 90_000 })
+  await visit(page, "/?tab=services")
   await page.getByText("office", { exact: true }).filter({ visible: true }).first().click()
   const panel = page.getByRole("dialog")
   await panel.getByText("SSH by a device’s own IP").waitFor()
@@ -416,7 +433,7 @@ async function table(context, page, view) {
         if (at.scrollWidth > at.clientWidth + 1 && getComputedStyle(at).display !== "inline") return false
       return true
     })
-  await page.goto(`${origin}/?tab=services`, { timeout: 90_000 })
+  await visit(page, "/?tab=services")
   for (const width of view === "1440" ? [1440, 1280, 1024] : [390]) {
     await page.setViewportSize({ width, height: 900 })
     const row = page.getByRole("row").filter({ hasText: "cameras" })
@@ -439,7 +456,7 @@ async function deleted(context, page, view) {
     await page.getByRole("menuitemradio", { name: "Deleted" }).click()
     await page.locator('[data-recording-id^="rec_5"]').first().waitFor()
   }
-  await page.goto(`${origin}/terminals?view=recordings`, { timeout: 90_000 })
+  await visit(page, "/terminals?view=recordings")
   await page.locator("[data-recording-id]").first().waitFor()
   pass(`${view}: no deleted recording is listed`, !gone(await listed()).includes(true))
   await choose()
@@ -452,7 +469,7 @@ async function deleted(context, page, view) {
       ? route.fallback()
       : json(route, "teams/personal/recordings", "get", { recordings: [], total: 0, team_id: "personal", chain: [] }),
   )
-  await page.goto(`${origin}/terminals?view=recordings`, { timeout: 90_000 })
+  await visit(page, "/terminals?view=recordings")
   await page.getByText("No recordings here.").waitFor()
   await choose()
   pass(`${view}: with only deleted ones, they can still be chosen`, true)

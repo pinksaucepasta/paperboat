@@ -15,7 +15,7 @@ import (
 // longer than the check that decides whether Paperboat is reachable. tailscaled races its upstreams instead
 // (net/dns/resolver/forwarder.go); this keeps the system's order.
 // shortcut: a server that needs over 3 s for every answer is skipped, race the servers if that is ever seen.
-const dnsServerWait = 3 * time.Second
+var dnsServerWait = 3 * time.Second // tests shorten it
 
 // New is a resolver of its own (see shared/httptransport on joined lookups) with the cap. Only Go's own resolver dials
 // (Linux); macOS and Windows ask the system.

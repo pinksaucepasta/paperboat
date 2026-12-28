@@ -8,7 +8,6 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
-import 'browser_sheet.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/pick_sheet.dart';
 import 'format.dart';
@@ -257,7 +256,11 @@ Future<void> runMachineAction(
         await showWhyBlocked(context, machine, files: false);
       }
     case MachineAction.browser:
-      await showBrowserSheet(context, machine);
+      if (!machine.online) {
+        await showWhyBlocked(context, machine, files: false);
+      } else if (machine.dnsName != null) {
+        await openMachinePage(context, machine);
+      }
     case MachineAction.files:
       await sendFilesTo(context, machine);
     case MachineAction.share:

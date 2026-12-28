@@ -18,6 +18,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
+import { cleanInput } from "@/lib/lowercase"
 
 export const nameRule = "Use lowercase letters, digits and dashes. Not only digits."
 export const portRule = "A port is a number from 1 to 65535."
@@ -50,7 +51,7 @@ function OneField({
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState(initial)
-  const value = draft.trim().toLowerCase()
+  const value = draft.trim()
   const problem = value ? problemOf(value) : undefined
   const ready = value && value !== initial && !problem
   const run = useMutation({
@@ -87,9 +88,10 @@ function OneField({
               value={draft}
               onChange={(event) => {
                 run.reset()
-                setDraft(event.target.value)
+                setDraft(cleanInput(event.target))
               }}
               aria-invalid={Boolean(problem) || run.isError}
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               className="font-mono"

@@ -13,16 +13,16 @@ import (
 func TestDoctorNamesTheSilentDNSServer(t *testing.T) {
 	answers := func(context.Context) error { return nil }
 	dead := func() []string { return []string{"192.0.2.53"} }
-	got := doctorDNSCheck(t.Context(), "api.example.test", answers, dead)
+	got := doctorDNSServersCheck(t.Context(), "api.example.test", answers, dead)
 	if got.Status != doctorpkg.StatusWarning || got.Summary != "DNS server 192.0.2.53 does not answer." || !strings.Contains(got.Recovery, "resolv.conf") {
 		t.Fatalf("check=%+v", got)
 	}
 	none := func() []string { return nil }
-	if got := doctorDNSCheck(t.Context(), "api.example.test", answers, none); got.Status != doctorpkg.StatusPass {
+	if got := doctorDNSServersCheck(t.Context(), "api.example.test", answers, none); got.Status != doctorpkg.StatusPass {
 		t.Fatalf("check=%+v", got)
 	}
 	failed := func(context.Context) error { return errors.New("no such host") }
-	if got := doctorDNSCheck(t.Context(), "api.example.test", failed, none); got.Status != doctorpkg.StatusWarning {
+	if got := doctorDNSServersCheck(t.Context(), "api.example.test", failed, none); got.Status != doctorpkg.StatusWarning {
 		t.Fatalf("check=%+v", got)
 	}
 }
