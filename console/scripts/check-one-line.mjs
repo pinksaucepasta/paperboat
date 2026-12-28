@@ -496,6 +496,11 @@ async function logs(context, page, view) {
             before: "allow group:dev on tag:ci: terminal",
             after: "allow group:dev on tag:ci: terminal, exec",
           },
+          {
+            field: "rule",
+            before: "",
+            after: "allow role:member on machine:homelab: files",
+          },
         ],
       },
     ],
@@ -560,7 +565,14 @@ async function logs(context, page, view) {
   }
   await shot(page, `logs-${view}`)
   await page.locator("[data-log-row]").filter({ hasText: "Changed the access policy of" }).locator("button").click()
-  await page.getByRole("dialog").waitFor()
+  const dialog = page.getByRole("dialog")
+  await dialog.waitFor()
+  for (const label of ["Rule 1", "Rule 2"]) {
+    const row = dialog.locator("dl > div").filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) })
+    await row.locator("dt").waitFor()
+    const uncut = await row.locator("dd").evaluate((element) => element.scrollWidth <= element.clientWidth)
+    pass(`${view}: ${label} is not cut`, uncut)
+  }
   await shot(page, `logs-details-${view}`)
   pass(`${view}: Activity lists the new sentences and opens one`, true)
 }
