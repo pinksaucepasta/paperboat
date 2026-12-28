@@ -13,8 +13,7 @@ import (
 )
 
 // noticeBannedTx tells the person whose account (or the owner whose team) was banned what happened, why and how to
-// appeal, as the Acceptable Use Policy promises. It is queued in the ban's transaction under the ban's id, so a replay
-// never mails twice.
+// appeal. It is queued in the ban's transaction under the ban's id, so a replay never mails twice.
 func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID, subject, reason string) error {
 	if !s.mailEnabled {
 		return nil
@@ -27,7 +26,7 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 	if err != nil {
 		return err
 	}
-	message := composeBannedMessage(s.mail, address, subject, reason, banID, "You got this because the ban applies to your account.")
+	message := bannedMessage(s.mail, address, subject, reason, banID, s.ownAccounts)
 	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("account-banned:"+banID), message)
 	return err
 }
@@ -56,7 +55,7 @@ func (s *Service) noticeBannedTeamTx(ctx context.Context, tx *db.Tx, team, banID
 		return err
 	}
 	for _, r := range list {
-		message := bannedTeamMessage(s.mail, r.address, subject, reason, banID)
+		message := bannedTeamMessage(s.mail, r.address, subject, reason, banID, s.ownAccounts)
 		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("team-banned:"+banID+":"+r.account), message); err != nil {
 			return err
 		}
@@ -72,23 +71,27 @@ func boundedMailID(id string) string {
 	return "notice:" + hex.EncodeToString(sum[:])
 }
 
-func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
-	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because the ban applies to your account.")
+func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
+	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because the ban applies to your account.", ownAccounts)
 }
 
-func bannedTeamMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
-	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because you are an owner or admin of the banned team.")
+func bannedTeamMessage(policy config.TransactionalMail, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
+	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because you are an owner or admin of the banned team.", ownAccounts)
 }
 
-func composeBannedMessage(policy config.TransactionalMail, address, subject, reason, banID, why string) transactionalmail.Message {
+func composeBannedMessage(policy config.TransactionalMail, address, subject, reason, banID, why string, ownAccounts bool) transactionalmail.Message {
 	appeal := "reply to this email"
 	if policy.SupportEmail != "" {
 		appeal = "write to " + policy.SupportEmail
 	}
+	lead := fmt.Sprintf("Paperboat banned %s because it broke the Terms of Service or the Acceptable Use Policy.", subject)
+	if ownAccounts {
+		lead = fmt.Sprintf("Paperboat banned %s.", subject)
+	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+subject+" was banned", transactionalmail.Content{
 		Heading: subject + " was banned",
 		Paragraphs: []string{
-			fmt.Sprintf("Paperboat banned %s because it broke the Terms of Service or the Acceptable Use Policy. Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.", subject),
+			lead + " Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.",
 			fmt.Sprintf("Reason: %s. Reference for an appeal: %s.", strings.TrimSuffix(reason, "."), banID),
 			fmt.Sprintf("If you think we got it wrong, %s and quote that reference. A person reviews every appeal, and we restore what we blocked if it was a mistake.", appeal),
 		},
