@@ -274,8 +274,9 @@ def flaky_record(package, test, attempts, output):
 
 
 def failure_key(output):
-    """A failing run's output without test timings, so repeated identical failures compare equal."""
-    return re.sub(r'(--- FAIL: \S+ )\([^)]*\)', r'\1', output.strip())
+    """A failing run's output without timestamps or durations, so repeated identical failures compare equal."""
+    text = re.sub(r'\b\d{4}[/-]\d{2}[/-]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\b', '', output.strip())
+    return re.sub(r'\(\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h)\)', '()', text)
 
 
 def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
