@@ -315,15 +315,13 @@ func (s *Service) publishAttempt(ctx context.Context, actor string, scope worksp
 		return out, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	before, e := publishedState(ctx, tx, actor, scope, in)
-	if e != nil {
-		return out, e
-	}
-	var id string
+	var id, before string
 	if in.Scope == wire.ScopeAllMachines {
-		id, e = publishAllMachinesNameTx(ctx, tx, actor, scope, in)
+		if before, e = publishedState(ctx, tx, actor, scope, in); e == nil {
+			id, e = publishAllMachinesNameTx(ctx, tx, actor, scope, in)
+		}
 	} else {
-		id, in.Scope, e = publishMachineServiceTx(ctx, tx, actor, scope, in)
+		id, in.Scope, before, e = publishMachineServiceTx(ctx, tx, actor, scope, in)
 	}
 	if e != nil {
 		return out, e
@@ -397,16 +395,17 @@ FROM (SELECT 1) one LEFT JOIN paperboat.workspace_names n ON n.workspace=CASE WH
 	return nil
 }
 
-// publishMachineServiceTx publishes a service of a machine and returns its ID and the scope whose viewers must be told.
-func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, in wire.ServicePublish) (id, told string, e error) {
+// publishMachineServiceTx publishes a service of a machine and returns its ID, the scope whose viewers must be told,
+// and its state before the change.
+func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, in wire.ServicePublish) (id, told, before string, e error) {
 	_, team, owner, e := publishServiceAllowedTx(ctx, tx, actor, in.MachineID)
 	if e != nil {
-		return "", "", e
+		return "", "", "", e
 	}
 	var device, network string
 	if in.Kind == wire.KindHostPort {
 		if in.Target, device, network, e = standsOnTx(ctx, tx, in); e != nil {
-			return "", "", e
+			return "", "", "", e
 		}
 	}
 	var now, standsOn string
@@ -415,14 +414,14 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
  WHERE machine_id=$1 AND name=$2 AND device_id IS NOT DISTINCT FROM nullif($3,'')`,
 		in.MachineID, in.Name, device).Scan(&id, &now, &held.Kind, &held.Target, &held.Port, &held.Ports, &standsOn)
 	if e != nil && !machineServiceRowMissing(e) {
-		return "", "", e
+		return "", "", "", e
 	}
 	published := e == nil
 	if published && (held.Kind != in.Kind || held.Target != in.Target || standsOn != in.On) {
-		return "", "", held
+		return "", "", "", held
 	}
 	if in.Scope, e = publishScopeTx(ctx, tx, actor, scope, in.Kind, in.Scope, now, team, owner); e != nil {
-		return "", "", e
+		return "", "", "", e
 	}
 	if told = in.Scope; now == wire.ScopeTopLevel {
 		told = now
@@ -433,7 +432,10 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		e = requireWorkspaceAdmin(ctx, tx, actor, scope)
 	}
 	if e != nil {
-		return "", "", e
+		return "", "", "", e
+	}
+	if before, e = publishedState(ctx, tx, actor, scope, in); e != nil {
+		return "", "", "", e
 	}
 	if published {
 		// The same service again: a port name moves to the new port, a LAN service gains the ports and its host is
@@ -477,7 +479,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	if e == nil && (in.Kind == wire.KindHost || in.Kind == wire.KindSubnet) {
 		_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, in.MachineID)
 	}
-	return id, told, e
+	return id, told, before, e
 }
 
 // standsOnTx is the target of a host_port and the published host or subnet of its machine that holds it, one of the two: a
