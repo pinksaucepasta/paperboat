@@ -731,8 +731,11 @@ func TestFlowMarkDeniedKeepsCapsForLongAndOfferedStreams(t *testing.T) {
 		offered2 := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_off2", StreamID: "s2", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user17"}, relay)
 		offered2ID := offered2.(*meteredConn).flow.flow.ID
 		advance(shortFlow)
-		_, _, token = pending(t, r)
-		r.flowsAck(token, nil)
+		// A batch holds MaxFlows rows and the newer ones started together: send until the open stream has gone out.
+		for !offered2.(*meteredConn).flow.offered {
+			_, _, token = pending(t, r)
+			r.flowsAck(token, nil)
+		}
 		if !MarkDenied(offered2, "login_not_allowed") {
 			t.Fatal("MarkDenied reported false")
 		}
