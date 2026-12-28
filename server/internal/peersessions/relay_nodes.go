@@ -1,7 +1,10 @@
 package peersessions
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"slices"
@@ -34,9 +37,79 @@ type relayNodeRow struct {
 	drain                                                sql.NullTime
 	ingressIPv4, ingressIPv6                             sql.NullString
 	selfHosted, relay                                    bool
-	// onlyTeams: a login may use the relay for its connections to machines of teams, not for those of its own workspace.
+	// onlyTeams: the endpoint may use the relay for connections of teams, not for those of its own workspace.
 	onlyTeams bool
-	teams     []string
+	teams     []string // of the account, whose connections the relay may carry; empty in a team machine's list
+	keep      bool     // meetOnTeamRelays
+}
+
+// carries reports whether the relay may carry a connection that belongs to these teams.
+func (n relayNodeRow) carries(teams []string) bool {
+	return slices.ContainsFunc(teams, func(team string) bool { return slices.Contains(n.teams, team) })
+}
+
+// meetOnTeamRelays settles where a personal machine and the logins of a team it is shared with meet. The machine is reached at its home
+// relay, which can be one the team does not have, as the owner's own is. Then both sides take the same relay of the team (teamRelay): the
+// machine stays connected to it beside its home (keep), and for the login it is the machine's home. doc is shared and stays as it is.
+func meetOnTeamRelays(nodes []relayNodeRow, doc *policyDoc) ([]relayNodeRow, []networkPeer) {
+	if doc.self.Role != peernetwork.RoleMachine {
+		peers := slices.Clone(doc.peers)
+		for i, p := range peers {
+			if p.shared {
+				peers[i].Identity.HomeRelay = sharedHome(nodes, p)
+			}
+		}
+		return nodes, peers
+	}
+	nodes = slices.Clone(nodes)
+	seen := map[string]bool{}
+	for _, p := range doc.peers {
+		for _, team := range p.teams {
+			if seen[team] {
+				continue
+			}
+			seen[team] = true
+			if relay := teamRelay(nodes, doc.self.EndpointID, doc.self.HomeRelay, team); relay != doc.self.HomeRelay {
+				for i := range nodes {
+					nodes[i].keep = nodes[i].keep || nodes[i].id == relay
+				}
+			}
+		}
+	}
+	return nodes, doc.peers
+}
+
+// sharedHome is where a login finds the machine p: at its home if one of the teams has that relay, else at the first team's teamRelay.
+func sharedHome(nodes []relayNodeRow, p networkPeer) string {
+	first := ""
+	for _, team := range p.teams {
+		relay := teamRelay(nodes, p.Identity.EndpointID, p.Identity.HomeRelay, team)
+		if relay != "" && relay == p.Identity.HomeRelay {
+			return relay
+		}
+		first = cmp.Or(first, relay)
+	}
+	return cmp.Or(first, p.Identity.HomeRelay)
+}
+
+// teamRelay is the relay of the team at which its logins find the machine: the machine's home if the team has it, else one of the team's
+// own servers, else one of Paperboat's, the same for everybody who asks. "" when the team has none.
+// shortcut: both sides look at the relays an answer names (MaxRegionalCandidates); a list longer than that could differ between them.
+func teamRelay(nodes []relayNodeRow, machine, home, team string) string {
+	best, own, lowest := "", false, [sha256.Size]byte{}
+	for _, n := range nodes[:min(len(nodes), peernetwork.MaxRegionalCandidates)] {
+		if !n.relay || !slices.Contains(n.teams, team) {
+			continue
+		}
+		if n.id == home {
+			return home
+		}
+		rank := sha256.Sum256([]byte(machine + "\x00" + n.id))
+		if best == "" || n.selfHosted && !own || n.selfHosted == own && bytes.Compare(rank[:], lowest[:]) < 0 {
+			best, own, lowest = n.id, n.selfHosted, rank
+		}
+	}
+	return best
 }
 
 type relayNodeEntry struct {
@@ -51,17 +124,19 @@ type relayNodeCache struct {
 	entries map[string]relayNodeEntry
 }
 
-// endpointRelays are the relayNodes of the endpoint doc is for. A machine uses those of the workspace it is in; a login also those of the
-// teams its account is in, for the connections to their machines alone (relayGrants).
+// endpointRelays are the relayNodes of the endpoint doc is for: those of the workspace it is in, for a login also those of the teams its
+// account is in and for a personal machine those of the teams it is shared with, for these teams' connections alone (relayGrants).
 func (s *NetworkService) endpointRelays(ctx context.Context, conn dbConn, doc *policyDoc, now time.Time) ([]relayNodeRow, error) {
 	rows, err := s.relayNodes(ctx, conn, doc.self.AccountID, doc.team, now)
 	if err != nil || doc.self.Role != peernetwork.RoleMachine {
 		return rows, err
 	}
-	return slices.DeleteFunc(slices.Clone(rows), func(n relayNodeRow) bool { return n.onlyTeams }), nil
+	return slices.DeleteFunc(slices.Clone(rows), func(n relayNodeRow) bool {
+		return n.onlyTeams && !slices.ContainsFunc(doc.peers, func(p networkPeer) bool { return n.carries(p.teams) })
+	}), nil
 }
 
-// relayNodes are the ready relay nodes the logins of account may use, or with a team the machines account has in it, in (region, load, id) order: inside a region the least loaded
+// relayNodes are the ready relay nodes the logins and personal machines of account may use, or with a team the machines account has in it, in (region, load, id) order: inside a region the least loaded
 // relay is first (paperboat.node_load_percent, unknown load last), and the client, which picks the region by round trip,
 // uses the first relay the server lists in it. A managed relay the load rule holds out (paperboat.node_load_out,
 // decided by the worker leader: at or above the load-out percent, back below the load-in percent, never the last of a
@@ -79,7 +154,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],
  CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`,
- x.only_teams,array_to_json(CASE WHEN x.only_teams THEN ARRAY(SELECT m.team_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL AND NOT t.suspended
+ x.only_teams,array_to_json(CASE WHEN $4='' THEN ARRAY(SELECT m.team_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL AND NOT t.suspended
   WHERE m.account_id=$1 AND m.active AND paperboat.relay_workspace_eligible_v1(id,$1,m.team_id) ORDER BY m.team_id) ELSE '{}' END)
  FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,CASE WHEN $4='' THEN 'account' ELSE 'team' END,CASE WHEN $4='' THEN $1 ELSE $4 END) AS region,
   NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,x.only_teams,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,

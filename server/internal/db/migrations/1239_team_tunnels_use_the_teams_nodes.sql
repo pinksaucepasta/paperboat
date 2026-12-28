@@ -151,6 +151,41 @@ END
 $$;
 -- +goose StatementEnd
 
+-- Migration 1233's, and a personal machine also stays on the relays of the teams it is shared with: their logins meet it there
+-- (peersessions.meetOnTeamRelays). Taken out of the team, it loses them within a second.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.relay_eligible_subjects_v1(wanted_node text, accounts text[], endpoints text[]) RETURNS TABLE(account_id text, endpoint_id text)
+    LANGUAGE plpgsql STABLE ROWS 1000
+    SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
+    AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY WITH node AS MATERIALIZED (
+  SELECT n.allowed_account_ids, (i.id IS NULL OR (i.scope_kind = 'global' AND i.state = 'active' AND i.claim_complete AND octet_length(n.tls_spki_sha256) = 32))
+    AND (ma.node_id IS NULL OR (ma.retired_at IS NULL AND region.enabled)) AS managed
+  FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id = n.id
+  LEFT JOIN managed_node_authority ma ON ma.node_id = n.id LEFT JOIN operator_regions region ON region.id = ma.region_id
+  WHERE n.id = wanted_node
+ ), subject AS MATERIALIZED (
+  SELECT x.account, x.endpoint, m.id IS NOT NULL AS machine, coalesce(m.owner_team_id, '') AS team
+  FROM unnest(accounts, endpoints) x(account, endpoint) LEFT JOIN user_machines m ON m.id = x.endpoint AND m.user_id = x.account
+ ), eligible AS MATERIALIZED (
+  SELECT w.account, w.machine, w.team FROM (SELECT DISTINCT s.account, s.machine, s.team FROM subject s) w
+  LEFT JOIN selfhost_pool_policies p ON p.scope_kind = 'account' AND p.scope_id = w.account AND p.capability = 'relay'
+  WHERE CASE WHEN (w.team <> '' OR coalesce(p.mode, 'mixed') <> 'self-hosted-only') AND EXISTS(SELECT 1 FROM node WHERE node.managed
+     AND (node.allowed_account_ids IS NULL OR w.account = ANY(node.allowed_account_ids))) THEN true
+    WHEN w.machine THEN relay_workspace_eligible_v1(wanted_node, w.account, nullif(w.team, ''))
+    ELSE node_pool_eligible(wanted_node, w.account, 'relay') END
+ )
+ SELECT s.account, s.endpoint FROM subject s WHERE EXISTS(SELECT 1 FROM eligible e WHERE e.account = s.account AND e.machine = s.machine AND e.team = s.team)
+  OR (s.machine AND s.team = '' AND EXISTS(SELECT 1 FROM team_resource_bindings b JOIN teams t ON t.team_id = b.team_id AND t.deleted_at IS NULL AND NOT t.suspended
+   WHERE b.resource_kind = 'machine' AND b.resource_id = s.endpoint AND b.active AND b.owner_account = s.account AND team_paid_entitled(b.team_id)
+    AND relay_workspace_eligible_v1(wanted_node, s.account, b.team_id)));
+END
+$$;
+-- +goose StatementEnd
+
 -- A machine taken out of a team ends its carriers to the team's nodes at the edge's next pull (migration 785).
 CREATE TRIGGER team_resource_bindings_notify_carriers AFTER UPDATE ON paperboat.team_resource_bindings FOR EACH ROW
  WHEN (OLD.resource_kind='machine' AND OLD.active IS DISTINCT FROM NEW.active) EXECUTE FUNCTION paperboat.notify_all_carriers();
