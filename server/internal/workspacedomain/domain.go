@@ -90,9 +90,10 @@ type Record struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing or private_access
 	Required bool   `json:"required"`
-	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
+	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending, RecordNotChecked or RecordRootCNAME.
 	Status         string   `json:"record_status"`
-	ObservedValues []string `json:"observed_values"` // what DNS answers for the record's name (at most 16 per type)
+	ObservedValues []string `json:"observed_values"`     // what DNS answers for the record's name (at most 16 per type)
+	ApexNote       string   `json:"apex_note,omitempty"` // ANAME records only: what to do, or how the root name stands
 }
 
 // Use is a tunnel hostname under the domain.

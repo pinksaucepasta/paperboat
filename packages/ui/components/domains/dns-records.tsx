@@ -21,6 +21,11 @@ const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone:
     tone: "bg-success/10 text-success",
     icon: <CheckCircleIcon weight="fill" />,
   },
+  root_cname: {
+    label: "CNAME on root",
+    tone: "bg-amber-500/15 text-amber-700",
+    icon: <WarningIcon weight="fill" />,
+  },
   wrong_address: {
     label: "Wrong address",
     tone: "bg-destructive/10 text-destructive",
@@ -83,8 +88,6 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
-  if (record.type === "ANAME")
-    return `DNS returns ${values.join(", ")} for this name. It needs only the ALIAS, ANAME or flattened CNAME to ${record.value}: remove any A or AAAA record you added there.`
   if (record.purpose === "private_access")
     return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
   return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
@@ -109,7 +112,8 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
 function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRecord[] } & Pick<Domains, "useZone">) {
-  const note = problem(record, all)
+  // The root record's line is the server's, the same as pb prints.
+  const note = record.apex_note ?? problem(record, all)
   return (
     <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
       <div className="flex min-h-5 items-center justify-between gap-3">
@@ -125,18 +129,16 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
         <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
         <NameAndValue record={record} useZone={useZone} />
       </dl>
-      {record.type === "ANAME" && (
-        <p data-dns-apex-note className="text-sm text-muted-foreground">
-          A root domain cannot have a CNAME. Use ALIAS, ANAME or CNAME flattening at your DNS provider. If it has none,
-          move the domain&apos;s DNS to one that does, or use www.{record.name} and forward {record.name} to it.
-        </p>
-      )}
       {note && (
         <p
-          data-dns-note
+          {...{ [record.apex_note ? "data-dns-apex-note" : "data-dns-note"]: true }}
           className={cn(
             "text-sm",
-            record.record_status === "wrong_address" ? "text-destructive" : "text-muted-foreground",
+            record.record_status === "wrong_address"
+              ? "text-destructive"
+              : record.record_status === "root_cname"
+                ? "text-amber-700"
+                : "text-muted-foreground",
           )}
         >
           {note}

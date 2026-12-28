@@ -16059,12 +16059,14 @@ export interface components {
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
                 required: boolean;
                 /**
-                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain).
+                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain). root_cname: a plain CNAME at the root leads here but breaks the domain's e-mail and other records.
                  * @enum {string}
                  */
-                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
+                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
+                /** @description ANAME records only: what to do, or how the root name stands, in one line. */
+                apex_note?: string;
             }[];
             observed_records: string[];
             /**
