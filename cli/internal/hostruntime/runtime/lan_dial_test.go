@@ -19,6 +19,7 @@ import (
 )
 
 type lanAuthorityAnswer struct {
+	id, network  string
 	kind, target string // empty kind: no service in the answer (exit)
 	denied       []string
 	err          error
@@ -34,9 +35,11 @@ func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *
 		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second), Denied: answer.denied}
 		if answer.kind != "" {
 			authority.Service = &struct {
-				Kind   string `json:"kind"`
-				Target string `json:"target"`
-			}{answer.kind, answer.target}
+				ID      string `json:"id"`
+				Kind    string `json:"kind"`
+				Target  string `json:"target"`
+				Network string `json:"network"`
+			}{answer.id, answer.kind, answer.target, answer.network}
 		}
 		return authority, nil
 	}, "machine_a", "boot_a", 7)

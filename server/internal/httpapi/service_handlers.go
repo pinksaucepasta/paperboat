@@ -55,6 +55,10 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 429, "rate_limited", "This machine was scanned less than 30 seconds ago. Wait a moment and scan again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrMachineOffline):
 		writeError(w, r, 409, "machine_offline", "The machine is offline. Start it, then try again.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrElsewhere):
+		writeError(w, r, 409, "other_network", "The machine is not in this service's network now. It works again once the machine is back there.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrDenyAdmin):
+		writeError(w, r, 403, "forbidden", "An access rule blocks this service, so only an owner or admin of the workspace with that rule can change its address.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotRequested):
 		writeError(w, r, 409, "not_requested", "This result answers no pending request.")
 	default:
@@ -376,6 +380,8 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
 		} else if e == nil && in.Learned != nil {
 			e = s.RecordMAC(r.Context(), machine, *in.Learned)
+		} else if e == nil && len(in.Networks) > 0 {
+			e = s.RecordNetworks(r.Context(), machine, in.Networks)
 		} else if e == nil && in.Used != nil {
 			e = s.RecordUsed(r.Context(), machine, *in.Used)
 		} else if e == nil && in.Woke != nil {

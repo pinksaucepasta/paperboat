@@ -22085,6 +22085,10 @@
             "type": "boolean",
             "description": "Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others."
           },
+          "elsewhere": {
+            "type": "boolean",
+            "description": "host and subnet, and the apps on them: the machine is not in this service's network now, so nothing in it is reached until it is back; absent when it is there."
+          },
           "host_count": {
             "type": "integer",
             "minimum": 0,
@@ -22222,6 +22226,10 @@
             "type": "string",
             "maxLength": 253,
             "description": "A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again."
+          },
+          "same_network": {
+            "type": "boolean",
+            "description": "A host or subnet service: the network its machine is in now is this service's, though its router is another one. It counts for everything the machine publishes from that network."
           },
           "add_ports": {
             "type": "array",

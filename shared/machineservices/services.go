@@ -40,6 +40,7 @@ const (
 	// MaxSubnetHosts bounds the hosts of one published subnet that hold an address.
 	MaxSubnetHosts = 1024
 	maxReportError = 512
+	maxNetwork     = 512
 )
 
 // ErrTargetRefused refuses a target that is well formed but never a LAN service: loopback, link-local, cloud
@@ -89,8 +90,10 @@ type SubnetHostAdd struct {
 // or a DNS name), and ports ("22", "8000-8100" or "53/udp") to add to or remove from a host or subnet service. At
 // least one is set.
 type ServiceChange struct {
-	Name        string   `json:"name,omitempty"`
-	Target      string   `json:"target,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Target string `json:"target,omitempty"`
+	// SameNetwork: the network the machine is in now is this service's (its router was replaced).
+	SameNetwork bool     `json:"same_network,omitempty"`
 	AddPorts    []string `json:"add_ports,omitempty"`
 	RemovePorts []string `json:"remove_ports,omitempty"`
 }
@@ -138,7 +141,9 @@ type Service struct {
 	// LastSeen is set while the publishing machine no longer sees a host service's device on its network: since when.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	// PortsMore: the device has more open ports than are listed.
-	PortsMore      bool           `json:"ports_more,omitempty"`
+	PortsMore bool `json:"ports_more,omitempty"`
+	// Elsewhere: the machine is not in this host's or subnet's network now, so nothing in it is reached.
+	Elsewhere      bool           `json:"elsewhere,omitempty"`
 	CreatedBy      ServiceCreator `json:"created_by"`
 	CreatedAt      time.Time      `json:"created_at"`
 	CanManage      bool           `json:"can_manage"`
@@ -238,6 +243,16 @@ type DiscoveryReport struct {
 	Woke        *WakeReport  `json:"woke,omitempty"`
 	Seen        *Sighting    `json:"seen,omitempty"`
 	Used        *UsedPort    `json:"used,omitempty"`
+	// Networks, set alone: in which services' networks the machine is, where that changed.
+	Networks []ServiceNetwork `json:"networks,omitempty"`
+}
+
+// ServiceNetwork says whether the machine is in the network of a service, and with Network what tells that network from
+// another with the same addresses.
+type ServiceNetwork struct {
+	ServiceID string `json:"service_id"`
+	Network   string `json:"network,omitempty"`
+	Here      bool   `json:"here"`
 }
 
 // UsedPort is a TCP port the machine just connected to on a published device or a found one, by the device's address or
@@ -266,19 +281,31 @@ type Moved struct {
 // SightingAnswer is the server's answer to a Sighting.
 type SightingAnswer struct {
 	Moved []Moved `json:"moved"`
+	// Again: another device has the address of one that left, and takes its place with the next complete sighting.
+	Again bool `json:"again,omitempty"`
 }
 
-// LANWatch is what a publishing machine looks after on its network: its published subnets, and the devices it follows by
-// MAC (published hosts with an IP target, and the hosts found in its subnets).
+// LANWatch is what a publishing machine looks after on its networks: its host and subnet services, and the devices it
+// follows by MAC (published hosts with an IP target, and the hosts found in its subnets).
 type LANWatch struct {
-	Subnets []string        `json:"subnets"`
-	Devices []WatchedDevice `json:"devices"`
+	Services []WatchedService `json:"services"`
+	Devices  []WatchedDevice  `json:"devices"`
+}
+
+// WatchedService is a published host or subnet: its Target, the Network it is in ("" until the machine told it), and
+// whether the server has the machine in that network now.
+type WatchedService struct {
+	ID      string `json:"id"`
+	Target  string `json:"target"`
+	Network string `json:"network"`
+	Here    bool   `json:"here"`
 }
 
 // WatchedDevice is one address of LANWatch, with its MAC while the server knows it.
 type WatchedDevice struct {
-	IP  string `json:"ip"`
-	MAC string `json:"mac"`
+	ServiceID string `json:"service_id"`
+	IP        string `json:"ip"`
+	MAC       string `json:"mac"`
 }
 
 // MovedTo is where the device with mac, published at from, answers now according to seen: the one private IPv4 address
@@ -776,6 +803,15 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
+	if len(in.Networks) > 0 {
+		if in.Used != nil || in.Seen != nil || in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" ||
+			len(in.Networks) > MaxNeighbors || slices.ContainsFunc(in.Networks, func(n ServiceNetwork) bool {
+			return n.ServiceID == "" || len(n.ServiceID) > 64 || len(n.Network) > maxNetwork || !printable(n.Network)
+		}) {
+			return in, ErrInvalid
+		}
+		return in, nil
+	}
 	if u := in.Used; u != nil {
 		if in.Seen != nil || in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" ||
 			u.Target == "" || len(u.Target) > maxNameHint || u.Port < 1 || u.Port > 65535 {

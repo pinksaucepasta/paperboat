@@ -12,6 +12,8 @@ const (
 	TargetBlocked     TargetFailure = 8  // the machine's safety check refused the address
 	TargetDenied      TargetFailure = 9  // the name leads to an address a deny rule closes
 	TargetMoved       TargetFailure = 10 // the published device has another address now; ask for it
+	TargetElsewhere   TargetFailure = 11 // the machine is not in the network this was published from
+	TargetTwoNetworks TargetFailure = 12 // the machine is in two networks with the same addresses at once
 )
 
 func (f TargetFailure) Error() string {
@@ -28,6 +30,10 @@ func (f TargetFailure) Error() string {
 		return "an access rule blocks this host"
 	case TargetMoved:
 		return "the device has another address now"
+	case TargetElsewhere:
+		return "the machine is not in the network this was published from"
+	case TargetTwoNetworks:
+		return "the machine is connected to two networks with the same addresses"
 	}
 	return "the target could not be reached"
 }
@@ -35,5 +41,5 @@ func (f TargetFailure) Error() string {
 // TargetFailureOf reads a reply byte; false when it is not a target failure.
 func TargetFailureOf(reply byte) (TargetFailure, bool) {
 	f := TargetFailure(reply)
-	return f, f >= TargetRefused && f <= TargetMoved
+	return f, f >= TargetRefused && f <= TargetTwoNetworks
 }

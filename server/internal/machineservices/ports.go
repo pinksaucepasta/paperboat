@@ -163,8 +163,8 @@ type usedDevice struct {
 
 // usedDeviceRowsTx is the published host services at target and the found device of a subnet there.
 func usedDeviceRowsTx(ctx context.Context, tx *sql.Tx, machine, target string) (out []usedDevice, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id,coalesce(ports,''),coalesce(ports_removed,''),false FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND target=$2
-	 UNION ALL SELECT n.id,coalesce(h.ports,''),'',true FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id WHERE n.machine_id=$1 AND host(h.ip)=$2`,
+	rows, e := tx.QueryContext(ctx, `SELECT id,coalesce(ports,''),coalesce(ports_removed,''),false FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere AND target=$2
+	 UNION ALL SELECT n.id,coalesce(h.ports,''),'',true FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id WHERE n.machine_id=$1 AND NOT n.elsewhere AND host(h.ip)=$2`,
 		machine, target)
 	if e != nil {
 		return nil, e
@@ -187,9 +187,9 @@ func nextCheckTx(ctx context.Context, tx *sql.Tx, machine string) (*wire.ProbeRe
 	out := wire.ProbeRequest{Full: true}
 	e := tx.QueryRowContext(ctx, `SELECT id,target,coalesce(asked,now()),asked IS NOT NULL OR o=0 AND checked IS NULL FROM (
 	 SELECT 0 AS o,id,target,ports_full_requested_at AS asked,ports_full_at AS checked,$2::integer AS every FROM paperboat.machine_port_names
-	  WHERE machine_id=$1 AND kind='host' AND gone_at IS NULL
+	  WHERE machine_id=$1 AND kind='host' AND NOT elsewhere AND gone_at IS NULL
 	 UNION ALL SELECT 1,n.id,host(h.ip),h.ports_full_requested_at,h.ports_full_at,$3::integer FROM paperboat.machine_subnet_hosts h
-	  JOIN paperboat.machine_port_names n ON n.id=h.service_id WHERE n.machine_id=$1 AND h.gone_at IS NULL) d
+	  JOIN paperboat.machine_port_names n ON n.id=h.service_id WHERE n.machine_id=$1 AND NOT n.elsewhere AND h.gone_at IS NULL) d
 	 WHERE asked IS NOT NULL OR checked IS NULL OR checked<now()-every*interval '1 second'
 	 ORDER BY asked DESC NULLS LAST,checked NULLS FIRST,o,id,target LIMIT 1`,
 		machine, seconds(publishedCheckEvery), seconds(foundCheckEvery)).Scan(&out.ServiceID, &out.Target, &out.RequestedAt, &out.Urgent)

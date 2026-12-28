@@ -49,6 +49,10 @@ var (
 	ErrPortClosed = fmt.Errorf("%w: the connection was refused", ErrNotAnswering)
 	// ErrMoved is ErrNotAnswering when the publishing machine has just found the device at another address.
 	ErrMoved = fmt.Errorf("%w: the device has another address now", ErrNotAnswering)
+	// ErrElsewhere is ErrNotAnswering while the publishing machine is not in the network of the service.
+	ErrElsewhere = fmt.Errorf("%w: the publishing machine is not in this network now", ErrNotAnswering)
+	// ErrTwoNetworks is ErrNotAnswering while the publishing machine is in two networks with the same addresses.
+	ErrTwoNetworks = fmt.Errorf("%w: the publishing machine is in two networks with the same addresses", ErrNotAnswering)
 	// ErrUnavailable: this daemon has no way to open LAN streams (no dialer configured).
 	ErrUnavailable = errors.New("LAN access through Paperboat is not available on this computer")
 )
@@ -82,6 +86,8 @@ func (r *Refusal) Title() string {
 		return "No access"
 	case ErrOffline:
 		return "The machine is offline"
+	case ErrElsewhere, ErrTwoNetworks:
+		return "The machine is in another network"
 	case ErrNotAnswering, ErrPortClosed:
 		return "Nothing is answering"
 	}
@@ -512,6 +518,8 @@ func explain(err error, target Target, machine, host string, port uint16) error 
 		{ErrNoAccess, "You don't have access to " + where + ". A workspace admin can allow it with an access rule."},
 		{ErrNotPublished, host + " is no longer published by " + machine + ". `pb service ls` lists what you can reach."},
 		{ErrOffline, "Paperboat could not connect to " + machine + ", which publishes " + host + ". Check that it is online, then retry."},
+		{ErrElsewhere, machine + " is not in the network of " + host + " now. It works again once " + machine + " is back there. If the router there was replaced, open the service in the console and choose \"This is its network\"."},
+		{ErrTwoNetworks, machine + " is connected to two networks with the same addresses, so it cannot tell which one " + host + " is in. Disconnect one of them, then retry."},
 		{ErrPortClosed, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 		{ErrNotAnswering, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 	} {

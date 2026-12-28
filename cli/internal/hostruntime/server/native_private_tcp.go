@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"time"
 
@@ -35,12 +36,22 @@ var ErrPrivateTargetBlocked = errors.New("private target address refused by this
 // ErrPrivateTargetMoved is a published device that answered nowhere at its address and was just found at another.
 var ErrPrivateTargetMoved = errors.New("the published device now has another address")
 
+// ErrPrivateTargetElsewhere is a published device while this machine is not in the network it was published from.
+var ErrPrivateTargetElsewhere = errors.New("this machine is not in the network this was published from")
+
+// ErrPrivateTargetTwoNetworks is ErrPrivateTargetElsewhere while two networks here have the device's address.
+var ErrPrivateTargetTwoNetworks = fmt.Errorf("%w alone: it is connected to two networks with the same addresses", ErrPrivateTargetElsewhere)
+
 // privateTCPTargetFailure names a failed target dial. ObservePrivateTCPRefusal ignores these replies.
 func privateTCPTargetFailure(err error) nativeprivate.TargetFailure {
 	var timeout interface{ Timeout() bool }
 	switch {
 	case errors.Is(err, ErrPrivateTargetDenied):
 		return nativeprivate.TargetDenied
+	case errors.Is(err, ErrPrivateTargetTwoNetworks):
+		return nativeprivate.TargetTwoNetworks
+	case errors.Is(err, ErrPrivateTargetElsewhere):
+		return nativeprivate.TargetElsewhere
 	case errors.Is(err, ErrPrivateTargetBlocked) || errors.Is(err, ErrNativePrivateBinding):
 		return nativeprivate.TargetBlocked
 	case errors.Is(err, ErrPrivateTargetMoved):

@@ -87,11 +87,13 @@ const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WH
 // $6 target, $7 ports, $8 scope, $9 team of a workspace name, else the creator's personal one, $10 and $11 the host or subnet service a host_port stands on): a host service gets the workspace's next client address, the MAC that
 // discovery saw at its address in the last 24 hours, and a common-port check by the machine (the caller moves the
 // machine's lan_requests topic).
-const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_account_id,owner_team_id,name,port,machine_id,created_by,kind,target,ports,address,device_id,network_id,ports_check_requested_at,mac)
+const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_account_id,owner_team_id,name,port,machine_id,created_by,kind,target,ports,address,device_id,network_id,ports_check_requested_at,mac,network,elsewhere)
  VALUES ($8,CASE WHEN $8<>'machine' AND $9='' THEN $4 END,CASE WHEN $8<>'machine' THEN nullif($9,'') END,$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
  CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses($3,1) f) END,nullif($10,''),nullif($11,''),CASE WHEN $5='host' THEN now() END,
  CASE WHEN $5='host' THEN (SELECT (i->>'mac')::macaddr FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i
-  WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END)`
+  WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END,
+ (SELECT o.network FROM paperboat.machine_port_names o WHERE o.id=coalesce(nullif($10,''),nullif($11,''))),
+ coalesce((SELECT o.elsewhere FROM paperboat.machine_port_names o WHERE o.id=coalesce(nullif($10,''),nullif($11,''))),false))`
 
 // serviceSelect lists services: one by id ($4, already authorized by the caller), or a page of the selected
 // workspace's ($1 actor, $2 team), optionally of one machine ($5) and matching $6 in the name, fqdn ($11 the domain),
@@ -124,7 +126,7 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  c.on_id,c.on_name,c.on_kind,c.on_scope,c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
- w.requested_at,coalesce(w.error,''),c.gone_at,c.ports_more
+ w.requested_at,coalesce(w.error,''),c.gone_at,c.ports_more,c.elsewhere
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
  LEFT JOIN paperboat.machine_lan_wakes w ON w.service_id=c.id AND w.requested_at>now()-interval '10 minutes'
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
@@ -236,7 +238,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var onScope string
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
 			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.AppCount, &on.ID, &on.Name, &on.Kind, &onScope, &r.key, &total,
-			&wake.State, &woken, &wake.Error, &r.LastSeen, &r.PortsMore); e != nil {
+			&wake.State, &woken, &wake.Error, &r.LastSeen, &r.PortsMore, &r.Elsewhere); e != nil {
 			return nil, 0, e
 		}
 		if wake.State != "" {
@@ -430,6 +432,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		if e == nil && in.Ports != "" {
 			e = keepPortsTx(ctx, tx, id, in.Ports, "")
 		}
+		if e == nil && (in.Kind == wire.KindHost || in.Kind == wire.KindSubnet) {
+			e = forgetNetworkTx(ctx, tx, id)
+		}
 		if e == nil && in.Port != held.Port { // a deny on the service follows it, also once it is unpublished
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_port=$2 WHERE target_kind='service' AND target_id=$1`, id, in.Port)
 		}
@@ -544,14 +549,15 @@ type changedService struct {
 	scope, machine, name, kind, target, ports, mac string
 	port                                           int
 	reachable                                      bool // host and subnet services: by the actor
+	elsewhere                                      bool // the machine is in another network
 }
 
 func serviceForChangeTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, id string) (c changedService, e error) {
 	e = tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT n.scope,coalesce(n.machine_id,''),n.name,n.kind,coalesce(n.target,''),coalesce(n.ports,''),coalesce(n.mac::text,''),
- paperboat.viewer_reaches_service($1,n.id),coalesce(n.port,0)
+ paperboat.viewer_reaches_service($1,n.id),coalesce(n.port,0),n.elsewhere
 FROM paperboat.machine_port_names n
 WHERE n.id=$3 AND (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws) OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)`,
-		actor, scope.TeamID, id).Scan(&c.scope, &c.machine, &c.name, &c.kind, &c.target, &c.ports, &c.mac, &c.reachable, &c.port)
+		actor, scope.TeamID, id).Scan(&c.scope, &c.machine, &c.name, &c.kind, &c.target, &c.ports, &c.mac, &c.reachable, &c.port, &c.elsewhere)
 	if machineServiceRowMissing(e) {
 		return c, ErrServiceNotFound
 	}
@@ -586,7 +592,7 @@ func (e *TargetTakenError) Error() string { return "service target taken" }
 // host or subnet service ("22", "8000-8100" or "53/udp" each). Machine managers change machine services, workspace admins the
 // workspace names.
 func (s *Service) ChangeService(ctx context.Context, actor string, scope workspace.Scope, id string, in wire.ServiceChange) (wire.Service, error) {
-	if (in.Name == "" && in.Target == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
+	if (in.Name == "" && in.Target == "" && !in.SameNetwork && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
 		len(in.AddPorts) > wire.MaxPortRanges || len(in.RemovePorts) > wire.MaxPortRanges {
 		return wire.Service{}, wire.ErrInvalid
 	}
@@ -628,7 +634,15 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			if c.kind != wire.KindHost {
 				return wire.ErrInvalid // only a published host has an address of its own
 			}
+			if e = requireDenyAdminTx(ctx, tx, actor, id); e != nil {
+				return e
+			}
 			if c.ports, e = retargetServiceTx(ctx, tx, actor, id, c, in.Target); e != nil {
+				return e
+			}
+		}
+		if in.SameNetwork {
+			if e = sameNetworkTx(ctx, tx, id, c); e != nil {
 				return e
 			}
 		}
@@ -687,7 +701,7 @@ func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c chan
 		return "", e
 	}
 	held := &TargetTakenError{Target: target}
-	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND target=$2 AND id<>$3 ORDER BY name LIMIT 1`,
+	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere AND target=$2 AND id<>$3 ORDER BY name LIMIT 1`,
 		c.machine, target, id).Scan(&held.Name)
 	if e == nil {
 		return "", held
@@ -710,10 +724,13 @@ func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c chan
  ports_missed=NULL,ports_more=false,ports_full_at=NULL,ports_full_requested_at=now(),ports_check_requested_at=now() WHERE id=$1`, id, target, ports); e != nil {
 		return "", e
 	}
+	if e = forgetNetworkTx(ctx, tx, id); e != nil {
+		return "", e
+	}
 	if e = moveServiceRulesTx(ctx, tx, id, target); e != nil {
 		return "", e
 	}
-	if e = followAppsTx(ctx, tx, id, []wire.Moved{{From: c.target, To: target}}); e != nil {
+	if e = followAppsTx(ctx, tx, id, []movedDevice{{From: c.target, To: target}}); e != nil {
 		return "", e
 	}
 	_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine)
@@ -803,6 +820,9 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 		}
 		if !online {
 			return ErrMachineOffline
+		}
+		if c.elsewhere {
+			return ErrElsewhere
 		}
 		if c.mac == "" {
 			return ErrNoMAC

@@ -257,6 +257,10 @@ func InterfacePrefixes() ([]netip.Prefix, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read this machine's interface addresses: %w", err)
 	}
+	return prefixesOf(addrs), nil
+}
+
+func prefixesOf(addrs []net.Addr) []netip.Prefix {
 	var prefixes []netip.Prefix
 	for _, addr := range addrs {
 		if network, ok := addr.(*net.IPNet); ok {
@@ -267,7 +271,7 @@ func InterfacePrefixes() ([]netip.Prefix, error) {
 			}
 		}
 	}
-	return prefixes, nil
+	return prefixes
 }
 
 // Broadcast is the highest address of an IPv4 prefix (its directed broadcast).

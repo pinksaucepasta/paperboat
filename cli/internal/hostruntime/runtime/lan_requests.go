@@ -54,6 +54,9 @@ type lanRequestService struct {
 
 	sweep func(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error)
 
+	where func(target netip.Prefix) (lanscan.Where, error)
+
+	networks lanNetworks
 	scanning sync.Mutex
 	lan      lanWatch
 	used     chan wire.UsedPort
@@ -62,6 +65,7 @@ type lanRequestService struct {
 	mu      sync.Mutex
 	unknown []wire.MACRequest // published hosts whose MAC the server does not have, from the last fetch
 	watch   wire.LANWatch     // what to look for by itself, from the last fetch
+	run     context.Context   // what Start runs in
 	cancel  context.CancelFunc
 	done    chan struct{}
 
@@ -76,10 +80,12 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
 	subscription := events.Subscribe(machineevents.TopicLANRequests)
-	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up, sweep: sweepLAN, used: make(chan wire.UsedPort, lanUsedAtOnce),
+	service := &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up, where: lanscan.WhereIs, used: make(chan wire.UsedPort, lanUsedAtOnce),
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
+	service.sweep = service.sweepHere
+	return service
 }
 
 func (s *lanRequestService) Start(ctx context.Context) error {
@@ -89,7 +95,7 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 		return ErrProductionInvalid
 	}
 	run, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
+	s.run, s.cancel = run, cancel
 	go func() {
 		defer safego.Report()
 		defer close(s.done)
@@ -192,10 +198,13 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	s.unknown = requests.MACs[:min(len(requests.MACs), lanMACsAtOnce)]
 	s.watch = requests.Watch
 	s.mu.Unlock()
-	if requests.Check != nil {
+	var failures error
+	if _, err := s.here(ctx); err != nil { // first, so that a new service learns its network
+		failures = fmt.Errorf("tell the server which networks this machine is in: %w", err)
+	}
+	if requests.Check != nil && s.awayFrom(ctx, requests.Check.ServiceID) == nil {
 		s.startCheck(ctx, *requests.Check)
 	}
-	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
 		if err := s.runWake(ctx, wake); err != nil {
 			// Taken over by the fetch, so it is not sent again: the person reads why and wakes it again.
@@ -205,13 +214,19 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 		}
 		s.watchWake(ctx, wake)
 	}
-	failures = errors.Join(failures, s.runProbes(ctx, requests.Probes))
+	// Left to run out at the server: once told, it asks only for what is in reach.
+	probes := slices.DeleteFunc(requests.Probes, func(probe wire.ProbeRequest) bool { return s.awayFrom(ctx, probe.ServiceID) != nil })
+	failures = errors.Join(failures, s.runProbes(ctx, probes))
 	if discovery := requests.Discovery; discovery != nil {
+		entered := s.entered()
 		items, err := s.scanOnce(ctx, discovery.Warm)
+		if _, told := s.here(ctx); told != nil || s.entered() != entered {
+			return false, errors.Join(failures, told, errors.New("the network changed during the scan")) // it is still asked for
+		}
 		report := wire.DiscoveryReport{RequestedAt: discovery.RequestedAt, Items: append([]wire.Neighbor{}, items...), Error: failureText(err)}
 		failures = errors.Join(failures, s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }))
 	}
-	return len(requests.Probes) > 0, failures
+	return len(probes) > 0, failures
 }
 
 func (s *lanRequestService) report(ctx context.Context, send func(operation string) error) error {
@@ -227,6 +242,9 @@ func (s *lanRequestService) report(ctx context.Context, send func(operation stri
 
 // runWake sends the magic packet toward the network holding the service's target (resolved here when a name).
 func (s *lanRequestService) runWake(ctx context.Context, wake wire.WakeRequest) error {
+	if err := s.awayFrom(ctx, wake.ServiceID); err != nil {
+		return err
+	}
 	mac, err := net.ParseMAC(wake.MAC)
 	if err != nil {
 		return fmt.Errorf("the service's MAC address %q is not valid", wake.MAC)
@@ -351,6 +369,9 @@ func (s *lanRequestService) learnPass(ctx context.Context) {
 	unknown := slices.Clone(s.unknown)
 	s.mu.Unlock()
 	for _, request := range unknown {
+		if s.awayFrom(ctx, request.ServiceID) != nil {
+			continue
+		}
 		mac := s.macOf(ctx, request.Target)
 		if mac == "" {
 			continue

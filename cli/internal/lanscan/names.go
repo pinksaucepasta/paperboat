@@ -175,6 +175,8 @@ func (r *remembered) stale(now time.Time) bool {
 type namer struct {
 	mu    sync.Mutex
 	known map[string]*remembered // by wire.DeviceKeys
+	// network is the routers' cards: behind others are other devices.
+	network string
 
 	gateways func() ([]netip.Addr, error)
 	ssdp     func(ctx context.Context, own []netip.Prefix) map[netip.Addr]facts
@@ -192,10 +194,31 @@ func (d *namer) wants(table []neighbor, own []netip.Prefix, now time.Time) bool 
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.enter(table)
 	return slices.ContainsFunc(wire.DeviceKeys(items), func(key string) bool {
 		device := d.known[key]
 		return key != "" && (device == nil || !device.heard || device.stale(now))
 	})
+}
+
+// enter forgets every device when the routers are others than in the scan before. A table without them says nothing.
+func (d *namer) enter(table []neighbor) {
+	gateways, _ := d.gateways()
+	var cards []string
+	for _, row := range table {
+		if slices.Contains(gateways, row.ip.Unmap()) {
+			cards = append(cards, row.mac.String())
+		}
+	}
+	slices.Sort(cards)
+	network := strings.Join(slices.Compact(cards), ",")
+	if network == "" || network == d.network {
+		return
+	}
+	if d.network != "" {
+		clear(d.known)
+	}
+	d.network = network
 }
 
 // name fills in what the devices are called. heard is what the whole network answered; whole tells it was asked.

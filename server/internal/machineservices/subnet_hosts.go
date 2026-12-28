@@ -82,7 +82,7 @@ func publishSubnetHostsTx(ctx context.Context, tx *sql.Tx, machine string) error
 // (nativeprivateaccess). A known host costs one read, and one write an hour that keeps a host in use from being replaced.
 func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, ip netip.Addr, protocol string, port int) error {
 	var known, stale bool
-	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2::text),
+	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names p JOIN paperboat.machine_port_names s ON s.id=$1 WHERE p.machine_id=$3 AND p.kind='host' AND p.target=$2::text AND coalesce(p.network=s.network,true)),
  coalesce(h.last_seen<now()-interval '1 hour',false) FROM (SELECT 1) one LEFT JOIN paperboat.machine_subnet_hosts h ON h.service_id=$1 AND h.ip=$2::text::inet`, service, ip.String(), machine).Scan(&known, &stale); e != nil {
 		return e
 	}
@@ -101,7 +101,7 @@ func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, i
 }
 
 func subnetServicesTx(ctx context.Context, tx *sql.Tx, machine string) (ids []string, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='subnet' ORDER BY id`, machine)
+	rows, e := tx.QueryContext(ctx, `SELECT id FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='subnet' AND NOT elsewhere ORDER BY id`, machine)
 	if e != nil {
 		return nil, e
 	}
@@ -223,7 +223,7 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		var total int
 		e = tx.QueryRowContext(ctx, subnetHostSelect+` AND h.ip=$3::inet`, id, seconds(subnetProbeWait), host.String()).Scan(&out.IP, &out.Address, &out.Ports, &out.Name, &out.PortsChecking, &out.LastSeen, &out.PortsMore, &total)
 		if machineServiceRowMissing(e) { // already a host service of this machine, or no address is free
-			return hostServiceAtTx(ctx, tx, actor, c.machine, host.String(), &out)
+			return hostServiceAtTx(ctx, tx, actor, c.machine, id, host.String(), &out)
 		} else if e != nil {
 			return e
 		}
@@ -234,12 +234,12 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 
 // hostServiceAtTx fills out with the machine's own host service at ip, which a subnet leaves to it: the one actor may
 // reach or manage, as a right to the subnet says nothing about a service published beside it (else ErrDenied).
-func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, ip string, out *wire.SubnetHost) error {
+func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, subnet, ip string, out *wire.SubnetHost) error {
 	var allowed bool
 	var found wire.SubnetHost
 	e := tx.QueryRowContext(ctx, `SELECT target,host(address),coalesce(ports,''),name,a.allowed FROM paperboat.machine_port_names n
  CROSS JOIN LATERAL (SELECT paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id) AS allowed) a
- WHERE machine_id=$1 AND kind='host' AND target=$2 ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor).
+ WHERE machine_id=$1 AND kind='host' AND target=$2 AND coalesce(network=(SELECT s.network FROM paperboat.machine_port_names s WHERE s.id=$4),true) ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor, subnet).
 		Scan(&found.IP, &found.Address, &found.Ports, &found.Name, &allowed)
 	switch {
 	case machineServiceRowMissing(e):

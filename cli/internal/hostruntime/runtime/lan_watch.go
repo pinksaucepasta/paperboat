@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -41,7 +42,12 @@ type lanWatch struct {
 	sent    string // what the last report that arrived held
 	blocked bool   // the last scan failed, already logged
 
-	lookups map[netip.Addr]*lanMoveLookup // under lanRequestService.mu
+	// under lanRequestService.mu:
+	lookups  map[netip.Addr]*lanMoveLookup
+	networks string // the services in reach and their networks at the last look
+	entered  int    // how often that changed
+
+	since int // entered, when known was started
 }
 
 type lanSighted struct {
@@ -85,12 +91,17 @@ func (s *lanRequestService) watchTick(ctx context.Context, sweep bool) []wire.Mo
 func (s *lanRequestService) watchPass(ctx context.Context, sweep bool) ([]wire.Moved, error) {
 	s.lan.mu.Lock()
 	defer s.lan.mu.Unlock()
-	watch := s.watched()
-	if len(watch.Subnets)+len(watch.Devices) == 0 {
-		s.lan.known, s.lan.sweeps, s.lan.swept, s.lan.sent = nil, 0, time.Time{}, ""
+	if s.online != nil && !s.online() {
 		return nil, nil
 	}
-	if s.online != nil && !s.online() {
+	watch, err := s.here(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if entered := s.entered(); entered != s.lan.since || len(watch.Services) == 0 {
+		s.lan.known, s.lan.sweeps, s.lan.swept, s.lan.sent, s.lan.since = nil, 0, time.Time{}, "", entered
+	}
+	if len(watch.Services) == 0 {
 		return nil, nil
 	}
 	sweep = sweep || time.Since(s.lan.swept) >= lanSweepEvery
@@ -117,6 +128,10 @@ func (s *lanRequestService) watchPass(ctx context.Context, sweep bool) ([]wire.M
 	if digest == s.lan.sent {
 		return nil, nil
 	}
+	// The machine may have slept through the scan and woken somewhere else.
+	if _, err = s.here(ctx); err != nil || s.entered() != s.lan.since {
+		return nil, err
+	}
 	operation, err := s.operationID()
 	if err != nil {
 		return nil, err
@@ -126,7 +141,9 @@ func (s *lanRequestService) watchPass(ctx context.Context, sweep bool) ([]wire.M
 	if err != nil {
 		return nil, fmt.Errorf("report what this network holds: %w", err)
 	}
-	s.lan.sent = digest
+	if !answer.Again {
+		s.lan.sent = digest
+	}
 	return answer.Moved, nil
 }
 
@@ -201,11 +218,17 @@ func (w *lanWatch) report() (items []wire.Neighbor, all bool) {
 	return items, true
 }
 
-// lanDigest is what makes a report news: the devices with their addresses, cards and names, what is watched, and
+// lanDigest is what makes a report news: the devices with their addresses, cards and names, what is watched and where, and
 // whether enough sweeps ran to say who is gone.
 func lanDigest(watch wire.LANWatch, items []wire.Neighbor, complete bool) string {
 	var b strings.Builder
-	b.WriteString(strconv.FormatBool(complete) + strings.Join(watch.Subnets, ",") + ";" + strconv.Itoa(len(watch.Devices)))
+	b.WriteString(strconv.FormatBool(complete))
+	for _, service := range watch.Services {
+		b.WriteString("\n" + service.ID + " " + service.Target)
+	}
+	for _, device := range watch.Devices {
+		b.WriteString("\n" + device.ServiceID + " " + device.IP + " " + device.MAC)
+	}
 	for _, n := range items {
 		names := slices.Clone(n.Names)
 		slices.Sort(names)
@@ -218,8 +241,8 @@ func lanDigest(watch wire.LANWatch, items []wire.Neighbor, complete bool) string
 // with a followed card. The rest of the network is nobody's business.
 func watchedNeighbors(items []wire.Neighbor, watch wire.LANWatch) []wire.Neighbor {
 	var subnets []netip.Prefix
-	for _, text := range watch.Subnets {
-		if prefix, err := netip.ParsePrefix(text); err == nil {
+	for _, service := range watch.Services {
+		if prefix, err := netip.ParsePrefix(service.Target); err == nil {
 			subnets = append(subnets, prefix)
 		}
 	}
@@ -247,6 +270,12 @@ func strayed(items []wire.Neighbor, watch wire.LANWatch, known map[string]*lanSi
 	})
 }
 
+func (s *lanRequestService) entered() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lan.entered
+}
+
 func (s *lanRequestService) watched() wire.LANWatch {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -260,28 +289,40 @@ func (s *lanRequestService) scanOnce(ctx context.Context, warm bool) ([]wire.Nei
 	return s.scan(ctx, warm)
 }
 
-// follows reports whether ip is a published or found device whose card is known, so a failed dial may look for it.
+// follows reports whether ip is a published or found device of a network this machine is in, whose card is known, so a
+// failed dial may look for it.
 func (s *lanRequestService) follows(ip netip.Addr) bool {
-	return slices.ContainsFunc(s.watched().Devices, func(d wire.WatchedDevice) bool { return d.MAC != "" && d.IP == ip.String() })
+	watch := s.watched()
+	return slices.ContainsFunc(watch.Devices, func(d wire.WatchedDevice) bool {
+		return d.MAC != "" && d.IP == ip.String() && slices.ContainsFunc(watch.Services, func(service wire.WatchedService) bool {
+			return service.ID == d.ServiceID && service.Here
+		})
+	})
 }
 
 // movedFrom looks once for the followed device that did not answer at ip and reports whether it was moved elsewhere.
-// Dials that fail together share one look, which goes on when the dial gives up.
+// Dials that fail together share one look, which goes on when the dial gives up and ends with the service.
 func (s *lanRequestService) movedFrom(ctx context.Context, ip netip.Addr) bool {
 	s.mu.Lock()
 	look := s.lan.lookups[ip]
 	if look == nil || time.Since(look.at) >= lanLookupEvery {
+		if s.run == nil || s.run.Err() != nil {
+			s.mu.Unlock()
+			return false // not started, or stopping: stopWatches waits for what runs
+		}
+		maps.DeleteFunc(s.lan.lookups, func(_ netip.Addr, old *lanMoveLookup) bool { return time.Since(old.at) >= lanLookupEvery })
 		look = &lanMoveLookup{at: time.Now(), done: make(chan struct{})}
 		if s.lan.lookups == nil {
 			s.lan.lookups = map[netip.Addr]*lanMoveLookup{}
 		}
 		s.lan.lookups[ip] = look
-		go func() {
+		run := s.run
+		s.watching.Go(func() {
 			defer safego.Report()
 			defer close(look.done)
-			moved := s.watchTick(context.WithoutCancel(ctx), true)
+			moved := s.watchTick(run, true)
 			look.moved = slices.ContainsFunc(moved, func(m wire.Moved) bool { return m.From == ip.String() })
-		}()
+		})
 	}
 	s.mu.Unlock()
 	select {

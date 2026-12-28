@@ -341,14 +341,14 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	}
 	var current, online bool
 	var expiry time.Time
-	var kind, target, team string
+	var kind, target, team, published, network string
 	var only int
-	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.port,0),coalesce(a.team_id,'')
+	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.port,0),coalesce(a.team_id,''),coalesce(n.device_id,n.network_id,n.id,''),coalesce(n.network,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
 	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &only, &team)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &only, &team, &published, &network)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}
@@ -373,7 +373,7 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 		if kind == wire.KindHostPort {
 			kind = wire.KindHost // for the machine: the grant's own target names the port
 		}
-		out.Service = &PublishedService{Kind: kind, Target: target}
+		out.Service = &PublishedService{ID: published, Kind: kind, Target: target, Network: network}
 	}
 	return out, nil
 }

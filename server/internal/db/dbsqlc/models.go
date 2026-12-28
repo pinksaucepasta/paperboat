@@ -2107,6 +2107,8 @@ type MachinePortName struct {
 	PortsMore             bool
 	PortsFullAt           sql.NullTime
 	PortsFullRequestedAt  sql.NullTime
+	Network               sql.NullString
+	Elsewhere             bool
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2114,6 +2116,15 @@ type MachineServiceDiscoveryPolicy struct {
 	Generation                int64
 	AutomaticDiscoveryEnabled bool
 	ExplicitPorts             []byte
+}
+
+type MachineServiceFormerTarget struct {
+	ServiceID string
+	MachineID string
+	Kind      string
+	Target    string
+	Port      sql.NullInt32
+	Mac       net.HardwareAddr
 }
 
 type MachineServiceSnapshot struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -40,6 +41,14 @@ func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.
 			return ErrNotRequested
 		}
 		if seen.Follow {
+			if e = reopenFormerTx(ctx, tx, machine, items); e != nil {
+				return e
+			}
+			if seen.Complete {
+				if e = dropReplacedTx(ctx, tx, machine, items); e != nil {
+					return e
+				}
+			}
 			if out.Moved, e = followHostsTx(ctx, tx, hosts, seen.Items); e != nil {
 				return e
 			}
@@ -68,6 +77,9 @@ func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.
 		if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
 			return e
 		}
+		if e = tx.QueryRowContext(ctx, replacedDevices+`SELECT EXISTS(SELECT 1 FROM replaced)`, machine, items).Scan(&out.Again); e != nil {
+			return e
+		}
 		if changed || len(out.Moved) > 0 {
 			if e = publishSubnetHostsTx(ctx, tx, machine); e != nil {
 				return e
@@ -82,7 +94,29 @@ func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.
 func learnHostMACsTx(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
 	_, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts h SET mac=(i->>'mac')::macaddr
 	 FROM jsonb_array_elements($2::jsonb) i, paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.mac IS NULL AND host(h.ip)=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
+	 WHERE n.id=h.service_id AND n.machine_id=$1 AND NOT n.elsewhere AND h.mac IS NULL AND host(h.ip)=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
+	return e
+}
+
+// foundItems are the neighbours of a sighting ($2), replacedDevices the found devices of the machine ($1) that were
+// already gone, whose address another card has now and whose own card answers nowhere. A device added by hand has no card.
+const (
+	foundItems = `WITH i AS (SELECT x->>'ip' AS ip,nullif(x->>'mac','')::macaddr AS mac,nullif(x->>'known','') AS name,x->>'label' AS label FROM jsonb_array_elements($2::jsonb) x) `
+
+	replacedDevices = foundItems + `,replaced AS (SELECT h.service_id,h.ip FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id JOIN i ON i.ip=host(h.ip)
+	 WHERE n.machine_id=$1 AND NOT n.elsewhere AND h.gone_at IS NOT NULL AND i.mac<>h.mac AND NOT EXISTS(SELECT 1 FROM i o WHERE o.mac=h.mac)) `
+)
+
+// dropReplacedTx forgets the devices whose address belongs to another one now: that one gets a client address of its own.
+func dropReplacedTx(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
+	_, e := tx.ExecContext(ctx, replacedDevices+`DELETE FROM paperboat.machine_subnet_hosts h USING replaced r WHERE h.service_id=r.service_id AND h.ip=r.ip`, machine, items)
+	return e
+}
+
+// reopenFormerTx ends what a deny keeps closed at an address its device left (1152), once another card is there.
+func reopenFormerTx(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
+	_, e := tx.ExecContext(ctx, foundItems+`DELETE FROM paperboat.machine_service_former_targets f USING i, paperboat.machine_port_names n
+	 WHERE f.machine_id=$1 AND n.id=f.service_id AND NOT n.elsewhere AND f.target=i.ip AND i.mac<>f.mac`, machine, items)
 	return e
 }
 
@@ -93,8 +127,9 @@ type publishedSubnet struct {
 	prefix netip.Prefix
 }
 
+// publishedDevicesTx are the hosts and subnets the machine publishes from the networks it is in now.
 func publishedDevicesTx(ctx context.Context, tx *sql.Tx, machine string) (hosts []publishedHost, subnets []publishedSubnet, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id,kind,target,coalesce(mac::text,'') FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind IN ('host','subnet') ORDER BY id`, machine)
+	rows, e := tx.QueryContext(ctx, `SELECT id,kind,target,coalesce(mac::text,'') FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind IN ('host','subnet') AND NOT elsewhere ORDER BY id`, machine)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -122,7 +157,8 @@ func heldByAnother(hosts []publishedHost, moving map[string]netip.Addr, ip netip
 }
 
 // followHostsTx moves each published device that answers at one other address there: its name, client address, ports and
-// the rules on it stay. A name target, and one whose new address another published device holds, stay.
+// the rules on it stay. A name target, and one whose new address another published device holds, stay. hosts have their new
+// targets afterwards.
 func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen []wire.Neighbor) ([]wire.Moved, error) {
 	moving := map[string]netip.Addr{}
 	for _, h := range hosts {
@@ -140,21 +176,28 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 		}
 	}
 	out := []wire.Moved{}
-	for _, h := range hosts {
+	for i, h := range hosts {
 		to, ok := moving[h.id]
 		if !ok {
 			continue
 		}
-		if _, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,gone_at=NULL WHERE id=$1`, h.id, to.String()); e != nil {
+		move := movedDevice{From: h.target, To: to.String(), MAC: h.mac}
+		if _, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,gone_at=NULL WHERE id=$1`, h.id, move.To); e != nil {
 			return nil, e
 		}
-		if e := moveServiceRulesTx(ctx, tx, h.id, to.String()); e != nil {
+		if _, e := tx.ExecContext(ctx, `WITH back AS (DELETE FROM paperboat.machine_service_former_targets WHERE service_id=$1 AND target=$3)
+ INSERT INTO paperboat.machine_service_former_targets(service_id,machine_id,kind,target,mac) SELECT id,machine_id,kind,$2,$4::macaddr FROM paperboat.machine_port_names WHERE id=$1
+ ON CONFLICT (service_id,target) DO UPDATE SET mac=EXCLUDED.mac`, h.id, move.From, move.To, h.mac); e != nil {
 			return nil, e
 		}
-		if e := followAppsTx(ctx, tx, h.id, []wire.Moved{{From: h.target, To: to.String()}}); e != nil {
+		if e := moveServiceRulesTx(ctx, tx, h.id, move.To); e != nil {
 			return nil, e
 		}
-		out = append(out, wire.Moved{From: h.target, To: to.String()})
+		if e := followAppsTx(ctx, tx, h.id, []movedDevice{move}); e != nil {
+			return nil, e
+		}
+		hosts[i].target = move.To
+		out = append(out, wire.Moved{From: move.From, To: move.To})
 	}
 	return out, nil
 }
@@ -165,117 +208,114 @@ func moveServiceRulesTx(ctx context.Context, tx *sql.Tx, id, target string) erro
 	return e
 }
 
+// movedDevice is one device that changed address, with its card when it was followed and not moved by hand.
+type movedDevice struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	MAC  string `json:"mac"`
+}
+
 // followAppsTx keeps the apps that run on a device (on: its service, or the network it is found in) at its address when
-// it moves, and the denies on them. All moves happen at once: two devices may swap addresses.
-func followAppsTx(ctx context.Context, tx *sql.Tx, on string, moves []wire.Moved) error {
+// it moves, and the denies on them, also at the address a followed device left. All moves happen at once: two devices may
+// swap addresses.
+func followAppsTx(ctx context.Context, tx *sql.Tx, on string, moves []movedDevice) error {
 	list, e := json.Marshal(moves)
 	if e != nil {
 		return e
 	}
-	_, e = tx.ExecContext(ctx, `WITH m AS (SELECT x->>'from' AS old,x->>'to' AS new FROM jsonb_array_elements($2::jsonb) x),
- a AS (UPDATE paperboat.machine_port_names n SET target=m.new FROM m WHERE (n.device_id=$1 OR n.network_id=$1) AND n.target=m.old RETURNING n.id,n.target)
+	_, e = tx.ExecContext(ctx, `WITH m AS (SELECT x->>'from' AS old,x->>'to' AS new,nullif(x->>'mac','')::macaddr AS mac FROM jsonb_array_elements($2::jsonb) x),
+ a AS (UPDATE paperboat.machine_port_names n SET target=m.new FROM m WHERE (n.device_id=$1 OR n.network_id=$1) AND n.target=m.old RETURNING n.id,n.machine_id,n.kind,n.port,n.target,m.old,m.mac),
+ back AS (DELETE FROM paperboat.machine_service_former_targets f USING a WHERE f.service_id=a.id AND f.target=a.target),
+ former AS (INSERT INTO paperboat.machine_service_former_targets(service_id,machine_id,kind,target,port,mac) SELECT id,machine_id,kind,old,port,mac FROM a WHERE mac IS NOT NULL
+  ON CONFLICT (service_id,target) DO UPDATE SET mac=EXCLUDED.mac)
  UPDATE paperboat.workspace_policy_rules r SET service_target=a.target FROM a WHERE r.target_kind='service' AND r.target_id=a.id`, on, list)
 	return e
 }
 
 type foundHost struct {
-	ip, mac, address, name, label string
-	ports                         sql.NullString
-	check, gone                   sql.NullTime
-	first                         time.Time
+	ip, mac string
+	first   time.Time
 }
 
-// followSubnetHostsTx moves the found devices of one subnet by their MAC, inside its range. Of two rows for one card the
-// older one, the address people know, stays; another device's row, which is not there any more, takes the address that
-// was left, so it keeps its own client address.
+// followSubnetHostsTx moves the found devices of one subnet by their MAC, inside its range, each with everything known of
+// it. A move onto an address that another device's row still has waits: that row goes first (dropReplacedTx).
 func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet, hosts []publishedHost, seen []wire.Neighbor) ([]wire.Moved, error) {
 	rows, e := subnetRowsTx(ctx, tx, subnet.id)
 	if e != nil {
 		return nil, e
 	}
-	moving, taken := map[string]netip.Addr{}, map[netip.Addr]foundHost{}
-	for _, h := range rows {
+	moves := subnetMoves(rows, func(h foundHost) (netip.Addr, bool) {
 		to, ok := wire.MovedTo(h.mac, h.ip, seen)
-		if !ok || !subnet.prefix.Contains(to) || heldByAnother(hosts, nil, to, h.mac) {
-			continue
-		}
-		if _, twice := taken[to]; !twice {
-			moving[h.ip], taken[to] = to, h
-		}
-	}
-	keepOlder(rows, moving, taken)
-	if len(moving) == 0 {
+		return to, ok && subnet.prefix.Contains(to) && !heldByAnother(hosts, nil, to, h.mac)
+	})
+	if len(moves) == 0 {
 		return nil, nil
 	}
-	var vacated []string // left by a mover and taken by none
-	for _, h := range rows {
-		if _, leaves := moving[h.ip]; !leaves {
-			continue
-		}
-		if ip, _ := netip.ParseAddr(h.ip); taken[ip].mac == "" {
-			vacated = append(vacated, h.ip)
-		}
+	list, e := json.Marshal(moves)
+	if e != nil {
+		return nil, e
 	}
-	var out, shifted []wire.Moved // shifted: every row that changes address, the displaced ones too
-	var again []foundHost
-	for _, h := range rows {
-		ip, _ := netip.ParseAddr(h.ip)
-		to, leaves := moving[h.ip]
-		mover, displaced := taken[ip]
-		if !leaves && !displaced {
-			continue
-		}
-		if _, e = tx.ExecContext(ctx, `DELETE FROM paperboat.machine_subnet_hosts WHERE service_id=$1 AND ip=$2::inet`, subnet.id, h.ip); e != nil {
-			return nil, e
-		}
-		switch {
-		case leaves:
-			out = append(out, wire.Moved{From: h.ip, To: to.String()})
-			shifted = append(shifted, wire.Moved{From: h.ip, To: to.String()})
-			h.ip = to.String()
-		case h.mac == "" || h.mac == mover.mac || len(vacated) == 0:
-			continue
-		default:
-			shifted = append(shifted, wire.Moved{From: h.ip, To: vacated[0]})
-			h.ip, vacated = vacated[0], vacated[1:]
-		}
-		again = append(again, h)
-	}
-	for _, h := range again {
-		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_subnet_hosts(service_id,ip,address,ports,name,ports_check_requested_at,mac,gone_at,first_seen,label)
-	 VALUES ($1,$2::inet,$3::inet,$4,$5,$6,nullif($7,'')::macaddr,$8,$9,$10)`, subnet.id, h.ip, h.address, h.ports, h.name, h.check, h.mac, h.gone, h.first, h.label); e != nil {
+	for _, query := range []string{
+		// What a moving card finds at its new address and is not leaving itself is a younger row of the same card.
+		`DELETE FROM paperboat.machine_subnet_hosts h USING m WHERE h.service_id=$1 AND h.ip=m.new AND h.mac=m.mac AND NOT EXISTS(SELECT 1 FROM m o WHERE o.old=h.ip)`,
+		// Over addresses no subnet can hold: two devices may swap theirs, and a row's address is unique at every moment.
+		`UPDATE paperboat.machine_subnet_hosts h SET ip='::'::inet+m.n FROM m WHERE h.service_id=$1 AND h.ip=m.old`,
+		`UPDATE paperboat.machine_subnet_hosts h SET ip=m.new FROM m WHERE h.service_id=$1 AND h.ip='::'::inet+m.n`,
+	} {
+		if _, e = tx.ExecContext(ctx, `WITH m AS (SELECT (x->>'from')::inet AS old,(x->>'to')::inet AS new,(x->>'mac')::macaddr AS mac,n FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY l(x,n)) `+query, subnet.id, list); e != nil {
 			return nil, e
 		}
 	}
-	return out, followAppsTx(ctx, tx, subnet.id, shifted)
+	out := make([]wire.Moved, len(moves))
+	for i, m := range moves {
+		out[i] = wire.Moved{From: m.From, To: m.To}
+	}
+	return out, followAppsTx(ctx, tx, subnet.id, moves)
 }
 
-// keepOlder takes back the move of a row whose new address already holds an older row of the same card.
-func keepOlder(rows []foundHost, moving map[string]netip.Addr, taken map[netip.Addr]foundHost) {
-	for again := true; again; {
+// subnetMoves are the rows that change address now. Of two rows for one card the older one, the address people know,
+// stays; a row that is not moving itself keeps its address closed to every other card.
+func subnetMoves(rows []foundHost, movedTo func(foundHost) (netip.Addr, bool)) []movedDevice {
+	at, moving, taken := map[string]foundHost{}, map[string]string{}, map[string]foundHost{}
+	for _, h := range rows {
+		at[h.ip] = h
+		to, ok := movedTo(h)
+		if other, twice := taken[to.String()]; !ok || twice && !h.first.Before(other.first) {
+			continue
+		} else if twice {
+			delete(moving, other.ip)
+		}
+		moving[h.ip], taken[to.String()] = to.String(), h
+	}
+	for again := true; again; { // one that stays can hold up another
 		again = false
-		for _, at := range rows {
-			ip, _ := netip.ParseAddr(at.ip)
-			mover, targeted := taken[ip]
-			if _, leaves := moving[at.ip]; leaves || !targeted || at.mac != "" && at.mac != mover.mac || at.first.After(mover.first) {
+		for from, to := range moving {
+			there, held := at[to]
+			if _, leaves := moving[to]; !held || leaves || there.mac == at[from].mac && there.first.After(at[from].first) {
 				continue
 			}
-			delete(moving, mover.ip)
-			delete(taken, ip)
+			delete(moving, from)
 			again = true
 		}
 	}
+	var out []movedDevice
+	for _, h := range rows {
+		if to, ok := moving[h.ip]; ok {
+			out = append(out, movedDevice{From: h.ip, To: to, MAC: h.mac})
+		}
+	}
+	return out
 }
 
 func subnetRowsTx(ctx context.Context, tx *sql.Tx, service string) (out []foundHost, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT host(ip),coalesce(mac::text,''),host(address),name,ports,ports_check_requested_at,gone_at,first_seen,label FROM paperboat.machine_subnet_hosts WHERE service_id=$1 ORDER BY ip`, service)
+	rows, e := tx.QueryContext(ctx, `SELECT host(ip),coalesce(mac::text,''),first_seen FROM paperboat.machine_subnet_hosts WHERE service_id=$1 ORDER BY ip`, service)
 	if e != nil {
 		return nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var h foundHost
-		if e = rows.Scan(&h.ip, &h.mac, &h.address, &h.name, &h.ports, &h.check, &h.gone, &h.first, &h.label); e != nil {
+		if e = rows.Scan(&h.ip, &h.mac, &h.first); e != nil {
 			return nil, e
 		}
 		out = append(out, h)
@@ -283,28 +323,25 @@ func subnetRowsTx(ctx context.Context, tx *sql.Tx, service string) (out []foundH
 	return out, rows.Err()
 }
 
-// presenceTx keeps the found devices' names and MACs and marks who is gone or back. Only a Follow sighting may give a
-// row another MAC, and only when its own answers nowhere: else the device it was could not be followed any more.
+// presenceTx keeps the found devices' names and marks who is gone or back. It gives no row another MAC: the device it was
+// may only be silent (dropReplacedTx).
 // A device whose MAC was never seen (added by hand, or behind a router) is never gone, and a subnet the scan found
 // nothing in is not judged.
 func presenceTx(ctx context.Context, tx *sql.Tx, machine string, items []byte, seen wire.Sighting) (bool, error) {
-	const found = `WITH i AS (SELECT x->>'ip' AS ip,nullif(x->>'mac','')::macaddr AS mac,nullif(x->>'known','') AS name,x->>'label' AS label FROM jsonb_array_elements($2::jsonb) x) `
 	statements := []struct {
 		query string
 		run   bool
 	}{
-		{found + `UPDATE paperboat.machine_subnet_hosts h SET mac=i.mac,name=coalesce(i.name,''),label=i.label FROM i, paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND host(h.ip)=i.ip AND i.mac IS NOT NULL AND h.mac<>i.mac AND NOT EXISTS(SELECT 1 FROM i o WHERE o.mac=h.mac)`, seen.Follow},
-		{found + `UPDATE paperboat.machine_subnet_hosts h SET name=coalesce(i.name,h.name),label=i.label,gone_at=NULL FROM i, paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND host(h.ip)=i.ip AND (h.mac IS NULL OR i.mac IS NULL OR h.mac=i.mac)
+		{foundItems + `UPDATE paperboat.machine_subnet_hosts h SET name=coalesce(i.name,h.name),label=i.label,gone_at=NULL FROM i, paperboat.machine_port_names n
+	 WHERE n.id=h.service_id AND n.machine_id=$1 AND NOT n.elsewhere AND host(h.ip)=i.ip AND (h.mac IS NULL OR i.mac IS NULL OR h.mac=i.mac)
 	  AND (h.gone_at IS NOT NULL OR i.name<>h.name OR i.label<>h.label)`, true},
-		{found + `UPDATE paperboat.machine_port_names n SET gone_at=NULL FROM i
-	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NOT NULL AND n.target=i.ip AND (n.mac IS NULL OR i.mac IS NULL OR n.mac=i.mac)`, true},
+		{foundItems + `UPDATE paperboat.machine_port_names n SET gone_at=NULL FROM i
+	 WHERE n.machine_id=$1 AND n.kind='host' AND NOT n.elsewhere AND n.gone_at IS NOT NULL AND n.target=i.ip AND (n.mac IS NULL OR i.mac IS NULL OR n.mac=i.mac)`, true},
 		// last_seen is when it was last there, which also keeps a full subnet from dropping it before older ones.
-		{found + `UPDATE paperboat.machine_subnet_hosts h SET gone_at=now(),last_seen=now() FROM paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.gone_at IS NULL AND h.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i WHERE i.ip::inet<<=n.target::inet) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=host(h.ip) AND (i.mac IS NULL OR i.mac=h.mac))`, seen.Complete},
-		{found + `UPDATE paperboat.machine_port_names n SET gone_at=now()
-	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NULL AND n.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=n.target AND (i.mac IS NULL OR i.mac=n.mac))`, seen.Complete},
+		{foundItems + `UPDATE paperboat.machine_subnet_hosts h SET gone_at=now(),last_seen=now() FROM paperboat.machine_port_names n
+	 WHERE n.id=h.service_id AND n.machine_id=$1 AND NOT n.elsewhere AND h.gone_at IS NULL AND h.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i WHERE i.ip::inet<<=n.target::inet) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=host(h.ip) AND (i.mac IS NULL OR i.mac=h.mac))`, seen.Complete},
+		{foundItems + `UPDATE paperboat.machine_port_names n SET gone_at=now()
+	 WHERE n.machine_id=$1 AND n.kind='host' AND NOT n.elsewhere AND n.gone_at IS NULL AND n.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=n.target AND (i.mac IS NULL OR i.mac=n.mac))`, seen.Complete},
 	}
 	changed := false
 	for _, statement := range statements {
@@ -324,33 +361,19 @@ func presenceTx(ctx context.Context, tx *sql.Tx, machine string, items []byte, s
 	return changed, nil
 }
 
-// watchedTx is what the machine looks for by itself (wire.LANWatch): empty when it publishes no host or subnet.
-func watchedTx(ctx context.Context, tx *sql.Tx, machine string) (out wire.LANWatch, resultErr error) {
-	out = wire.LANWatch{Subnets: []string{}, Devices: []wire.WatchedDevice{}}
-	hosts, subnets, e := publishedDevicesTx(ctx, tx, machine)
+// watchedTx is what the machine looks for by itself (wire.LANWatch), in every network it publishes from: empty when it
+// publishes no host or subnet.
+func watchedTx(ctx context.Context, tx *sql.Tx, machine string) (out wire.LANWatch, err error) {
+	out = wire.LANWatch{Services: []wire.WatchedService{}, Devices: []wire.WatchedDevice{}}
+	var services, devices []byte
+	// A host published by name has no device to follow: the name is resolved when it is dialed.
+	e := tx.QueryRowContext(ctx, `WITH s AS (SELECT id,kind,target,network,elsewhere,mac FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind IN ('host','subnet')),
+ d AS (SELECT 0 AS o,id,target::text AS ip,coalesce(mac::text,'') AS mac FROM s WHERE kind='host' AND target ~ '^[0-9.]+$|:'
+  UNION ALL (SELECT 1,s.id,host(h.ip),h.mac::text FROM s JOIN paperboat.machine_subnet_hosts h ON h.service_id=s.id WHERE h.mac IS NOT NULL ORDER BY s.elsewhere,h.ip,s.id LIMIT $2))
+ SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'target',target,'network',coalesce(network,''),'here',NOT elsewhere) ORDER BY id) FROM s),'[]'),
+  coalesce((SELECT jsonb_agg(jsonb_build_object('service_id',id,'ip',ip,'mac',mac) ORDER BY o,ip,id) FROM d),'[]')`, machine, maxWatched).Scan(&services, &devices)
 	if e != nil {
 		return out, e
 	}
-	for _, subnet := range subnets {
-		out.Subnets = append(out.Subnets, subnet.prefix.String())
-	}
-	for _, h := range hosts {
-		if _, e := netip.ParseAddr(h.target); e == nil { // a name is resolved when it is dialed: nothing to follow
-			out.Devices = append(out.Devices, wire.WatchedDevice{IP: h.target, MAC: h.mac})
-		}
-	}
-	rows, e := tx.QueryContext(ctx, `SELECT host(h.ip),h.mac::text FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id
-	 WHERE n.machine_id=$1 AND h.mac IS NOT NULL ORDER BY h.ip LIMIT $2`, machine, maxWatched)
-	if e != nil {
-		return out, e
-	}
-	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
-	for rows.Next() {
-		var d wire.WatchedDevice
-		if e = rows.Scan(&d.IP, &d.MAC); e != nil {
-			return out, e
-		}
-		out.Devices = append(out.Devices, d)
-	}
-	return out, rows.Err()
+	return out, errors.Join(json.Unmarshal(services, &out.Services), json.Unmarshal(devices, &out.Devices))
 }

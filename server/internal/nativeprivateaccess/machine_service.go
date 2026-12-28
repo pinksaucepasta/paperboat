@@ -207,10 +207,13 @@ type Current struct {
 	Denied []string `json:"denied,omitempty"`
 }
 
-// PublishedService is a LAN service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+// PublishedService is a LAN service's kind ("host" or "subnet"), target (IP, DNS name or CIDR) and network ("" while
+// unknown). ID is the host or subnet service, for an app the one it stands on.
 type PublishedService struct {
-	Kind   string `json:"kind"`
-	Target string `json:"target"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Target  string `json:"target"`
+	Network string `json:"network"`
 }
 
 // MachineServiceCurrent never creates access sessions or probes a target. The

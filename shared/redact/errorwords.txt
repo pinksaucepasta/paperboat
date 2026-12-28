@@ -3703,6 +3703,7 @@ lan
 lan_access
 lan_blocked
 lan_discover
+lan_elsewhere
 lan_machine_offline
 lan_no_access
 lan_not_answering
@@ -3716,6 +3717,7 @@ lan_sign_in_due
 lan_stream
 lan_stream_failed
 lan_stream_unavailable
+lan_two_networks
 lan_unavailable
 lanaddr
 landed_revision
@@ -4989,6 +4991,7 @@ os_error
 os_user
 ospeer
 other
+other_network
 other_node
 other_operator_sessions_to_revoke
 other_process

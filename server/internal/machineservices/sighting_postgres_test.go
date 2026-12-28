@@ -69,7 +69,7 @@ func TestSightingsFollowDevicesOnPostgres(t *testing.T) {
 		t.Fatal("an unchanged network was announced")
 	}
 	requests, e := f.s.LANRequests(f.ctx, f.machine)
-	if e != nil || len(requests.Watch.Subnets) != 1 || len(requests.Watch.Devices) != 3 {
+	if e != nil || len(requests.Watch.Services) != 3 || len(requests.Watch.Devices) != 3 {
 		t.Fatalf("watch %+v %v", requests.Watch, e)
 	}
 	// Both devices get another address. The rules on the service follow it.
@@ -164,7 +164,14 @@ func TestFoundDevicesKeepTheirNamesOnPostgres(t *testing.T) {
 	if got := scan(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif")); got[0].Name != "Living Room TV" || got[1].Name != "Espressif device" {
 		t.Fatalf("found %+v", got)
 	}
-	sight(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif"))
+	complete := func(items ...wire.Neighbor) {
+		t.Helper()
+		if _, e := f.s.RecordSighting(f.ctx, f.machine, wire.Sighting{Items: items, Follow: true, Complete: true}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	complete(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif")) // the plug is gone
+	complete(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif")) // and its address another device's
 	if listed("10.0.0.21") != "Espressif device" {
 		t.Fatalf("a new device is called %q", listed("10.0.0.21"))
 	}

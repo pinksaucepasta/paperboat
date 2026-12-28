@@ -23,6 +23,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
+const homeRouter, atHome = "3c:5a:b4:00:00:f0", "lan:3c:5a:b4:00:00:f0"
+
 const watchedNAS, watchedCamera = "3c:5a:b4:00:00:01", "3c:5a:b4:00:00:02"
 
 // watchTest is a machine that publishes a subnet and a device, with a network the test sets.
@@ -33,21 +35,29 @@ type watchTest struct {
 	answers map[string]bool   // addresses that answer a connection
 	scans   []bool            // warm, per scan
 	sent    []wire.Sighting
+	told    []wire.ServiceNetwork
+	router  string // its card, at 10.0.0.1
+	again   bool
 	moved   []wire.Moved
 }
 
 func newWatchTest(t *testing.T) *watchTest {
-	x := &watchTest{network: map[string]string{"10.0.0.5": watchedNAS, "10.0.0.20": watchedCamera, "172.16.0.9": "3c:5a:b4:00:00:09"}, answers: map[string]bool{}}
+	x := &watchTest{router: homeRouter, network: map[string]string{"10.0.0.5": watchedNAS, "10.0.0.20": watchedCamera, "172.16.0.9": "3c:5a:b4:00:00:09"}, answers: map[string]bool{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var report wire.DiscoveryReport
-		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || report.Seen == nil {
-			t.Error("not a sighting", err)
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || report.Seen == nil && report.Networks == nil {
+			t.Error("neither a sighting nor networks", err)
 			return
 		}
 		x.mu.Lock()
 		defer x.mu.Unlock()
+		if report.Networks != nil {
+			x.told = append(x.told, report.Networks...)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		x.sent = append(x.sent, *report.Seen)
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": wire.SightingAnswer{Moved: x.moved}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": wire.SightingAnswer{Moved: x.moved, Again: x.again}})
 	}))
 	t.Cleanup(srv.Close)
 	client := api.New(srv.URL, clientconfig.Credential{}, srv.Client())
@@ -68,8 +78,21 @@ func newWatchTest(t *testing.T) *watchTest {
 			defer x.mu.Unlock()
 			return x.answers[host], nil
 		},
+		neighbor: func(_ context.Context, ip netip.Addr) (string, error) {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			if ip.String() == "10.0.0.1" {
+				return x.router, nil
+			}
+			return x.network[ip.String()], nil
+		},
+		where: func(netip.Prefix) (lanscan.Where, error) {
+			return lanscan.Where{OnLink: true, Links: 1, Gateways: []netip.Addr{netip.MustParseAddr("10.0.0.1")}}, nil
+		},
+		run: t.Context(),
 	}
-	x.watch = wire.LANWatch{Subnets: []string{"10.0.0.0/24"}, Devices: []wire.WatchedDevice{{IP: "10.0.0.5", MAC: watchedNAS}}}
+	x.watch = wire.LANWatch{Services: []wire.WatchedService{{ID: "lab", Target: "10.0.0.0/24", Network: atHome, Here: true}, {ID: "nas", Target: "10.0.0.5", Network: atHome, Here: true}},
+		Devices: []wire.WatchedDevice{{ServiceID: "nas", IP: "10.0.0.5", MAC: watchedNAS}}}
 	return x
 }
 
@@ -133,7 +156,7 @@ func TestLANWatchScansNothingUnlessSomethingIsPublished(t *testing.T) {
 	x := newWatchTest(t)
 	x.watch = wire.LANWatch{}
 	x.pass(t, true)
-	x.watch = wire.LANWatch{Subnets: []string{"10.0.0.0/24"}}
+	x.watch = wire.LANWatch{Services: []wire.WatchedService{{ID: "lab", Target: "10.0.0.0/24"}}}
 	x.online = func() bool { return false }
 	x.pass(t, true)
 	if len(x.scans)+len(x.sent) != 0 {

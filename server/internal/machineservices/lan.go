@@ -141,7 +141,7 @@ func (s *Service) Discovered(ctx context.Context, actor, machine string) (out wi
 type namedService struct{ id, name string }
 
 func hostServicesByTarget(ctx context.Context, tx *sql.Tx, machine string) (out map[string]namedService, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id,name,target FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'`, machine)
+	rows, e := tx.QueryContext(ctx, `SELECT id,name,target FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere`, machine)
 	if e != nil {
 		return nil, e
 	}
@@ -224,7 +224,7 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 // learnScannedMACs gives the machine's host services that have no MAC the one a scan saw at their address.
 func learnScannedMACs(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
 	result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names n SET mac=(i->>'mac')::macaddr FROM jsonb_array_elements($2::jsonb) i
- WHERE n.machine_id=$1 AND n.kind='host' AND n.mac IS NULL AND n.target=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
+ WHERE n.machine_id=$1 AND n.kind='host' AND NOT n.elsewhere AND n.mac IS NULL AND n.target=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
 	if e != nil {
 		return e
 	}
@@ -307,10 +307,10 @@ func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LAN
 	} else if !machineServiceRowMissing(e) {
 		return out, e
 	}
-	probes, e := tx.QueryContext(ctx, `SELECT id,target,ports_check_requested_at FROM (SELECT 0 AS o,id,target,ports_check_requested_at FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'
+	probes, e := tx.QueryContext(ctx, `SELECT id,target,ports_check_requested_at FROM (SELECT 0 AS o,id,target,ports_check_requested_at FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere
  AND ports_check_requested_at>now()-$2::integer*interval '1 second'
  UNION ALL SELECT 1,n.id,host(h.ip),h.ports_check_requested_at FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id
- WHERE n.machine_id=$1 AND h.ports_check_requested_at>now()-$3::integer*interval '1 second') p ORDER BY o,ports_check_requested_at,id,target LIMIT $4`,
+ WHERE n.machine_id=$1 AND NOT n.elsewhere AND h.ports_check_requested_at>now()-$3::integer*interval '1 second') p ORDER BY o,ports_check_requested_at,id,target LIMIT $4`,
 		machine, seconds(probeAnswerWait), seconds(subnetProbeWait), probesPerFetch)
 	if e != nil {
 		return out, e
@@ -389,7 +389,7 @@ func (s *Service) RecordWake(ctx context.Context, machine string, w wire.WakeRep
 }
 
 func unknownMACs(ctx context.Context, tx *sql.Tx, machine string) (out []wire.MACRequest, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id,target FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND mac IS NULL ORDER BY id LIMIT $2`, machine, macsPerFetch)
+	rows, e := tx.QueryContext(ctx, `SELECT id,target FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere AND mac IS NULL ORDER BY id LIMIT $2`, machine, macsPerFetch)
 	if e != nil {
 		return nil, e
 	}
@@ -465,7 +465,7 @@ func blockedServices(ctx context.Context, tx *sql.Tx, actor string, machines []s
 }
 
 // viewerLAN returns, for the listed machines, the host, subnet and host_port services the viewer may reach (with the hosts of a
-// subnet that have an address) and whether each machine is an exit node the viewer may use.
+// subnet that have an address; the ones in the machine's network now first, as a client takes the first of two subnets that hold an address) and whether each machine is an exit node the viewer may use.
 func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string]bool, resultErr error) {
 	lan, exits = map[string][]wire.LANService{}, map[string]bool{}
 	if len(machines) == 0 {
@@ -484,7 +484,7 @@ FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal
   UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=p.machine_id AND b.active) w
   WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces,d.name AS device,d.scope AS device_scope
  FROM paperboat.machine_port_names p LEFT JOIN paperboat.machine_port_names d ON d.id=p.device_id WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
-WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(subnetProbeWait))
+WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.elsewhere,n.name`, encoded, actor, seconds(subnetProbeWait))
 	if e != nil {
 		return nil, nil, e
 	}
