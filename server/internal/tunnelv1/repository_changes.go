@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
 
 // takeExpiredNameTx frees name for another tunnel of the account or team when an expired one holds it. That one can still
@@ -373,45 +374,31 @@ func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []d
 		ids[i] = t.ID
 		index[t.ID] = i
 	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT t.id,mode.own,coalesce(port.number,0),coalesce(entry.id,''),coalesce(entry.host,''),coalesce(entry.online,false),coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes route ON route.id=d.route_id WHERE d.tunnel_id=t.id AND d.account_id=t.account_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at) AND route.protocol='http' AND route.desired_state='active' AND route.deleted_at IS NULL ORDER BY d.hostname LIMIT 1),''),EXISTS(SELECT 1 FROM paperboat.tunnel_routes needed WHERE needed.tunnel_id=t.id AND needed.protocol IN('http','tls') AND needed.desired_state='active' AND needed.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.route_id=needed.id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact')) FROM paperboat.tunnels t
-CROSS JOIN LATERAL (SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' AS own) mode
-LEFT JOIN LATERAL (SELECT p.public_tcp_port AS number FROM paperboat.tunnel_routes p WHERE p.tunnel_id=t.id AND p.protocol IN('tcp','udp') AND (p.deleted_at IS NULL OR t.desired_state='deleted')
- AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes web WHERE web.tunnel_id=t.id AND web.protocol IN('http','tls') AND (web.deleted_at IS NULL OR t.desired_state='deleted'))
- ORDER BY p.created_at,p.id LIMIT 1) port ON true
-LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) entry ON port.number IS NOT NULL
-WHERE t.id=ANY($1::text[]) AND (mode.own OR port.number IS NOT NULL)`, ids)
+	details, err := tunnelstore.PublicEndpoints(ctx, r.db.Pool(), ids)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, endpoint string
-		var selfHosted, domainRequired bool
-		var port int
-		var region EntryRegion
-		if err := rows.Scan(&id, &selfHosted, &port, &region.ID, &region.host, &region.Online, &endpoint, &domainRequired); err != nil {
-			return err
-		}
+	for id, row := range details {
 		i := index[id]
-		if port != 0 {
-			if (region.ID == "" && selfHosted || region.ID != "" && !region.Online) && tunnels[i].DesiredState == DesiredActive {
+		if row.Port != 0 {
+			if (row.RegionID == "" && row.SelfHosted || row.RegionID != "" && !row.RegionOnline) && tunnels[i].DesiredState == DesiredActive {
 				tunnels[i].SummaryCode = "region_down"
 			}
-			if region.host == "" && selfHosted { // no server, or none with a known address: Paperboat's name would lead to other tunnels
+			if row.RegionHost == "" && row.SelfHosted { // no server, or none with a known address: Paperboat's name would lead to other tunnels
 				if tunnels[i].DesiredState == DesiredActive && tunnels[i].SummaryCode != "region_down" {
 					tunnels[i].SummaryCode = "address_pending"
 				}
 				tunnels[i].StableEndpoint = ""
 				continue
 			}
-			portHost := cmp.Or(region.host, strings.TrimPrefix(tunnels[i].StableEndpoint, "https://"))
-			tunnels[i].StableEndpoint = net.JoinHostPort(portHost, strconv.Itoa(port))
+			portHost := cmp.Or(row.RegionHost, strings.TrimPrefix(tunnels[i].StableEndpoint, "https://"))
+			tunnels[i].StableEndpoint = net.JoinHostPort(portHost, strconv.Itoa(row.Port))
 			continue
 		}
-		tunnels[i].StableEndpoint = endpoint
-		if domainRequired && tunnels[i].DesiredState == DesiredActive {
+		tunnels[i].StableEndpoint = row.Endpoint
+		if row.DomainRequired && tunnels[i].DesiredState == DesiredActive {
 			tunnels[i].SummaryCode = "custom_domain_required"
 		}
 	}
-	return rows.Err()
+	return nil
 }

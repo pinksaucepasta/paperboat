@@ -21,8 +21,8 @@ func TestActivityMetadataSensitiveFieldsAndBounds(t *testing.T) {
 		}
 	}
 	// A list comes back from the database as []any; refusing one would drop every detail of the event.
-	stored := ProjectActivityMetadata(map[string]any{"client_name": "Agent", "toolsets": []any{"tunnels"}, "gained": []any{"tunnels"}, "lost": []any{}})
-	if len(stored) != 4 {
+	stored := ProjectActivityMetadata(map[string]any{"client_name": "Agent", "toolsets": []any{"tunnels"}, "gained": []any{"tunnels"}, "lost": []any{}, "hostname": "app.example.test:24567", "previous_hostname": "old.example.test"})
+	if len(stored) != 6 {
 		t.Fatalf("stored lists: details = %v", stored)
 	}
 	projected, err := activityMetadata(map[string]any{"role": "viewer", "terminal_contents": "private"}, false)

@@ -183,6 +183,13 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
               <CopyText key="b" value={e.user_agent ?? ""} title={e.user_agent} className={copyShown} />,
             ],
             Boolean(e.request_id) && ["Request ID", <Copied key="r" value={e.request_id ?? ""} />],
+            typeof e.details?.hostname === "string" &&
+              e.details.hostname !== "" && ["Hostname", <Copied key="h" value={e.details.hostname} />],
+            typeof e.details?.previous_hostname === "string" &&
+              e.details.previous_hostname !== "" && [
+                "Previous hostname",
+                <Copied key="ph" value={e.details.previous_hostname} />,
+              ],
           ]}
         />
         {(e.changes ?? []).length > 0 && (
