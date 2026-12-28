@@ -892,14 +892,19 @@ func TestATeamUsesASharedNode(t *testing.T) {
 	}
 	// Two accounts and a team have it in three regions; a member uses the team's, and somebody who has the node too their own.
 	f.share(f.lisa)
-	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "lab", {"account", f.carol}: "none"})
+	f.useOwnRegion(f.bob)
+	f.useOwnRegion(f.lisa)
+	if _, err := f.service.SetEdgePair(ctx, f.lisa, scope, "self_hosted", "lab", ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.SetEdgePair(ctx, member, Scope{}, "self_hosted", "lab", ""); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, member)
-		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, member)
+		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id IN ($1,$2)`, team, member)
+		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id IN ($1,$2)`, team, member)
 	})
+	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "lab", {"account", f.carol}: "none"})
 	if got, err := f.service.OwnTunnelRegions(ctx, member, Scope{}, "example.test"); err != nil || len(got.Regions) != 1 || got.Regions[0].ID != "lab" || got.Regions[0].Name != "The lab" || got.DefaultHostname != "93.184.216.35" {
 		t.Errorf("a member's regions: %+v %v", got, err)
 	}
