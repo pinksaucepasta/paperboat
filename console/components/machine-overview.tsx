@@ -167,10 +167,12 @@ function Network() {
   const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured, isPending: measuring } = useApiQuery({
+  const { data: latency, isPending: measuring } = useApiQuery({
     ...machineLatencyQuery(machine.id),
     enabled: !loading,
   })
+  const measured = latency?.items
+  const silentSince = latency?.relays_silent_since
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -234,6 +236,11 @@ function Network() {
             <RelayList relays={relays} />
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
+          ) : silentSince ? (
+            <p className="text-sm text-muted-foreground">
+              No answer from the relays to {machine.alias} since <Time iso={silentSince} />. Check its network and
+              firewall.
+            </p>
           ) : (
             <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}

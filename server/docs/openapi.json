@@ -16674,6 +16674,11 @@
           "items"
         ],
         "properties": {
+          "relays_silent_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "No relay has answered the machine since then, as it reported; absent otherwise."
+          },
           "items": {
             "type": "array",
             "maxItems": 64,
@@ -59802,7 +59807,7 @@
       },
       "put": {
         "summary": "Report a machine's relay latency",
-        "description": "Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.",
+        "description": "Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine. The caller must be able to manage the machine.",
         "security": [
           {
             "cookieSession": [],
@@ -59828,7 +59833,6 @@
                 "properties": {
                   "relays": {
                     "type": "array",
-                    "minItems": 1,
                     "maxItems": 64,
                     "items": {
                       "type": "object",

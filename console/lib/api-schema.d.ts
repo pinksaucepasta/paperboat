@@ -7293,7 +7293,7 @@ export interface paths {
         get: operations["get_v1_user_machines_machine_id_network_latency"];
         /**
          * Report a machine's relay latency
-         * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.
+         * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine. The caller must be able to manage the machine.
          */
         put: operations["put_v1_user_machines_machine_id_network_latency"];
         post?: never;
@@ -15840,6 +15840,11 @@ export interface components {
             rtt_ms: number;
         };
         MachineNetworkLatencyList: {
+            /**
+             * Format: date-time
+             * @description No relay has answered the machine since then, as it reported; absent otherwise.
+             */
+            relays_silent_since?: string;
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
