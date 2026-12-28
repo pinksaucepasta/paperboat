@@ -161,6 +161,11 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 	if err := anonymizeAuditTx(ctx, tx, userID); err != nil {
 		return err
 	}
+	// Staff's log keeps that an account was deleted, and nothing of who: no address, no browser, only its random id.
+	if err := audit.NewWriter(nil).WriteTx(audit.WithClient(ctx, audit.Client{}), tx, audit.Event{ActorType: "deleted_user",
+		EventType: "account.deleted", ResourceType: "account", ResourceID: userID, IdempotencyKey: "account.deleted:" + userID}); err != nil {
+		return fmt.Errorf("account deletion: record it: %w", err)
+	}
 	if err := queueProviderJobsTx(ctx, tx, userID, subject, email, deletedTeams); err != nil {
 		return err
 	}

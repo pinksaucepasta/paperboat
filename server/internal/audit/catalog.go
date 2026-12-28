@@ -322,6 +322,7 @@ func init() {
 			"diagnostics.uploaded":        "uploaded diagnostics from",
 		},
 		Operators: {
+			"account.deleted":                  "deleted their account",
 			"plan_settings.changed":            "changed the plan",
 			"abuse_report.answered":            "answered an abuse report about",
 			"oldest_version.changed":           "changed the oldest version that still works",
