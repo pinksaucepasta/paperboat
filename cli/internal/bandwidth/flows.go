@@ -191,11 +191,11 @@ func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 	if binding.PeerAccountID == "" {
 		e.flow.AccessSessionID = binding.AccessSessionID
 	}
+	r.flows.add(e)
 	if binding.Exit {
 		e.bucket, e.span, e.live = key, flowSpan, 1
 		r.flows.buckets[key] = e
 	}
-	r.flows.add(e)
 	return e
 }
 
