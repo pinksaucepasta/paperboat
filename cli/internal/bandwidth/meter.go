@@ -4,6 +4,7 @@ package bandwidth
 import (
 	"context"
 	"net"
+	"sync/atomic"
 )
 
 type Path struct{ Mode, NodeID string }
@@ -12,9 +13,16 @@ type Binding struct {
 	// SessionAccountID is the account the native session proved, online or offline: a refused stream's flow names it.
 	SessionAccountID string
 	// PeerEndpointID is the endpoint the native session proved; Target is the stream's validated target for the flow
-	// log (private_tcp port, ssh login user), else empty.
+	// log (private port or LAN host:port, ssh login user), else empty.
 	PeerEndpointID, Target string
-	Reverse                bool
+	// Workspace is the one the stream's credential names ("" offline): the flow log never puts connections of two
+	// workspaces in one row.
+	Workspace string
+	// Exit is traffic through this machine as an exit node: its flow names no destination.
+	Exit bool
+	// Quiet keeps the flow out of the log until Used says the stream reached something worth a row.
+	Quiet   bool
+	Reverse bool
 	// Session ends the stream's flow when it ends (the peer's native session closed); nil when the caller closes it.
 	Session context.Context
 }
@@ -50,6 +58,7 @@ type meteredConn struct {
 	carriage Carriage
 	flow     *flowEntry  // nil when the stream is not in the flow log
 	stop     func() bool // stops the session watch
+	ended    atomic.Bool // this stream's end was counted: a row can hold many streams
 }
 
 // Wrap meters conn's I/O and opens its flow in the flow log; closing the returned conn ends the flow.
@@ -60,7 +69,7 @@ func (r *Recorder) Wrap(conn net.Conn, binding Binding, carriage Carriage) net.C
 	c := &meteredConn{Conn: conn, recorder: r, binding: binding, carriage: carriage}
 	c.flow = r.openFlow(binding, pathNow(carriage))
 	if c.flow != nil && binding.Session != nil {
-		c.stop = context.AfterFunc(binding.Session, func() { r.endFlow(c.flow, c.closeReason()) })
+		c.stop = context.AfterFunc(binding.Session, func() { c.end(c.closeReason()) })
 	}
 	return c
 }
@@ -119,9 +128,23 @@ func (c *meteredConn) Close() error {
 		if c.stop != nil {
 			c.stop()
 		}
-		c.recorder.endFlow(c.flow, reason)
+		c.end(reason)
 	}
 	return err
+}
+
+// end ends this stream's part of its flow, once.
+func (c *meteredConn) end(reason string) {
+	if c.ended.CompareAndSwap(false, true) {
+		c.recorder.endFlow(c.flow, reason)
+	}
+}
+
+// Used logs a Quiet stream's flow: it reached something that belongs in the log.
+func Used(conn net.Conn) {
+	if c := unwrapMetered(conn); c != nil && c.flow != nil {
+		c.recorder.showFlow(c.flow)
+	}
 }
 
 // Preserve half-close semantics used by SSH and TCP forwarding.

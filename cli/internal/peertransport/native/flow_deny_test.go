@@ -2,6 +2,7 @@ package native
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -93,22 +94,42 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 	}
 }
 
-// A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log.
+// A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log,
+// nor does anything about an exit node's destination.
 func TestFlowTargetDecodesShapeAndProtocol(t *testing.T) {
 	expired := strings.Replace(flowTestBinding, "2030-", "2000-", 1)
+	lan := func(kind string) string {
+		return strings.NewReplacer("machine_service", kind, "127.0.0.1:5432", "192.168.1.9:5432").Replace(flowTestBinding)
+	}
 	for _, tc := range []struct {
 		header streamauth.Header
 		want   string
+		exit   bool
 	}{
-		{streamauth.Header{Consumer: "private_tcp", Target: flowTestBinding}, "5432"},
-		{streamauth.Header{Consumer: "private_tcp", Target: expired}, "5432"},     // expired still names its port
-		{streamauth.Header{Consumer: "private_udp", Target: flowTestBinding}, ""}, // a tcp binding on a udp stream
-		{streamauth.Header{Consumer: "private_tcp", Target: `{"route_id":"` + string(make([]byte, 300)) + `"}`}, ""},
-		{streamauth.Header{Consumer: "ssh", LoginUser: "deploy"}, "deploy"},
-		{streamauth.Header{Consumer: "terminal", Target: flowTestBinding}, ""},
+		{streamauth.Header{Consumer: "private_tcp", Target: flowTestBinding}, "5432", false},
+		{streamauth.Header{Consumer: "private_tcp", Target: expired}, "5432", false},     // expired still names its port
+		{streamauth.Header{Consumer: "private_udp", Target: flowTestBinding}, "", false}, // a tcp binding on a udp stream
+		{streamauth.Header{Consumer: "private_tcp", Target: lan("machine_lan_service")}, "192.168.1.9:5432", false},
+		{streamauth.Header{Consumer: "private_tcp", Target: lan("machine_exit")}, "", true},
+		{streamauth.Header{Consumer: "private_tcp", Target: `{"route_id":"` + string(make([]byte, 300)) + `"}`}, "", false},
+		{streamauth.Header{Consumer: "ssh", LoginUser: "deploy"}, "deploy", false},
+		{streamauth.Header{Consumer: "terminal", Target: flowTestBinding}, "", false},
 	} {
-		if got := flowTarget(tc.header); got != tc.want {
-			t.Errorf("flowTarget(%s) = %q, want %q", tc.header.Consumer, got, tc.want)
+		if got, exit := flowTarget(tc.header); got != tc.want || exit != tc.exit {
+			t.Errorf("flowTarget(%s) = %q %v, want %q %v", tc.header.Consumer, got, exit, tc.want, tc.exit)
+		}
+	}
+}
+
+// The workspace keeps one person's team and personal connections apart in the flow log.
+func TestCredentialWorkspace(t *testing.T) {
+	token := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"workspace_id":"team_1"}`)) + ".sig"
+	if got := credentialWorkspace(token); got != "team_1" {
+		t.Fatalf("workspace %q", got)
+	}
+	for _, bad := range []string{"", "credential", "a.!.c"} {
+		if got := credentialWorkspace(bad); got != "" {
+			t.Errorf("workspace of %q = %q", bad, got)
 		}
 	}
 }

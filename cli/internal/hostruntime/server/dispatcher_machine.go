@@ -45,6 +45,9 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 	if !authorization.BrowserInbox {
 		return failure("not_found_or_forbidden")
 	}
+	if authorization.ChannelUsed != nil {
+		authorization.ChannelUsed()
+	}
 	if d.config.InboxPath == nil || !d.capabilityEnabled(capability) {
 		return failure("capability_disabled")
 	}

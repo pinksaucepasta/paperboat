@@ -103,7 +103,7 @@ func TestFlowStateWrittenOnlyWhenChanged(t *testing.T) {
 	r := openFlowRecorder(t, dir, sink)
 	defer r.Close(context.Background())
 	r.Denied("acct", "ep", "terminal", "", "scope", directly)
-	advance(time.Minute) // the refusal's minute has passed: it is due
+	advance(deniedSpan) // the refusal's row is final: it leaves the file once sent
 	path := flowStatePath(filepath.Join(dir, "usage.json"))
 	if err := r.flushFlows(context.Background(), minuteStart); err == nil {
 		t.Fatal("a failed POST reported success")

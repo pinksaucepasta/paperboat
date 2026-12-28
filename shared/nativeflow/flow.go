@@ -10,12 +10,20 @@ const MaxFlows = 256                  // per POST
 const MaxTarget = 256
 const MaxDropped = 1 << 20 // per batch: the server refuses a batch with more, so the host sends at most this
 
+// Consumers only the flow log has: what a row is called, never a stream header's consumer.
+const (
+	// ExitNode is traffic sent through the machine as an exit node. Its rows never name a destination or a port.
+	ExitNode = "exit_node"
+	// Files is the console's channel to a machine's files and Inbox (peerconsumer.Machine).
+	Files = "files"
+)
+
 type Flow struct {
 	ID              string     `json:"id"`                          // host-generated, 32 lowercase hex (crypto/rand)
 	Outcome         string     `json:"outcome"`                     // allowed | denied
 	Reason          string     `json:"reason,omitempty"`            // denied only: header_invalid | deadline_passed | credential | scope | unavailable | login_not_allowed | revoked
-	Consumer        string     `json:"consumer"`                    // peerconsumer name or "unknown"
-	Target          string     `json:"target,omitempty"`            // private_tcp: port; ssh: login user; else empty. Only if it decoded as a valid binding/login.
+	Consumer        string     `json:"consumer"`                    // peerconsumer name, ExitNode, Files or "unknown"
+	Target          string     `json:"target,omitempty"`            // private: the machine's port, or a LAN target's host:port; ssh: login user; else empty. Only if it decoded as a valid binding/login.
 	AccessSessionID string     `json:"access_session_id,omitempty"` // allowed online streams
 	PeerAccountID   string     `json:"peer_account_id,omitempty"`
 	PeerEndpointID  string     `json:"peer_endpoint_id,omitempty"`
@@ -28,6 +36,9 @@ type Flow struct {
 	UploadBytes     int64      `json:"upload_bytes"`           // cumulative for this flow
 	DownloadBytes   int64      `json:"download_bytes"`
 	Count           int        `json:"count"` // >=1; >1 only for coalesced rows
+	// Growing rows take in further connections of their kind: they are not final, even with EndedAt set (no
+	// connection of theirs is open now).
+	Growing bool `json:"growing,omitempty"`
 }
 
 type Batch struct {

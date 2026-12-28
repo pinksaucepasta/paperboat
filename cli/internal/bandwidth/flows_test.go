@@ -1,11 +1,15 @@
 package bandwidth
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,9 +102,13 @@ func TestFlowOpenCloseBytes(t *testing.T) {
 
 // A stream the host admitted from its own rules names the peer account, as its usage does, and no access session.
 func TestFlowHostRulesStreamNamesPeerAccount(t *testing.T) {
-	setFlowClock(t, minuteStart)
+	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
 	_ = r.Wrap(echoConn{}, Binding{AccessSessionID: "machine_self", StreamID: "s", Consumer: "exec", PeerAccountID: "acct_1"}, relay)
+	if flows, _, _ := pending(t, r); len(flows) != 0 {
+		t.Fatalf("a connection that may still be a short one was sent: %+v", flows)
+	}
+	advance(shortFlow)
 	flows, _, _ := pending(t, r)
 	if len(flows) != 1 || flows[0].PeerAccountID != "acct_1" || flows[0].AccessSessionID != "" || flows[0].EndedAt != nil || flows[0].Mode != "relay" {
 		t.Fatalf("flows %+v", flows)
@@ -135,48 +143,70 @@ func TestFlowEndsRevokedAndWithItsSession(t *testing.T) {
 	_ = orphan.Close()
 }
 
-// Short allowed flows of one minute and key share a row, delivered once the minute has passed; another access session
-// or a flow sent open never merges.
-func TestFlowShortAllowedFlowsCoalesce(t *testing.T) {
+// Identical short connections of one hour share a row: who, from which device, in which workspace, to what. Their
+// access sessions differ (every command has its own). The row is sent at once, grows, and is final after the hour.
+func TestFlowIdenticalShortConnectionsShareARow(t *testing.T) {
 	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
 	r := newTestRecorder(t, &testSink{})
-	b := Binding{AccessSessionID: "as_1", StreamID: "inspector_request", Consumer: "inspector", PeerEndpointID: "ep"}
-	for range 3 {
+	b := Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "exec", SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}
+	short := func(b Binding, n int) {
 		c := r.Wrap(echoConn{}, b, relay)
-		_, _ = c.Write(make([]byte, 10))
+		_, _ = c.Write(make([]byte, n))
+		advance(time.Second)
+		_ = c.Close()
 		_ = c.Close()
 	}
-	other := b
-	other.AccessSessionID = "as_2"
-	c := r.Wrap(echoConn{}, other, relay)
-	_ = c.Close()
-	if flows, _, _ := pending(t, r); len(flows) != 0 {
-		t.Fatalf("buckets delivered inside their minute: %+v", flows)
+	for i := range 3 {
+		b.AccessSessionID = "as_" + string(rune('1'+i))
+		short(b, 10)
+		advance(5 * time.Minute)
 	}
-	advance(time.Minute)
+	for _, other := range []Binding{
+		{Workspace: "team_1"}, {PeerEndpointID: "ep_2"}, {SessionAccountID: "acct_2"}, {Target: "root", Consumer: "ssh"},
+	} {
+		d := b
+		d.Workspace, d.PeerEndpointID, d.SessionAccountID = cmp.Or(other.Workspace, b.Workspace), cmp.Or(other.PeerEndpointID, b.PeerEndpointID), cmp.Or(other.SessionAccountID, b.SessionAccountID)
+		d.Target, d.Consumer = other.Target, cmp.Or(other.Consumer, b.Consumer)
+		short(d, 1)
+	}
 	flows, _, token := pending(t, r)
-	if len(flows) != 2 {
-		t.Fatalf("flows %+v, want two buckets", flows)
+	if len(flows) != 5 {
+		t.Fatalf("flows %+v, want one row of three and four others", flows)
 	}
-	for _, f := range flows {
-		want := map[string][2]int64{"as_1": {3, 30}, "as_2": {1, 0}}[f.AccessSessionID]
-		if int64(f.Count) != want[0] || f.DownloadBytes != want[1] || f.EndedAt == nil {
-			t.Fatalf("bucket %+v, want count %d bytes %d", f, want[0], want[1])
-		}
+	first := flows[0]
+	if first.Count != 3 || first.DownloadBytes != 30 || !first.Growing || first.EndedAt == nil || first.AccessSessionID != "as_1" || !first.StartedAt.Equal(minuteStart.Add(5*time.Second)) || !first.LastSeen.Equal(minuteStart.Add(5*time.Second+10*time.Minute+3*time.Second)) {
+		t.Fatalf("row %+v", first)
 	}
 	r.flowsAck(token, nil)
-	if flows, _, _ := pending(t, r); len(flows) != 0 || r.flowsDirty() {
-		t.Fatalf("delivered buckets still pending: %+v", flows)
+	if r.flowsDirty() {
+		t.Fatal("an unchanged growing row is pending")
+	}
+	short(b, 2)
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].ID != first.ID || flows[0].Count != 4 || flows[0].DownloadBytes != 32 {
+		t.Fatalf("grown row %+v", flows)
+	}
+	r.flowsAck(token, nil)
+	advance(flowSpan)
+	flows, _, token = pending(t, r)
+	if len(flows) != 5 || slices.ContainsFunc(flows, func(f nativeflow.Flow) bool { return f.Growing || f.EndedAt == nil }) {
+		t.Fatalf("after the hour every row is final: %+v", flows)
+	}
+	r.flowsAck(token, nil)
+	if flows, _, _ := pending(t, r); len(flows) != 0 || len(r.flows.entries) != 0 || len(r.flows.buckets) != 0 {
+		t.Fatalf("delivered rows kept: %+v", flows)
 	}
 }
 
-// An open flow is sent when it changes; once the server holds its row it never merges into a bucket.
+// An open flow is sent once it is too long to be a short one, then when it changes; once the server holds its row it
+// never merges into another.
 func TestFlowOpenFlowResentOnlyWhenChanged(t *testing.T) {
-	setFlowClock(t, minuteStart)
+	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
 	c := r.Wrap(echoConn{}, Binding{AccessSessionID: "a", StreamID: "s", Consumer: "terminal"}, relay)
+	advance(shortFlow)
 	flows, _, token := pending(t, r)
-	if len(flows) != 1 || flows[0].EndedAt != nil {
+	if len(flows) != 1 || flows[0].EndedAt != nil || flows[0].Growing {
 		t.Fatalf("open flow %+v", flows)
 	}
 	r.flowsAck(token, nil)
@@ -189,44 +219,126 @@ func TestFlowOpenFlowResentOnlyWhenChanged(t *testing.T) {
 		t.Fatalf("changed open flow %+v", flows)
 	}
 	r.flowsAck(token, nil)
-	_ = c.Close() // same minute, but its row exists: delivered final under its own id
-	if flows, _, _ = pending(t, r); len(flows) != 1 || flows[0].EndedAt == nil || flows[0].Count != 1 {
+	_ = c.Close()
+	if flows, _, _ = pending(t, r); len(flows) != 1 || flows[0].EndedAt == nil || flows[0].Count != 1 || flows[0].Growing {
 		t.Fatalf("ended flow %+v, want final at once", flows)
 	}
 }
 
-// Refusals coalesce on peer, consumer, reason and minute; the target is not in the key and the row keeps it only
-// while every refusal named the same one.
-func TestFlowDeniedCoalesceWithoutTarget(t *testing.T) {
+// Every connection through an exit node, open or ended, joins one row per person and device that names no
+// destination and no port.
+func TestFlowExitNodeIsOneRowWithoutDestination(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	exit := func(access, target string) net.Conn {
+		return r.Wrap(echoConn{}, Binding{AccessSessionID: access, StreamID: "s", Consumer: "private_tcp", Target: target, Exit: true, SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}, relay)
+	}
+	a, b := exit("as_443", "site.example.test:443"), exit("as_22", "22")
+	_, _ = a.Write(make([]byte, 10))
+	_, _ = b.Write(make([]byte, 5))
+	advance(2 * time.Minute)
+	flows, _, token := pending(t, r)
+	if len(flows) != 1 || flows[0].Consumer != nativeflow.ExitNode || flows[0].Target != "" || flows[0].Count != 2 || flows[0].DownloadBytes != 15 || flows[0].EndedAt != nil || !flows[0].Growing {
+		t.Fatalf("open exit row %+v", flows)
+	}
+	r.flowsAck(token, nil)
+	_ = a.Close()
+	_ = b.Close()
+	_ = b.Close()
+	c := exit("as_80", "other.example.test:80")
+	_, _ = c.Write(make([]byte, 1))
+	_ = c.Close()
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].Count != 3 || flows[0].DownloadBytes != 16 || flows[0].EndedAt == nil || !flows[0].Growing {
+		t.Fatalf("idle exit row %+v", flows)
+	}
+	r.flowsAck(token, nil)
+	// A stream the worker then refused leaves the row and is its own refusal, still without a destination.
+	d := exit("as_25", "mail.example.test:25")
+	MarkDenied(d, "unavailable")
+	_ = d.Close()
+	advance(flowSpan)
+	flows, _, _ = pending(t, r)
+	if len(flows) != 2 {
+		t.Fatalf("flows %+v", flows)
+	}
+	for _, f := range flows {
+		if f.Consumer != nativeflow.ExitNode || f.Target != "" || f.Growing || f.Outcome == "allowed" && f.Count != 3 || f.Outcome == "denied" && f.Count != 1 {
+			t.Fatalf("exit row %+v", f)
+		}
+	}
+	raw, _ := json.Marshal(r.flowsExport())
+	if strings.Contains(string(raw), "example.test") {
+		t.Fatalf("a destination was kept: %s", raw)
+	}
+}
+
+// Reading what a terminals list shows is no connection; the console's machine channel is one only once it is used.
+func TestFlowNotAConnectionIsNotLogged(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	details := r.Wrap(echoConn{}, Binding{AccessSessionID: "a", StreamID: "s", Consumer: "terminal_details"}, relay)
+	_ = details.Close()
+	r.Denied("acct", "ep", "terminal_details", "", "scope", directly)
+	browser := Binding{AccessSessionID: "att_1", StreamID: "att_1", Consumer: "machine", SessionAccountID: "acct", Quiet: true}
+	looked := r.Wrap(echoConn{}, browser, Edge{})
+	_, _ = looked.Write(make([]byte, 100))
+	advance(shortFlow)
+	if flows, _, _ := pending(t, r); len(flows) != 0 || len(r.flowsExport().Flows) != 0 {
+		t.Fatalf("flows %+v, want none", flows)
+	}
+	_ = looked.Close()
+	if len(r.flows.entries) != 0 {
+		t.Fatalf("an unused channel kept its row: %d", len(r.flows.entries))
+	}
+	used := r.Wrap(echoConn{}, browser, Edge{})
+	_, _ = used.Write(make([]byte, 7))
+	Used(wrapperConn{used})
+	_ = used.Close()
+	flows, _, _ := pending(t, r)
+	if len(flows) != 1 || flows[0].Consumer != nativeflow.Files || flows[0].Mode != "edge" || flows[0].DownloadBytes != 7 {
+		t.Fatalf("used channel %+v", flows)
+	}
+}
+
+// Identical refusals share a row with a count; another target keeps its own, and a peer that varies its target
+// cannot fill the table.
+func TestFlowRefusalsKeepTheirTarget(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
 	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
 	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
 	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed", directly)
-	r.Denied("acct", "ep", "private_tcp", "22", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "exit_node", "site.example.test:443", "scope", directly)
 	r.Denied("acct", "ep", "no_such_consumer", "", "header_invalid", directly)
 	r.Denied("acct", "ep", "health_probe", "", "header_invalid", directly)
-	advance(time.Minute)
-	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
-	flows, _, _ := pending(t, r)
-	if len(flows) != 3 {
-		t.Fatalf("flows %+v, want three finished buckets (health_probe unlogged, next minute pending)", flows)
-	}
-	byConsumer := map[string]nativeflow.Flow{}
+	flows, _, token := pending(t, r)
+	got := map[string]int{}
 	for _, f := range flows {
-		byConsumer[f.Consumer] = f
-		if f.Outcome != "denied" || f.EndedAt == nil || f.Mode != "direct" || f.PeerAccountID != "acct" || f.PeerEndpointID != "ep" {
+		if f.Outcome != "denied" || f.EndedAt == nil || !f.Growing || f.Mode != "direct" || f.PeerAccountID != "acct" || f.PeerEndpointID != "ep" {
 			t.Fatalf("denied flow %+v", f)
 		}
+		got[f.Consumer+" "+f.Target] = f.Count
 	}
-	if f := byConsumer["ssh"]; f.Count != 3 || f.Target != "" || f.Reason != "login_not_allowed" {
-		t.Fatalf("ssh bucket %+v", f)
+	if want := map[string]int{"ssh root": 2, "ssh admin": 1, "exit_node ": 1, "unknown ": 1}; !maps.Equal(got, want) {
+		t.Fatalf("refusals %v, want %v", got, want)
 	}
-	if f := byConsumer["private_tcp"]; f.Count != 1 || f.Target != "22" {
-		t.Fatalf("private_tcp bucket %+v", f)
+	r.flowsAck(token, nil)
+	advance(deniedSpan)
+	if flows, _, _ = pending(t, r); len(flows) != 4 || flows[0].Growing {
+		t.Fatalf("after the span the rows are final: %+v", flows)
 	}
-	if f := byConsumer["unknown"]; f.Reason != "header_invalid" {
-		t.Fatalf("unknown consumer bucket %+v", f)
+	for i := range maxDeniedTargets + 3 {
+		r.Denied("acct", "ep", "ssh", fmt.Sprintf("user%d", i), "login_not_allowed", directly)
+	}
+	unnamed := 0
+	for key, e := range r.flows.buckets {
+		if key.consumer == "ssh" && key.target == "" {
+			unnamed = e.flow.Count
+		}
+	}
+	if len(r.flows.buckets) > maxDeniedTargets+8 || unnamed < 3 {
+		t.Fatalf("%d buckets, %d refusals without a target", len(r.flows.buckets), unnamed)
 	}
 }
 
@@ -340,8 +452,8 @@ type wrapperConn struct{ net.Conn }
 
 func (w wrapperConn) NetConn() net.Conn { return w.Conn }
 
-// A stream refused after it was wrapped keeps its one flow, now denied with the reason, and coalesces with other
-// refusals of the minute (target left out of the key); a conn that is not metered reports false.
+// A stream refused after it was wrapped keeps its one flow, now denied with the reason, and coalesces with identical
+// refusals; a conn that is not metered reports false.
 func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
 	r := newTestRecorder(t, &testSink{})
@@ -358,7 +470,7 @@ func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 	}
 	_, _ = conn.Write(make([]byte, 4)) // the refusal message: after the decision, not in the row
 	_ = conn.Close()
-	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
 	if r.flows.allowed != 0 || r.flows.denied != 1 {
 		t.Fatalf("table counts allowed %d denied %d, want 0 and 1", r.flows.allowed, r.flows.denied)
 	}
@@ -368,7 +480,7 @@ func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 		t.Fatalf("flows %+v, want one denied row", flows)
 	}
 	f := flows[0]
-	if f.Outcome != "denied" || f.Reason != "login_not_allowed" || f.Count != 2 || f.Target != "" || f.DownloadBytes != 9 || f.PeerAccountID != "acct" || f.EndedAt == nil {
+	if f.Outcome != "denied" || f.Reason != "login_not_allowed" || f.Count != 2 || f.Target != "root" || f.DownloadBytes != 9 || f.PeerAccountID != "acct" || f.EndedAt == nil {
 		t.Fatalf("denied flow %+v", f)
 	}
 }
@@ -387,6 +499,7 @@ func TestFlowMarkDeniedNamesTheSessionAccount(t *testing.T) {
 	_ = conn.Close()
 	// Already offered as allowed: the refusal is its own row, named too.
 	offered := r.Wrap(echoConn{}, online, relay)
+	advance(shortFlow)
 	pending(t, r)
 	MarkDenied(offered, "scope")
 	_ = offered.Close()
@@ -462,6 +575,7 @@ func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {
 	r := newTestRecorder(t, &testSink{})
 	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "private_tcp", PeerEndpointID: "ep", Target: "5432"}, relay)
 	_, _ = conn.Read(make([]byte, 3))
+	advance(shortFlow)
 	flows, _, token := pending(t, r)
 	if len(flows) != 1 || flows[0].EndedAt != nil {
 		t.Fatalf("open flows %+v", flows)

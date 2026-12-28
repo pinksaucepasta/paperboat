@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorization, machinechannel.Request) (json.RawMessage, []byte, string)) {
@@ -143,6 +144,23 @@ func TestMachineChannelRefusals(t *testing.T) {
 	d.config.Capabilities = capabilitiesOff{}
 	if _, _, code := call(machineInbox, list); code != "capability_disabled" {
 		t.Errorf("file receive turned off: %q", code)
+	}
+}
+
+// Only the Inbox puts the channel into the network log: what a terminals list shows is no connection.
+func TestMachineChannelMarksUseByTheInboxOnly(t *testing.T) {
+	_, _, call := machineChannelFixture(t)
+	used := 0
+	authorization := machineInbox
+	authorization.ChannelUsed = func() { used++ }
+	call(authorization, machinechannel.Request{Action: terminaldetails.Action})
+	call(Authorization{BrowserMachine: true, ChannelUsed: authorization.ChannelUsed}, machinechannel.Request{Action: machinechannel.ActionInboxList})
+	if used != 0 {
+		t.Fatalf("used %d times without reaching the Inbox", used)
+	}
+	call(authorization, machinechannel.Request{Action: machinechannel.ActionInboxList})
+	if used != 1 {
+		t.Fatalf("used %d times, want 1", used)
 	}
 }
 

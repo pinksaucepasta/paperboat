@@ -61,9 +61,11 @@ type MeterBinding struct {
 	PeerAccountID string
 	// SessionAccountID is the account the session proved, online or offline: the flow log names it on a refusal.
 	SessionAccountID string
-	// PeerEndpointID is the endpoint the session proved; Target is the flow log's target (flowTarget). Session ends
-	// when the native session does.
+	// PeerEndpointID is the endpoint the session proved; Target and Exit are the flow log's (flowTarget), Workspace
+	// the credential's. Session ends when the native session does.
 	PeerEndpointID, Target string
+	Workspace              string
+	Exit                   bool
 	Session                context.Context
 	Reverse                bool
 	Carriage               *tailnet.PeerCarriage // what carried the stream's bytes
@@ -82,7 +84,8 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 	if header.Offline {
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
+	target, exit := flowTarget(header)
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: target, Exit: exit, Workspace: credentialWorkspace(header.Credential), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // sessionContext ends when the native session's QUIC connection does.
