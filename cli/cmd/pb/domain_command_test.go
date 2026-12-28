@@ -36,9 +36,9 @@ func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 		DNSFailure: &api.WorkspaceDomainFailure{Code: "dns_not_found", Message: "No CNAME at _acme-challenge.dev.example.com yet."},
 		Records: []api.WorkspaceDomainRecord{
 			{Name: "_acme-challenge.dev.example.com", Type: "CNAME", Value: "dev.example.com.0123456789abcdef0123.challenges.example.test", Purpose: "verification", Required: true},
-			{Name: "*.dev.example.com", Type: "CNAME", Value: "domains.tunnels.example.test", Purpose: "routing", Required: true},
+			{Name: "*.dev.example.com", Type: "CNAME", Value: "own-0123456789abcdef0123456789abcdef.tunnels.example.test", Purpose: "routing", Required: true},
 			{Name: "eu.dev.example.com", Type: "CNAME", Value: "own-eu-1a2b3c4d.tunnels.example.test", Purpose: "region_routing"},
-			{Name: "dev.example.com", Type: "ANAME", Value: "domains.tunnels.example.test", Purpose: "apex_routing", ApexNote: "dev.example.com is connected."},
+			{Name: "dev.example.com", Type: "ANAME", Value: "own-0123456789abcdef0123456789abcdef.tunnels.example.test", Purpose: "apex_routing", ApexNote: "dev.example.com is connected."},
 		},
 		UsedBy: []api.WorkspaceDomainUse{{Kind: "tunnel", ID: "tun_1", Name: "web", Hostname: "app.dev.example.com"}}}
 	command := domainShowCommandV1()

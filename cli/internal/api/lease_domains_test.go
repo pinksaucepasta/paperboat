@@ -65,7 +65,7 @@ func TestTunnelLeaseIdempotencyKeyIsStrictAndBounded(t *testing.T) {
 
 func testDomain(id, tunnelID, hostname string) TunnelDomain {
 	return TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: id, AccountID: "acct_1", TunnelID: tunnelID, RouteID: tunnelv1.DefaultRouteID(tunnelID),
-		Hostname: hostname, MatchType: "exact", CertificateStrategy: "managed", State: "waiting_dns", DNS: tunnelv1.DomainDNS{Target: "domains.example.test"},
+		Hostname: hostname, MatchType: "exact", CertificateStrategy: "managed", State: "waiting_dns", DNS: tunnelv1.DomainDNS{Target: "own-0123456789abcdef0123456789abcdef.example.test"},
 		Certificate: tunnelv1.DomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"` + id + `:1"`}
 }
 

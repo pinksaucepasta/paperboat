@@ -227,7 +227,7 @@ try {
   const row = (await cutover.locator("li").first().innerText()).replace(/\s+/g, " ")
   log(
     row.includes("api.myapp.example.test") && row.includes("api tunnel") && row.includes("Waiting for DNS"),
-    "each hostname shows its DNS state until the new target verifies",
+    "each hostname shows its DNS state",
     row,
   )
   log(
@@ -235,7 +235,7 @@ try {
     "tells to resume the paused and create the ended again",
   )
   log(await dialog.getByText(/tunnels need your own domain/).isVisible(), "tells that own servers need your own domain")
-  log(await dialog.getByText(/old record’s cache expires/).isVisible(), "explains the DNS wait")
+  log(await dialog.getByText(/Your DNS records stay the same/).isVisible(), "says DNS records stay the same")
   await page.screenshot({ path: process.env.SHOT_DONE ?? "/tmp/edge-switch-done.png" })
   log(
     state.saved === JSON.stringify({ kind: "self_hosted", primary_region: "home", fallback_region: "lab" }),

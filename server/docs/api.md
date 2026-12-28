@@ -353,18 +353,19 @@ For relays, every usable own relay is in the pool, including ones added later:
 absent or empty) and `GET /v1/selfhost/pools/relay` lists the usable own relays
 in `installation_ids`. For tunnels, `PUT /v1/edges/pair` without `primary_region`
 or `fallback_region` is automatic (the server keeps the closest two regions of
-that kind, nearest first, and includes every own tunnel server in the pool);
-naming `primary_region` (and optional `fallback_region`) chooses by hand and
-narrows the pool to those regions. `GET` and `PUT /v1/edges/pair` return
-`automatic`. Changing browser modes requires stopping active publications first.
-Team owners and admins manage the Team pool; members may read it.
+that kind, nearest first); naming `primary_region` (and optional
+`fallback_region`) chooses by hand. On own edges, every own tunnel server is in
+the pool either way, so TCP and UDP tunnels keep their port reachable after a
+pair change. `GET` and `PUT /v1/edges/pair` return `automatic`. Changing browser
+modes requires stopping active publications first. Team owners and admins manage
+the Team pool; members may read it.
 
 Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
-verified DNS for the selected ingress addresses, and a ready certificate.
-Infrastructure public HTTPS uses its own trusted certificate, separately from
-the pinned carrier identity. Node or address changes require explicit DNS
-verification before the new placement is eligible.
+verified DNS pointing at the workspace's one `own-<32 hex>.<tunnel base>` name
+(the same target used on Paperboat's edges, so switching requires no DNS change),
+and a ready certificate. Infrastructure public HTTPS uses its own trusted
+certificate, separately from the pinned carrier identity.
 
 A new self-hosted tunnel may exist before its domain is ready, with an empty
 `stable_endpoint` and `summary_code: custom_domain_required`; a TCP-only tunnel keeps an

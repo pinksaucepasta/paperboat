@@ -87,7 +87,7 @@ const listed = 10
 
 /**
  * After the regions changed: what to start again, and per hostname of the workspace's tunnels whether its DNS
- * and certificate have caught up with the new regions (the server re-points them and checks again by itself).
+ * and certificate are ready (the workspace's DNS target stays the same; Paperboat updates what it resolves to).
  */
 export function SwitchedEdges({
   workspace,
@@ -133,9 +133,7 @@ export function SwitchedEdges({
           </ul>
           {!settled && (
             <p className="text-sm text-muted-foreground">
-              Paperboat points them at the new regions and checks again on its own. Until DNS catches up they won’t
-              load: a change reaches visitors once the old record’s cache expires, usually within minutes, longer where
-              a resolver or your DNS provider caches it.
+              Your DNS records stay the same. Paperboat updates where they point on its own and checks again.
             </p>
           )}
         </div>

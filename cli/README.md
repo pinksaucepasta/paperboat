@@ -337,10 +337,10 @@ region is one or more servers, and a machine holds a connection to every ready
 server of both regions. A workspace can select up to 32 self-hosted tunnel
 installations. Relay pools remain Personal-scoped and support mixed, self-hosted-only, or managed-only modes.
 
-Self-hosted browser and runtime publications require customer-owned domains. Set
-their DNS records to exactly the verified public ingress addresses Paperboat
-selects for each publication, then explicitly verify DNS again after each pool or
-placement change. Stop active tunnels in a workspace before switching
+Self-hosted browser and runtime publications require customer-owned domains. A
+domain points at the workspace's one `own-<32 hex>.<tunnel base>` name on
+Paperboat's edges and on your own alike, so switching between them needs no DNS
+change. Stop active tunnels in a workspace before switching
 between managed-only and self-hosted-only tunnel ownership.
 `pb tunnel status <tunnel>` checks a particular tunnel.
 

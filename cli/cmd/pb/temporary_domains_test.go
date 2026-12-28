@@ -184,12 +184,12 @@ func temporaryDomainCommandLease(now time.Time, state, ownerSessionID string) le
 	lease["domains"] = []map[string]any{
 		{
 			"schema": tunnelv1.Schema, "kind": "domain_binding", "id": "domain_app", "account_id": "acct_cli", "tunnel_id": "prv_domains", "route_id": tunnelv1.DefaultRouteID("prv_domains"), "certificate_strategy": "managed", "hostname": "app.example.com", "match_type": "exact", "state": "ready",
-			"dns":         map[string]any{"target": "domains.example.test", "observed_records": []string{"domains.example.test"}},
+			"dns":         map[string]any{"target": "own-0123456789abcdef0123456789abcdef.example.test", "observed_records": []string{"own-0123456789abcdef0123456789abcdef.example.test"}},
 			"certificate": map[string]any{"state": "ready", "reference": "certificate_app", "expires_at": now.Add(30 * 24 * time.Hour)}, "generation": 1, "etag": `"domain_app:1"`,
 		},
 		{
 			"schema": tunnelv1.Schema, "kind": "domain_binding", "id": "domain_bucher", "account_id": "acct_cli", "tunnel_id": "prv_domains", "route_id": tunnelv1.DefaultRouteID("prv_domains"), "certificate_strategy": "managed", "hostname": "xn--bcher-kva.example", "match_type": "exact", "state": "ready",
-			"dns": map[string]any{"target": "domains.example.test"}, "certificate": map[string]any{"state": "ready"}, "generation": 1, "etag": `"domain_bucher:1"`,
+			"dns": map[string]any{"target": "own-0123456789abcdef0123456789abcdef.example.test"}, "certificate": map[string]any{"state": "ready"}, "generation": 1, "etag": `"domain_bucher:1"`,
 		},
 	}
 	return lease
