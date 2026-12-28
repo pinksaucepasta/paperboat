@@ -25,7 +25,7 @@ type TunnelChanges struct {
 	NeedDomain []LiveItem `json:"need_domain"`
 }
 
-// NewAddress is one public port that moves. An address is empty while its region has none, and the new one in a preview.
+// NewAddress is one public port that moves. The new address is empty in a preview: its number is known after the change.
 type NewAddress struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`

@@ -38,110 +38,98 @@ func (p *portPools) webName(tunnel, base, hostname string) error {
  FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id AND r.protocol='http' WHERE t.id=$1`, tunnel, base, hostname)
 }
 
-// TCP and UDP tunnels on own edges are at <region>.<domain> while DNS has the region's record there, else at the IP address of the
-// region's first edge that serves. The address of a tunnel that exists follows; its number never changes.
+// A TCP or UDP tunnel on own edges is at <region>.<domain>, which has to be in DNS first, and stays there whatever happens to its DNS or
+// the workspace's other domains. It is never at an edge's IP address.
 func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	p := newPortPools(t)
 	stamp := strings.ToLower(strings.ReplaceAll(p.suffix, "_", "-"))
 	first, later := "a-"+stamp+".example.net", "b-"+stamp+".example.net"
-	label := strings.ReplaceAll(p.own, "_", "-")
 	second, server := "ports-lab-"+p.suffix, "shi_ports_lab_"+p.suffix
-	node, spareNode := "shn_ports_"+p.suffix, "shn_ports_spare_"+p.suffix
+	label, lab := strings.ReplaceAll(p.own, "_", "-"), strings.ReplaceAll(second, "_", "-")
 	p.server(server, "shn_ports_lab_"+p.suffix, second, "team", p.team)
-	p.server("shi_ports_spare_"+p.suffix, spareNode, p.own, "team", p.team)
-	p.must(`UPDATE paperboat.selfhost_installations SET created_at=now()+interval '1 hour' WHERE node_id=$1`, spareNode)
+	p.must(`DELETE FROM paperboat.workspace_domains WHERE owner_team_id=$1`, p.team) // the fixture's
 	p.must(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id)
  VALUES('rte_web_'||$2,$1,'web','http','managed','web.example.test','http','127.0.0.1:9000',false,'t','t')`, p.tteam, p.suffix)
 	p.primary("team", p.team, "self-hosted-only", p.own, second)
-	other := "tun_pool_t2_" + p.suffix
-	p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id,entry_region)
- SELECT $1,account_id,$1,'endpoint_'||gen_random_uuid()::text,'https://'||md5($1)||'.example.test',created_by_host_id,created_by_actor_id,'paused',owner_team_id,$3 FROM paperboat.tunnels WHERE id=$2`, other, p.tteam, second)
-	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer, server, "shi_ports_spare_"+p.suffix), p.add(p.tteam, 28801), p.add(other, 28801)); err != nil {
-		t.Fatalf("one number in two own regions: %v", err)
+	announced := func(what, host string) {
+		t.Helper()
+		if got := p.text(`SELECT paperboat.tunnel_region_host_v1('team',$1,$2,true,'example.test')`, p.team, p.own); got != host {
+			t.Fatalf("%s: a new tunnel is announced at %q, want %q", what, got, host)
+		}
 	}
-	want := func(what, host string) {
+	at := func(what, host string) {
 		t.Helper()
 		if got := p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam); got != host {
 			t.Fatalf("%s: the address is %q, want %q", what, got, host)
 		}
-		if got := p.text(`SELECT paperboat.tunnel_region_host_v1('team',$1,$2,true,'example.test')`, p.team, p.own); got != host {
-			t.Fatalf("%s: a new tunnel is announced at %q, want %q", what, got, host)
+	}
+	needsDomain := func(err error, words string) {
+		t.Helper()
+		if err = translate(err); !errors.Is(err, ErrOwnDomainRequired) || !strings.Contains(err.Error(), words) {
+			t.Fatalf("want a refusal with %q, got %v", words, err)
 		}
-		if got := p.pools(p.tteam, 28801); got != "node:"+p.teamServer+",node:shi_ports_spare_"+p.suffix+",team:"+p.team+":"+p.own {
-			t.Fatalf("%s: the number is claimed in %q", what, got)
-		}
 	}
-	ip := func(node, v4, v6 string) {
-		p.must(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULLIF($2,'')::inet,public_ingress_ipv6=NULLIF($3,'')::inet,public_ingress_verified_at=CASE WHEN $2||$3<>'' THEN now() END WHERE id=$1`, node, v4, v6)
-	}
-	serves := func(node string, yes bool) {
-		p.must(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()+CASE WHEN $2 THEN interval '10 minutes' ELSE interval '-1 minute' END WHERE id=$1`, node, yes)
-	}
-	const older, spare, older6, spare6 = "192.0.2.11", "192.0.2.12", "2001:db8::11", "2001:db8::12"
-	ip(node, older, older6)
-	ip(spareNode, spare, spare6)
-	want("the first edge added", older)
-	serves(node, false)
-	want("the first edge is down", spare)
-	serves(spareNode, false)
-	want("no edge serves", older)
-	serves(node, true)
-	serves(spareNode, true)
-	reachable := func(node string, yes bool) {
-		p.must(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_failed_at=CASE WHEN NOT $2 THEN now() END WHERE id=$1`, node, yes)
-	}
-	up := func() string {
-		return p.text(`SELECT concat(e.online,' ',(SELECT r.online FROM paperboat.own_tunnel_regions_v1('team',$2) r WHERE r.id=e.id)) FROM paperboat.tunnel_entry_v1($1) e`, p.tteam, p.team)
-	}
-	reachable(node, false)
-	want("the first edge does not answer from outside", spare)
-	if got := up(); got != "t t" {
-		t.Fatalf("one edge still answers: online = %q", got)
-	}
-	reachable(spareNode, false)
-	want("no edge answers from outside", "")
-	if got := up(); got != "f f" {
-		t.Fatalf("no edge answers: online = %q", got)
-	}
-	reachable(node, true)
-	reachable(spareNode, true)
-	ip(node, "", older6)
-	want("the first edge has IPv6 only", spare)
-	ip(spareNode, "", spare6)
-	want("no edge has IPv4", older6)
-	ip(node, "", "")
-	ip(spareNode, "", "")
-	want("no checked address", "")
-	ip(node, older, "")
-
 	inDNS := func(base string, records ...string) {
 		p.must(`UPDATE paperboat.workspace_domains SET observed_records=to_jsonb(string_to_array($2,'|')) WHERE hostname=$1`, base, strings.Join(records, "|"))
 	}
 	mark := p.text(`SELECT paperboat.tunnel_region_label_v1('team',$1,$2,true)`, p.team, p.own)
-	target := mark + ".targets.example.test"
-	p.must(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
-VALUES($1,'tunnel_region:'||$2,1,'test',now(),1,'["192.0.2.11"]','[]','verified',now(),now())`, target, mark)
-	t.Cleanup(func() { p.must(`DELETE FROM paperboat.edge_dns_publications WHERE hostname=$1`, target) })
+	target := p.text(`SELECT hostname FROM paperboat.edge_dns_publications WHERE owner_id='tunnel_region:'||$1`, mark)
 	record := func(base string) string { return label + "." + base + " CNAME " + target }
+
+	// On Paperboat's edges with a port: own edges need the domain first, and a refused change leaves everything as it was.
+	if err := p.edges("team", p.team, "managed-only"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.add(p.tteam, 28801); err != nil {
+		t.Fatal(err)
+	}
+	before := p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam)
+	own := func() error { return p.edges("team", p.team, "self-hosted-only", p.teamServer, server) }
+	needsDomain(own(), "Add one on the Domains page")
+	at("a refused change", before)
 	p.domain(p.tteam, first)
 	p.domain(p.tteam, later)
-	want("a domain without the record", older)
+	announced("a domain without the record", "")
+	needsDomain(own(), "DNS record of "+label+"."+first)
 	inDNS(first, "*."+first+" A 192.0.2.1", label+"."+first+" CNAME elsewhere.example.net")
-	want("a wildcard and a wrong record", older)
+	announced("a wildcard and a wrong record", "")
 	inDNS(first, label+"."+first+" CNAME "+mark+".example.test")
-	want("a record to the shared tunnel domain", older)
+	announced("a record to the shared tunnel domain", "")
 	inDNS(later, record(later))
-	want("the record under one domain", label+"."+later)
+	announced("the record under one domain", label+"."+later)
+	if err := own(); err != nil {
+		t.Fatal(err)
+	}
+	at("on own edges", label+"."+later)
+	port := p.text(`SELECT public_tcp_port::text FROM paperboat.tunnel_routes WHERE tunnel_id=$1 AND protocol='tcp'`, p.tteam)
+	if err := p.add(p.tteam, 28802); err != nil {
+		t.Fatal(err)
+	}
+
+	// From here on nothing moves it.
 	inDNS(first, record(first))
-	want("the record under both", label+"."+first)
+	announced("the record under both", label+"."+first)
+	at("another domain is ready", label+"."+later)
 	inDNS(first, "*."+first+" A 192.0.2.1")
 	inDNS(later, "*."+later+" A 192.0.2.1")
-	want("the records gone", older)
+	at("the records are gone", label+"."+later)
+	p.must(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 minute' WHERE id=$1`, "shn_ports_"+p.suffix)
+	if err := errors.Join(own(), p.add(p.tteam, 28803)); err != nil {
+		t.Fatalf("one more port while the region is down and DNS is gone: %v", err)
+	}
+	at("no edge serves", label+"."+later)
+	if got := p.text(`SELECT string_agg(DISTINCT public_tcp_port::text,',' ORDER BY public_tcp_port::text) FROM paperboat.tunnel_routes WHERE tunnel_id=$1 AND protocol='tcp' AND public_tcp_port NOT IN (28802,28803)`, p.tteam); got != port {
+		t.Fatalf("the port changed from %s to %s", port, got)
+	}
+	uses, err := p.database.Queries().ListWorkspaceDomainUses(t.Context(), []string{p.text(`SELECT id FROM paperboat.workspace_domains WHERE hostname=$1`, later)})
+	if err != nil || len(uses) != 1 || uses[0].ResourceID != p.tteam || uses[0].Hostname != label+"."+later {
+		t.Fatalf("uses of the domain: %+v, %v", uses, err)
+	}
 	inDNS(first, record(first))
 	inDNS(later, record(later))
 
 	// The region's name is for ports: a website cannot take it. One that had it before there was such a region keeps it.
-	err := p.webName(p.tteam, first, label+"."+first)
+	err = p.webName(p.tteam, first, label+"."+first)
 	var refused *pgconn.PgError
 	if !errors.As(err, &refused) || refused.ConstraintName != "custom_hostname_region" || !errors.Is(translate(err), ErrRegionHostname) {
 		t.Fatalf("a web name that is the region's: %v", err)
@@ -150,23 +138,34 @@ VALUES($1,'tunnel_region:'||$2,1,'test',now(),1,'["192.0.2.11"]','[]','verified'
 		t.Fatal(err)
 	}
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
-	want("a website has the name under the first domain", label+"."+later)
-	// Nor is a record for it asked for, which would send that web name to one region's edges only.
-	domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test"}).
-		List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
-	if err != nil || len(domains) != 2 {
-		t.Fatalf("domains = %+v, %v", domains, err)
-	}
-	lab := strings.ReplaceAll(second, "_", "-")
-	for i, want := range [][]string{{lab + "." + first}, {label + "." + later, lab + "." + later}} {
-		var got []string
-		for _, r := range domains[i].Records {
-			if r.Purpose == "region_routing" {
-				got = append(got, r.Name)
+	announced("a website has the name under the first domain", label+"."+later)
+	// Nor is a record for it asked for, which would send that web name to one region's edges only. The others are asked for also while the
+	// workspace uses Paperboat's edges, so that they are there when it changes.
+	records := func(what string) {
+		t.Helper()
+		domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test"}).
+			List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
+		if err != nil || len(domains) != 2 {
+			t.Fatalf("%s: domains = %+v, %v", what, domains, err)
+		}
+		for i, want := range [][]string{{lab + "." + first}, {lab + "." + later, label + "." + later}} {
+			var got []string
+			for _, r := range domains[i].Records {
+				if r.Purpose == "region_routing" {
+					got = append(got, r.Name)
+				}
+			}
+			if slices.Sort(got); !slices.Equal(got, want) {
+				t.Fatalf("%s: region records of %s are %v, want %v", what, domains[i].Hostname, got, want)
 			}
 		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("region records of %s are %v, want %v", domains[i].Hostname, got, want)
-		}
 	}
+	records("on own edges")
+	if err := p.edges("team", p.team, "managed-only"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.text(`SELECT count(*)::text FROM paperboat.tunnel_entry_domains WHERE tunnel_id=$1`, p.tteam); got != "0" {
+		t.Fatal("a tunnel on Paperboat's edges still holds a domain")
+	}
+	records("on Paperboat's edges")
 }

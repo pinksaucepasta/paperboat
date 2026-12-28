@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -102,6 +103,9 @@ func TestOwnEdgesHearOnlyOfTheirWorkspaces(t *testing.T) {
 	web, benWeb, tcp := anna.prefix+"_web", ben.prefix+"_web", anna.prefix+"_tcp"
 	anna.leases(t, web, 1)
 	ben.leases(t, benWeb, 1)
+	for _, region := range []string{"first-region", "second-region"} {
+		testutil.OwnRegionDomain(t, anna.database.SQL(), anna.account, "", region)
+	}
 	const port = 24731
 	anna.exec(t, `INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'tcp','public','endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://'||replace($1,'_','-')||'.tunnel.example.test',$3,$2)`, tcp, anna.account, anna.machine)
 	anna.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)

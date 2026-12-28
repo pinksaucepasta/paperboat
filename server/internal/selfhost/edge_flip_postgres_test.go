@@ -175,6 +175,11 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	otherMachine := testutil.PublicationMachine(t, store.SQL(), other)
 	otherEndpoint := testutil.EndpointID("flip-other:" + stamp)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'other','paused',$3,$4,$5,'actor')`, otherTunnel, other, otherEndpoint, "https://"+testutil.EndpointLabel(otherEndpoint)+".example.test", otherMachine)
+	var home string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT min(region) FROM paperboat.own_node_regions_v1 WHERE scope_id=$1`, owner).Scan(&home); err != nil {
+		t.Fatal(err)
+	}
+	testutil.OwnRegionDomain(t, store.SQL(), owner, "", home)
 	for _, id := range []string{tunnel, otherTunnel} {
 		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port) VALUES('tcp_'||$1,$1,'tcp','tcp','managed','managed.example.test','tcp','127.0.0.1:22',false,'actor','actor','listener_'||$1,29011)`, id)
 	}

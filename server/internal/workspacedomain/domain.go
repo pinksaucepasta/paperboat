@@ -604,15 +604,18 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 }
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
-// one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
+// one answer for every region. Also while the workspace uses Paperboat's nodes: a TCP or UDP tunnel moves to own nodes only once DNS has
+// the region's record (migration 1238).
 // None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID.String
 	if row.OwnerTeamID.Valid {
 		kind, id = "team", row.OwnerTeamID.String
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
- FROM paperboat.own_tunnel_regions_v1($1,$2) WHERE NOT paperboat.tunnel_region_name_taken_v1(rtrim(replace(id,'_','-'),'-')||'.'||$3::text) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+	rows, err := s.db.Pool().Query(ctx, `SELECT x.name||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,o.region,true)||'.'||$4::text
+ FROM (SELECT DISTINCT region FROM paperboat.own_node_regions_v1 WHERE scope_kind=$1 AND scope_id=$2) o
+ CROSS JOIN LATERAL (SELECT rtrim(replace(o.region,'_','-'),'-') AS name) x LEFT JOIN paperboat.own_tunnel_regions_v1($1,$2) r ON r.id=o.region
+ WHERE NOT paperboat.tunnel_region_name_taken_v1(x.name||'.'||$3::text) ORDER BY r.rank NULLS LAST,o.region`, kind, id, row.Hostname, s.cfg.RoutingBase)
 	if err != nil {
 		return nil, err
 	}

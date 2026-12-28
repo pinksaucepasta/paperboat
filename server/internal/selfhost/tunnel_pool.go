@@ -25,12 +25,21 @@ func syncTunnelPool(ctx context.Context, tx *db.Tx, ws edgeset.Scope) error {
 	return err
 }
 
+// DomainRequiredError refuses own nodes for a workspace whose TCP and UDP tunnels have no domain to be at there. Its text is for the user.
+type DomainRequiredError struct{ Message string }
+
+func (e *DomainRequiredError) Error() string { return e.Message }
+
 // portTaken turns the database's refusal of a pool change (migration 772, at the commit: a tunnel's public port is another tunnel's on
-// the servers it would move to) into the sentence it carries for the user; any other error passes unchanged.
+// the servers it would move to; migration 1238: a TCP or UDP tunnel has no domain to be at there) into the sentence it carries for the
+// user; any other error passes unchanged.
 func portTaken(err error) error {
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && refused.ConstraintName == "tunnel_public_ports_owner" {
 		return &InvalidPairError{refused.Message}
+	}
+	if errors.As(err, &refused) && refused.ConstraintName == "tunnel_region_domain" {
+		return &DomainRequiredError{refused.Message}
 	}
 	return err
 }

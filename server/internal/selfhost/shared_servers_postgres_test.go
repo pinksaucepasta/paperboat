@@ -167,6 +167,11 @@ func (f *sharedFixture) tunnel(account, name string, port int) error {
 	machine, id := testutil.PublicationMachine(f.t, f.store.SQL(), account), "tun_"+name+"_"+f.stamp
 	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state)
  VALUES($1,$2,$3,'endpoint_'||gen_random_uuid(),'https://'||replace($1,'_','-')||'.example.test',$4,$2,'active')`, id, account, name, machine)
+	for region := range strings.SplitSeq(f.one(`SELECT coalesce(string_agg(DISTINCT region,','),'') FROM paperboat.own_node_regions_v1 WHERE scope_kind='account' AND scope_id=$1`, account), ",") {
+		if region != "" {
+			testutil.OwnRegionDomain(f.t, f.store.SQL(), account, "", region)
+		}
+	}
 	_, err := f.store.SQL().ExecContext(f.t.Context(), `INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
  VALUES('rte_'||$1,$1,'default','tcp','managed',replace($1,'_','-')||'.example.test','tcp','127.0.0.1:1',false,$2,$2,'listener_'||$1,$3)`, id, account, port)
 	return err
@@ -520,12 +525,6 @@ func TestOnlyAccountsOfANodeSendTrafficOverIt(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) SELECT 'account',$1,'tunnel','self-hosted-only',array_agg(id) FROM paperboat.selfhost_installations WHERE server_id=$2`, f.carol, f.server)
 	if f.mayUse(f.carol, "tunnel") {
 		t.Error("a stranger's pool opened Bob's edge")
-	}
-	if got := f.one(`SELECT coalesce(paperboat.own_region_ip_v1('account',$1,'eu'),'none')`, f.carol); got != "none" {
-		t.Errorf("a stranger's domain would lead to Bob's node: %s", got)
-	}
-	if got := f.one(`SELECT paperboat.own_region_ip_v1('account',$1,'cabin')||coalesce(paperboat.own_region_ip_v1('account',$1,'eu'),' none')`, f.lisa); got != "93.184.216.35 none" {
-		t.Errorf("Lisa's region and Bob's lead to %s", got)
 	}
 
 	// One number, one tunnel on the node: who takes it first has it, and the other is not told by whom.

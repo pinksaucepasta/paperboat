@@ -37,6 +37,31 @@ func VerifiedWorkspaceDomain(t testing.TB, store *sql.DB, account, team, hostnam
 	return id
 }
 
+// OwnRegionDomain gives a workspace (team "" is the account's personal one) a verified domain whose DNS has the record of its own region,
+// which public TCP and UDP tunnels there need (migration 1238), and returns the region's name under it.
+func OwnRegionDomain(t testing.TB, store *sql.DB, account, team, region string) (host string) {
+	t.Helper()
+	kind, id := "account", account
+	if team != "" {
+		kind, id = "team", team
+	}
+	sum := sha256.Sum256([]byte(kind + ":" + id))
+	base := "own-" + hex.EncodeToString(sum[:8]) + ".example.net"
+	domain := VerifiedWorkspaceDomain(t, store, account, team, base)
+	if err := store.QueryRowContext(t.Context(), `WITH n AS (SELECT paperboat.tunnel_region_label_v1($1,$2,$3,true) AS label,rtrim(replace($3::text,'_','-'),'-')||'.'||$4::text AS host),
+ p AS (INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
+  SELECT label||'.targets.example.test','tunnel_region:'||label,1,'test',now(),1,'["192.0.2.1"]','[]','verified',now(),now() FROM n ON CONFLICT DO NOTHING)
+ UPDATE paperboat.workspace_domains w SET observed_records=coalesce(w.observed_records,'[]')||to_jsonb(n.host||' CNAME '||n.label||'.targets.example.test')
+ FROM n WHERE w.id=$5 RETURNING n.host`, kind, id, region, base, domain).Scan(&host); err != nil {
+		t.Fatalf("domain of own region %s: %v", region, err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.ExecContext(context.Background(), `DELETE FROM paperboat.edge_dns_publications WHERE owner_id='tunnel_region:'||paperboat.tunnel_region_label_v1($1,$2,$3,true)`, kind, id, region)
+		_, _ = store.ExecContext(context.Background(), `DELETE FROM paperboat.workspace_domains WHERE id=$1`, domain)
+	})
+	return host
+}
+
 // MoveTunnel puts a fixture's tunnel into a team ("" is Personal), which the database refuses outside a fixture. Triggers
 // are off for this transaction only, so tests that share the database keep theirs.
 func MoveTunnel(t testing.TB, store *sql.DB, tunnel, team string) {

@@ -103,7 +103,10 @@ func edgePairWrite(change func(ctx context.Context, actor string, scope selfhost
 func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 	var live *selfhost.LivePublicationsError
 	var invalid *selfhost.InvalidPairError
+	var domain *selfhost.DomainRequiredError
 	switch {
+	case errors.As(err, &domain):
+		writeError(w, r, http.StatusConflict, "tunnel_domain_required", domain.Message)
 	case errors.As(err, &live):
 		writeLiveEdgeChange(w, r, live)
 	case expectedHTTPErrorOnly(err, selfhost.ErrUnauthorized):

@@ -123,6 +123,7 @@ func TestAPairWithoutTheEntryRegionKeepsItsPortsReachable(t *testing.T) {
 		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
 		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, f.owner)
 	})
+	testutil.OwnRegionDomain(t, f.store.SQL(), f.owner, "", f.own1)
 	for _, c := range []struct{ kind, entry, node, a, b string }{{"self_hosted", f.own1, f.n1, f.own2, own3}, {"managed", f.ra, f.ma1, f.rb, f.rc}} {
 		f.exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
 		f.exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)

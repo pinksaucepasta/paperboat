@@ -31,8 +31,7 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
 type EntryRegion struct {
 	tunnelshared.Region
-	// host is the host of the tunnel's public ports, <host>:<port>: a name or an IP address (paperboat.tunnel_region_host_v1). Empty
-	// while no edge of an own region has a verified address.
+	// host is the host of the tunnel's public ports, <host>:<port>: a region's name under Paperboat's domain or the workspace's own.
 	host string
 }
 
@@ -78,6 +77,14 @@ type regionHostnameError struct{ message string }
 
 func (e regionHostnameError) Error() string { return e.message }
 func (e regionHostnameError) Unwrap() error { return ErrRegionHostname }
+
+// ErrOwnDomainRequired refuses a TCP or UDP tunnel on own nodes that has no node or domain there to be at; the error text says what to do, for the user.
+var ErrOwnDomainRequired = errors.New("a domain of the workspace is required")
+
+type ownDomainError struct{ message string }
+
+func (e ownDomainError) Error() string { return e.message }
+func (e ownDomainError) Unwrap() error { return ErrOwnDomainRequired }
 
 // checkRegionProtocol refuses a chosen region for anything without a public port of its own.
 func checkRegionProtocol(region, protocol string) error {

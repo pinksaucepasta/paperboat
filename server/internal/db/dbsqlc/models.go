@@ -2474,6 +2474,13 @@ type OwnEdgeMembersV1 struct {
 	NodeID    string
 }
 
+type OwnNodeRegionsV1 struct {
+	ScopeKind string
+	ScopeID   string
+	NodeID    string
+	Region    string
+}
+
 type PeerEndpointCertificate struct {
 	Fingerprint      []byte
 	UserID           string
@@ -3804,6 +3811,11 @@ type TunnelDomain struct {
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
 	HomeRouteID                   sql.NullString
+}
+
+type TunnelEntryDomain struct {
+	TunnelID string
+	DomainID string
 }
 
 type TunnelLease struct {

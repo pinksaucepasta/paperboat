@@ -41,6 +41,9 @@ BEGIN
    WHERE tunnel_id=wanted_tunnel AND public_tcp_port=held.port AND protocol IN ('tcp','udp') AND desired_state <> 'deleted';
   fresh := NULL;
  END LOOP;
+ IF switched THEN -- nothing leads to the old region any more: its numbers are anybody's at once
+  DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id=wanted_tunnel AND pool<>ALL(pools);
+ END IF;
  UPDATE paperboat.tunnel_public_ports SET released_at=now() WHERE tunnel_id=wanted_tunnel AND released_at IS NULL AND pool<>ALL(pools);
 END $$;
 -- +goose StatementEnd
