@@ -240,7 +240,7 @@ func endAgentsTx(ctx context.Context, tx *db.Tx, userID string) error {
 }
 
 func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
-	if err := s.Devices.EndSignInsTx(ctx, tx, userID, keep); err != nil {
+	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, keep); err != nil {
 		return err
 	}
 	return operatorauth.EndSessionsTx(ctx, tx, userID)
@@ -249,7 +249,7 @@ func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep stri
 // OperatorChangedTx ends an admin's sign-ins after they changed their password or second factor in the admin panel, whose own
 // sessions operatorauth ends, and tells them.
 func (s *Service) OperatorChangedTx(ctx context.Context, tx *db.Tx, userID string) error {
-	if err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
+	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
 		return err
 	}
 	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed")

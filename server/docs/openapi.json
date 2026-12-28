@@ -58321,7 +58321,8 @@
                 "agents",
                 "billing",
                 "support",
-                "other"
+                "other",
+                "automatic"
               ],
               "description": "One area; other is every action the catalog does not name."
             }
@@ -58503,7 +58504,8 @@
                 "agents",
                 "billing",
                 "support",
-                "other"
+                "other",
+                "automatic"
               ],
               "description": "One area; other is every action the catalog does not name."
             }

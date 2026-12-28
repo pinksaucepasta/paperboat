@@ -429,8 +429,12 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
 		read := q.read(ws, own, retention, before)
-		if q.Action == "" { // an action filter already says what is asked for
-			read.LeaveOutConnections(audit.TypesSaying(q.Search))
+		if q.Action == "" && q.Area != audit.Automatic { // either one already says what is asked for
+			shown := audit.TypesSaying(q.Search)
+			if q.Area == "agents" {
+				shown = append(shown, "agent.tool_called")
+			}
+			read.LeaveOutBackground(shown)
 		}
 		events, err := read.PageTx(ctx, tx, limit+1)
 		if len(events) > limit {

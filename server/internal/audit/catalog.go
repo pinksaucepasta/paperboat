@@ -13,7 +13,10 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas a customer can choose. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other", Automatic}
+
+// Automatic is the area that lists what the other lists leave out (read.go); an event's own area stays the one it is filed under.
+const Automatic = "automatic"
 
 // Operators is the area of what only Paperboat's own staff and servers do. No customer's log offers it.
 const Operators = "operators"
@@ -447,6 +450,9 @@ func TypesSaying(word string) []string {
 // TypesIn lists the event types filed under area, sorted; for "other", every type the catalog names (the reader
 // excludes them).
 func TypesIn(area string) []string {
+	if area == Automatic {
+		return slices.Clone(background)
+	}
 	var out []string
 	for eventType, kind := range catalog {
 		if area == "other" || kind.Area == area {

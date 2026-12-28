@@ -19,6 +19,7 @@ export const activityAreas = {
   billing: "Billing",
   support: "Support",
   other: "Other",
+  automatic: "Automatic and connections",
 } as const
 export type ActivityArea = keyof typeof activityAreas
 
