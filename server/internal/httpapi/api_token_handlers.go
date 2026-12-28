@@ -74,6 +74,7 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer cancel()
 			if err := tokens.Refused(ctx, token, refused); err != nil {
+				//paperboat:allow-source-policy sensitive-log owner=httpapi reason=fixed-text-and-database-error-only
 				slog.WarnContext(ctx, "a refused API token was not recorded", "error", err)
 			}
 		}()
