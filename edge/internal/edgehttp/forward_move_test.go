@@ -207,7 +207,7 @@ func newMoveNode(t *testing.T, id, region string, entries []string, visitorIP ne
 		Peers:        n.src,
 		Holders:      n.src,
 		Held:         n,
-		Injector:     shared,
+		Injector:     p,
 		TCPInjector:  p,
 		UDPInjector:  p,
 		ByWorkspace:  byWorkspace,
