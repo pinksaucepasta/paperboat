@@ -1,9 +1,11 @@
 package machineservices_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -107,6 +109,30 @@ func TestChangingAPublishedTargetOnPostgres(t *testing.T) {
 	requests, e := f.s.LANRequests(f.ctx, f.machine)
 	if e != nil || requests.Check == nil || requests.Check.Target != "10.0.0.7" {
 		t.Fatalf("the new target is checked: %+v %v", requests.Check, e)
+	}
+	rows, e := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='service.address_changed' AND resource_id=$1`, nas.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var actorType, actorID, result, resourceType, rawChanges string
+		if e = rows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); e != nil {
+			t.Fatal(e)
+		}
+		var changes []audit.Change
+		if e = json.Unmarshal([]byte(rawChanges), &changes); e != nil {
+			t.Fatal(e)
+		}
+		if actorType != "user" || actorID != f.owner || result != "success" || resourceType != "machine_service" || len(changes) != 1 || changes[0] != (audit.Change{Field: "address", Before: "10.0.0.5", After: "10.0.0.7"}) {
+			t.Fatalf("service.address_changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q changes=%+v", actorType, actorID, result, resourceType, changes)
+		}
+		count++
+	}
+	if rows.Err() != nil || count != 1 {
+		t.Fatalf("service.address_changed count = %d, want 1 (%v)", count, rows.Err())
 	}
 }
 

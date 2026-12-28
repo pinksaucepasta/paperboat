@@ -1,10 +1,12 @@
 package machineservices_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -84,6 +86,34 @@ func TestSightingsFollowDevicesOnPostgres(t *testing.T) {
 	if hosts := found(); len(hosts) != 1 || hosts["10.0.0.60"].Address != camera.Address {
 		t.Fatalf("the subnet's device %+v, want it at its address %s", hosts, camera.Address)
 	}
+	checkFollowed := func() {
+		t.Helper()
+		rows, e := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,resource_id,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='service.followed' AND resource_id=ANY($1::text[])`, []string{device.ID, other.ID, lab.ID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, resourceID, rawChanges string
+			if e = rows.Scan(&actorType, &actorID, &result, &resourceType, &resourceID, &rawChanges); e != nil {
+				t.Fatal(e)
+			}
+			var changes []audit.Change
+			if e = json.Unmarshal([]byte(rawChanges), &changes); e != nil {
+				t.Fatal(e)
+			}
+			if actorType != "system" || actorID != "" || result != "success" || resourceType != "machine_service" || resourceID != device.ID || len(changes) != 1 || changes[0] != (audit.Change{Field: "address", Before: "10.0.0.5", After: "10.0.0.51"}) {
+				t.Fatalf("service.followed = actor_type=%q actor_user_id=%q result=%q resource_type=%q resource_id=%q changes=%+v", actorType, actorID, result, resourceType, resourceID, changes)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("service.followed count = %d, want 1 (%v)", count, rows.Err())
+		}
+	}
+	checkFollowed()
 	// Refused: the new address is another published device's, and a card that answers at two addresses.
 	if moved = report(true, "10.0.0.7", nas, "10.0.0.60", cam); len(moved) != 0 || f.get(device.ID).Target != "10.0.0.51" || f.get(other.ID).Target != "10.0.0.7" {
 		t.Fatalf("moved onto another published device: %+v", moved)
@@ -105,6 +135,7 @@ func TestSightingsFollowDevicesOnPostgres(t *testing.T) {
 	if f.get(device.ID).LastSeen != nil || found()["10.0.0.60"].LastSeen != nil {
 		t.Fatal("a device that came back still reads as gone")
 	}
+	checkFollowed()
 	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, lab.ID); e != nil {
 		t.Fatal(e)
 	}
