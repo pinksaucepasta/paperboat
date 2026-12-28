@@ -128,8 +128,8 @@ func ReportOriginDown(ctx context.Context, reporter OriginHealthReporter, tunnel
 // untrustedCertificate is the pin of the certificate that failed verification in err, or "".
 func untrustedCertificate(err error) string {
 	var verification *tls.CertificateVerificationError
-	if errors.As(err, &verification) && len(verification.Certificates) > 0 {
-		return CertificateFingerprint(verification.Certificates[0])
+	if errors.As(err, &verification) && len(verification.UnverifiedCertificates) > 0 {
+		return CertificateFingerprint(verification.UnverifiedCertificates[0])
 	}
 	return ""
 }

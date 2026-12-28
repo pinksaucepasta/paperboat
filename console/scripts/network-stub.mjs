@@ -22,8 +22,12 @@ const deref = (schema) => (schema?.$ref ? deref(spec.components.schemas[schema.$
 function sample(schema, depth = 0) {
   schema = deref(schema)
   if (!schema || depth > 6) return null
-  if (schema.allOf) return Object.assign({}, ...schema.allOf.map((part) => sample(part, depth + 1)))
+  if (schema.allOf) {
+    const { allOf, ...own } = schema
+    return Object.assign({}, sample(own, depth), ...allOf.map((part) => sample(part, depth + 1)))
+  }
   if (schema.oneOf || schema.anyOf) return sample((schema.oneOf ?? schema.anyOf)[0], depth + 1)
+  if ("const" in schema) return schema.const
   if (schema.enum) return schema.enum[0]
   switch (schema.type) {
     case "object":
@@ -229,8 +233,8 @@ export async function startNetworkStub() {
     stable_endpoint: "https://nas-443.tunnel.example.test",
     summary_code: state.tunnel.pin ? "ready" : "origin_unreachable",
   })
-  const deviceRoute = (path) => ({
-    ...answerFor(path).items[0],
+  const deviceRoute = () => ({
+    ...sample(spec.components.schemas.TunnelRoute),
     id: "rte1",
     tunnel_id: "tun1",
     protocol: "http",
@@ -465,7 +469,7 @@ export async function startNetworkStub() {
       if (path === "machines/m1") return ok(response, machine())
       if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
       if (state.tunnel && path === "tunnels/tun1/routes")
-        return ok(response, { ...answerFor(path), items: [deviceRoute(path)], next_cursor: null })
+        return ok(response, { ...answerFor(path), items: [deviceRoute()] })
       if (state.tunnel && path === "tunnels/tun1/status")
         return ok(response, {
           ...answerFor(path),
@@ -492,7 +496,7 @@ export async function startNetworkStub() {
       const { origin } = await read(request)
       if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")
       state.tunnel.pin = origin.tls.pin
-      return ok(response, deviceRoute("tunnels/tun1/routes"))
+      return ok(response, deviceRoute())
     }
     if (method === "POST" && path === "domains") {
       const { hostname, purpose } = await read(request)

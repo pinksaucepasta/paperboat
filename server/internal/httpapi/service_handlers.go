@@ -22,11 +22,9 @@ import (
 func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	var taken *machineservices.NameTakenError
 	var held *machineservices.TargetTakenError
-	var limited *machineservices.CheckLimitError
 	switch {
-	case errors.As(e, &limited):
-		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(limited.Wait.Seconds()+1))))
-		writeError(w, r, 429, "rate_limited", "Too many port checks were asked for. Wait a moment and open the device again.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrCheckQueueFull):
+		writeError(w, r, 409, "check_queue_full", fmt.Sprintf("This machine already has %d devices waiting for a port check. Open this one again in a moment.", machineservices.MaxWaitingChecks))
 	case errors.As(e, &held):
 		writeError(w, r, 409, "target_taken", fmt.Sprintf("%s is already published at %s. Change or unpublish that service first.", held.Name, held.Target))
 	case errors.As(e, &taken):
@@ -226,7 +224,7 @@ func serviceWake(s *machineservices.Service) http.HandlerFunc {
 }
 
 // servicePortCheck serves POST /v1/services/{service_id}/check {ip?}: somebody opened the device, so the publishing
-// machine checks all its ports next (not more than once in some minutes).
+// machine checks all its ports next, one device at a time (not again within a minute; a bounded number wait).
 func servicePortCheck(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := servicePrincipal(w, r)

@@ -25,7 +25,7 @@ func certificateGuard(t *testing.T) (*guardServer, *certificateConnection) {
 	t.Helper()
 	ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(err, ": ", errors.Unwrap(err)) // the system's reason, which the message leaves out
 	}
 	owner := &certificateConnection{identity: "owner"}
 	return &guardServer{cfg: Config{StateDir: testStateDir(t)}, ca: ca, trustReady: true, connections: map[controlConn]string{owner: "owner"}, aliases: map[controlConn]map[string]string{owner: {"3000.laptop.local.example.test": splitdns.BrowserGatewayHostname}}, leases: map[string]*guardedLease{"gateway": {hostname: splitdns.BrowserGatewayHostname, ip: splitdns.BrowserGatewayIP, port: 443, uid: "owner", owner: owner}}}, owner

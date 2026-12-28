@@ -1152,6 +1152,7 @@ check
 check-in
 check_failed
 check_ports
+check_queue_full
 check_repository_access
 check_status
 checked
@@ -5607,10 +5608,6 @@ pools
 populate
 port
 port_answering
-port_checks_machine_burst
-port_checks_machine_per_hour
-port_checks_person_burst
-port_checks_person_per_hour
 port_in_use
 port_name
 port_names

@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
@@ -76,7 +76,11 @@ function usePortCheck(service: Service, ip: string | undefined, device: boolean)
   const ws = useWorkspace()?.id ?? ""
   const allowed = device && (service.reachable_by_you || service.can_manage)
   useEffect(() => {
-    if (allowed) checkDevicePorts(ws, service.id, ip).catch(() => {}) // the panel shows what is known either way
+    if (!allowed) return
+    // The panel shows what is known either way; only a full queue is worth saying.
+    checkDevicePorts(ws, service.id, ip).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === "check_queue_full") errorToast("Ports weren’t checked", error)
+    })
   }, [ws, service.id, ip, allowed])
 }
 
