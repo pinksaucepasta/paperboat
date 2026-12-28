@@ -455,9 +455,6 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 		// Servers: any non-retired node of the scope in the region, claimed or not. Its pool entry goes with it.
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3),
  EXISTS(SELECT 1 FROM paperboat.workspace_edge_sets s WHERE s.scope_kind=$1 AND s.scope_id=$2 AND $3=ANY(s.regions))
-  OR ($1='team' AND EXISTS(SELECT 1 FROM paperboat.workspace_edge_sets s WHERE s.scope_kind='account' AND s.mode='self-hosted-only' AND $3=ANY(s.regions) AND paperboat.selfhost_scope_visible($1,$2,s.scope_id)
-   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_regions o WHERE o.scope_kind='account' AND o.scope_id=s.scope_id AND o.slug=$3)
-   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.scope_kind='account' AND u.scope_id=s.scope_id AND u.region=$3)))
   OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_pool_policies p ON u.installation_id=ANY(p.installation_ids)
    WHERE u.scope_kind=$1 AND u.scope_id=$2 AND u.region=$3)`,
 			scope.Kind, scope.ID, id).Scan(&machines, &pairs); err != nil {

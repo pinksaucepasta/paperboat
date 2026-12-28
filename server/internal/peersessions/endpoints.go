@@ -53,7 +53,7 @@ const endpointPublishInterval = time.Minute
 // endpointsUpdate is the identity row write of a configuration request (one statement, the generation bump unless $7
 // is false: a request that may be answered unchanged bumps with generationBump only once it is not): it
 // stores the reported set ($4, NULL when none was sent) and a machine's home relay ($6): NULL (the machine is homed on
-// no relay) clears it at once, a relay that is not an eligible relay of the account keeps the old one, so a machine cannot
+// no relay) clears it at once, a relay that its workspace may not use keeps the old one, so a machine cannot
 // send peers to a relay that is not theirs. Only a machine's row holds one.
 // When
 // the latest set differs from the delivered one it is published now if the last publication is older than $5
@@ -72,7 +72,7 @@ const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_gen
  endpoints_due_at=CASE WHEN ` + endpointsVanish + ` THEN coalesce(CASE WHEN coalesce(endpoints,'{}')<>'{}' THEN NULL ELSE endpoints_due_at END,$1::timestamptz+make_interval(secs=>$5))
   WHEN ` + endpointsDiffer + ` AND NOT ` + endpointsOpen + ` THEN endpoints_published_at+make_interval(secs=>$5) END,
  home_relay=CASE WHEN role<>'machine' THEN home_relay WHEN $6::text IS NULL THEN NULL
-  WHEN EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes t WHERE t.id=$6::text AND paperboat.node_pool_eligible(t.id,$2,'relay')) THEN $6::text ELSE home_relay END
+  WHEN EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes t WHERE t.id=$6::text AND paperboat.relay_workspace_eligible_v1(t.id,$2,(SELECT m.owner_team_id FROM paperboat.user_machines m WHERE m.id=$3))) THEN $6::text ELSE home_relay END
  WHERE user_id=$2 AND endpoint_id=$3 RETURNING config_generation`
 
 const (

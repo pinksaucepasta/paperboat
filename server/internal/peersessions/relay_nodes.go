@@ -3,11 +3,13 @@ package peersessions
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // relayNodeTTL is how long one account's eligible relay nodes are reused across configuration requests. The rows
@@ -32,6 +34,9 @@ type relayNodeRow struct {
 	drain                                                sql.NullTime
 	ingressIPv4, ingressIPv6                             sql.NullString
 	selfHosted, relay                                    bool
+	// onlyTeams: a login may use the relay for its connections to machines of teams, not for those of its own workspace.
+	onlyTeams bool
+	teams     []string
 }
 
 type relayNodeEntry struct {
@@ -45,14 +50,25 @@ type relayNodeCache struct {
 	entries map[string]relayNodeEntry
 }
 
-// relayNodes are the ready relay nodes account may use, in (region, load, id) order: inside a region the least loaded
+// endpointRelays are the relayNodes of the endpoint doc is for. A machine uses those of the workspace it is in; a login also those of the
+// teams its account is in, for the connections to their machines alone (relayGrants).
+func (s *NetworkService) endpointRelays(ctx context.Context, conn dbConn, doc *policyDoc, now time.Time) ([]relayNodeRow, error) {
+	rows, err := s.relayNodes(ctx, conn, doc.self.AccountID, doc.team, now)
+	if err != nil || doc.self.Role != peernetwork.RoleMachine {
+		return rows, err
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(n relayNodeRow) bool { return n.onlyTeams }), nil
+}
+
+// relayNodes are the ready relay nodes the logins of account may use, or with a team the machines account has in it, in (region, load, id) order: inside a region the least loaded
 // relay is first (paperboat.node_load_percent, unknown load last), and the client, which picks the region by round trip,
 // uses the first relay the server lists in it. A managed relay the load rule holds out (paperboat.node_load_out,
 // decided by the worker leader: at or above the load-out percent, back below the load-in percent, never the last of a
 // region) is left out of the list. At most maximumRelayNodeRows; the cache TTL bounds how fast the list reacts.
-func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account string, now time.Time) ([]relayNodeRow, error) {
+func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, team string, now time.Time) ([]relayNodeRow, error) {
+	cached := account + "\x00" + team
 	s.nodes.mu.Lock()
-	e, ok := s.nodes.entries[account]
+	e, ok := s.nodes.entries[cached]
 	s.nodes.mu.Unlock()
 	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < relayNodeTTL && !s.cache.noticed(e.seq, "account:"+account) {
 		return e.rows, nil
@@ -61,9 +77,12 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	rows, err := conn.QueryContext(ctx, `SELECT id,node_generation,process_epoch,x.region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_observed_at,drain_deadline,tls_spki_sha256,
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],
- CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`
- FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,'account',$1) AS region) x WHERE x.region IS NOT NULL AND paperboat.node_pool_eligible(id,$1,'relay') AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
-		account, now, maximumRelayNodeRows)
+ CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`,
+ x.only_teams,array_to_json(CASE WHEN x.only_teams THEN ARRAY(SELECT m.team_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL AND NOT t.suspended
+  WHERE m.account_id=$1 AND m.active AND paperboat.relay_workspace_eligible_v1(id,$1,m.team_id) ORDER BY m.team_id) ELSE '{}' END)
+ FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,CASE WHEN $4='' THEN 'account' ELSE 'team' END,CASE WHEN $4='' THEN $1 ELSE $4 END) AS region,
+  NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
+		account, now, maximumRelayNodeRows, team)
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +90,12 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	out := make([]relayNodeRow, 0, 8)
 	for rows.Next() {
 		var n relayNodeRow
+		var teams []byte
 		if err := rows.Scan(&n.id, &n.nodeGeneration, &n.processEpoch, &n.region, &n.failureDomain, &n.roles, &n.transports, &n.host, &n.tcpPort, &n.quicPort, &n.state, &n.observed, &n.expires, &n.capacityAt, &n.drain, &n.pin,
-			&n.selfHosted, &n.relay, &n.ingressIPv4, &n.ingressIPv6, &n.tunnelHost); err != nil {
+			&n.selfHosted, &n.relay, &n.ingressIPv4, &n.ingressIPv6, &n.tunnelHost, &n.onlyTeams, &teams); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(teams, &n.teams); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -84,7 +107,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	if s.nodes.entries == nil || len(s.nodes.entries) >= maxRelayNodeAccounts {
 		s.nodes.entries = freshRelayNodes(s.nodes.entries, now)
 	}
-	s.nodes.entries[account] = relayNodeEntry{at: now, seq: seq, rows: slices.Clip(out)}
+	s.nodes.entries[cached] = relayNodeEntry{at: now, seq: seq, rows: slices.Clip(out)}
 	s.nodes.mu.Unlock()
 	return out, nil
 }

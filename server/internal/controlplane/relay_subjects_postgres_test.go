@@ -460,7 +460,7 @@ func TestRelaySubjectsIneligibleAccountIsCutAboveItsGrantsPostgres(t *testing.T)
 	}
 }
 
-// relay_eligible_accounts answers a relay's whole membership; node_pool_eligible is the definition for one account.
+// relay_eligible_subjects_v1 answers a relay's whole membership; node_pool_eligible is the definition for one account.
 func TestRelayEligibleAccountsAgreeWithTheRowCheckPostgres(t *testing.T) {
 	n := newRelaySubjectsNode(t, "relay_set")
 	ctx := t.Context()
@@ -471,7 +471,7 @@ func TestRelayEligibleAccountsAgreeWithTheRowCheckPostgres(t *testing.T) {
 	agree := func(stage string, want bool) {
 		t.Helper()
 		var one, set bool
-		if err := n.store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_pool_eligible($1,$2,'relay'),$2 IN (SELECT paperboat.relay_eligible_accounts($1,ARRAY[$2,$2,'nobody']))`, n.id, n.account).Scan(&one, &set); err != nil {
+		if err := n.store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_pool_eligible($1,$2,'relay'),$2 IN (SELECT account_id FROM paperboat.relay_eligible_subjects_v1($1,ARRAY[$2,$2,'nobody'],ARRAY['a','b','c']))`, n.id, n.account).Scan(&one, &set); err != nil {
 			t.Fatal(err)
 		}
 		if one != want || set != want {

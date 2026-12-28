@@ -285,6 +285,7 @@ type networkScope = peernetwork.Scope
 type networkPeer struct {
 	Identity networkBinding
 	Scopes   []networkScope
+	team     string // of a machine that is a team's
 }
 
 func (s *NetworkService) Configuration(ctx context.Context, in NetworkConfigRequest) (NetworkConfigResult, error) {
@@ -400,7 +401,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 			doc = nil
 			return nil
 		}
-		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		_, err = s.endpointRelays(ctx, conn, doc, now) // the answer reads them next, then without a connection
 		return err
 	})
 	if err != nil {
@@ -421,7 +422,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		}
 	}
 	if maybeUnchanged {
-		nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
+		nodes, err := s.endpointRelays(ctx, s.store.SQL(), doc, now)
 		if err != nil {
 			return NetworkConfigResult{}, err
 		}
@@ -466,7 +467,7 @@ func (s *NetworkService) buildAndStorePolicy(ctx context.Context, in NetworkConf
 		if cacheable {
 			s.cache.put(in.EndpointID, doc, start)
 		}
-		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		_, err = s.endpointRelays(ctx, conn, doc, now) // the answer reads them next, then without a connection
 		return err
 	})
 	return doc, err
@@ -748,6 +749,10 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		peerIDs = append(peerIDs, id)
 	}
 	sort.Strings(peerIDs)
+	machineTeams, err := teamsOfMachines(ctx, conn, append([]string{self.EndpointID}, peerIDs...))
+	if err != nil {
+		return nil, err
+	}
 	peers := make([]networkPeer, 0, len(peerIDs))
 	for _, id := range peerIDs {
 		p := byPeer[id]
@@ -757,6 +762,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 			}
 			return p.Scopes[i].Capability < p.Scopes[j].Capability
 		})
+		p.team = machineTeams[id]
 		peers = append(peers, *p)
 	}
 	// The document holds until its earliest time-based input: the refresh hint (certificates) and every grant expiry.
@@ -778,7 +784,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	}
 	keys := append(policyKeys(self, byPeer), teams...)
 	slices.Sort(keys)
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
+	return &policyDoc{self: self, team: machineTeams[self.EndpointID], peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's
@@ -792,7 +798,7 @@ func (s *NetworkService) signConfiguration(ctx context.Context, in NetworkConfig
 	if len(token) > networkConfigLimit {
 		return NetworkConfigResult{}, ErrResourceLimit
 	}
-	nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
+	nodes, err := s.endpointRelays(ctx, s.store.SQL(), doc, now)
 	if err != nil {
 		return NetworkConfigResult{}, err
 	}
@@ -960,8 +966,27 @@ func stringSet(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[
 	return out, rows.Err()
 }
 
-// relayGrants signs one grant per eligible relay node, each for every peer: relay traffic is never refused
-// for bandwidth (a relay caps each account's speed instead, relay/derpquic).
+// teamsOfMachines is the team of each machine of ids that is a team's.
+func teamsOfMachines(ctx context.Context, conn dbConn, ids []string) (map[string]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT id,owner_team_id FROM paperboat.user_machines WHERE id=ANY($1::text[]) AND owner_team_id IS NOT NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	teams := map[string]string{}
+	for rows.Next() {
+		var id, team string
+		if err := rows.Scan(&id, &team); err != nil {
+			return nil, err
+		}
+		teams[id] = team
+	}
+	return teams, rows.Err()
+}
+
+// relayGrants signs one grant per eligible relay node, each for every peer the relay may connect the endpoint with: the relay carries a
+// pair only when both hold a scope for it, so a relay a login has only through its teams never carries its own workspace's connections.
+// Relay traffic is never refused for bandwidth (a relay caps each account's speed instead, relay/derpquic).
 func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, peers []networkPeer, generation int64, now time.Time) ([]string, error) {
 	grants := make([]string, 0, 4)
 	relays := 0
@@ -981,7 +1006,11 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 		claims := peernetwork.RelayGrant{Version: peernetwork.RelayGrantVersion, Issuer: s.issuer, Audience: peernetwork.RelayGrantAudience, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
 			Generation: uint64(generation), AccountID: self.AccountID, EndpointID: self.EndpointID, WireGuardPublicKey: self.WireGuardPublicKey, DiscoPublicKey: self.DiscoPublicKey,
 			CertificateFingerprint: self.QUICCertificateFingerprint, QUICPublicKey: self.QUICPublicKey, NodeID: nodeID, NodeGeneration: uint64(nodeGeneration), ProcessEpoch: processEpoch}
-		parts := relayGrantMembershipParts(relayGrantMemberships(self, peers, expires.Unix()))
+		carried := peers
+		if n.onlyTeams {
+			carried = slices.DeleteFunc(slices.Clone(peers), func(p networkPeer) bool { return !slices.Contains(n.teams, p.team) })
+		}
+		parts := relayGrantMembershipParts(relayGrantMemberships(self, carried, expires.Unix()))
 		if len(parts) > peernetwork.MaxGrantParts { // the relay refuses a longer credential
 			slog.Warn("peer network authority unavailable", "site", "network.go:relayGrantParts")
 			return nil, ErrUnavailable
