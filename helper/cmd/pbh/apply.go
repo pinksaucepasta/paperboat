@@ -105,6 +105,8 @@ Needs root (it re-runs itself with sudo).`,
 	fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
 	fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
 	fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
+	fs.Bool("keep-websites", false, "go on past a website file that cannot be served")
+	_ = fs.MarkHidden("keep-websites") // pbh restore's last step: a restore brings Paperboat back
 	fs.String("server-image", "", "server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)")
 	fs.String("proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
 	fs.String("console-image", "", "console container image (default: the one this pbh release lists)")
@@ -259,16 +261,8 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	var sites []containers.Site
 	keepSites := noService
 	if !noService {
-		own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN"), file.Get("PAPERBOAT_RUNTIME_BASE_DOMAIN"), file.Get("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN")}
-		if node, err := selfhost.ReadConfig(dir); err == nil {
-			own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
-		}
-		if sites, err = containers.ReadSites(ctx, dir, c, own...); err != nil && !unattended {
-			return withMessage("a website of yours cannot be served; nothing was changed. "+err.Error(), err)
-		}
-		if err != nil { // an update does not wait for it
-			keepSites = true
-			fmt.Fprintf(out, "The websites in %s stay as they were: %s\n", containers.SitesFolder, err)
+		if sites, keepSites, err = readApplySites(ctx, dir, c, file, src, out); err != nil {
+			return err
 		}
 	}
 	known, err := askServer(ctx, c.Images.Server)
@@ -576,6 +570,25 @@ func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, e
 	}
 	fmt.Fprintln(out, "The settings are good. pbh apply starts a new server beside the present one and moves everyone over to it.")
 	return nil
+}
+
+// readApplySites checks the owner's websites for apply. An update or a restore goes on past a broken file and keeps the websites
+// of the last apply.
+func readApplySites(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, src flagSource, out io.Writer) ([]containers.Site, bool, error) {
+	own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN"), file.Get("PAPERBOAT_RUNTIME_BASE_DOMAIN"), file.Get("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN")}
+	if node, err := selfhost.ReadConfig(dir); err == nil {
+		own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
+	}
+	sites, err := containers.ReadSites(ctx, dir, c, own...)
+	if err == nil {
+		return sites, false, nil
+	}
+	if !srcBool(src, "unattended") && !srcBool(src, "restoring") && !srcBool(src, "keep-websites") {
+		return nil, false, withMessage("a website of yours cannot be served; nothing was changed. "+err.Error(), err)
+	}
+	fmt.Fprintf(out, "No change to your websites in %s was taken over: %s\nCorrect or remove each file named here, then run pbh apply.\n",
+		containers.SitesFolder, err)
+	return sites, true, nil
 }
 
 // writeServerSecrets stores the secrets given to this run, each owner-only.

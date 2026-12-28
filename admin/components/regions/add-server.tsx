@@ -6,7 +6,7 @@ import { CommandBlock } from "@/components/command-block"
 import { TextField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { operatorAction } from "@/lib/api"
-import { mainCommand } from "@/lib/servers"
+import { mainCommand, validServerNumber } from "@/lib/servers"
 
 const code = { type: "text", autoComplete: "off", spellCheck: false, className: "font-mono" } as const
 
@@ -23,8 +23,9 @@ export function AddMainServerDialog(control: DialogControl) {
   const [secret, setSecret] = useState("")
   // The server's rules (ee/servernodes).
   const badRegion = region !== "" && !/^[a-z][a-z0-9-]{0,23}$/.test(region)
+  const badNumber = number !== "" && !validServerNumber(number)
   const badHost = host !== "" && !validHost(host)
-  const ready = region !== "" && !badRegion && /^\d{1,2}$/.test(number) && host !== "" && !badHost
+  const ready = region !== "" && !badRegion && number !== "" && !badNumber && host !== "" && !badHost
   const address = `${host}:7277`
   return (
     <ActionDialog
@@ -47,7 +48,14 @@ export function AddMainServerDialog(control: DialogControl) {
           hint={badRegion ? "Letters, digits and dashes, starting with a letter. Up to 24." : undefined}
           placeholder="helsinki"
         />
-        <TextField label="Number in that region" value={number} onChange={setNumber} inputMode="numeric" />
+        <TextField
+          label="Number in that region"
+          value={number}
+          onChange={(v) => setNumber(v.trim())}
+          inputMode="numeric"
+          wrong={badNumber}
+          hint={badNumber ? "A whole number from 1 to 64." : undefined}
+        />
       </div>
       <TextField
         label="Its name in the DNS"

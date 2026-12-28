@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 import 'exit_node.dart';
@@ -150,14 +151,7 @@ class VpnCard extends StatelessWidget {
             horizontal: Space.x4,
             vertical: Space.x2,
           ),
-          // Not with a zero duration: AnimatedSize then throws when the height changes.
-          child: Motion.reduced(context)
-              ? column
-              : AnimatedSize(
-                  duration: Motion.short4,
-                  alignment: Alignment.topCenter,
-                  child: column,
-                ),
+          child: MotionSize(alignment: Alignment.topCenter, child: column),
         );
       },
     );
@@ -306,6 +300,43 @@ class _Failure extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Why nothing here opens in the browser, in the VPN card's words, with the button that turns the VPN on.
+class VpnOffCard extends StatelessWidget {
+  const VpnOffCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final vpn = AppScope.of(context).vpn;
+    return ListenableBuilder(
+      listenable: vpn,
+      builder: (context, _) {
+        final state = vpn.state;
+        final busy =
+            state.phase == VpnPhase.starting ||
+            state.phase == VpnPhase.stopping;
+        return ReasonCard(
+          icon: Icons.vpn_lock_outlined,
+          title: state.phase == VpnPhase.off
+              ? 'The VPN is off'
+              : vpnWord(state),
+          fix: switch (state.phase) {
+            VpnPhase.off => 'Turn it on to open machines in the browser.',
+            VpnPhase.error => state.message,
+            _ => null,
+          },
+          action: Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: busy ? null : () => toggleVpn(context),
+              child: const Text('Turn on VPN'),
+            ),
+          ),
+        );
+      },
     );
   }
 }
