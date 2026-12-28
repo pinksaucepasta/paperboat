@@ -149,7 +149,7 @@ export function DomainList({
                 const status = statusOf(domain)
                 return (
                   <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex h-5 min-w-0 items-center gap-2">
+                    <div className="flex h-5 min-w-0 items-center">
                       <WithDot
                         dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}
                         className="font-mono text-code"
@@ -338,7 +338,7 @@ function DomainPanel({
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
-        <SheetTitle className="flex items-center gap-2 font-mono text-base">
+        <SheetTitle className="flex items-center font-mono text-base">
           <WithDot dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}>
             <span className="truncate" title={domain.hostname}>
               {domain.hostname}
