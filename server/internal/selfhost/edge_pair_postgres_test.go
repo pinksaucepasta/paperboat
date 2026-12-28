@@ -465,7 +465,7 @@ func TestNewNodeInPairRegionJoinsPool(t *testing.T) {
 	}
 	// A new server in a region of the pair, and one in a region outside it.
 	inPair, outside := f.own("s3", "account", f.owner, f.node("n3", f.own1, 0)), f.own("s4", "account", f.owner, f.node("n4", "elsewhere_"+strings.ToLower(f.stamp[:8]), 0))
-	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner); err != nil {
+	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner, sharesPerScope); err != nil {
 		t.Fatal(err)
 	}
 	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, inPair)) || slices.Contains(policy.InstallationIDs, outside) {
