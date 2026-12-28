@@ -142,10 +142,7 @@ class TerminalsList extends StatelessWidget {
             t.state,
             machine ?? models.machines.byId(t.machineId),
           );
-          final note = [
-            ?t.activity,
-            if (t.shared) 'Shared',
-          ].join(' · ');
+          final note = [?t.activity, if (t.shared) 'Shared'].join(' · ');
           return ListItem(
             title: t.label,
             subtitle: [
