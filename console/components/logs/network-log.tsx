@@ -122,7 +122,7 @@ export function NetworkLog({
           },
           {
             header: "Result",
-            className: "w-[32%] md:w-28 xl:w-[10%]",
+            className: "w-[32%] md:w-32 xl:w-[14%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
@@ -166,10 +166,10 @@ function Result({ flow }: { flow: Flow }) {
       <Badge variant="destructive" className="font-normal">
         Denied
       </Badge>
+      {times}
       <span className="ml-2 text-muted-foreground max-sm:hidden" title={reasonText(flow.reason)}>
         {reasonText(flow.reason)}
       </span>
-      {times}
     </>
   )
 }
