@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -149,5 +152,38 @@ func TestPlacementDNSCreationAndResetOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("93.184.216.35", "verified", "A", 3)
+		var serverName string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT name FROM paperboat.selfhost_installations WHERE id=$1`, installation.InstallationID).Scan(&serverName); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='tunnel.server_changed' AND resource_id=$1 ORDER BY cursor_sequence`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []audit.Change
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, rawChanges string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); err != nil {
+				t.Fatal(err)
+			}
+			var changes []audit.Change
+			if err := json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != owner || result != "success" || resourceType != "tunnel" || len(changes) != 1 {
+				t.Fatalf("tunnel.server_changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q changes=%+v", actorType, actorID, result, resourceType, changes)
+			}
+			got = append(got, changes[0])
+		}
+		want := []audit.Change{
+			{Field: "server", Before: "", After: serverName},
+			{Field: "server", Before: serverName, After: ""},
+			{Field: "server", Before: "", After: serverName},
+		}
+		if rows.Err() != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+			t.Fatalf("%s tunnel.server_changed = %+v, want %+v (%v)", kind, got, want, rows.Err())
+		}
 	}
 }
