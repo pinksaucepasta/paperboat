@@ -42,6 +42,8 @@ class ServicesList extends StatelessWidget {
             ListRow(
               item: ListItem(
                 title: s.label,
+                icon: serviceTypeIcon(s.kind),
+                iconLabel: s.type,
                 subtitle: serviceSummary(s),
                 subtitleLines: 3,
                 state: model.state(s).$1,
@@ -54,3 +56,11 @@ class ServicesList extends StatelessWidget {
     },
   );
 }
+
+/// Matches the console's service type icons (console/components/services/service-types.tsx).
+IconData serviceTypeIcon(String kind) => switch (kind) {
+  'port' || 'host_port' => Icons.web_asset_outlined,
+  'host' => Icons.desktop_windows_outlined,
+  'subnet' => Icons.lan_outlined,
+  _ => Icons.alt_route,
+};

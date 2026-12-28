@@ -37,6 +37,7 @@ import { useShellHtml, useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
 import { computerTitle } from "@/lib/machine-addresses"
+import { HoverTip } from "@/components/hover-tip"
 import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
 import { ConfirmAction, ListToolbar, useUrlFilter } from "@/components/list-toolbar"
@@ -161,12 +162,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               machine you browse the internet through.
             </InfoTip>
           ),
-          className: "sm:w-[34%] xl:w-[24%]",
+          className: "sm:w-[36%] xl:w-[28%]",
           bar: "w-24",
           second: "w-28",
           cell: (row) => (
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
+                <TypeIconMark type={row.exit ? "exit" : serviceType(row.service.kind)} />
                 <WithDot dot={row.exit && <MachineDot machine={row.exit} />}>
                   <OpenRow name={row.exit ? row.exit.alias : row.service.name} onOpen={() => setOpen(row.id)} />
                 </WithDot>
@@ -176,23 +178,11 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                   </Badge>
                 )}
               </span>
-              {row.exit ? (
-                <span className="max-w-full truncate text-xs text-muted-foreground xl:hidden">{typeLabels.exit}</span>
-              ) : (
-                <span className="max-w-full truncate text-xs text-muted-foreground">
-                  <TypeMark type={serviceType(row.service.kind)} />
-                  {what(row.service, !machine)}
-                </span>
+              {!row.exit && (
+                <span className="max-w-full truncate text-xs text-muted-foreground">{what(row.service, !machine)}</span>
               )}
             </div>
           ),
-        },
-        {
-          header: "Type",
-          // Beside the name from xl; narrower, its icon starts the line under the name, so that Ports has room.
-          className: "hidden w-32 xl:table-cell",
-          bar: "w-16",
-          cell: (row) => <TypeName type={row.exit ? "exit" : serviceType(row.service.kind)} />,
         },
         {
           header: "Address",
@@ -201,7 +191,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[32%] xl:w-[31%]",
+          className: "w-[52%] sm:w-[34%] xl:w-[33%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
@@ -333,20 +323,17 @@ export function ServicesView({ machine }: { machine?: Machine }) {
 /** A row: a service, or a machine offered as an exit node. */
 type Listed = { id: string } & ({ service: Service; exit?: undefined } | { service?: undefined; exit: Machine })
 
-function TypeName({ type }: { type: ServiceType }) {
+/** The type's icon directly before the name: accessible name is the type, tooltip on hover, focus or tap. */
+function TypeIconMark({ type }: { type: ServiceType }) {
   const { label, icon: TypeIcon } = serviceTypes[type]
   return (
-    <span className="flex items-center gap-2">
-      <TypeIcon className="size-4 shrink-0" />
-      <span className="whitespace-nowrap trim-cap">{label}</span>
-    </span>
+    <HoverTip
+      label={label}
+      trigger={<span tabIndex={0} role="img" />}
+      className="shrink-0 text-muted-foreground"
+      content={<TypeIcon aria-hidden className="size-4" />}
+    />
   )
-}
-
-/** The type's icon at the start of a line, where the Type column has no room. */
-function TypeMark({ type }: { type: ServiceType }) {
-  const { label, icon: TypeIcon } = serviceTypes[type]
-  return <TypeIcon role="img" aria-label={label} className="mr-1 inline size-3.5 align-[-0.15em] xl:hidden" />
 }
 
 /**

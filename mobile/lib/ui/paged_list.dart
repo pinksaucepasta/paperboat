@@ -33,6 +33,8 @@ const _dotOnly = {
 class ListItem {
   const ListItem({
     required this.title,
+    this.icon,
+    this.iconLabel,
     this.subtitle = '',
     this.subtitleLines = 1,
     this.state = '',
@@ -43,6 +45,10 @@ class ListItem {
   });
 
   final String title;
+
+  /// Optional icon shown directly before [title], with [iconLabel] as its tooltip and accessible name.
+  final IconData? icon;
+  final String? iconLabel;
   final String subtitle;
 
   /// More than one where cutting its end off would leave out what people need.
@@ -638,16 +644,34 @@ class ListRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                DotName(
-                  item.title,
-                  state: item.state,
-                  // A row with no menu has no other place for the word.
-                  tapSays: item.url.isEmpty,
-                  on: item.tone == Tone.good,
-                  color: item.tone == Tone.warn ? cs.warning : null,
-                  style: text.titleMedium?.copyWith(
-                    color: enabled ? null : cs.onSurfaceVariant,
-                  ),
+                Row(
+                  children: [
+                    if (item.icon != null) ...[
+                      Tooltip(
+                        message: item.iconLabel ?? '',
+                        child: Icon(
+                          item.icon,
+                          size: 18,
+                          color: cs.onSurfaceVariant,
+                          semanticLabel: item.iconLabel,
+                        ),
+                      ),
+                      const SizedBox(width: Space.x2),
+                    ],
+                    Expanded(
+                      child: DotName(
+                        item.title,
+                        state: item.state,
+                        // A row with no menu has no other place for the word.
+                        tapSays: item.url.isEmpty,
+                        on: item.tone == Tone.good,
+                        color: item.tone == Tone.warn ? cs.warning : null,
+                        style: text.titleMedium?.copyWith(
+                          color: enabled ? null : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (item.subtitle.isNotEmpty)
                   Text(

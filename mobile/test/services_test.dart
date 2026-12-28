@@ -5,6 +5,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/ui/service_sheet.dart';
+import 'package:paperboat/ui/services_list.dart';
 import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
@@ -81,6 +82,11 @@ void main() {
     expect(app.type, 'App');
     expect(app.opensInBrowser, isTrue);
     expect(serviceSummary(app), startsWith('coolify.example.test\nApp'));
+    expect(serviceTypeIcon('port'), Icons.web_asset_outlined);
+    expect(serviceTypeIcon('host_port'), Icons.web_asset_outlined);
+    expect(serviceTypeIcon('host'), Icons.desktop_windows_outlined);
+    expect(serviceTypeIcon('subnet'), Icons.lan_outlined);
+    expect(serviceTypeIcon('exit'), Icons.alt_route);
   });
 
   Future<FakeCore> openServices(
