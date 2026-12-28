@@ -274,7 +274,7 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 		cap = "private_access"
 	}
 	peerWorkspace := "" // a denied row's deciding workspace, used once the peer's endpoint proves the account
-	var kind, resourceName, source, service string
+	var kind, resourceName, source, service, guest string
 	if f.Outcome == "allowed" {
 		var allowed bool
 		var actor sql.NullString
@@ -284,16 +284,16 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 			// A console channel (files, Inbox, inspector, recording) is admitted by its attachment, which grants no
 			// capability: the attachment itself, on the edge, is its authority.
 			browser := f.Consumer == nativeflow.Files || f.Consumer == peerconsumer.Inspector || f.Consumer == peerconsumer.Recording
-			err = tx.QueryRow(ctx, `SELECT u.workspace_id,u.actor_account_id,($4<>'' AND $4=ANY(u.capabilities) OR $10 AND $7='edge' AND u.resource_kind IN ('channel','machine')) AND ($7<>'edge' OR (u.edge_node_id<>'' AND ($8='' OR u.edge_node_id=$8))),u.edge_node_id,u.resource_kind,u.resource_name,coalesce(a.machine_service_source_kind,''),coalesce(a.machine_service_source_id,'')
+			err = tx.QueryRow(ctx, `SELECT u.workspace_id,u.actor_account_id,($4<>'' AND $4=ANY(u.capabilities) OR $10 AND $7='edge' AND u.resource_kind IN ('channel','machine')) AND ($7<>'edge' OR (u.edge_node_id<>'' AND ($8='' OR u.edge_node_id=$8))),u.edge_node_id,u.resource_kind,u.resource_name,coalesce(a.machine_service_source_kind,''),coalesce(a.machine_service_source_id,''),coalesce(u.guest_label,'')
  FROM native_usage_authorities u LEFT JOIN user_machine_access_sessions a ON a.id=u.access_session_id
  WHERE u.access_session_id=$1 AND u.machine_id=$2 AND u.installation_generation=$3 AND u.retain_until>$5 AND u.admitted_at<=$6 AND u.expires_at>=$9 FOR SHARE OF u`,
-				f.AccessSessionID, machine, generation, cap, now, f.StartedAt.Add(clockSkew), f.Mode, f.NodeID, f.StartedAt.Add(-clockSkew), browser).Scan(&r.workspace, &actor, &allowed, &edgeNode, &kind, &resourceName, &source, &service)
+				f.AccessSessionID, machine, generation, cap, now, f.StartedAt.Add(clockSkew), f.Mode, f.NodeID, f.StartedAt.Add(-clockSkew), browser).Scan(&r.workspace, &actor, &allowed, &edgeNode, &kind, &resourceName, &source, &service, &guest)
 			if f.Mode == "edge" {
 				r.nodeID = edgeNode
 			}
-			// A recording opened by its shared link: the attachment names the owner, not who is watching.
-			if f.Consumer == peerconsumer.Recording && kind == "machine" {
-				actor = sql.NullString{}
+			// Nobody signed in (a code guest, a shared link's viewer): the authority's account is the owner's, who it is not.
+			if guest != "" {
+				actor, r.srcEmail = sql.NullString{}, guest
 			}
 		} else if f.PeerAccountID != "" && peerconsumer.Offline(f.Consumer) && f.Mode != "edge" {
 			// A stream the host admitted from its own rules: decided like its usage and audit event.

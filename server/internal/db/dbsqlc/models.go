@@ -2327,6 +2327,7 @@ type NativeUsageAuthority struct {
 	RetainUntil            time.Time
 	ActorAccountID         sql.NullString
 	AttachedUntil          sql.NullTime
+	GuestLabel             sql.NullString
 }
 
 type NativeUsageReportingStatus struct {

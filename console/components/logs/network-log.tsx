@@ -135,7 +135,9 @@ export function NetworkLog({
 }
 
 function source(flow: Flow, place: LogPlace) {
-  if (place.personal && flow.source.machine_name) return flow.source.machine_name
+  // Your own workspace names your computers alone; anyone else (a guest, who has no account) is named too.
+  if (place.personal && flow.source.machine_name && place.memberNames.has(flow.source.account_id ?? ""))
+    return flow.source.machine_name
   const who =
     (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who

@@ -85,6 +85,19 @@ VALUES($1,$2,'cli',1,0,1,sha256(convert_to('wg'||$2,'UTF8')),sha256(convert_to('
 		}
 	}
 
+	// Nobody signed in: the row is the guest's, never the account the attachment is charged to.
+	guest := "fl_guest_" + f.s
+	if err := (&resourceusage.Service{Store: f.store}).RecordBrowserChannel(ctx, guest, f.machine, "node", "", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	watched := openFlow(now)
+	watched.AccessSessionID, watched.Consumer, watched.Mode = guest, "recording", "edge"
+	ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{watched}})
+	var account, email string
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT coalesce(src_account_id,''),coalesce(src_email,'') FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+f.machine+":"+watched.ID).Scan(&account, &email); err != nil || account != "" || email != "Guest" {
+		t.Errorf("a guest's row names %q %q, want Guest alone (%v)", account, email, err)
+	}
+
 	// A row that still takes connections in stays open until the host says it does not.
 	row := openFlow(now)
 	row.AccessSessionID, row.Count, row.Growing, row.EndedAt, row.CloseReason = terminal, 3, true, &row.LastSeen, "closed"
