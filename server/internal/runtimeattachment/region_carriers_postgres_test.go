@@ -354,7 +354,7 @@ func TestFirstReportPlacesTheWorkspace(t *testing.T) {
 	f := newRegionFixture(t)
 	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
 	regions := map[string]string{f.node: f.ra, f.backupNode: f.rb}
-	for _, name := range []string{"c", "d"} {
+	for _, name := range []string{"third", "fourth"} {
 		regions[f.addNode(t, name, "r"+name+"_"+f.prefix)] = "r" + name + "_" + f.prefix
 	}
 	for node := range regions {

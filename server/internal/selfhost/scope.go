@@ -476,7 +476,7 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 		}
 	}
 	// A removed server leaves the pool of the workspace it served.
-	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, sharesPerScope); err != nil {
 		return err
 	}
 	return revokeIneligible(ctx, tx, scope)
