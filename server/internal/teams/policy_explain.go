@@ -145,7 +145,7 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			for _, list := range [][]policy.Access{out.WhatCan, out.WhoCan} {
 				for i := range list {
-					list[i].Rules = nil
+					list[i].Rules, list[i].Except = nil, nil // a member is not told of what they cannot reach
 				}
 			}
 		}

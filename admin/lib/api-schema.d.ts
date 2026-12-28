@@ -16286,6 +16286,7 @@ export interface components {
             /** @enum {string} */
             reason: "owner" | "rule";
             rules?: string[];
+            except?: string[];
         };
         PolicyExplanation: {
             decision?: components["schemas"]["PolicyDecision"];

@@ -219,8 +219,8 @@ func vaultNamesTx(ctx context.Context, tx *db.Tx, account string, ws workspace.S
 func insertReachTx(ctx context.Context, tx *db.Tx, id string, rows []policy.Row) error {
 	for _, r := range rows {
 		for _, p := range r.Ports {
-			if _, err := tx.Exec(ctx, `INSERT INTO recipe_reach_rules(recipe_id,entry,target_kind,target_id,action,ports) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'))`,
-				id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO recipe_reach_rules(recipe_id,entry,target_kind,target_id,action,ports,service_range) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'),nullif($8,''))`,
+				id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To, r.TargetRange); err != nil {
 				return err
 			}
 		}

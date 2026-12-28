@@ -141,7 +141,7 @@ func inviteToTeam(ctx context.Context, c *Caller, in teamInviteInput) (any, erro
 func explainPolicy(ctx context.Context, c *Caller, in struct {
 	Workspace
 	From   string `json:"from,omitempty" jsonschema:"user:<email> or another subject the policy names"`
-	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, tunnel:<name>, service:<machine>/<name>"`
+	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>"`
 	Action string `json:"action,omitempty" jsonschema:"terminal, exec, files, ssh, ports or another action the policy names"`
 	Port   int    `json:"port,omitempty"`
 }) (any, error) {

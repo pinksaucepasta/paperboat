@@ -427,9 +427,9 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv 
 			named = services[r.TargetID]
 		}
 		for _, p := range r.Ports {
-			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
-			 VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),nullif($11,''),nullif($12,''),nullif($13,''),nullif($14::int,0))`,
-				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To, named.MachineID, named.Kind, named.Target, named.Port); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port,service_range)
+			 VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),nullif($11,''),nullif($12,''),nullif($13,''),nullif($14::int,0),nullif($15,''))`,
+				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To, named.MachineID, named.Kind, named.Target, named.Port, r.TargetRange); err != nil {
 				return err
 			}
 		}

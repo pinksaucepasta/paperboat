@@ -293,35 +293,47 @@ func (b *builder) list() []Grant {
 }
 
 func grantLess(a, b Grant) bool {
-	ka := [...]string{a.Account, a.Target.Kind, a.Target.ID, a.Action}
-	kb := [...]string{b.Account, b.Target.Kind, b.Target.ID, b.Action}
+	ka := [...]string{a.Account, a.Target.Kind, a.Target.ID, a.Action, a.Target.Range}
+	kb := [...]string{b.Account, b.Target.Kind, b.Target.ID, b.Action, b.Target.Range}
 	return slices.Compare(ka[:], kb[:]) < 0
 }
 
-func findGrant(gs []Grant, account string, t Target, action string) (Grant, bool) {
-	want := Grant{Account: account, Target: t, Action: action}
-	i := sort.Search(len(gs), func(i int) bool { return !grantLess(gs[i], want) })
-	if i < len(gs) && gs[i].Account == account && gs[i].Target == t && gs[i].Action == action {
-		return gs[i], true
+// findGrants are the grants on t's machine, tunnel, service or ENV, whichever addresses of a network they name.
+func findGrants(gs []Grant, account string, t Target, action string) []Grant {
+	want := Grant{Account: account, Target: Target{Kind: t.Kind, ID: t.ID}, Action: action}
+	from := sort.Search(len(gs), func(i int) bool { return !grantLess(gs[i], want) })
+	to := from
+	for to < len(gs) && gs[to].Account == account && gs[to].Target.Kind == t.Kind && gs[to].Target.ID == t.ID && gs[to].Action == action {
+		to++
 	}
-	return Grant{}, false
+	return gs[from:to]
+}
+
+// covering are the grants that hold for all of t: those naming no addresses, or a range t's are in.
+func covering(gs []Grant, account string, t Target, action string) (out []Grant) {
+	for _, g := range findGrants(gs, account, t, action) {
+		if g.Target.Range == "" || rangeHolds(g.Target.Range, t.Range) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // subtract removes denied access from allowed access: a whole grant, or for private_access
-// the denied ports.
+// the denied ports. An allow of some addresses of a network that a wider one gives anyway is left out.
 func subtract(allows, denies []Grant) []Grant {
 	out := make([]Grant, 0, len(allows))
 	for _, g := range allows {
-		d, denied := findGrant(denies, g.Account, g.Target, g.Action)
-		if !denied {
-			out = append(out, g)
-			continue
-		}
+		denied := covering(denies, g.Account, g.Target, g.Action)
 		if g.Action != ActionPrivateAccess {
+			if len(denied) == 0 {
+				out = append(out, g)
+			}
 			continue
 		}
-		g.Ports = subtractPorts(g.Ports, d.Ports)
-		if len(g.Ports) > 0 {
+		wider := slices.DeleteFunc(covering(allows, g.Account, g.Target, g.Action), func(w Grant) bool { return w.Target == g.Target })
+		g.Ports = subtractPorts(g.Ports, ports(denied))
+		if len(subtractPorts(g.Ports, ports(wider))) > 0 {
 			out = append(out, g)
 		}
 	}

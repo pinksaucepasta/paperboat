@@ -148,7 +148,8 @@ const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,'')
  FROM paperboat.machine_subnet_hosts h WHERE h.service_id=$1`
 
 // SubnetHosts lists the devices of a subnet service (subnet_devices), matching q in the address or name, to whom may
-// reach the service or manages its machine: the ones the last complete scan missed stand after the others.
+// reach the service or manages its machine: the ones the last complete scan missed stand after the others. Who manages
+// neither the machine nor the workspace is shown those they may reach, a scoped API token those its scope covers.
 func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace.Scope, id, q string, limit, offset int) (page SubnetHostPage, resultErr error) {
 	page.Items = []wire.SubnetHost{}
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
@@ -159,7 +160,8 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 		return page, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	if _, e = subnetForUseTx(ctx, tx, actor, scope, id); e != nil {
+	_, e = subnetForUseTx(ctx, tx, actor, scope, id)
+	if e != nil {
 		return page, e
 	}
 	admin, e := workspaceAdmin(ctx, tx, actor, scope)
@@ -184,7 +186,7 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 	return page, rows.Err()
 }
 
-// AddSubnetHost gives one host of a subnet service an address, for whom may reach the service or manages its machine:
+// AddSubnetHost gives one host of a subnet service an address, for whom may reach that host or manages its machine:
 // for a host a scan does not see. A known host is returned as it is.
 func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspace.Scope, id, ip string) (out wire.SubnetHost, err error) {
 	host, e := netip.ParseAddr(ip)
@@ -210,6 +212,9 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		}
 		if prefix, e := netip.ParsePrefix(c.target); e != nil || !prefix.Contains(host) {
 			return ErrNotInSubnet
+		}
+		if e = requireSubnetAddressTx(ctx, tx, actor, c.machine, id, host.String()); e != nil {
+			return e
 		}
 		added, e := addSubnetHostsTx(ctx, tx, id, []wire.Neighbor{{IP: host.String()}}, false)
 		if e != nil {
@@ -243,8 +248,9 @@ func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, subnet, ip
 	var allowed bool
 	var found wire.SubnetHost
 	e := tx.QueryRowContext(ctx, `SELECT target,host(address),coalesce(ports,''),name,a.allowed FROM paperboat.machine_port_names n
- CROSS JOIN LATERAL (SELECT paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id) AS allowed) a
- WHERE machine_id=$1 AND kind='host' AND target=$2 AND coalesce(network=(SELECT s.network FROM paperboat.machine_port_names s WHERE s.id=$4),true) ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor, subnet).
+ CROSS JOIN LATERAL (SELECT (paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id))
+  AND ($4::text IS NULL OR paperboat.api_token_scope_sees_item($4,'service',n.id)) AS allowed) a
+ WHERE machine_id=$1 AND kind='host' AND target=$2 AND coalesce(network=(SELECT s.network FROM paperboat.machine_port_names s WHERE s.id=$5),true) ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor, auth.ScopedToken(ctx), subnet).
 		Scan(&found.IP, &found.Address, &found.Ports, &found.Name, &allowed)
 	switch {
 	case machineServiceRowMissing(e):
@@ -255,6 +261,20 @@ func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, subnet, ip
 		*out = found
 	}
 	return e
+}
+
+// requireSubnetAddressTx: a found device is used by who may reach that IP of the subnet or manages its machine, and with a
+// scoped API token only when its scope covers the IP. Else ErrDenied, whether or not there is a device.
+func requireSubnetAddressTx(ctx context.Context, tx *sql.Tx, actor, machine, service, ip string) error {
+	var allowed bool
+	if e := tx.QueryRowContext(ctx, `SELECT (paperboat.machine_management_allowed($1,$2) OR paperboat.viewer_reaches_service($1,$3,$4))
+ AND ($5::text IS NULL OR paperboat.api_token_scope_allows_service($5,$3,NULL,$4))`, actor, machine, service, ip, auth.ScopedToken(ctx)).Scan(&allowed); e != nil {
+		return e
+	}
+	if !allowed {
+		return ErrDenied
+	}
+	return nil
 }
 
 // subnetForUseTx is a subnet service of the selected workspace the actor may reach or manage.
