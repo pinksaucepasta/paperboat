@@ -2,10 +2,10 @@ package machineservices_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
-	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -112,27 +112,43 @@ func TestChangingAPublishedTargetOnPostgres(t *testing.T) {
 	}
 }
 
-// A check is asked only of a device that exists, and only so many of one person or one machine.
-func TestPortCheckRequestsAreCheckedAndLimitedOnPostgres(t *testing.T) {
+// A check is asked only of a device that exists. A machine takes so many waiting devices and no more; one that waits
+// already takes no second place.
+func TestPortCheckQueueOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
-	subnet := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lan", Target: "10.0.0.0/24", MachineID: f.machine})
-	for ip, want := range map[string]error{"": wire.ErrInvalid, "nas.example.test": wire.ErrInvalid, "10.0.0.99": machineservices.ErrServiceNotFound} {
+	subnet := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lan", Target: "10.1.0.0/24", MachineID: f.machine})
+	for ip, want := range map[string]error{"": wire.ErrInvalid, "nas.example.test": wire.ErrInvalid, "10.1.0.99": machineservices.ErrServiceNotFound} {
 		if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, subnet.ID, ip); !errors.Is(e, want) {
 			t.Errorf("ip %q: %v, want %v", ip, e, want)
 		}
 	}
-	first := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", MachineID: f.machine})
-	second := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "10.0.0.6", MachineID: f.machine})
+	var ids []string
+	for i := range machineservices.MaxWaitingChecks + 1 {
+		device := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: fmt.Sprintf("d%d", i), Target: fmt.Sprintf("10.0.0.%d", i+10), MachineID: f.machine})
+		ids = append(ids, device.ID)
+	}
 	f.exec(`UPDATE paperboat.machine_port_names SET ports_full_at=now()-interval '1 hour',ports_full_requested_at=NULL WHERE machine_id=$1`, f.machine)
-	f.s.PortChecksByMachine = ratelimit.New(1, 1, 10)
-	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, first.ID, ""); e != nil {
+	ask := func(i int) error { return f.s.RequestPortCheck(f.ctx, f.owner, f.personal, ids[i], "") }
+	for i := range machineservices.MaxWaitingChecks {
+		if e := ask(i); e != nil {
+			t.Fatalf("device %d: %v", i, e)
+		}
+	}
+	last := machineservices.MaxWaitingChecks
+	if e := ask(last); !errors.Is(e, machineservices.ErrCheckQueueFull) {
+		t.Fatalf("one over the queue: %v", e)
+	}
+	if e := ask(0); e != nil {
+		t.Fatalf("a device that waits already: %v", e)
+	}
+	// One finished: its place is free, and it is not checked again at once.
+	if e := f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: ids[0], Target: "10.0.0.10", Full: true}); e != nil {
 		t.Fatal(e)
 	}
-	var limited *machineservices.CheckLimitError
-	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, second.ID, ""); !errors.As(e, &limited) || limited.Wait <= 0 {
-		t.Fatalf("the second check: %v", e)
+	if e := ask(0); e != nil {
+		t.Fatal(e)
 	}
-	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, first.ID, ""); e != nil {
-		t.Fatalf("opening a device already asked for costs nothing: %v", e)
+	if e := ask(last); e != nil {
+		t.Fatalf("after a place came free: %v", e)
 	}
 }
