@@ -58,16 +58,14 @@ export function SwitchPreview({
                   <span className="min-w-0 truncate font-medium">{item.name}</span>
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground uppercase">{item.protocol}</span>
                 </div>
-                <p className="text-xs break-all text-muted-foreground">
+                <p className="text-xs break-words text-muted-foreground">
                   {item.old_address ? `${item.old_address}, ` : ""}
                   from {item.old_region} to {item.new_region}
                 </p>
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground">
-            TCP and UDP tunnels get a new address, and a new port when the number is taken.
-          </p>
+          <p className="text-muted-foreground">The port changes too when its number is taken.</p>
         </div>
       )}
       {needDomain.length > 0 && (
@@ -199,7 +197,7 @@ export function SwitchedEdges({
                   <span className="min-w-0 truncate font-medium">{item.name}</span>
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground uppercase">{item.protocol}</span>
                 </div>
-                <p className="text-xs break-all text-muted-foreground">
+                <p className="text-xs break-words text-muted-foreground">
                   <span className="font-mono text-foreground">{item.new_address}</span>
                   {` (from ${item.old_region} to ${item.new_region})`}
                 </p>
