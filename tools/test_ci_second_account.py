@@ -152,10 +152,150 @@ class Main(Base):
         self.assertEqual(self.run_main([missing], [None])[1], "")
 
     def test_the_gate_reads_an_output_for_every_job_and_falls_back_to_our_own_result(self):
-        steps = yaml.safe_load(TEST_YML)["jobs"]["ci"]["steps"]
+        jobs = yaml.safe_load(TEST_YML)["jobs"]
+        steps = jobs["ci"]["steps"]
         env = next(s for s in steps if "ci_gate.py" in s.get("run", ""))["env"]
         for name, job_id in (("PLATFORM", "platform"), ("S4U", "s4u"), ("MACOS_ROOT", "macos-root"), ("PACKAGE", "package")):
             self.assertEqual(env[name], f"${{{{ steps.second.outputs.{job_id} || needs.{job_id}.result }}}}")
+        self.assertEqual(env["SECOND"], "${{ needs.second.result }}")
+        self.assertEqual(jobs["second"]["permissions"], {"contents": "read", "actions": "read"})
+        record_env = next(s for s in steps if "ci_reuse.py record" in s.get("run", ""))["env"]
+        self.assertEqual((record_env["SECOND_JOBS"], record_env["RUN_ATTEMPT"]), ("${{ needs.changes.outputs.second }}", "${{ github.run_attempt }}"))
+
+
+class LoadBalance(Base):
+    """Upfront splitting across both accounts by live in_progress + queued macos-* job counts."""
+
+    def load_api(self, primary_runs, second_runs, jobs_by_run=None):
+        jobs_by_run = jobs_by_run or {}
+        def fetch(path):
+            if f"repos/{second.REPO}/actions/runs?" in path:
+                st = re.search(r"status=(\w+)", path)[1]
+                return json.dumps({"workflow_runs": second_runs.get(st, [])})
+            if "repos/o/r/actions/runs?" in path:
+                st = re.search(r"status=(\w+)", path)[1]
+                return json.dumps({"workflow_runs": primary_runs.get(st, [])})
+            match = re.search(r"/actions/runs/(\d+)/jobs", path)
+            if match:
+                return json.dumps({"jobs": jobs_by_run.get(int(match[1]), [])})
+            raise AssertionError(path)
+        return fetch
+
+    def test_mac_load_counts_in_progress_and_queued_macos_jobs_and_dedups_runs(self):
+        r1 = {"id": 10, "display_title": "Test"}
+        r2 = {"id": 11, "display_title": "shared on macos-26"}
+        r3 = {"id": 12, "display_title": "Test"}
+        fetch = self.load_api(
+            {"in_progress": [r1], "queued": [r1, r2], "waiting": [r3]},
+            {},
+            {
+                10: [
+                    {"status": "in_progress", "labels": ["macos-26"]},
+                    {"status": "queued", "labels": ["macos-26"]},
+                    {"status": "completed", "labels": ["macos-26"]},
+                    {"status": "in_progress", "labels": ["windows-latest"]},
+                ],
+                11: [],  # just created, no job rows yet -> counted as 1
+                12: [{"status": "waiting", "labels": ["macos-26"]}],
+            },
+        )
+        self.assertEqual(second.mac_load("o/r", fetch), 4)
+
+    def test_split_plan_routes_mac_jobs_to_the_account_with_fewer_active_macs(self):
+        plan = ci_reuse.github_plan({"platform-cli": "1" * 64, "platform-shared": "2" * 64, "macos-root": "3" * 64, "package": "4" * 64}, find=lambda g, k: None)
+        # primary has 3 active Macs, second has 0 -> first 3 Mac jobs go to second, 4th goes to primary (3==3 -> tie breaks to primary)
+        jobs = {100: [{"status": "in_progress", "labels": ["macos-26"]}] * 3}
+        fetch = self.load_api({"in_progress": [{"id": 100, "display_title": "Test"}]}, {}, jobs)
+        with contextlib.redirect_stderr(io.StringIO()):
+            split = second.split_plan(plan, "o/r", SHA, fetch=fetch, text=TEST_YML)
+        second_names = [j["name"] for j in json.loads(split["second"])]
+        self.assertEqual(second_names, ["shared on macos-26", "cli on macos-26", "cli root on macOS"])
+        self.assertEqual(split["run_second"], "true")
+        self.assertEqual(split["run_macos_root"], "false")
+        self.assertEqual([c["os"] for c in json.loads(split["platform"])["include"] if c["os"].startswith("macos-")], [])
+        self.assertEqual([p["target"] for p in json.loads(split["package"])["include"]], list(ci_reuse.PACKAGES))
+
+    def test_split_plan_spreads_a_single_run_across_both_accounts_when_both_idle(self):
+        plan = ci_reuse.github_plan({}, dispatch=True, shared=True, find=lambda g, k: None)
+        fetch = self.load_api({}, {})
+        with contextlib.redirect_stderr(io.StringIO()):
+            split = second.split_plan(plan, "o/r", SHA, fetch=fetch, text=TEST_YML)
+        self.assertEqual([j["name"] for j in json.loads(split["second"])], ["cli on macos-26"])
+        self.assertEqual(split["run_macos_root"], "true")
+        self.assertEqual([f"{c['module']} on {c['os']}" for c in json.loads(split["platform"])["include"] if c["os"].startswith("macos-")], ["shared on macos-26"])
+
+    def test_split_plan_keeps_all_macs_on_primary_when_second_is_full(self):
+        plan = ci_reuse.github_plan({}, dispatch=True, shared=True, find=lambda g, k: None)
+        jobs = {200 + i: [{"status": "in_progress", "labels": ["macos-26"]}] for i in range(5)}
+        fetch = self.load_api({}, {"in_progress": [{"id": 200 + i, "display_title": "cli on macos-26"} for i in range(5)]}, jobs)
+        with contextlib.redirect_stderr(io.StringIO()):
+            split = second.split_plan(plan, "o/r", SHA, fetch=fetch, text=TEST_YML)
+        self.assertEqual(json.loads(split["second"]), [])
+        self.assertEqual(split["run_second"], "false")
+        self.assertEqual(split["run_macos_root"], "true")
+
+    def test_split_plan_keeps_a_job_that_reads_a_secret_on_primary(self):
+        plan = ci_reuse.github_plan({}, dispatch=True, shared=True, find=lambda g, k: None)
+        secret_yml = TEST_YML.replace("RUN: ${{ inputs.run }}", "RUN: ${{ secrets.TOP_SECRET }}")
+        fetch = self.load_api({"in_progress": [{"id": 1, "display_title": "Test"}]}, {}, {1: [{"status": "in_progress", "labels": ["macos-26"]}] * 5})
+        with contextlib.redirect_stderr(io.StringIO()):
+            split = second.split_plan(plan, "o/r", SHA, fetch=fetch, text=secret_yml)
+        self.assertEqual(json.loads(split["second"]), [])
+        self.assertEqual(split["run_second"], "false")
+        self.assertEqual(split["run_macos_root"], "true")
+
+    def test_split_plan_falls_back_to_primary_when_load_api_fails(self):
+        plan = ci_reuse.github_plan({}, dispatch=True, shared=True, find=lambda g, k: None)
+        def broken(path):
+            raise OSError("rate limited")
+        with contextlib.redirect_stderr(io.StringIO()):
+            split = second.split_plan(plan, "o/r", SHA, fetch=broken, text=TEST_YML)
+        self.assertEqual(split["run_second"], "false")
+        self.assertEqual(split["run_macos_root"], "true")
+
+    def test_workflow_applies_non_default_inputs_and_refuses_expressions(self):
+        default_wf = second.workflow(TEST_YML, "o/r", SHA, job("cli on macos-26"))
+        same_wf = second.workflow(TEST_YML, "o/r", SHA, job("cli on macos-26"), inputs={"packages": "", "run": "", "count": "1", "norace": False, "shared": True})
+        self.assertEqual(default_wf, same_wf)
+        inputs = {"packages": "./internal/session", "run": "^TestX$", "count": "5", "norace": True, "shared": False}
+        built = json.loads(second.workflow(TEST_YML, "o/r", SHA, job("cli on macos-26"), inputs=inputs))
+        env = next(s["env"] for s in built["jobs"]["platform"]["steps"] if "env" in s)
+        self.assertEqual((env["PACKAGES"], env["RUN"], env["COUNT"], env["RACE"], env["SHARED_STEPS"]), ("./internal/session", "^TestX$", "5", "", "false"))
+        with self.assertRaisesRegex(ValueError, "expression"):
+            second.workflow(TEST_YML, "o/r", SHA, job("cli on macos-26"), inputs={"run": "${{ secrets.X }}"})
+
+    def test_assigned_mode_pushes_exits_1_on_failure_and_never_retries_on_primary(self):
+        assigned = [{"name": "cli on macos-26", "label": "macos-26"}]
+        commit_id = self.id_of("cli on macos-26")
+        for conclusion, want_code in (("success", 0), ("failure", 1)):
+            pushed, clock = [], [0]
+            api = Api([], runs={})
+            def sleep(seconds):
+                clock[0] += seconds
+                api.runs[commit_id] = done(commit_id, conclusion)
+            with mock.patch.object(second, "push", lambda *r: pushed.append(r)), contextlib.redirect_stderr(io.StringIO()):
+                code = second.main(["--repo", "o/r", "--sha", SHA, "--run-id", "5", "--run-attempt", "1", "--jobs", json.dumps(assigned), "--timeout", "120"],
+                                   fetch=api, now=lambda: clock[0], sleep=sleep)
+            self.assertEqual(code, want_code)
+            self.assertEqual(pushed, [(f"{commit_id}:refs/heads/ci/{commit_id}",), (f":refs/heads/ci/{commit_id}",)])
+
+    def test_reuse_record_counts_planned_second_account_job_only_by_commit_id_and_never_overrides_primary_failure(self):
+        planned = [{"name": "package darwin-arm64", "label": "macos-26"}]
+        commit_id = self.id_of("package darwin-arm64")
+        # Account 1 ran the other 4 package targets; darwin-arm64 was routed to account 2 (absent from account 1 jobs)
+        primary_jobs = [job(n, "success", 3) for n in ci_reuse.GROUPS["package"][1] if n != "package darwin-arm64"]
+        api_ok = Api(primary_jobs, runs={commit_id: done(commit_id)})
+        keys = {"package": "1" * 64}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ci_reuse.record("o/r", SHA, "5", keys, api_ok, lambda *a: "", second_jobs=planned, run_attempt=1), (["package"], []))
+            self.assertEqual(ci_reuse.record("o/r", OTHER, "5", keys, api_ok, lambda *a: "", second_jobs=planned, run_attempt=1), ([], []))
+        # A real failure on account 1 is never turned green by a passing run on account 2
+        primary_failed = [*primary_jobs, job("package darwin-arm64", "failure", 3, ["x"])]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ci_reuse.record("o/r", SHA, "5", keys, Api(primary_failed, runs={commit_id: done(commit_id)}), lambda *a: "", second_jobs=planned, run_attempt=1), ([], []))
+        # A failure on account 2 leaves the group unrecorded
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ci_reuse.record("o/r", SHA, "5", keys, Api(primary_jobs, runs={commit_id: done(commit_id, "failure")}), lambda *a: "", second_jobs=planned, run_attempt=1), ([], []))
 
 
 class Inherited(unittest.TestCase):
