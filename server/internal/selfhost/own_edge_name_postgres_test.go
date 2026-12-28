@@ -41,10 +41,11 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET installation_ids=selfh
 		f.exec(`UPDATE paperboat.control_tunnel_nodes SET `+change+` WHERE id=$1`, id(name))
 	}
 	const linked, unlinked = `observation='{"forward":{"links":1}}'`, `observation='{"forward":{"links":0}}'`
+	labels := map[string]string{owner: label(owner), stranger: label(stranger)} // the test's context is over when it cleans up
 	t.Cleanup(func() {
-		for _, account := range []string{owner, stranger} {
+		for account, name := range labels {
 			f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, account)
-			f.exec(`DELETE FROM paperboat.edge_dns_publications WHERE owner_id=$1`, regionNameOwner+label(account))
+			f.exec(`DELETE FROM paperboat.edge_dns_publications WHERE owner_id=$1`, regionNameOwner+name)
 		}
 	})
 	// answers runs the leader's tick, records what it wrote as the provider does and checks what the name answers now.
