@@ -148,12 +148,14 @@ func normalizeValue(v string) string {
 	return strings.ToLower(strings.TrimSuffix(v, "."))
 }
 
-// managedEdges are the addresses of all our own edges, in DNS right now or not.
-func (s *Service) managedEdges(ctx context.Context) ([]string, error) {
+// edgeAddresses are the addresses of all edges that serve the domain's workspace, Paperboat's or its own, in DNS right now or not.
+func (s *Service) edgeAddresses(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]string, error) {
 	rows, err := s.db.Pool().Query(ctx, `SELECT host(a) FROM paperboat.control_tunnel_nodes n
-JOIN paperboat.managed_node_authority m ON m.node_id=n.id AND m.retired_at IS NULL
 CROSS JOIN unnest(ARRAY[n.public_ingress_ipv4,n.public_ingress_ipv6]) a
-WHERE n.roles @> ARRAY['edge']::text[] AND a IS NOT NULL`)
+WHERE n.roles @> ARRAY['edge']::text[] AND a IS NOT NULL AND CASE WHEN paperboat.workspace_edge_mode($1,$2)='managed-only'
+ THEN EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id AND m.retired_at IS NULL)
+ ELSE EXISTS(SELECT 1 FROM paperboat.selfhost_pool_policies p JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active'
+  WHERE i.node_id=n.id AND p.capability='tunnel' AND p.scope_kind=CASE WHEN $2::text IS NULL THEN 'account' ELSE 'team' END AND p.scope_id=coalesce($2::text,$1::text)) END`, row.AccountID, row.OwnerTeamID)
 	if err != nil {
 		return nil, err
 	}

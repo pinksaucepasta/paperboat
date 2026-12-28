@@ -69,8 +69,8 @@ func choose(scope string, current []string, retained map[string]bool, rtt map[st
 
 // Rebalance drops the regions of a system-assigned pair that the workspace's own measurements show to be clearly
 // farther than the nearest Size regions, so choose refills the places with the nearer ones. The first assignment has no
-// samples to rank by (the machine is only attaching), so the pair is blind; but every machine measures the relay of every
-// region (latencySQL), so once every usable region has a sample the pair is revisited. A region stays while it is within
+// samples to rank by (the machine is only attaching), so the pair is blind; but every machine measures every region the workspace
+// may use, Paperboat's or its own (latencySQL), so once every usable region has a sample the pair is revisited. A region stays while it is within
 // the slower of the two best regions plus 10 ms or 15 %, the machine's own switching margin (cli edgeplacement.Select), so
 // a small difference does not move the pair. Tailscale does the same for its home DERP: it measures every region and keeps
 // the preferred one unless another is clearly faster (~/ref/tailscale/net/netcheck/netcheck.go, addReportHistoryAndSetPreferredDERP).

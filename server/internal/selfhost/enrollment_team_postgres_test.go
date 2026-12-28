@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -75,7 +74,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 				for _, statement := range []struct {
 					q  string
 					id string
-				}{{`DELETE FROM paperboat.selfhost_placements WHERE installation_id=$1`, item.id}, {`DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, item.node}, {`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, item.id}, {`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, item.node}} {
+				}{{`DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, item.node}, {`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, item.id}, {`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, item.node}} {
 					if _, err := store.SQL().ExecContext(cleanup, statement.q, statement.id); err != nil {
 						t.Errorf("fixture cleanup: %v", err)
 					}
@@ -252,7 +251,7 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 	testutil.LeasedTunnel{ID: leased, Host: endpoint + ".tunnels.example.test", Account: owner, Machine: testutil.PublicationMachine(t, store.SQL(), owner)}.Insert(t, store.SQL())
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, leased)
+		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, owner)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE id=$1`, leased)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, managed)
 	})
@@ -268,58 +267,49 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, managed)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.operator_regions WHERE id=$1`, "placement_"+suffix)
 	})
-	// Explicit placement needs a self-hosted workspace: the tunnel policy pairing a region writes (SetEdgePair).
+	// Self-hosted workspace policy pairing the team's enrolled node.
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2]) ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,installation_ids=excluded.installation_ids`, owner, installation.InstallationID)
 	t.Cleanup(func() {
 		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
 	})
-	if _, err := service.SetPlacement(ctx, outsider, leased, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("outsider changed placement: %v", err)
-	}
-	// A team's tunnel asks its maker for the team's SSO sign-in.
-	ssoTeam := "placement-sso-" + strings.ReplaceAll(suffix, "_", "-")
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, ssoTeam, outsider)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, ssoTeam, owner)
-	testutil.MoveTunnel(t, store.SQL(), leased, ssoTeam)
-	if _, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID); !errors.Is(err, teams.ErrSSORequired) {
-		t.Fatalf("placement of a team's tunnel without the sign-in: %v", err)
-	}
-	if _, err := service.Placement(ctx, owner, leased); !errors.Is(err, teams.ErrSSORequired) {
-		t.Fatalf("reading the placement of a team's tunnel without the sign-in: %v", err)
-	}
-	testutil.MoveTunnel(t, store.SQL(), leased, "")
-	exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, ssoTeam)
-	placement, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID)
-	if err != nil || placement.NodeID == nil || *placement.NodeID != installation.NodeID {
-		t.Fatalf("explicit placement: %v", err)
-	}
-	eligible := func(node string, want bool) {
+	eligibleFor := func(node, account string, want bool) {
 		t.Helper()
 		var actual bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3||'_default')`, node, owner, leased).Scan(&actual); err != nil || actual != want {
-			t.Fatalf("placement selection=%v want %v: %v", actual, want, err)
+		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3||'_default')`, node, account, leased).Scan(&actual); err != nil || actual != want {
+			t.Fatalf("node=%s account=%s eligible=%v want %v: %v", node, account, actual, want, err)
 		}
 	}
+	eligible := func(node string, want bool) { eligibleFor(node, owner, want) }
 	eligible(installation.NodeID, false)
-	var target, state, recordType string
-	var generation int64
-	if err = store.SQL().QueryRowContext(ctx, `SELECT dns_target,CASE WHEN EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') THEN 'verified' ELSE 'failed' END,expected_records->0->>'type',generation FROM paperboat.tunnel_domains WHERE tunnel_id=$1`, leased).Scan(&target, &state, &recordType, &generation); err != nil || target != "93.184.216.35" || state != "verified" || recordType != "A" || generation != 2 {
-		t.Fatalf("placement DNS reset: %q %q %q %d %v", target, state, recordType, generation, err)
-	}
-	// The claimed edge comes up: it heartbeats ready and its public ingress (the domain's record) is verified.
+	eligible(managed, false)
+	eligibleFor(installation.NodeID, outsider, false)
+	// The claimed edge comes up: it heartbeats ready and its public ingress is verified. Flipping the workspace
+	// to self-hosted-only repoints the domain to the workspace's one own-<md5> name with a CNAME, never an A record.
+	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, leased)
+	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 minute',public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=$1`, installation.NodeID)
+	if _, err := service.SetPool(ctx, owner, "tunnel", Policy{Mode: "self-hosted-only", InstallationIDs: []string{installation.InstallationID}}); err != nil {
+		t.Fatalf("flip to self-hosted-only: %v", err)
+	}
+	var ownLabel string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&ownLabel); err != nil {
+		t.Fatal(err)
+	}
+	wantTarget := ownLabel + ".tunnels.example.test"
+	var target, state, recordType, recordValue string
+	var generation int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT dns_target,CASE WHEN EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') THEN 'verified' ELSE 'failed' END,expected_records->0->>'type',expected_records->0->>'value',generation FROM paperboat.tunnel_domains WHERE tunnel_id=$1`, leased).Scan(&target, &state, &recordType, &recordValue, &generation); err != nil || target != wantTarget || state != "verified" || recordType != "CNAME" || recordValue != wantTarget || generation != 2 {
+		t.Fatalf("own-edge DNS target: %q %q %q %q %d %v (want CNAME %q gen 2)", target, state, recordType, recordValue, generation, err, wantTarget)
+	}
 	eligible(installation.NodeID, true)
 	eligible(managed, false)
-	if err = service.RemoveScoped(ctx, owner, installation.InstallationID, false); err != nil {
+	eligibleFor(installation.NodeID, outsider, false)
+	if err := service.RemoveScoped(ctx, owner, installation.InstallationID, false); err != nil {
 		t.Fatal(err)
 	}
 	eligible(installation.NodeID, false)
 	eligible(managed, false)
 	// Pairing back to Paperboat's edges drops the self-hosted tunnel policy.
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
-	cleared, err := service.SetPlacement(ctx, owner, leased, nil)
-	if err != nil || cleared.InstallationID != nil || cleared.NodeID != nil {
-		t.Fatalf("clear placement: %v", err)
-	}
 	eligible(managed, true)
 }

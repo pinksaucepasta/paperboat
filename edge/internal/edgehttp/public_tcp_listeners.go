@@ -44,9 +44,10 @@ type PublicTCPListenerConfig struct {
 	HoldableName func(string) bool
 	// Moved says whether a name's carrier here only finishes what it serves, its machine having moved to other edges.
 	Moved func(string) bool
-	// Entry is this edge's region, as the control plane last said: it listens on the ports of the tunnels that come in there. A
-	// tunnel of another region is served here only to visitors that region's edges forward. Nil listens for every region.
-	Entry func() string
+	// Entries are this edge's regions (one, or one of each workspace a customer's edge serves), as the control plane last said: it listens
+	// on the ports of the tunnels that come in there. A tunnel of another region is served here only to visitors that region's edges
+	// forward. Nil listens for every region.
+	Entries func() []string
 	// UnknownNameTLS answers names with no live decision with the branded not-found page (wildcard fallback).
 	UnknownNameTLS         *tls.Config
 	ListenHost             string
@@ -135,7 +136,7 @@ type publicTCPListener struct {
 
 // entry reports whether this edge listens on the public ports of tunnels that come in on region.
 func (p *PublicTCPListeners) entry(region string) bool {
-	return p.cfg.Entry == nil || p.cfg.Entry() == region
+	return p.cfg.Entries == nil || slices.Contains(p.cfg.Entries(), region)
 }
 
 // forwardBindBatch bounds the directory ports bound in one reconcile tick: a node that learns 50,000 ports at

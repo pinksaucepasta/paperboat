@@ -592,9 +592,8 @@ func workspaceModeOf(t *testing.T, store *db.DB, kind, id string) string {
 	return mode
 }
 
-// Only Paperboat's managed edges are limited to the first four of a region (edgeset.ServingOnly): a workspace's own
-// servers are not, and attach holds carriers to every one of them, so publication must keep all of them. Six own
-// servers in one region and one in another: publication_edge_nodes names all seven (its LIMIT 8 is the carrier cap).
+// Every live own server of the pair may serve a publication, whatever the number of connections a machine holds: six own
+// servers in one region and one in another are all named.
 func TestPublicationNodesKeepEveryOwnServerOfARegion(t *testing.T) {
 	f := newPairFixture(t)
 	nodes := []string{f.n1, f.n1b, f.n2}

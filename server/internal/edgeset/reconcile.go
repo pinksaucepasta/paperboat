@@ -121,7 +121,7 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 		usable = slices.DeleteFunc(usable, func(r string) bool { return r == drop })
 	}
 	keep := current
-	if exists && currentMode == mode && mode == "managed-only" && !chosen {
+	if exists && currentMode == mode && !chosen {
 		keep = Rebalance(current, rtt, usable, Size)
 	}
 	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
@@ -140,14 +140,17 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 
 // latencySQL is the median, over the workspace's live machines with a sample within LatencyFresh, of
 // each machine's best RTT to any edge or relay of each region (one stored sample per machine and node), so one outlier
-// machine cannot decide placement. Every Paperboat region has a relay and a machine measures all of them, so the regions
-// outside its pair are measured too. An even count takes the lower middle value.
+// machine cannot decide placement. A machine measures an edge of every region it may use (edgeplacement.Candidates), so the regions
+// outside its pair are measured too. Only nodes of the workspace's kind count: an own region may have the name of one of
+// Paperboat's, whose relays the machine measures as well. An even count takes the lower middle value.
 const latencySQL = `SELECT region,percentile_disc(0.5) WITHIN GROUP (ORDER BY best) FROM (
  SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
  CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(l.node_id,$1,$2) AS region) x
  WHERE x.region IS NOT NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
   AND l.measured_at>$3::timestamptz-make_interval(secs=>$4::float8)
+  AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=l.node_id AND i.scope_kind<>'global')
+   =EXISTS(SELECT 1 FROM selfhost_pool_policies p WHERE p.capability='tunnel' AND p.scope_kind=$1 AND p.scope_id=$2 AND p.mode='self-hosted-only')
  GROUP BY x.region,l.machine_id) per_machine
 GROUP BY region`
 
@@ -244,28 +247,29 @@ func equal(a, b []string) bool {
 // Every other workspace keeps its pair (choose keeps retained regions), so it costs nothing: walking every workspace
 // each second was ~7 queries per workspace and grew with accounts, not machines.
 //
-// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node). The quick
-// form leaves it out: a region that stopped being eligible without going silent, or a self-hosted workspace's free
-// place, is found by the next full pass. A self-hosted workspace's edges are the ones in its pool, each in the region the
-// workspace has it in. Mode is read from the pool policy row, not through workspace_edge_mode.
+// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node), and the re-ranking of a
+// pair nobody chose (Rebalance), once its machines measured a region outside it after the assignment; machines repeat samples every
+// machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form leaves both out: a region that stopped being
+// eligible without going silent is found by the next full pass. Mode is read from the pool policy row, not through workspace_edge_mode.
 func scopesSQL(full bool) string {
-	eligible := func(node string) string {
-		if !full {
-			return ""
+	// node is the test that one of the workspace's nodes meets test. This is the one place where the two kinds of workspace differ, because
+	// their nodes never mix: its own are the ones in its pool, each in the region the workspace has it in.
+	node := func(test func(region string) string) string {
+		eligible := ""
+		if full {
+			eligible = " AND paperboat.node_workspace_edge_candidate(n.id,s.account,s.team)"
 		}
-		return " AND paperboat.node_workspace_edge_candidate(" + node + ",s.account,s.team)"
+		return `CASE WHEN coalesce(pool.mode,'managed-only')='self-hosted-only' THEN EXISTS (
+  SELECT 1 FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id
+  WHERE i.id=ANY(pool.installation_ids) AND ` + test("paperboat.node_region_v1(n.id,s.kind,s.id)") + eligible + `)
+ ELSE EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + test("n.region") + eligible + `) END`
 	}
-	managedOnly, rebalance := "", ""
-	if !full {
-		managedOnly = " AND coalesce(pool.mode,'managed-only')='managed-only'"
-	} else {
-		// A system-assigned pair is re-ranked (Rebalance) once its machines measured a region outside it (its relay) after
-		// the assignment; machines repeat samples every machinelatency.Refresh, so a quiet workspace costs one cheap pass.
+	rebalance := ""
+	if full {
 		rebalance = `
- OR (NOT e.chosen AND e.mode='managed-only' AND EXISTS (SELECT 1 FROM machine_node_latency l
-  JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL AND n.region<>ALL(e.regions)
+ OR (NOT e.chosen AND EXISTS (SELECT 1 FROM machine_node_latency l
   JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-  WHERE l.measured_at>e.assigned_at
+  WHERE l.measured_at>e.assigned_at AND paperboat.node_region_v1(l.node_id,s.kind,s.id)<>ALL(e.regions)
    AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
 	}
 	return `SELECT s.kind,s.id,s.account FROM (
@@ -275,22 +279,14 @@ func scopesSQL(full bool) string {
 ) s LEFT JOIN workspace_edge_sets e ON e.scope_kind=s.kind AND e.scope_id=s.id
 LEFT JOIN selfhost_pool_policies pool ON pool.capability='tunnel' AND pool.scope_kind=s.kind AND pool.scope_id=s.id
 WHERE (s.kind,s.id)>($1,$2) AND (
- ((e.scope_id IS NULL OR e.mode IS DISTINCT FROM coalesce(pool.mode,'managed-only'))
-  AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + `)` + func() string {
-		if !full {
-			return ")"
-		}
-		return `
-  AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + eligible("n.id") + `))`
-	}() + `
+ ((e.scope_id IS NULL OR e.mode IS DISTINCT FROM coalesce(pool.mode,'managed-only')) AND ` + node(func(string) string { return usableEdge("$5") }) + `)
  OR cardinality(e.regions)>$4
- OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE CASE WHEN e.mode='self-hosted-only' THEN NOT EXISTS (
-  SELECT 1 FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id
-  WHERE i.id=ANY(pool.installation_ids) AND paperboat.node_region_v1(n.id,s.kind,s.id)=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `)
- ELSE NOT EXISTS (
-  SELECT 1 FROM control_tunnel_nodes n WHERE n.region=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `) END)
- OR (cardinality(e.regions)<$4` + managedOnly + ` AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + `
-   AND CASE WHEN e.mode='self-hosted-only' THEN paperboat.node_region_v1(n.id,s.kind,s.id) ELSE n.region END<>ALL(e.regions)` + eligible("n.id") + `))` + rebalance + `)
+ OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE NOT ` + node(func(region string) string {
+		return region + "=member.region AND " + retainsRegion("$5", "$6")
+	}) + `)
+ OR (cardinality(e.regions)<$4 AND ` + node(func(region string) string {
+		return usableEdge("$5") + " AND " + region + "<>ALL(e.regions)"
+	}) + `)` + rebalance + `)
 ORDER BY s.kind,s.id LIMIT $3`
 }
 

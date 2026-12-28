@@ -55,8 +55,6 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
  LIMIT $1 FOR UPDATE SKIP LOCKED
 ), installs AS MATERIALIZED (
  SELECT i.id FROM paperboat.selfhost_installations i WHERE i.node_id IN (SELECT id FROM gone)
-), placements AS (
- DELETE FROM paperboat.selfhost_placements WHERE installation_id IN (SELECT id FROM installs)
 ), removed AS (
  DELETE FROM paperboat.selfhost_installations WHERE id IN (SELECT id FROM installs)
 )
@@ -134,7 +132,7 @@ var policies = []policy{
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
 	// The same for the authorities of computers' own reports, which every report used to clear.
 	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
-	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
+	// A removed self-hosted node, hard-deleted with its removed installations (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
 	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its
 	// row deleted (selfhost.NodeNames.Sync) or held by another active node, and no carrier or certificate record still

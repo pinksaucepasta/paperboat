@@ -457,7 +457,7 @@ func (s *Service) run(ctx context.Context) {
 			} else {
 				eligible := measurements[:0]
 				for _, measurement := range measurements {
-					failed := false
+					failed := measurement.Candidate.MeasureOnly
 					for _, retry := range retries {
 						if retry.nodeID == measurement.Candidate.NodeID && retry.epoch == measurement.Candidate.ProcessEpoch && time.Now().Before(retry.next) {
 							failed = true

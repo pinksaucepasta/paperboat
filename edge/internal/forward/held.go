@@ -169,11 +169,15 @@ func (m *Mesh) serveStream(ctx context.Context, l *link, st *yamux.Stream) {
 	_ = st.SetReadDeadline(time.Time{})
 	switch kind[0] {
 	case streamWatch:
+		if m.cfg.ByWorkspace {
+			_ = l.sess.Close() // what a peer claims to hold never counts here
+			return
+		}
 		m.serveWatch(l, st)
 	case streamForward:
 		m.serveForward(ctx, l, st)
 	case streamUDP:
-		m.serveUDP(l, st)
+		m.serveUDP(ctx, l, st)
 	default:
 		_ = st.Reset()
 	}

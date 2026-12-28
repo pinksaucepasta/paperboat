@@ -1283,7 +1283,7 @@ export interface paths {
         };
         /**
          * Read a workspace's primary and backup region
-         * @description Returns the two regions that serve the workspace's tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to every ready node of both regions.
+         * @description Returns the two regions that serve the workspace's tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to at most two ready nodes of each region.
          */
         get: operations["get_v1_edges_pair"];
         /**
@@ -6302,27 +6302,6 @@ export interface paths {
          */
         get: operations["get_v1_admin_selfhost_joins_join_id"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/placements/tunnel/{tunnelID}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read publication tunnel-server placement */
-        get: operations["get_v1_selfhost_placements_tunnel_tunnel_id"];
-        /**
-         * Set publication tunnel-server placement
-         * @description All resource custom domains use this eligible tunnel server. Null restores automatic selection from Paperboat and eligible pools. Exact resource ownership and installation visibility are enforced; self-hosted HTTP publication requires verified custom domains and ready certificates.
-         */
-        put: operations["put_v1_selfhost_placements_tunnel_tunnel_id"];
         post?: never;
         delete?: never;
         options?: never;
@@ -15046,13 +15025,6 @@ export interface components {
             name: string;
             scope?: components["schemas"]["SelfhostScope"];
         };
-        SelfhostPlacement: {
-            installation_id: string | null;
-            node_id: string | null;
-        };
-        SelfhostPlacementEnvelope: {
-            data: components["schemas"]["SelfhostPlacement"];
-        };
         GitHubNativeLink: {
             id: string;
             /** @enum {string} */
@@ -16088,6 +16060,8 @@ export interface components {
              * @enum {string}
              */
             dns_health: "healthy" | "wrong_address" | "missing" | "checking";
+            /** @description One line explaining why routing records are not listed yet (for example, while none of the workspace's own nodes can be reached from the internet). */
+            routing_note?: string;
             /** Format: date-time */
             last_checked_at?: string;
             /** Format: date-time */
@@ -33554,72 +33528,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_selfhost_placements_tunnel_tunnel_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnelID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostPlacementEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    put_v1_selfhost_placements_tunnel_tunnel_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnelID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    installation_id: string | null;
-                };
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostPlacementEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

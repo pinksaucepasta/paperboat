@@ -2487,6 +2487,12 @@ type OperatorTotp struct {
 	NextExpiresAt    sql.NullTime
 }
 
+type OwnEdgeMembersV1 struct {
+	ScopeKind string
+	ScopeID   string
+	NodeID    string
+}
+
 type PeerEndpointCertificate struct {
 	Fingerprint      []byte
 	UserID           string
@@ -2962,19 +2968,6 @@ type SelfhostNodeScope struct {
 	Region         string
 	Name           string
 	CreatedAt      time.Time
-}
-
-type SelfhostPlacement struct {
-	ResourceKind   string
-	ResourceID     string
-	InstallationID string
-}
-
-type SelfhostPlacementHandoff struct {
-	ResourceKind string
-	ResourceID   string
-	FromNodeID   string
-	Until        time.Time
 }
 
 type SelfhostPoolPolicy struct {

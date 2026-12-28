@@ -134,6 +134,7 @@ type fakeSource struct {
 	region      string
 	peers       []nodemesh.Peer
 	seed        map[string][]string
+	workspaces  map[string]string // of a seeded key, as a customer's node is told
 	holderCalls atomic.Int64
 	failHolders atomic.Bool
 }
@@ -151,6 +152,17 @@ func (s *fakeSource) setSeed(name string, nodes ...string) {
 	}
 	s.seed[name] = nodes
 	s.mu.Unlock()
+}
+
+// setOwned is setSeed for a key of workspace.
+func (s *fakeSource) setOwned(workspace, name string, nodes ...string) {
+	s.setSeed(name, nodes...)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workspaces == nil {
+		s.workspaces = map[string]string{}
+	}
+	s.workspaces[name] = workspace
 }
 
 func (s *fakeSource) Peers(context.Context) (nodemesh.PeersResponse, error) {
@@ -179,7 +191,7 @@ func (s *fakeSource) Holders(_ context.Context, page string, limit int) (nodemes
 			resp.Next = names[i-1]
 			break
 		}
-		resp.Holders = append(resp.Holders, nodemesh.Holder{Name: name, NodeIDs: s.seed[name]})
+		resp.Holders = append(resp.Holders, nodemesh.Holder{Name: name, NodeIDs: s.seed[name], Workspace: s.workspaces[name]})
 	}
 	return resp, nil
 }

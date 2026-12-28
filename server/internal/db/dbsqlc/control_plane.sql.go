@@ -3179,10 +3179,9 @@ WHERE x.edge_node_id = $1
   AND node.registry_expires_at > $4
   AND node.roles @> ARRAY['edge']::text[]
   AND (node.drain_deadline IS NULL OR node.drain_deadline > $4)
- -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
+ -- A managed-only account eligible on this edge is node_route_eligible by
  -- its definition; anything else takes the full check.
- AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
-   AND NOT EXISTS(SELECT 1 FROM selfhost_placements sp WHERE sp.resource_kind='tunnel' AND sp.resource_id=t.id))
+ AND (EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
   OR paperboat.node_route_eligible(node.id,t.account_id,tr.id))
 ORDER BY x.route_id, x.generation
 `

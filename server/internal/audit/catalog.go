@@ -203,7 +203,6 @@ func init() {
 			"server.region_added":            "added the server region",
 			"server.edges_changed":           "changed the edge servers of",
 			"server.pool_changed":            "changed which servers are used by",
-			"tunnel.server_changed":          "changed the server of",
 			"server.region_renamed":          "renamed the server region to",
 			"server.region_removed":          "removed the server region",
 			"server.share_code_created":      "made a code that shares the server",

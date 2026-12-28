@@ -183,7 +183,6 @@ func ssoBodies() map[string]string {
 		"PUT /v1/selfhost/pools/{capability}":                                      `{"mode":"managed-only","installation_ids":[]}`,
 		"POST /v1/selfhost/joins":                                                  `{"region":"eu","node_id":"3","name":"Three"}`,
 		"PATCH /v1/selfhost/servers/{serverID}":                                    `{"name":"New"}`,
-		"PUT /v1/selfhost/placements/tunnel/{tunnelID}":                            `{"installation_id":null}`,
 		"POST /v1/selfhost/shared-servers":                                         `{"code":"0000-0000-0000-0000","region":"eu","node_id":"1","name":"Node"}`,
 		"POST /v1/selfhost/share-codes/inspect":                                    `{"code":"0000-0000-0000-0000"}`,
 		"POST /v1/workspaces/{ws}/api-tokens":                                      `{"name":"ci"}`,
