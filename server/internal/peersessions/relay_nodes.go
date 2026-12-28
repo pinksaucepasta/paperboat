@@ -1,10 +1,12 @@
 package peersessions
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +111,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	out = everyRegion(out, peernetwork.MaxRegionalCandidates)
 	s.nodes.mu.Lock()
 	if s.nodes.entries == nil || len(s.nodes.entries) >= maxRelayNodeAccounts {
 		s.nodes.entries = freshRelayNodes(s.nodes.entries, now)
@@ -116,6 +119,27 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	s.nodes.entries[cached] = relayNodeEntry{at: now, seq: seq, keys: keys, rows: slices.Clip(out)}
 	s.nodes.mu.Unlock()
 	return out, nil
+}
+
+// everyRegion keeps at most limit rows, in their order: the first relay of every region by id, then the second of every region, and so on.
+// By id and not by load, so that both ends of a connection keep the same ones.
+func everyRegion(rows []relayNodeRow, limit int) []relayNodeRow {
+	if len(rows) <= limit {
+		return rows
+	}
+	byID := slices.Clone(rows)
+	slices.SortFunc(byID, func(a, b relayNodeRow) int { return strings.Compare(a.id, b.id) })
+	place, seen := make(map[string]int, len(rows)), map[string]int{}
+	for _, n := range byID {
+		place[n.id] = seen[n.region]
+		seen[n.region]++
+	}
+	slices.SortStableFunc(byID, func(a, b relayNodeRow) int { return cmp.Compare(place[a.id], place[b.id]) })
+	kept := make(map[string]bool, limit)
+	for _, n := range byID[:limit] {
+		kept[n.id] = true
+	}
+	return slices.DeleteFunc(rows, func(n relayNodeRow) bool { return !kept[n.id] })
 }
 
 // freshRelayNodes keeps the unexpired entries (a fresh map when every entry is still fresh and the bound is reached).

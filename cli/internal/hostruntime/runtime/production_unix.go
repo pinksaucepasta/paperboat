@@ -402,7 +402,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		// Not private_routes: it moves for every tunnel and route of the whole account, and the attachment answer holds
 		// only this machine's edges, tunnels.
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed(), Recorded: runtimeObservation.sender.recorded})
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed(), Recorded: runtimeObservation.sender.recorded, Measure: measureByDaemon})
 		if attachErr != nil {
 			return nil, attachErr
 		}

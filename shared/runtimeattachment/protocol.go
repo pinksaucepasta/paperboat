@@ -125,6 +125,8 @@ type EdgeCandidate struct {
 	// MeasureOnly: an edge of a region outside the workspace's pair. The machine reports its connect time, which may bring the region
 	// into the pair, and never prefers it.
 	MeasureOnly bool `json:"measure_only,omitempty"`
+	// RelayNodeID is the relay on the same machine, if it has one: ProbeAddress is then the relay's port, and the one time counts for both.
+	RelayNodeID string `json:"relay_node_id,omitempty"`
 }
 
 type EdgePreference struct {

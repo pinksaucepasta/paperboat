@@ -402,3 +402,35 @@ func TestFirstReportPlacesTheWorkspace(t *testing.T) {
 		t.Fatalf("a later report moved the pair at once: %v", got)
 	}
 }
+
+// With 12 regions of 8 nodes a machine measures one of each, and the nodes it holds push no region out. One whose machine is a relay too is
+// measured at the relay.
+func TestEveryRegionIsMeasured(t *testing.T) {
+	f := newRegionFixture(t)
+	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
+	nodes := []string{f.node, f.backupNode}
+	for region := range 12 {
+		for node := range 8 {
+			nodes = append(nodes, f.addNode(t, fmt.Sprintf("m%02d-%d", region, node), fmt.Sprintf("m%02d_%s", region, f.prefix)))
+		}
+	}
+	f.own(t, []string{f.ra, f.rb}, nodes...)
+	relay := f.addNode(t, "relay", f.ra)
+	f.exec(t, `UPDATE control_tunnel_nodes SET roles=ARRAY['relay']::text[],transports=ARRAY['derp_quic']::text[],endpoint_host='relay.example.test',endpoint_tcp_port=8443,tls_spki_sha256=sha256(convert_to(id,'UTF8')) WHERE id=$1`, relay)
+	f.exec(t, `INSERT INTO selfhost_installations(id,node_id,server_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,$2,decode(md5($1)||md5($1),'hex'),sha256(convert_to($1::text,'UTF8')),'encrypted','own fixture','relay','account',$3,$1,true)`, relay, f.node, f.account)
+	t.Cleanup(func() {
+		_, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM selfhost_installations WHERE id=$1`, relay)
+	})
+	_, out := f.attach(t)
+	perRegion := map[string]int{}
+	for _, c := range out.EdgeCandidates {
+		perRegion[c.Region]++
+		if c.NodeID == f.node && (c.RelayNodeID != relay || c.ProbeAddress != "relay.example.test:8443") || c.NodeID != f.node && c.RelayNodeID != "" {
+			t.Fatalf("candidate %+v, relay %s on %s", c, relay, f.node)
+		}
+	}
+	if len(perRegion) != 14 || len(out.EdgeCandidates) != 14 {
+		t.Fatalf("%d candidates, per region %v", len(out.EdgeCandidates), perRegion)
+	}
+}

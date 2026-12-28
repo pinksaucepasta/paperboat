@@ -1,5 +1,6 @@
-// Package netlatency measures how long this machine takes to reach the relays it can use and
-// reports the times to the control plane for display. The numbers never choose a peer pair's path.
+// Package netlatency measures how long this machine takes to reach the nodes it can use, relays and tunnel edges alike: a node is
+// measured once whatever it serves, and the home relay and the regions of the workspace are chosen from the same time. The relays'
+// times are reported to the control plane, which shows them.
 package netlatency
 
 import (
@@ -22,6 +23,8 @@ const (
 	ChangeGap = 5 * time.Minute
 	// ProbeTimeout bounds one connection attempt; a slower node is left out of the report.
 	ProbeTimeout = 3 * time.Second
+	// MeasureTimeout bounds each connection a tunnel round waits for: a new machine connects only after it.
+	MeasureTimeout = time.Second
 	// Attempts per node and round. One connect per round, and the report carries the fastest of the
 	// node's last SmoothingRounds rounds: as steady as the best of three, at a third of the connects.
 	Attempts = 1
@@ -36,14 +39,13 @@ const (
 	// MaxLatency is the server's upper bound for one measurement.
 	MaxLatency = 10 * time.Second
 
-	reportTimeout    = 10 * time.Second
-	concurrentProbes = 8
+	reportTimeout = 10 * time.Second
 )
 
-// Target is one relay and the host:port to time a connection to.
+// Target is one node and the host:port to time a connection to.
 type Target struct {
-	NodeID  string
-	Address string
+	NodeID  string `json:"node_id"`
+	Address string `json:"address"`
 }
 
 // Measurement is the fastest successful connect time to a node, in milliseconds (at least 1).
@@ -55,9 +57,18 @@ type Measurement struct {
 // Dial opens a connection to address; nil is the shared probe's TCP connect (dnscap.ConnectTime).
 type Dial func(ctx context.Context, address string) error
 
-// Probe times Attempts connections to every target and returns the fastest success per node,
+// Probe times Attempts connections to every target, all at the same time, and returns the fastest success per node,
 // fastest first. Nodes that never answered within ProbeTimeout are absent.
 func Probe(ctx context.Context, targets []Target, dial Dial) []Measurement {
+	return probe(ctx, targets, ProbeTimeout, dial)
+}
+
+// Measure is Probe within MeasureTimeout.
+func Measure(ctx context.Context, targets []Target, dial Dial) []Measurement {
+	return probe(ctx, targets, MeasureTimeout, dial)
+}
+
+func probe(ctx context.Context, targets []Target, timeout time.Duration, dial Dial) []Measurement {
 	if len(targets) > MaxTargets {
 		targets = targets[:MaxTargets]
 	}
@@ -65,23 +76,16 @@ func Probe(ctx context.Context, targets []Target, dial Dial) []Measurement {
 		mu      sync.Mutex
 		results = make([]Measurement, 0, len(targets))
 		wg      sync.WaitGroup
-		slots   = make(chan struct{}, concurrentProbes)
 	)
 	for _, target := range targets {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			case <-ctx.Done():
-				return
-			}
 			// A dial that succeeds within the clock's resolution measures 0 (Windows ticks at about
 			// 16 ms), so success is tracked apart from the duration.
 			best, measured := time.Duration(0), false
 			for range Attempts {
-				elapsed, err := dnscap.ConnectTime(ctx, target.Address, ProbeTimeout, dial)
+				elapsed, err := dnscap.ConnectTime(ctx, target.Address, timeout, dial)
 				if err == nil && elapsed <= MaxLatency && (!measured || elapsed < best) {
 					best, measured = elapsed, true
 				}

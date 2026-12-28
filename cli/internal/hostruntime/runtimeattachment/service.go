@@ -4,6 +4,7 @@ package runtimeattachment
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -54,6 +56,8 @@ type Config struct {
 	Wake <-chan struct{}
 	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
 	EdgesChanged <-chan struct{}
+	// Measure asks this machine's daemon, which measures all its nodes. Without it, or when no daemon answers, the service measures itself.
+	Measure func(context.Context, []netlatency.Target) ([]netlatency.Measurement, error)
 	// Recorded is closed once the server has recorded this worker's first report. Until then it refuses the worker's
 	// carriers, so the first round waits for it, at most recordedWait. Without it the first round runs at once.
 	Recorded <-chan struct{}
@@ -71,7 +75,7 @@ type Service struct {
 	selector     edgeplacement.Selector
 	preference   *edgeplacement.Preference
 	lastProbe    time.Time
-	latency      []edgeLatency                       // edge probe times to send with the next control request
+	latency      []edgeLatency                       // edge times to send with the next control request
 	probeDial    func(context.Context, string) error // tests only; nil dials TCP
 	attached     func() int                          // tests only; nil counts the broadcaster's browsers
 	endTerminals func()                              // closes the browser terminals this worker holds (OnTerminalHandover)
@@ -448,9 +452,8 @@ func (s *Service) run(ctx context.Context) {
 		var probeErr error
 		if err == nil && len(response.EdgeCandidates) != 0 && (s.lastProbe.IsZero() || time.Since(s.lastProbe) >= 30*time.Second) {
 			first := s.lastProbe.IsZero()
-			measurements, probeFailure := edgeplacement.Probe(checkCtx, response.EdgeCandidates, s.probeDial)
+			measurements, probeFailure := s.measure(checkCtx, response.EdgeCandidates)
 			s.lastProbe = time.Now()
-			s.latency = edgeLatencies(measurements)
 			if probeFailure != nil {
 				// Placement is an optimization: connect with the server's own
 				// ordering and report the probe failure afterwards.
@@ -1090,6 +1093,44 @@ func randomID(noun string) (string, error) {
 		return "", err
 	}
 	return noun + "_" + id.String(), nil
+}
+
+// measure returns the machine's time to every candidate that answered and keeps the edges' for the next control request. An edge
+// with a relay on its machine is measured at the relay, under the relay's id.
+func (s *Service) measure(ctx context.Context, candidates []edgeplacement.Candidate) ([]edgeplacement.Measurement, error) {
+	if len(candidates) > edgeplacement.MaximumCandidates {
+		return nil, edgeplacement.ErrInvalid
+	}
+	nodes := make([]netlatency.Target, len(candidates))
+	for i, c := range candidates {
+		if _, _, err := net.SplitHostPort(c.ProbeAddress); err != nil || c.NodeID == "" || c.ProcessEpoch == "" {
+			return nil, edgeplacement.ErrInvalid
+		}
+		nodes[i] = netlatency.Target{NodeID: cmp.Or(c.RelayNodeID, c.NodeID), Address: c.ProbeAddress}
+	}
+	var times []netlatency.Measurement
+	err := errors.ErrUnsupported
+	if s.config.Measure != nil {
+		times, err = s.config.Measure(ctx, nodes)
+	}
+	if err != nil {
+		times = netlatency.Measure(ctx, nodes, s.probeDial)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	byNode := make(map[string]int64, len(times))
+	for _, t := range times {
+		byNode[t.NodeID] = t.RTTMillis
+	}
+	measurements := make([]edgeplacement.Measurement, 0, len(candidates))
+	for i, c := range candidates {
+		if rtt := byNode[nodes[i].NodeID]; rtt > 0 {
+			measurements = append(measurements, edgeplacement.Measurement{Candidate: c, RTT: time.Duration(rtt) * time.Millisecond})
+		}
+	}
+	s.latency = edgeLatencies(measurements)
+	return measurements, nil
 }
 
 // edgeLatencies turns successful probe times into the report the server stores. A probe that failed
