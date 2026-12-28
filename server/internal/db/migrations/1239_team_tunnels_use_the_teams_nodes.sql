@@ -128,7 +128,7 @@ BEGIN
   JOIN users u ON u.id = a.account_id
   OFFSET 0
  ), carrier AS MATERIALIZED (
-  SELECT j.route_id, j.account_id, j.owner_team_id
+  SELECT j.route_id, j.machine_id, j.account_id, j.owner_team_id
   FROM joined j
   WHERE j.user_id = j.account_id AND j.status = 'active'
    AND j.revoked_at IS NULL AND j.deleted_at IS NULL AND j.seat_state = 'occupied'

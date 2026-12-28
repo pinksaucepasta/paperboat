@@ -78,8 +78,9 @@ func (f *regionFixture) allowed(t *testing.T, node string) bool {
 	t.Helper()
 	one := f.text(t, `SELECT runtime_carrier_valid($1,n.id,n.process_epoch,false)::text FROM control_tunnel_nodes n WHERE n.id=$2`, f.route, node)
 	all := f.text(t, `SELECT ($1 IN (SELECT runtime_carriers_valid(n.id,n.process_epoch,false,ARRAY[$3]::text[])))::text FROM control_tunnel_nodes n WHERE n.id=$2`, f.route, node, f.machine)
-	if one != all {
-		t.Fatalf("%s: one carrier %s, all of the node %s", node, one, all)
+	every := f.text(t, `SELECT ($1 IN (SELECT runtime_carriers_valid(n.id,n.process_epoch,false,NULL)))::text FROM control_tunnel_nodes n WHERE n.id=$2`, f.route, node)
+	if one != all || one != every {
+		t.Fatalf("%s: one carrier %s, the machine's of the node %s, all of the node %s", node, one, all, every)
 	}
 	return one == "true"
 }
@@ -113,6 +114,11 @@ func TestATeamsTunnelUsesTheTeamsNodes(t *testing.T) {
 	f.exec(t, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'tunnel',$2,$3,true)`, red, mine, f.account)
 	if got := f.placed(t); !slices.Equal(got, personal) {
 		t.Fatalf("without a team's tunnel the machine is connected to %v, want %v", got, personal)
+	}
+	for _, node := range personal {
+		if !f.allowed(t, node) {
+			t.Errorf("%s may not hold the connection of a machine without a team's tunnel", node)
+		}
 	}
 
 	redTunnel := f.tunnel(t, "redtunnel", red)
@@ -151,6 +157,28 @@ func TestATeamsTunnelUsesTheTeamsNodes(t *testing.T) {
 	}
 	if on := f.serving(t, blueTunnel); !slices.Equal(on, []string{blueNode}) {
 		t.Fatalf("blue's tunnel is on %v", on)
+	}
+}
+
+// The personal workspace has nodes of its own as well: each side's node holds the machine's connection, the team's only with its tunnel.
+func TestOwnNodesOnBothSidesHoldTheMachine(t *testing.T) {
+	f := newRegionFixture(t)
+	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
+	f.request.Capabilities = movedCapabilities
+	team, region := f.team(t, "red"), "red_"+f.prefix
+	node := f.teamNodes(t, region, "redone")[0]
+	f.own(t, []string{f.ra}, f.node)
+	f.ownOf(t, "team", team, []string{region}, node)
+	mine := f.tunnel(t, "mine", "")
+	if got := f.placed(t); !slices.Contains(got, f.node) || slices.Contains(got, node) || !f.allowed(t, f.node) {
+		t.Fatalf("connected to %v, want %s and not %s", got, f.node, node)
+	}
+	theirs := f.tunnel(t, "theirs", team)
+	if got := f.placed(t); !slices.Contains(got, f.node) || !slices.Contains(got, node) || !f.allowed(t, f.node) || !f.allowed(t, node) {
+		t.Fatalf("connected to %v, want %s and %s among them", got, f.node, node)
+	}
+	if on, team := f.serving(t, mine), f.serving(t, theirs); !slices.Equal(on, []string{f.node}) || !slices.Equal(team, []string{node}) {
+		t.Fatalf("the personal tunnel is on %v, the team's on %v", on, team)
 	}
 }
 
