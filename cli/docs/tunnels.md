@@ -232,8 +232,7 @@ then route priority wins. A public `tcp` route reserves a stable managed-hostnam
 port and carries opaque bytes; the application supplies its own authentication and
 optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
 (`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
-port is the one your service listens on when the region has it free (10000-59999), else another. With your
-own edges, `--region <id or name>` picks another of your regions when the first such route is made, and the address is
+port is the one your service listens on when the region has it free (10000-59999), else another. With your own edges picked by hand, `--region <id or name>` picks one of those two regions when the first such route is made, and the address is
 `<region>.<your domain>:<port>` while your domain has the region's DNS record (`pb domain show` lists it), else your server's
 IP address and the port, which keeps working. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel

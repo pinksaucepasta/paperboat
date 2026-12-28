@@ -62,7 +62,7 @@ pb tunnel create [name] [port|url] [flags]
       --port int             local port of the web app to serve (or use --from)
       --tcp int              local port to serve as raw TCP, such as a database's
       --udp int              local UDP port to serve, such as a game server's; with --tcp, both at one address and port
-      --region string        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+      --region string        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
       --subdomain string     web apps: the name the address starts with, instead of a random one
       --yes                  do not ask for confirmation
