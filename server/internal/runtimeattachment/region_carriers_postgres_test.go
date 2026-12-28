@@ -183,8 +183,8 @@ func TestMachinesSpreadOverTheNodesOfARegion(t *testing.T) {
 // A node a machine holds a carrier to dies: the next attach has another node of the region in its place, and the other carrier stays.
 func TestAttachReplacesADeadNode(t *testing.T) {
 	f := newRegionFixture(t)
-	f.addNode(t, "a", f.ra)
-	f.addNode(t, "b", f.ra)
+	f.addNode(t, "a2", f.ra)
+	f.addNode(t, "a3", f.ra)
 	before, _ := f.attach(t)
 	dead := before[0]
 	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now()-interval '16 seconds' WHERE id=$1`, dead)
