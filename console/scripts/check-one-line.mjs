@@ -585,16 +585,11 @@ async function logs(context, page, view) {
 
 /** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
 async function machineAccess(context, page, view) {
-  // teamQuery reads the team's machines from their own list, not the summary.
-  await context.route(/\/api\/v1\/teams\/acme\/machines(\?|$)/, async (route) => {
-    if (route.request().method() !== "GET") return route.fallback()
-    const response = await route.fetch()
-    const body = await response.json()
-    body.data.items = []
-    body.data.total = 0
-    return route.fulfill({ json: body })
-  })
-  await context.addCookies([{ name: "pb-workspace", value: "acme", url: origin }])
+  // The team page's reads arrive from the server (WithSession), so the empty machine list is the stub's to serve (pb-stub=teamnomachines), not a browser route's.
+  await context.addCookies([
+    { name: "pb-workspace", value: "acme", url: origin },
+    { name: "pb-stub", value: "teamnomachines", url: origin },
+  ])
   const heading = page.getByRole("heading", { name: "Machine access" })
   await visit(page, "/team#machine-access")
   await heading.waitFor()
@@ -608,6 +603,13 @@ async function machineAccess(context, page, view) {
   pass(
     `${view}: with no machine, its table says No machines yet`,
     (await page.getByText("No machines yet", { exact: true }).filter({ visible: true }).count()) === 1,
+    `rows=${JSON.stringify(
+      await page
+        .locator("[data-machine-access]")
+        .allInnerTexts()
+        .catch(() => [])
+        .then((texts) => texts.map((text) => text.replace(/\s+/g, " ").slice(0, 120))),
+    )}`,
   )
   await shot(page, `machine-access-${view}`)
 
@@ -626,7 +628,11 @@ async function machineAccess(context, page, view) {
   await context.addCookies([{ name: "pb-dev-session", value: "member", url: origin }])
   await visit(page, "/team")
   await page.getByRole("tab", { name: /^Members/ }).waitFor()
-  pass(`${view}: a member has no Machine access section`, (await heading.count()) === 0)
+  pass(
+    `${view}: a member has no Machine access section`,
+    (await heading.count()) === 0,
+    `headings=${await heading.count()}`,
+  )
   pass(`${view}: the add-machine line has no link for a member`, (await noteHref()) === null)
 }
 
