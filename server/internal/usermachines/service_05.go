@@ -1,12 +1,14 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -267,7 +269,8 @@ func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous s
 	if row.Alias == previous {
 		return nil
 	}
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version},
+		Changes: []audit.Change{{Field: "name", Before: previous, After: row.Alias}}})
 }
 
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
@@ -303,6 +306,11 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
+		// What it was, for the line's before and after; who may change it is the updates' own rule.
+		var oldAlias, oldType string
+		if err := tx.QueryRow(ctx, `SELECT alias,coalesce(device_type_override,'') FROM user_machines WHERE id=$1 FOR UPDATE`, userMachineID).Scan(&oldAlias, &oldType); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		if alias != nil {
 			row, err := tx.Queries().RenameUserMachine(ctx, dbsqlc.RenameUserMachineParams{Alias: *alias, ID: userMachineID, UserID: userID})
 			if errors.Is(err, sql.ErrNoRows) {
@@ -315,7 +323,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
+			if err := s.auditRename(ctx, tx, userID, oldAlias, row); err != nil {
 				return err
 			}
 		}
@@ -328,7 +336,11 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.type_changed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.type_changed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
+			if *deviceType == oldType {
+				return nil
+			}
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.type_changed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.type_changed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version},
+				Changes: []audit.Change{{Field: "type", Before: cmp.Or(oldType, "automatic"), After: cmp.Or(*deviceType, "automatic")}}})
 		}
 		return nil
 	})
@@ -457,6 +469,9 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 				return createErr
 			}
 			if created > 0 {
+				if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "terminal.started", ResourceType: "terminal_session", ResourceID: id}); err != nil {
+					return err
+				}
 				if err := tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: userMachineID, TerminalSessionID: id, Operation: "create"}); err != nil || !clientStarts {
 					return err
 				}
@@ -668,6 +683,16 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 		}
 		if n == 0 {
 			return nil
+		}
+		// Closing one that had ended already says nothing new.
+		if remove || !row.ClosedAt.Valid {
+			event := "terminal.ended"
+			if remove {
+				event = "terminal.deleted"
+			}
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "terminal_session", ResourceID: id}); err != nil {
+				return err
+			}
 		}
 		if err := tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: machine, TerminalSessionID: id, Operation: operation}); err != nil {
 			return err

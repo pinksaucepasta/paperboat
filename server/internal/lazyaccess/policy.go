@@ -1,6 +1,7 @@
 package lazyaccess
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -129,6 +130,14 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 		return Policy{}, fmt.Errorf("lock lazy policy environment: %w", err)
 	}
 
+	var before Policy
+	if input.ExpectedGeneration != 0 { // a missing one is refused by update
+		err = tx.QueryRowContext(ctx, `SELECT target_scheme,target_address,access_mode FROM paperboat.lazy_access_policies WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+			input.ID, accountID).Scan(&before.Target.Scheme, &before.Target.Address, &before.AccessMode)
+		if err != nil && err != sql.ErrNoRows {
+			return Policy{}, fmt.Errorf("read lazy policy before the change: %w", err)
+		}
+	}
 	if input.ExpectedGeneration == 0 {
 		policy, err = s.create(ctx, tx, accountID, environmentID, installationGeneration, input, now)
 	} else {
@@ -137,7 +146,7 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	if err != nil {
 		return Policy{}, err
 	}
-	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_changed", input.MachineID); err != nil {
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_changed", input.MachineID, before, policy); err != nil {
 		return Policy{}, err
 	}
 	if err = publishMachineServices(ctx, tx, input.MachineID); err != nil {
@@ -149,8 +158,18 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	return policy, nil
 }
 
-func recordPolicy(ctx context.Context, tx *sql.Tx, account, event, machine string) error {
-	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine})
+// recordPolicy writes which port of the machine a browser reaches and who may, before and after.
+func recordPolicy(ctx context.Context, tx *sql.Tx, account, event, machine string, before, after Policy) error {
+	at := func(p Policy) string {
+		if p.Target.Address == "" {
+			return ""
+		}
+		return p.Target.Scheme + "://" + p.Target.Address
+	}
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine,
+		Metadata: map[string]any{"port": cmp.Or(at(after), at(before))},
+		Changes: audit.Changed(audit.Change{Field: "port", Before: at(before), After: at(after)},
+			audit.Change{Field: "access", Before: string(before.AccessMode), After: string(after.AccessMode)})})
 }
 
 // publishMachineServices wakes the host: it reads its explicit ports from the response to its next observation, which its
@@ -308,9 +327,10 @@ func (s *Service) Delete(ctx context.Context, accountID, id string, expectedGene
 	}
 	defer func() { _ = tx.Rollback() }()
 	var machine string
+	var before Policy
 	err = tx.QueryRowContext(ctx, `UPDATE paperboat.lazy_access_policies p SET deleted_at=$1,updated_at=$1,generation=generation+1
 FROM paperboat.user_machines m WHERE p.id=$2 AND p.account_id=$3 AND p.generation=$4 AND p.deleted_at IS NULL AND m.id=p.machine_id AND m.environment_id=p.environment_id AND m.user_id=$3 AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
-RETURNING p.machine_id`, now, id, accountID, expectedGeneration).Scan(&machine)
+RETURNING p.machine_id,p.target_scheme,p.target_address,p.access_mode`, now, id, accountID, expectedGeneration).Scan(&machine, &before.Target.Scheme, &before.Target.Address, &before.AccessMode)
 	if err == sql.ErrNoRows {
 		return ErrConflict
 	}
@@ -320,7 +340,7 @@ RETURNING p.machine_id`, now, id, accountID, expectedGeneration).Scan(&machine)
 	if err = askTeam(ctx, tx, accountID, machine); err != nil {
 		return err
 	}
-	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_removed", machine); err != nil {
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_removed", machine, before, Policy{}); err != nil {
 		return err
 	}
 	if err = publishMachineServices(ctx, tx, machine); err != nil {

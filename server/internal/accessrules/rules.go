@@ -176,20 +176,25 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
 		}
-		var same bool
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT allow_cidrs=$3::text[] AND deny_cidrs=$4::text[] FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2),
- cardinality($3::text[])=0 AND cardinality($4::text[])=0)`, kind, id, rules.Allow, rules.Deny).Scan(&same); err != nil || same {
+		var allowed, blocked []string
+		err := tx.QueryRow(ctx, `SELECT allow_cidrs,deny_cidrs FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2 FOR UPDATE`, kind, id).Scan(&allowed, &blocked)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		changes := audit.Changed(audit.Change{Field: "allowed_addresses", Before: strings.Join(allowed, ", "), After: strings.Join(rules.Allow, ", ")},
+			audit.Change{Field: "blocked_addresses", Before: strings.Join(blocked, ", "), After: strings.Join(rules.Deny, ", ")})
+		if len(changes) == 0 {
+			return nil
+		}
 		if err := audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
-			ResourceType: "tunnel", ResourceID: id, Metadata: map[string]any{"ip_rules": len(rules.Allow) + len(rules.Deny)}}); err != nil {
+			ResourceType: "tunnel", ResourceID: id, Changes: changes, Metadata: map[string]any{"ip_rules": len(rules.Allow) + len(rules.Deny)}}); err != nil {
 			return err
 		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {
 			_, err := tx.Exec(ctx, `DELETE FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2`, kind, id)
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES($1,$2,$3,$4,$5)
+		_, err = tx.Exec(ctx, `INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES($1,$2,$3,$4,$5)
 ON CONFLICT (resource_kind,resource_id) DO UPDATE SET allow_cidrs=excluded.allow_cidrs,deny_cidrs=excluded.deny_cidrs,updated_by=excluded.updated_by,updated_at=now()`, kind, id, rules.Allow, rules.Deny, actor)
 		return err
 	})

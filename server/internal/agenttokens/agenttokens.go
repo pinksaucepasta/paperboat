@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
@@ -217,8 +218,10 @@ func (s *Service) Decide(ctx context.Context, id, userID string, yes bool, tools
 		}
 		if !yes {
 			address = s.back(redirect, state, url.Values{"error": {"access_denied"}})
-			_, err = tx.Exec(ctx, `UPDATE agent_consents SET used_at=now() WHERE id=$1`, id)
-			return err
+			if _, err = tx.Exec(ctx, `UPDATE agent_consents SET used_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			return record(ctx, tx, "agent.refused", audit.ActorUser, userID, id, client)
 		}
 		if err = signinrules.CheckAddress(ctx, tx); err != nil {
 			return err // a new token, like an API token
@@ -260,8 +263,7 @@ func (s *Service) Exchange(ctx context.Context, clientID, code, redirect, verifi
 		}
 		if used {
 			stolen = true
-			_, err = tx.Exec(ctx, `DELETE FROM agent_tokens WHERE consent_id=$1`, id)
-			return err
+			return endStolen(ctx, tx, userID, id, client)
 		}
 		sum := sha256.Sum256([]byte(verifier))
 		if !live || client != clientID || asked != redirect || len(verifier) < 43 || len(verifier) > 128 ||
@@ -302,8 +304,7 @@ func (s *Service) Refresh(ctx context.Context, clientID, token string) (out Toke
 		}
 		if used {
 			stolen = true
-			_, err = tx.Exec(ctx, `DELETE FROM agent_tokens WHERE consent_id=$1`, consent)
-			return err
+			return endStolen(ctx, tx, userID, consent, client)
 		}
 		if !live || client != clientID {
 			return errGrant
@@ -330,10 +331,42 @@ func issueTx(ctx context.Context, tx *db.Tx, consent, userID, client string) (To
 	return out, err
 }
 
+// endStolen ends the tokens of a sign-in whose used code or token came back: somebody else has a copy. One line, when
+// there was something to end.
+func endStolen(ctx context.Context, tx *db.Tx, userID, consent, client string) error {
+	ended, err := tx.Exec(ctx, `DELETE FROM agent_tokens WHERE consent_id=$1`, consent)
+	if err != nil || ended.RowsAffected() == 0 {
+		return err
+	}
+	return record(ctx, tx, "agent.token_reused", audit.ActorSystem, userID, consent, client)
+}
+
+// record writes what happened to an agent's sign-in, in the change's transaction.
+func record(ctx context.Context, tx *db.Tx, event string, actor audit.ActorType, userID, consent, client string) error {
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT name FROM agent_clients WHERE client_id=$1`, client).Scan(&name); err != nil {
+		return err
+	}
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: actor, EventType: event, ResourceType: "user", ResourceID: userID,
+		Metadata: map[string]any{"authorization_id": consent, "client_id": client, "client_name": name}})
+}
+
 // Revoke ends the connection a token belongs to; the token itself is the permission. An unknown one is no error (RFC 7009).
 func (s *Service) Revoke(ctx context.Context, token string) error {
-	_, err := s.DB.Pool().Exec(ctx, `DELETE FROM paperboat.agent_tokens WHERE consent_id=(SELECT consent_id FROM paperboat.agent_tokens WHERE token_hash=$1)`, credentials.Hash(token))
-	return err
+	return s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var consent, userID, client string
+		err := tx.QueryRow(ctx, `SELECT consent_id,user_id,client_id FROM agent_tokens WHERE token_hash=$1 FOR UPDATE`, credentials.Hash(token)).Scan(&consent, &userID, &client)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM agent_tokens WHERE consent_id=$1`, consent); err != nil {
+			return err
+		}
+		return record(ctx, tx, "agent.signed_out", audit.ActorSystem, userID, consent, client)
+	})
 }
 
 // Verify checks an access token (httpapi.MCPTokenVerifier). The account's subject on this server is its own id.

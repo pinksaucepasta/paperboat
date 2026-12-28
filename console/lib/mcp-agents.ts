@@ -138,6 +138,12 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
       const allowed = titles(list(d.toolsets))
       return `Connected ${agent}${allowed && `: ${allowed}`}`
     }
+    case "agent.refused":
+      return `Refused to connect ${agent}`
+    case "agent.signed_out":
+      return `${agent} signed itself out`
+    case "agent.token_reused":
+      return `${agent} was signed out: a used token came back`
     case "agent.sign_in_expired":
       return `${agent} was signed out: its sign-in expired`
     case "agent.disconnected":
