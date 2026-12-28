@@ -203,8 +203,8 @@ func nextCheckTx(ctx context.Context, tx *sql.Tx, machine string) (*wire.ProbeRe
 	return &out, nil
 }
 
-// A machine checks one device at a time. MaxWaitingChecks bounds the devices of one machine asked for and not yet
-// checked, the one being checked among them.
+// MaxWaitingChecks bounds the devices of one machine asked for and not yet checked, the one being checked among them
+// (a machine checks one device at a time).
 const MaxWaitingChecks = 16
 
 // ErrCheckQueueFull refuses one more device while that many wait.
