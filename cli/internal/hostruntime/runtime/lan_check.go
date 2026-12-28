@@ -18,7 +18,7 @@ import (
 // The full check of one device's TCP ports, one device at a time (LANRequests.Check). One somebody waits for goes as
 // fast as the device keeps up (lanscan.Tempo); one by itself stays gentle enough for an old printer.
 var (
-	lanOpenedTempo = lanscan.Tempo{Max: 512}
+	lanOpenedTempo = lanscan.Tempo{Max: lanscan.SweepAtOnce, PerSecond: lanscan.SweepRate}
 	lanSlowTempo   = lanscan.Tempo{Max: 16, PerSecond: 100} // about eleven minutes a device
 )
 
@@ -71,15 +71,19 @@ func (s *lanRequestService) startCheck(ctx context.Context, request wire.ProbeRe
 	})
 }
 
-// checkPorts is every open TCP port of the request's device, the web and well-known ones first. Only a device on a private
-// network is checked like this: a published name that leads to the internet is somebody else's machine.
+// checkPorts is every open TCP port of the request's device, the web and well-known ones first. Only a device with a private
+// address on this machine's own networks is checked like this (lanscan.Sweepable): anything else is somebody else's machine.
 func (s *lanRequestService) checkPorts(ctx context.Context, request wire.ProbeRequest) ([]int, error) {
 	addr, err := s.targetAddr(ctx, request.Target)
 	if err != nil {
 		return nil, err
 	}
-	if !addr.Unmap().IsPrivate() {
-		return nil, fmt.Errorf("%w: only a device with a private address has all its ports checked", lanscan.ErrRefusedTarget)
+	own, err := s.interfaces()
+	if err != nil {
+		return nil, err
+	}
+	if !lanscan.Sweepable(addr, own) {
+		return nil, fmt.Errorf("%w: only a device with a private address on this machine's own networks has all its ports checked", lanscan.ErrRefusedTarget)
 	}
 	tempo, size := lanSlowTempo, lanSlowChunk
 	if request.Urgent {

@@ -175,7 +175,7 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
     return Response.json({ data: { recordings: [], total: 0 } })
   }) as unknown as typeof fetch
   try {
-    for (const kind of [undefined, "exec"] as const) {
+    for (const kind of [undefined, "exec", "deleted"] as const) {
       const options = recordingsQuery("t1", "m1", 2, kind)
       await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({
         signal: new AbortController().signal,
@@ -187,6 +187,7 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   expect(urls).toEqual([
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1",
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
+    "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&deleted=true",
   ])
   expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
 })

@@ -2,7 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { cursorPage } from "@/lib/cursor-pages"
-import { allPages, api, ApiError, idempotencyKey, type Data } from "@/lib/api"
+import { allPages, api, apiAction, ApiError, idempotencyKey, type Data } from "@/lib/api"
 import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 /*
@@ -513,7 +513,7 @@ export const createAccessKey = (id: string, name: string) =>
   })
 
 export const deleteAccessKey = (id: string, key: string) =>
-  api(`${accessKeysPath(id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
+  apiAction(`${accessKeysPath(id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
 
 /** Who may open a tunnel in a browser: one list, for every hostname and path of it. */
 export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}">

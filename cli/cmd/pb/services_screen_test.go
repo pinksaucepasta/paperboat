@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const testHostService = `{"id":"svc_1","machine_id":"m1","machine_alias":"homelab","name":"nas","fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.5","mac":"aa:bb:cc:00:11:22","can_manage":true,"reachable_by_you":true}`
+const testHostService = `{"id":"svc_1","machine_id":"m1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.5","mac":"aa:bb:cc:00:11:22","can_manage":true,"reachable_by_you":true}`
 
 func servicesScreenCommand(t *testing.T, script *menuScript) (*api.Client, *cobra.Command) {
 	t.Helper()
@@ -43,7 +43,7 @@ func TestServicesScreenCopiesTheAddressFirst(t *testing.T) {
 	}
 	assertRuns(t, script.runs, "wake svc_1")
 	rows := itemIDs(script.menus[2].Items)
-	want := []string{"copy:127.100.128.5", "copy:ssh user@127.100.128.5", "open:http://127.100.128.5:80", "copy:https://nas.homelab.example.test", "wake", "ports", "rename", "unpublish"}
+	want := []string{"copy:127.100.128.5", "copy:ssh user@127.100.128.5", "open:http://127.100.128.5:80", "copy:https://nas.homelab.example.test", "name-port", "wake", "ports", "rename", "unpublish"}
 	if !slices.Equal(rows, want) {
 		t.Fatalf("service rows %q, want %q", rows, want)
 	}

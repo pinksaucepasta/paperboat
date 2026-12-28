@@ -162,13 +162,11 @@ String serviceSummary(PublishedService p) {
       : p.kind == 'host'
       ? 'no ports yet'
       : '';
-  final what = p.shadowed
-      ? 'A machine named ${p.name} uses this name'
-      : [
-          // A network's devices have no type of their own.
-          if (p.id.isNotEmpty) p.type,
-          if (ports.isNotEmpty) ports,
-        ].join(' · ');
+  final what = [
+    // A network's devices have no type of their own.
+    if (p.id.isNotEmpty) p.type,
+    if (ports.isNotEmpty) ports,
+  ].join(' · ');
   return [where, if (what.isNotEmpty) what].join('\n');
 }
 
@@ -267,7 +265,7 @@ class _Actions extends StatelessWidget {
     final m = model.machine;
     final installed = AppScope.read(context).cert.installed;
     // The Status line says why it cannot open.
-    final canOpen = vpnOn && m.online && !item.noAccess && !item.shadowed;
+    final canOpen = vpnOn && m.online && !item.noAccess;
     final waking = model.asking.contains(id) || item.wakeState == 'waiting';
     final wake = !m.online || waking || item.mac.isEmpty
         ? null

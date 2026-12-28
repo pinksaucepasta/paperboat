@@ -27,9 +27,11 @@ type BrowserRoute struct {
 	// it sends the browser's hostname as SNI and skips certificate verification, because the hop
 	// is inside Paperboat's encrypted connection (as tunnel origins do).
 	HTTPS bool
-	// ServiceID marks a published LAN service (<service>.<machine>): <port>.<service>.<machine> reaches any port
+	// ServiceID marks a published LAN service (<service>.<machine> or <service>): <port>.<its name> reaches any port
 	// of it through its machine; Address is ServiceDialKey(ServiceID).
 	ServiceID string
+	// OnePort: the service is this one port (an app on another device): no other opens beside it.
+	OnePort bool
 }
 
 // ServiceDialKey stands in for a LAN service's address in its route: connection pools are keyed by address and port, and
@@ -91,7 +93,7 @@ func BrowserWildcardPattern(machine, domain string) (string, error) {
 func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (BrowserRoute, bool) {
 	if base, port, ok := ParseServicePortHostname(host, domain); ok {
 		route, found := routes[base]
-		if !found || route.ServiceID == "" {
+		if !found || route.ServiceID == "" || route.OnePort {
 			return BrowserRoute{}, false
 		}
 		route.Port, route.HTTPS = port, wire.WebPortTLS(port)
@@ -104,7 +106,19 @@ func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (B
 	if route, ok := routes[host]; ok {
 		return route, true
 	}
-	if label == "" || NumericBrowserLabel(label) {
+	if label == "" {
+		return BrowserRoute{}, false
+	}
+	if NumericBrowserLabel(label) { // <port>.<service>, a LAN host with a workspace name
+		route, ok := routes[machine+"."+domain]
+		if !ok || route.ServiceID == "" || route.OnePort {
+			return BrowserRoute{}, false
+		}
+		route.Port, _ = strconv.Atoi(label) // ParseBrowserHostname checked it
+		route.HTTPS = wire.WebPortTLS(route.Port)
+		return route, true
+	}
+	if strings.Contains(label, ".") {
 		return BrowserRoute{}, false
 	}
 	route, ok := routes["*."+machine+"."+domain]

@@ -5356,6 +5356,23 @@ func (q *Queries) OptInUserMachineKeepAwake(ctx context.Context, arg OptInUserMa
 	return i, err
 }
 
+const personalNameHolder = `-- name: PersonalNameHolder :one
+SELECT coalesce((SELECT CASE WHEN service_id IS NULL THEN 'machine' ELSE 'service' END FROM workspace_names
+  WHERE workspace = $1 AND name = lower($2)), '')::text
+`
+
+type PersonalNameHolderParams struct {
+	UserID string
+	Name   string
+}
+
+func (q *Queries) PersonalNameHolder(ctx context.Context, arg PersonalNameHolderParams) (string, error) {
+	row := q.db.QueryRow(ctx, personalNameHolder, arg.UserID, arg.Name)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const queueUserMachineTerminalSessionOperation = `-- name: QueueUserMachineTerminalSessionOperation :exec
 INSERT INTO user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation)
 VALUES ($1,$2,$3,$4)
@@ -6949,25 +6966,6 @@ func (q *Queries) UpsertUserMachineEntitlement(ctx context.Context, arg UpsertUs
 		arg.CurrentPeriodEnd,
 	)
 	return err
-}
-
-const userMachineAliasExists = `-- name: UserMachineAliasExists :one
-SELECT EXISTS (
-  SELECT 1 FROM user_machines
-  WHERE user_id = $1 AND owner_team_id IS NULL AND lower(alias) = lower($2) AND deleted_at IS NULL
-)
-`
-
-type UserMachineAliasExistsParams struct {
-	UserID string
-	Alias  string
-}
-
-func (q *Queries) UserMachineAliasExists(ctx context.Context, arg UserMachineAliasExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userMachineAliasExists, arg.UserID, arg.Alias)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const userMachineEntitlementIsActive = `-- name: UserMachineEntitlementIsActive :one

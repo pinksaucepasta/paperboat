@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -86,6 +87,27 @@ func TestRenameMachineUsesOnlyActiveNames(t *testing.T) {
 	}
 	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("active-name rename error = %v, want ErrMachineNameConflict", err)
+	}
+	// The short name of an app or device is that service's alone: a machine is told so, and one that joins is numbered.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,owner_account_id,created_by) VALUES('top_level','orange',3000,$1,$2,$2)`, "mch_rename_active_"+suffix, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); err == nil || err.Error() != "A machine named active already exists. Choose another name." {
+		t.Fatalf("rename onto a machine's name: %v", err)
+	}
+	var taken *machinealias.TakenError
+	if _, err := service.Rename(ctx, userID, renamed.ID, "orange"); !errors.As(err, &taken) || err.Error() != "A service named orange already exists. Choose another name." {
+		t.Fatalf("rename onto a service's name: %v", err)
+	}
+	for explicit, want := range map[bool]string{false: "orange-1", true: ""} {
+		var got string
+		err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+			got, err = allocateMachineAlias(ctx, tx.Queries(), userID, "orange", explicit)
+			return err
+		})
+		if got != want || explicit != (errors.As(err, &taken) && taken.By == machinealias.Service) {
+			t.Fatalf("a new machine called orange (explicit %v): %q %v", explicit, got, err)
+		}
 	}
 	if _, err := service.Rename(ctx, userID, renamed.ID, " "); !errors.Is(err, ErrInvalidMachineName) {
 		t.Fatalf("blank-name rename error = %v, want ErrInvalidMachineName", err)

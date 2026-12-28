@@ -33,20 +33,22 @@ func networkSource(in Request) (kind, id string) {
 
 // serviceTargetHolds reports whether address (host:port, already shape-checked) is a target of a published service:
 // a host service's own host, or an address inside a subnet service's range. Any port: the service's port list only
-// decides local listeners and never limits a grant (policy decides the port).
-func serviceTargetHolds(kind, target, address string) bool {
-	host, _, err := net.SplitHostPort(address)
+// decides local listeners and never limits a grant (policy decides the port). A host_port is its one TCP port (only) of that host.
+func serviceTargetHolds(kind, target string, only int, protocol, address string) bool {
+	host, port, err := net.SplitHostPort(address)
 	if err != nil || target == "" {
 		return false
 	}
 	ip, ipErr := netip.ParseAddr(host)
 	switch kind {
-	case "host":
+	case wire.KindHostPort:
+		return protocol == wire.TCP && port == strconv.Itoa(only) && serviceTargetHolds(wire.KindHost, target, 0, protocol, address)
+	case wire.KindHost:
 		if want, err := netip.ParseAddr(target); err == nil {
 			return ipErr == nil && ip.Unmap() == want.Unmap()
 		}
 		return host == target
-	case "subnet":
+	case wire.KindSubnet:
 		// The contract's widest ranges (IPv4 /16, IPv6 /48) hold here too, so a stored range can never stand in for
 		// an exit node.
 		prefix, err := netip.ParsePrefix(target)
@@ -125,17 +127,18 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 	var kind, lanAddress string // lanAddress: the host inside a subnet, which a rule may name
 	if sourceKind == "lan_service" {
 		var target string
-		e = tx.QueryRowContext(ctx, `SELECT kind,coalesce(target,'') FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.ServiceID, in.ResourceID).Scan(&kind, &target)
+		var only int
+		e = tx.QueryRowContext(ctx, `SELECT kind,target,coalesce(port,0) FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind<>'port'`, in.ServiceID, in.ResourceID).Scan(&kind, &target, &only)
 		if pureNativeRejection(e, sql.ErrNoRows) {
 			return Target{}, ErrServiceNotPublished
 		}
 		if e != nil {
 			return Target{}, e
 		}
-		if !serviceTargetHolds(kind, target, in.TargetAddress) {
+		if !serviceTargetHolds(kind, target, only, protocol, in.TargetAddress) {
 			return Target{}, ErrDenied
 		}
-		if kind == "subnet" {
+		if kind == wire.KindSubnet {
 			host, _, _ := net.SplitHostPort(in.TargetAddress)
 			if subnetHost, e = netip.ParseAddr(host); e != nil {
 				return Target{}, ErrInvalid
@@ -344,19 +347,20 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	var current, online bool
 	var expiry time.Time
 	var kind, target, team string
-	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id) AND (coalesce(n.kind,'')<>'subnet' OR paperboat.service_reach_allowed(a.user_id,a.team_id,n.id,a.machine_service_port,nullif($12,''))),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(a.team_id,'')
+	var only int
+	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id) AND (coalesce(n.kind,'')<>'subnet' OR paperboat.service_reach_allowed(a.user_id,a.team_id,n.id,a.machine_service_port,nullif($12,''))),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.port,0),coalesce(a.team_id,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
 	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, lanAddress).Scan(&current, &expiry, &online, &kind, &target, &team)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, lanAddress).Scan(&current, &expiry, &online, &kind, &target, &only, &team)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}
 	if e != nil {
 		return Current{}, e
 	}
-	if !current || (sourceKind == "lan_service" && !serviceTargetHolds(kind, target, expected.TargetAddress)) || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != protocol || expected.TargetScheme != protocol {
+	if !current || (sourceKind == "lan_service" && !serviceTargetHolds(kind, target, only, protocol, expected.TargetAddress)) || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != protocol || expected.TargetScheme != protocol {
 		return Current{}, ErrDenied
 	}
 	if !online || !expiry.After(r.now()) {
@@ -371,6 +375,9 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	}
 	out := Current{ExpiresAt: expiry, Denied: denied}
 	if sourceKind == "lan_service" {
+		if kind == wire.KindHostPort {
+			kind = wire.KindHost // for the machine: the grant's own target names the port
+		}
 		out.Service = &PublishedService{Kind: kind, Target: target}
 	}
 	return out, nil
