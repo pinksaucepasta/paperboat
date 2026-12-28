@@ -56,6 +56,7 @@ export function TitleInPlace({
   canEdit = true,
   icon,
   after,
+  capitals,
   maxLength,
   problem,
   save,
@@ -65,6 +66,8 @@ export function TitleInPlace({
   icon?: React.ReactNode
   /** Beside the name while it is read, such as a status dot. */
   after?: React.ReactNode
+  /** As WithDot: the name is written freely. */
+  capitals?: boolean
   maxLength?: number
   problem?: (name: string) => string | undefined
   save: (name: string) => Promise<unknown>
@@ -76,8 +79,9 @@ export function TitleInPlace({
   return (
     <div className="group/title flex min-w-0 items-center gap-1">
       {icon}
-      <PageTitle>{name}</PageTitle>
-      {after}
+      <PageTitle dot={after} capitals={capitals}>
+        {name}
+      </PageTitle>
       {canEdit && <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />}
     </div>
   )

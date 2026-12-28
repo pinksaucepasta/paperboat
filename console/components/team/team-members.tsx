@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
   PlusIcon,
@@ -389,7 +389,7 @@ function TeamAvatar({ name }: { name: string }) {
   )
 }
 
-function Person({ email, name, you }: { email?: string; name?: string; you?: boolean }) {
+function Person({ email, name, you, dot }: { email?: string; name?: string; you?: boolean; dot?: React.ReactNode }) {
   const label = name || email || "Pending sign-in"
   return (
     <div className="flex min-w-0 items-center gap-3" title={email}>
@@ -399,7 +399,9 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
         </AvatarFallback>
       </Avatar>
       <span className="flex min-w-0 items-center gap-2 font-medium">
-        <span className="truncate">{label}</span>
+        <WithDot dot={dot}>
+          <span className="truncate">{label}</span>
+        </WithDot>
         {you && (
           <Badge variant="secondary" className="trim-cap">
             You
@@ -653,8 +655,10 @@ function InvitationsTable({
             header: "Email",
             cell: (invitation) => (
               <div className="flex min-w-0 items-center gap-2">
-                <Person email={invitation.email} />
-                {teamLive.mail && <Delivery invitation={invitation} />}
+                <Person email={invitation.email} dot={teamLive.mail && <Delivery invitation={invitation} />} />
+                {teamLive.mail && invitation.delivery_state === "failed" && (
+                  <span className="shrink-0 text-destructive max-lg:hidden">{deliveryLabels.failed}</span>
+                )}
               </div>
             ),
           },
@@ -734,18 +738,13 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
   const { delivery_state: state, last_sent_at: at } = invitation
   if (!state) return null
   return (
-    <>
-      <HoverTip
-        label={deliveryLabels[state]}
-        content={
-          <StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} letters="small" />
-        }
-      >
-        {deliveryLabels[state]}
-        {state === "sent" && at && <Time iso={at} relative />}
-      </HoverTip>
-      {state === "failed" && <span className="shrink-0 text-destructive max-lg:hidden">{deliveryLabels.failed}</span>}
-    </>
+    <HoverTip
+      label={deliveryLabels[state]}
+      content={<StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} />}
+    >
+      {deliveryLabels[state]}
+      {state === "sent" && at && <Time iso={at} relative />}
+    </HoverTip>
   )
 }
 

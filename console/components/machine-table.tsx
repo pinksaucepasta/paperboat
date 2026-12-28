@@ -1,5 +1,6 @@
 "use client"
 
+import { WithDot } from "@/components/status-dot"
 import { replaceParams } from "@/lib/replace-params"
 import { DeviceIcon } from "@/components/device-icon"
 import { LaptopIcon } from "@phosphor-icons/react"
@@ -38,7 +39,6 @@ import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
-import { type Letters } from "@/components/status-dot"
 import { useExitNodes } from "@/components/services/exit-nodes"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -163,9 +163,9 @@ export function MachineTable() {
           placeholders={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
           countKey={`machines:{workspace}:${tab}:{q}:{page}`}
           columns={machineColumns({
+            capitals: Boolean(shown?.some(isPhone)),
             me,
             recipeTab,
-            letters: shown?.some(isPhone) ? "mixed" : "small",
             runningOn: (id) =>
               runningFailed ? null : running && (running.counts.get(id) ?? (running.truncated ? null : idle)),
           })}
@@ -225,13 +225,13 @@ const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 function machineColumns({
   me,
   recipeTab,
-  letters,
+  capitals,
   runningOn,
 }: {
   me: Me | undefined
   recipeTab: boolean
-  /** Phones in the same list have names of their own; the dots keep one line for all of them. */
-  letters: Letters
+  /** Phones are in the list: their names are written freely, and the dots keep one line. */
+  capitals: boolean
   /** Undefined while loading, null when the counts could not be loaded. */
   runningOn: (machine: string) => RunningCounts | null | undefined
 }): Column<Machine>[] {
@@ -243,10 +243,11 @@ function machineColumns({
       cell: (machine) => (
         <div className="flex h-[1lh] min-w-0 items-center gap-2">
           <DeviceIcon type={machine.device_type} />
-          <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
-            <span className="block truncate-x trim-cap">{machine.alias}</span>
-          </Link>
-          <MachineDot machine={machine} letters={letters} />
+          <WithDot capitals={capitals} dot={<MachineDot machine={machine} />}>
+            <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
+              <span className="block truncate-x trim-cap">{machine.alias}</span>
+            </Link>
+          </WithDot>
           {machineOwner(machine, me) === "shared" && (
             <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
           )}

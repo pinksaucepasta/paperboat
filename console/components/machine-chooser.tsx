@@ -13,7 +13,7 @@ import { useWorkspaceId } from "@/lib/workspace"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table } from "@/components/data-table"
@@ -92,20 +92,25 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
               dot: true,
               cell: (machine) => (
                 <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                  <Link
-                    href={href(machine.id)}
-                    data-machine
-                    className={cn(
-                      "min-w-0 font-medium outline-none after:absolute after:inset-0",
-                      !machine.online && "text-muted-foreground",
-                    )}
-                  >
-                    <span className="block truncate-x trim-cap">{machine.alias}</span>
-                  </Link>
                   {/* The dot says offline; since when is on the machine's page. */}
-                  <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
-                    <StatusDot online={machine.online} letters="small" />
-                  </span>
+                  <WithDot
+                    dot={
+                      <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
+                        <StatusDot online={machine.online} />
+                      </span>
+                    }
+                  >
+                    <Link
+                      href={href(machine.id)}
+                      data-machine
+                      className={cn(
+                        "min-w-0 font-medium outline-none after:absolute after:inset-0",
+                        !machine.online && "text-muted-foreground",
+                      )}
+                    >
+                      <span className="block truncate-x trim-cap">{machine.alias}</span>
+                    </Link>
+                  </WithDot>
                 </div>
               ),
             },

@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useMachines, type Machine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { fieldBox, FieldValue, pickerOption } from "@/components/crumb-picker"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { Input } from "@/components/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -41,8 +41,9 @@ export function MachineChoice({
         aria-label={`Machine: ${value?.alias ?? "none chosen"}`}
       >
         <FieldValue>
-          <span className="truncate">{value?.alias ?? (machines.isPending ? "Loading…" : "Choose a machine")}</span>
-          {value && <StatusDot online={value.online} />}
+          <WithDot dot={value && <StatusDot online={value.online} />}>
+            <span className="truncate">{value?.alias ?? (machines.isPending ? "Loading…" : "Choose a machine")}</span>
+          </WithDot>
         </FieldValue>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) min-w-56 gap-0 p-0">
@@ -64,9 +65,10 @@ export function MachineChoice({
                       setOpen(false)
                     }}
                   >
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="truncate-x trim-cap">{machine.alias}</span>
-                      <StatusDot online={machine.online} />
+                    <span className="flex min-w-0 flex-1">
+                      <WithDot dot={<StatusDot online={machine.online} />}>
+                        <span className="truncate-x trim-cap">{machine.alias}</span>
+                      </WithDot>
                     </span>
                     {!ok && (
                       <span className="shrink-0 text-xs">

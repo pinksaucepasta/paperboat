@@ -57,7 +57,7 @@ import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel } from "@/components/machine-status"
 import { SearchAside, SearchDialog, SearchList, SearchRow, searchRow } from "@/components/search-dialog"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
@@ -406,7 +406,11 @@ function Palette({
           icon={iconOf(type, item.id)}
           onSelect={() => (mode === "copy" ? copy(item) : go(searchHref(type, item)))}
         >
-          <Label name={item.name} online={item.online} />
+          <Label
+            name={item.name}
+            online={item.online}
+            capitals={type === "machine" && items.some((each) => phones.has(each.id))}
+          />
           <SearchAside>
             {mode === "copy" || type === "machine" ? (
               item.label ? (
@@ -604,11 +608,12 @@ function Palette({
   }
 }
 
-function Label({ name, online }: { name: string; online?: boolean }) {
+function Label({ name, online, capitals }: { name: string; online?: boolean; capitals?: boolean }) {
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2" title={name}>
-      <span className="truncate-x trim-cap">{name}</span>
-      {online !== undefined && <StatusDot online={online} letters={/^[a-z]/.test(name) ? "small" : undefined} />}
+    <span className="flex min-w-0 flex-1" title={name}>
+      <WithDot capitals={capitals} dot={online !== undefined && <StatusDot online={online} />}>
+        <span className="truncate-x trim-cap">{name}</span>
+      </WithDot>
     </span>
   )
 }

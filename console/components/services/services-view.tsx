@@ -1,5 +1,6 @@
 "use client"
 
+import { WithDot } from "@/components/status-dot"
 import {
   ArrowSquareOutIcon,
   CopyIcon,
@@ -164,16 +165,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           cell: (row) => (
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
-                <OpenRow name={row.exit ? row.exit.alias : row.service.name} onOpen={() => setOpen(row.id)} />
-                {row.exit ? (
-                  <MachineDot machine={row.exit} />
-                ) : (
-                  row.service.scope !== "all_machines" &&
-                  !row.service.reachable_by_you && (
-                    <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                      No access
-                    </Badge>
-                  )
+                <WithDot dot={row.exit && <MachineDot machine={row.exit} />}>
+                  <OpenRow name={row.exit ? row.exit.alias : row.service.name} onOpen={() => setOpen(row.id)} />
+                </WithDot>
+                {!row.exit && row.service.scope !== "all_machines" && !row.service.reachable_by_you && (
+                  <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
+                    No access
+                  </Badge>
                 )}
               </span>
               {row.exit ? (

@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { HoverTip } from "@/components/hover-tip"
 import {
@@ -321,15 +321,19 @@ export function RouteLine({
     <div className="border-b border-divider py-2 text-sm data-popup-open:bg-surface">
       <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
-            {address}
-          </span>
+          <WithDot
+            dot={off && <HoverTip label="Off" content={<StatusDot online={false} />} />}
+            className="font-mono text-code"
+          >
+            <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
+              {address}
+            </span>
+          </WithDot>
           {phoneBadge && (
             <Badge variant="outline" className={cn(muted, "sm:hidden")}>
               {phoneBadge}
             </Badge>
           )}
-          {off && <HoverTip label="Off" content={<StatusDot online={false} letters="small" />} />}
           {badge && (
             <Badge variant="outline" className={muted}>
               {badge}

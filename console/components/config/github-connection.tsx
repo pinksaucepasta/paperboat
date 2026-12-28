@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { GithubLogoIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -97,15 +97,15 @@ export function GitHubConnection() {
               <AvatarFallback>{account.login.slice(0, 1).toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-1 items-center gap-4">
-              <span className="flex min-w-0 flex-1 items-center gap-2">
+              <WithDot
+                capitals
+                dot={<HoverTip label={state.label} content={<StatusDot online={!state.broken} bad={state.broken} />} />}
+                className="flex-1"
+              >
                 <span className="truncate font-medium" title={account.login}>
                   {account.login}
                 </span>
-                <HoverTip
-                  label={state.label}
-                  content={<StatusDot online={!state.broken} bad={state.broken} letters="mixed" />}
-                />
-              </span>
+              </WithDot>
               {state.broken && <span className="truncate text-destructive max-sm:hidden">{state.label}</span>}
             </div>
             {state.broken && (

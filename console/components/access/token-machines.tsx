@@ -6,7 +6,7 @@ import { useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import { memberEmails, memberNames, teamInvitationsQuery, teamQuery } from "@/lib/teams"
 import { machineOptions, targetName } from "@/lib/token-scope"
 import { cn } from "@/lib/utils"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { fieldBox, FieldValue } from "@/components/crumb-picker"
@@ -87,8 +87,9 @@ export function TokenMachines({
                       onToggle={toggle}
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{option.alias}</span>
-                        {option.online !== undefined && <StatusDot online={option.online} letters="small" />}
+                        <WithDot dot={option.online !== undefined && <StatusDot online={option.online} />}>
+                          <span className="truncate">{option.alias}</span>
+                        </WithDot>
                         {option.owner && (
                           <span className="truncate text-xs text-muted-foreground">{ownerName(option.owner)}</span>
                         )}

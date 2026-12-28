@@ -9,7 +9,7 @@ import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { useFeature } from "@/lib/features"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
@@ -76,22 +76,29 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               header: "Region",
               bar: "w-28",
               cell: (region) => (
-                <span className="flex min-w-0 items-center gap-2">
+                <WithDot
+                  capitals
+                  dot={
+                    <span data-region-status={regionStateLabel[regionState(region)]}>
+                      <HoverTip
+                        label={regionStateLabel[regionState(region)]}
+                        content={
+                          <StatusDot
+                            online={regionState(region) === "ready"}
+                            warn={regionState(region) === "degraded"}
+                          />
+                        }
+                      />
+                    </span>
+                  }
+                >
                   <Link
                     href={`/network/regions/${encodeURIComponent(region.id)}`}
                     className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
                   >
                     {region.name}
                   </Link>
-                  <span data-region-status={regionStateLabel[regionState(region)]}>
-                    <HoverTip
-                      label={regionStateLabel[regionState(region)]}
-                      content={
-                        <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />
-                      }
-                    />
-                  </span>
-                </span>
+                </WithDot>
               ),
             },
             {

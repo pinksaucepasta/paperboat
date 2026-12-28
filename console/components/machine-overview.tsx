@@ -14,7 +14,7 @@ import { useFeature } from "@/lib/features"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { machineVersion } from "@/components/machine-status"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -274,8 +274,9 @@ function EdgeTile({
     <div className="surface-pattern flex flex-col gap-3 p-4">
       {/* Fixed height, so a tile with a status word lines up with one without. */}
       <div className="flex h-[1lh] items-center gap-2">
-        <span className="font-medium trim-cap">{name}</span>
-        {status && <StatusDot online={ready} />}
+        <WithDot capitals dot={status && <StatusDot online={ready} />}>
+          <span className="font-medium trim-cap">{name}</span>
+        </WithDot>
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">
             {status === "draining" ? "Being replaced" : "Not reachable"}

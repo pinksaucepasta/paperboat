@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { CheckCircleIcon, CircleNotchIcon, PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
@@ -149,20 +149,22 @@ export function DomainList({
                 return (
                   <div className="flex min-w-0 flex-col gap-1">
                     <div className="flex h-5 min-w-0 items-center gap-2">
-                      {domain ? (
-                        <button
-                          type="button"
-                          onClick={() => setOpen(domain.id)}
-                          className={cn(name, "outline-none after:absolute after:inset-0")}
-                        >
-                          {hostname}
-                        </button>
-                      ) : (
-                        <span className={name}>{hostname}</span>
-                      )}
-                      {status.tone === "ok" && (
-                        <HoverTip label={status.label} content={<StatusDot online letters="small" />} />
-                      )}
+                      <WithDot
+                        dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}
+                        className="font-mono text-code"
+                      >
+                        {domain ? (
+                          <button
+                            type="button"
+                            onClick={() => setOpen(domain.id)}
+                            className={cn(name, "outline-none after:absolute after:inset-0")}
+                          >
+                            {hostname}
+                          </button>
+                        ) : (
+                          <span className={name}>{hostname}</span>
+                        )}
+                      </WithDot>
                     </div>
                     {/* Below lg the Status column has no room for its words: they stand under the name. */}
                     {(isDefault(row) || status.tone !== "ok") && (
@@ -336,10 +338,11 @@ function DomainPanel({
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
         <SheetTitle className="flex items-center gap-2 font-mono text-base">
-          <span className="truncate" title={domain.hostname}>
-            {domain.hostname}
-          </span>
-          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
+          <WithDot dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}>
+            <span className="truncate" title={domain.hostname}>
+              {domain.hostname}
+            </span>
+          </WithDot>
         </SheetTitle>
         {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
       </SheetHeader>

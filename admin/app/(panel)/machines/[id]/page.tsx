@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation"
 import { AuditList } from "@/components/audit-list"
 import { HoverTip } from "@/components/hover-tip"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { LastSeen, machineState, systemOf, updateProblem } from "@/components/customers/machines"
 import { TunnelsList } from "@/components/customers/tunnels"
 import { Details } from "@/components/details"
@@ -46,10 +46,9 @@ export default function MachinePage() {
           <RecordHeader
             title={
               m && (
-                <span className="flex items-center gap-2">
+                <WithDot dot={<HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} />} />}>
                   {m.alias}
-                  <HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} letters="small" />} />
-                </span>
+                </WithDot>
               )
             }
             facts={
