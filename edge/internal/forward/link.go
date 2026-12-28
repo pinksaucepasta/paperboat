@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -270,10 +271,10 @@ func (m *Mesh) install(l *link) (*link, bool) {
 	if old != nil {
 		m.wg.Go(func() { m.drainLink(ctx, old) })
 	}
-	surplus := m.surplusLink(l.peer.NodeID)
+	surplus := m.surplusLinks(l.peer.NodeID)
 	m.mu.Unlock()
-	if surplus != nil {
-		_ = surplus.sess.Close()
+	for _, old := range surplus {
+		_ = old.sess.Close()
 	}
 	return l, true
 }
@@ -282,21 +283,16 @@ func (m *Mesh) install(l *link) (*link, bool) {
 // noticed yet. The peer names its process itself, so without a bound it could hold any number of links.
 const maxNodeLinks = 4
 
-// surplusLink is node's oldest link when it has more than maxNodeLinks. Caller holds m.mu.
-func (m *Mesh) surplusLink(node string) *link {
-	var oldest *link
-	n := 0
+// surplusLinks are node's oldest links over maxNodeLinks, also ones that are closing already. Caller holds m.mu.
+func (m *Mesh) surplusLinks(node string) []*link {
+	var links []*link
 	for src, l := range m.links {
 		if src.Node == node {
-			if n++; oldest == nil || l.started.Before(oldest.started) {
-				oldest = l
-			}
+			links = append(links, l)
 		}
 	}
-	if n <= maxNodeLinks {
-		return nil
-	}
-	return oldest
+	slices.SortFunc(links, func(a, b *link) int { return a.started.Compare(b.started) })
+	return links[:max(0, len(links)-maxNodeLinks)]
 }
 
 // duplicateDrain bounds how long the losing one of two links to the same process (dialled from both sides at once)
