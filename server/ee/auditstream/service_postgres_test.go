@@ -226,10 +226,16 @@ func TestPostgresAuditStreamReachesPackedEvents(t *testing.T) {
 	})
 	log := activity.New(store, config.Default().Business)
 	service := New(store, log, config.Default().Business, "key", config.TransactionalMail{}, false)
+	// The seed has every kind; what only staff do is not the team's to get.
+	var waiting int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE activity_workspace_id='team:'||$1 AND event_type<>ALL($2::text[])
+ AND cursor_sequence>(SELECT cursor_sequence FROM audit_stream_destinations WHERE team_id=$1)`, team, audit.TypesIn(audit.Operators)).Scan(&waiting); err != nil || waiting <= 1000 {
+		t.Fatalf("%d events to wait for, %v", waiting, err)
+	}
 	audittest.PackAll(t, store)
 	list, err := service.List(ctx, owner, team)
-	if err != nil || len(list) != 1 || list[0].Pending != 1800 {
-		t.Fatalf("destinations %+v, %v; want 1800 events waiting", list, err)
+	if err != nil || len(list) != 1 || list[0].Pending != waiting {
+		t.Fatalf("destinations %+v, %v; want %d events waiting", list, err, waiting)
 	}
 	events, err := log.Since(ctx, "team:"+team, list[0].cursor, 1000, settle)
 	if err != nil || len(events) != 1000 || events[0].Sequence() <= list[0].cursor {

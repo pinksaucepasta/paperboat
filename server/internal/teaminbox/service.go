@@ -159,6 +159,10 @@ func (s *Service) SetPolicy(ctx context.Context, account string, policy Policy, 
 		if expected == 0 {
 			expected = 1
 		}
+		var before string
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT acceptance FROM team_inbox_policies WHERE account_id=$1),'manual')`, account).Scan(&before); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO team_inbox_policies(account_id,acceptance,receipt_email,generation,updated_at)
 			VALUES($1,$2,$3,1,$4)
 			ON CONFLICT(account_id) DO UPDATE SET acceptance=EXCLUDED.acceptance,receipt_email=EXCLUDED.receipt_email,generation=team_inbox_policies.generation+1,updated_at=EXCLUDED.updated_at
@@ -172,6 +176,10 @@ func (s *Service) SetPolicy(ctx context.Context, account string, policy Policy, 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET status='pending',decision_kind='manual',decision_generation=decision_generation+1,decided_at=NULL,updated_at=$2 WHERE recipient_account=$1 AND status='approved' AND decision_kind='automatic'`, account, s.now().UTC()); err != nil {
 			return err
+		}
+		if before != out.Acceptance {
+			return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "inbox.acceptance_changed",
+				ResourceType: "user", ResourceID: account, Changes: []audit.Change{{Field: "acceptance", Before: before, After: out.Acceptance}}})
 		}
 		return nil
 	})

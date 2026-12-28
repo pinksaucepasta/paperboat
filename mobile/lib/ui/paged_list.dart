@@ -83,7 +83,6 @@ class PagedList<T> extends StatefulWidget {
     this.alwaysSearch = false,
     this.onTotal,
     this.fab = false,
-    this.order,
   });
 
   /// What this list is (kind and machine), for the pages kept of it: with the filter and search it names the first
@@ -118,9 +117,6 @@ class PagedList<T> extends StatefulWidget {
 
   /// The page has a floating button: the last row scrolls clear of it.
   final bool fab;
-
-  /// The order the loaded rows are shown in, when not the server's, which paging goes by.
-  final List<T> Function(List<T> rows)? order;
 
   @override
   State<PagedList<T>> createState() => _PagedListState<T>();
@@ -510,7 +506,6 @@ class _PagedListState<T> extends State<PagedList<T>>
 
   Widget _rows(ColorScheme cs, TextTheme text, TextStyle? muted) {
     final more = _next != null;
-    final ordered = widget.order?.call(_items) ?? _items;
     return RefreshIndicator(
       onRefresh: () => _load(keep: true),
       child: ListView.builder(
@@ -529,9 +524,7 @@ class _PagedListState<T> extends State<PagedList<T>>
               ),
             );
           }
-          if (i < ordered.length) {
-            return ListRow(item: widget.toItem(ordered[i]));
-          }
+          if (i < _items.length) return ListRow(item: widget.toItem(_items[i]));
           return _moreRow(muted);
         },
       ),

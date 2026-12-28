@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -28,11 +29,18 @@ func (a *Account) TestKey(ctx context.Context, zone, domain string) (err error) 
 	second.Value = strings.Replace(first.Value, "test-1", "test-2", 1)
 
 	var made []Record
+	read := false
 	defer func() {
+		a.sayWhatToChange(clean(zone), read, err)
 		after, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*callTimeout)
 		defer cancel()
 		err = errors.Join(err, a.endTest(after, zone, made))
 	}()
+	// Listed first, so that a refusal later is known to be about changing.
+	if _, err = a.list(ctx, zone); err != nil {
+		return err
+	}
+	read = true
 	for _, record := range []Record{address, first, second} {
 		made = append(made, record)
 		if err = a.Add(ctx, zone, record); err != nil {
@@ -57,6 +65,30 @@ func (a *Account) TestKey(ctx context.Context, zone, domain string) (err error) 
 		made = []Record{address, second}
 	}
 	return err
+}
+
+// sayWhatToChange words a refusal of the test by what the key had done by then: read says it listed the zone. A company that
+// cannot be reached, is too slow or limits requests keeps its own words.
+func (a *Account) sayWhatToChange(zone string, read bool, err error) {
+	var e *Error
+	if !errors.As(err, &e) || e.cause != nil {
+		return
+	}
+	denied := e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden || e.code == "AccessDenied"
+	wrongKey := e.code == "InvalidClientTokenId" || e.code == "SignatureDoesNotMatch"
+	switch {
+	case read && denied:
+		e.change = "The key can read " + zone + " but not change it. Allow it to edit DNS records."
+	case read && e.unexplained:
+		e.change = "The key can read " + zone + ", but " + e.Company + " did not take a change. Check that it may edit DNS records."
+	case read:
+	case wrongKey || e.Status == http.StatusBadRequest || e.Status == http.StatusUnauthorized:
+		e.change = e.Company + " did not accept this key. Copy it again, it may be cut off or expired."
+	case e.code == "AccessDenied" || e.Status == http.StatusNotFound || e.answered:
+		e.change = "The key works but cannot see " + zone + ". Give it access to this domain."
+	case e.Status == http.StatusForbidden || e.unexplained:
+		e.change = e.Company + " refused the key or did not show " + zone + ". Check that the key is whole and may access this domain."
+	}
 }
 
 // endTest deletes what the test made.

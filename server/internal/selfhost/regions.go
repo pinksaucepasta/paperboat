@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -349,7 +350,7 @@ func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, n
 			return regionConflict(err, name)
 		}
 		out = Region{ID: slug, Name: name, NodePrefix: NodePrefix(slug)}
-		return nil
+		return audit.WriteSQLTx(ctx, tx, shareEvent("server.region_added", slug, name, actor, scope))
 	})
 	return out, err
 }
@@ -412,7 +413,10 @@ func (s *Service) RenameRegion(ctx context.Context, actor string, scope Scope, i
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES($1,$2,$3,$4)
 ON CONFLICT(scope_kind,scope_id,slug) DO UPDATE SET display_name=excluded.display_name,updated_at=now()`, scope.Kind, scope.ID, id, name)
-		return regionConflict(err, name)
+		if err != nil {
+			return regionConflict(err, name)
+		}
+		return audit.WriteSQLTx(ctx, tx, shareEvent("server.region_renamed", id, name, actor, scope))
 	})
 	if err != nil {
 		return Region{}, err
@@ -465,7 +469,9 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 		if pairs {
 			return &regionError{message: fmt.Sprintf("Workspaces still use %s. Switch their regions first, then remove it.", name), base: ErrRegionInUse}
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3`, scope.Kind, scope.ID, id)
-		return err
+		if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3`, scope.Kind, scope.ID, id); err != nil {
+			return err
+		}
+		return audit.WriteSQLTx(ctx, tx, shareEvent("server.region_removed", id, name, actor, scope))
 	})
 }

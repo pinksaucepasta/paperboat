@@ -566,7 +566,11 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			}
 		}
 		var n int64
-		var err error
+		var before string
+		err := tx.QueryRow(ctx, `SELECT coalesce((SELECT name FROM user_machine_terminal_sessions WHERE id=$1),'')`, id).Scan(&before)
+		if err != nil {
+			return err
+		}
 		if workspaceSet {
 			n, err = tx.Queries().RenameUserMachineTerminalSessionInWorkspace(ctx, dbsqlc.RenameUserMachineTerminalSessionInWorkspaceParams{ID: id, UserMachineID: userMachineID, OwnerAccount: userID, Name: name, WorkspaceTeamID: workspaceTeamID})
 		} else {
@@ -594,7 +598,11 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			}
 		}
 		result = mapTerminalSession(row)
-		return nil
+		if before == name {
+			return nil
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "terminal.renamed",
+			ResourceType: "terminal_session", ResourceID: id, Changes: []audit.Change{{Field: "name", Before: before, After: name}}})
 	})
 	return result, err
 }

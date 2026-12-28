@@ -129,10 +129,13 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 			out.JoinID, digest(token), scope.Kind, scope.ID, region, id, name, actor, out.ExpiresAt); err != nil {
 			return err
 		}
-		if !operator {
-			return nil
+		actorType := audit.ActorUser
+		if operator {
+			actorType = audit.ActorAdmin
 		}
-		return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "server.line_created", ResourceType: "region", ResourceID: region, TargetName: name})
+		// Staff's node for everyone is of no workspace, so no customer's log shows it.
+		return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: "server.line_created", ResourceType: "selfhost_installation", ResourceID: out.JoinID,
+			TargetName: name, Metadata: map[string]any{"scope_kind": scope.Kind, "scope_id": scope.ID, "name": name, "region": region}})
 	})
 	if err != nil {
 		return Join{}, "", err
