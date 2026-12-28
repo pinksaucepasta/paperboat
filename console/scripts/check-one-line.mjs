@@ -824,7 +824,7 @@ async function accountMenu(context, page, view) {
 
   if (view === "1440") {
     await page.keyboard.press("Escape")
-    await page.getByRole("button", { name: /toggle sidebar/i }).click()
+    await page.locator('[data-slot="sidebar-rail"]').click()
     await page.waitForTimeout(600)
     await open()
     pass(
