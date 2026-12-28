@@ -1060,7 +1060,7 @@ function asRole(role, path, data) {
   return data
 }
 
-function answer(path, url, scenario, wrote, workspace = "personal") {
+function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = false) {
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1444,8 +1444,11 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     }
     case "teams/acme/members":
       return { items: members, next_cursor: "", total: members.length }
-    case "teams/acme/machines":
-      return { items: sharedInto("acme"), next_cursor: "", total: sharedInto("acme").length }
+    case "teams/acme/machines": {
+      // pb-stub=teamnomachines: Acme has no machine yet (the team page's reads arrive from the server, so no browser route can empty this list).
+      const rows = teamEmpty ? [] : sharedInto("acme")
+      return { items: rows, next_cursor: "", total: rows.length }
+    }
     case "teams/acme/grants":
       return {
         items: [
@@ -2052,6 +2055,7 @@ export const server = createServer((request, response) => {
     const url = new URL(request.url, "http://stub")
     const path = decodeURIComponent(url.pathname.replace(/^\/v1\//, ""))
     const scenario = request.headers.cookie?.match(/pb-dev-session=([a-z]+)/)?.[1] ?? "rows"
+    const teamEmpty = request.headers.cookie?.includes("pb-stub=teamnomachines")
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
@@ -2112,7 +2116,7 @@ export const server = createServer((request, response) => {
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
     const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
-    const plain = answer(path, url, scenario, wrote, workspace)
+    const plain = answer(path, url, scenario, wrote, workspace, teamEmpty)
     const data =
       plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)
