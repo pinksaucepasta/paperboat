@@ -10,9 +10,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/sidebar"
@@ -45,7 +42,6 @@ export function AccountMenu({
   children?: React.ReactNode
 }) {
   const { theme, setTheme } = useTheme()
-  const ThemeIcon = themes.find((item) => item.value === theme)?.icon ?? MonitorIcon
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -62,21 +58,24 @@ export function AccountMenu({
           <DropdownMenuContent side="top" align="start" className="w-(--anchor-width) min-w-56">
             {items}
             <DropdownMenuSeparator />
-            {/* shadcn's pattern for themes: radio items (here in a submenu), not a toggle group. */}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <ThemeIcon /> Theme
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="min-w-36">
-                <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={(next) => setTheme(String(next))}>
-                  {themes.map(({ value, label, icon: ItemIcon }) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick={false}>
-                      <ItemIcon /> {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            {/* Three choices side by side, looking like tabs; menu items, so that the arrow keys reach them. */}
+            <DropdownMenuRadioGroup
+              aria-label="Theme"
+              className="flex rounded-lg bg-muted p-0.75"
+              value={theme ?? "system"}
+              onValueChange={(next) => setTheme(String(next))}
+            >
+              {themes.map(({ value, label, icon: ItemIcon }) => (
+                <DropdownMenuRadioItem
+                  key={value}
+                  value={value}
+                  closeOnClick={false}
+                  className="h-6.5 min-h-0 flex-1 justify-center gap-1.5 border border-transparent px-1.5 py-0 text-muted-foreground data-checked:bg-background data-checked:text-foreground dark:data-checked:border-input dark:data-checked:bg-input/30 [&>[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
+                >
+                  <ItemIcon /> {label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             {help}
             <DropdownMenuItem onClick={onSignOut}>
