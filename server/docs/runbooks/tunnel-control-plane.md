@@ -167,7 +167,9 @@ node (DNS stays round-robin over every ready, non-draining managed node of every
   still-encrypted stream to it over a persistent link between the two nodes (mutual TLS, pinned to the carrier certificate
   each node registered). The holder terminates TLS and applies every policy, so a forwarding node never decrypts and never
   meters the visitor. A forwarded stream is never forwarded again (hop limit 1). Raw TCP tunnels are held under
-  `tcp:<region>:<port>` and forwarded the same way; UDP under `udp:<region>:<port>`. HTTP/3 is not forwarded.
+  `tcp:<region>:<port>` and forwarded the same way; UDP under `udp:<region>:<port>`. HTTP/3 visitors are
+  forwarded as packets: the node they reached reads only the server name, the QUIC connection and its TLS end at the holder.
+  A name no node holds is refused at once over HTTP/3.
 - **Where the data comes from.** `POST /v1/edge/forward/peers` lists the other edge nodes a caller may link to (ready or draining,
   heartbeating, carrier certificate registered) with their pins; `POST /v1/edge/forward/holders` pages which nodes hold
   which names. Managed edges see managed edges, and a customer's own edges see only other edges serving a workspace they
