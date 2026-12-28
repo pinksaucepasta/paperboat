@@ -734,20 +734,6 @@ function worldOf(size: "many" | "one" | "none") {
         ...(size === "many" && { enforce_at: ago(30 * day) }),
       },
     } as Record<string, Partial<S["AdminClientUpdatePolicy"]>>,
-    requests: (size === "many"
-      ? ["linux/amd64", "darwin/arm64"].map((t, i) => ({
-          id: `rar_${i + 1}`,
-          release_id: "rel_2026.12.20.1",
-          action: "promote",
-          version: "2026.12.20.1",
-          platform: t.split("/")[0],
-          architecture: t.split("/")[1],
-          policy_revision: 5,
-          rollout_percentage: 100,
-          status: "pending",
-          created_at: ago(40 * minute),
-        }))
-      : []) as Record<string, unknown>[],
     emergency: { ready: false, own: false, run: undefined as S["BreakGlassRun"] | undefined },
     maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
     problems: has
@@ -1361,25 +1347,6 @@ function read(w: World, url: URL, session: string): unknown {
         ...(w.size !== "none" && { latest_version: "2026.12.20.1" }),
         ...w.floors[q("component") ?? "pb"],
       } satisfies S["AdminClientUpdatePolicy"]
-    case "release-authority": {
-      if (id === "requests")
-        return { requests: w.requests, pagination: { total: w.requests.length, next_offset: null } }
-      const bundles =
-        w.size === "none"
-          ? []
-          : ["linux/amd64", "darwin/arm64"].map((t) => ({
-              id: `rab_${t}`,
-              release_id: "rel_2026.12.20.1",
-              action: "promote",
-              version: "2026.12.20.1",
-              platform: t.split("/")[0],
-              architecture: t.split("/")[1],
-              policy_revision: 4,
-              rollout_percentage: 50,
-              imported_at: ago(3 * day),
-            }))
-      return { bundles, pagination: { total: bundles.length, next_offset: null } }
-    }
     case "announcements":
       return paged("announcements", w.announcements, url, (a) => a.id)
     case "notices":

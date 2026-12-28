@@ -81,9 +81,8 @@ type FleetUpdateMachine struct {
 	Observation *UpdateObservation `json:"observation,omitempty"`
 }
 
-// FleetUpdateSummary is user-scoped. Release authority dashboards use a
-// separate administrative surface because account owners must not be able to
-// alter a signed release policy.
+// FleetUpdateSummary is user-scoped. Fleet-wide release views use a separate
+// administrative surface.
 type FleetUpdateSummary struct {
 	Items      []FleetUpdateMachine `json:"items"`
 	Counts     map[string]uint64    `json:"counts"`

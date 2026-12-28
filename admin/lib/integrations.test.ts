@@ -18,10 +18,6 @@ test("the error tracker is only ever down: a server without one does not offer i
   expect(integrationState("operator_evidence_unavailable")).toEqual({ kind: "down", provider: "The error tracker" })
 })
 
-test("release authority is only ever set or unset", () => {
-  expect(integrationState("release_authority_not_configured").kind).toBe("not_configured")
-})
-
 test("an ordinary failure is neither", () => {
   expect(integrationState("forbidden")).toEqual({ kind: "other" })
   expect(integrationState("timeout")).toEqual({ kind: "other" })

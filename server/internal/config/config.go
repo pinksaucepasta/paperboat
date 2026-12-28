@@ -133,7 +133,6 @@ type Config struct {
 	Secrets           Secrets          `json:"secrets"`
 	ReleaseDirectory  string           `json:"release_directory"`
 	ReleaseBaseURL    string           `json:"release_base_url"`
-	ReleaseAuthority  ReleaseAuthority `json:"release_authority"`
 	WorkspacePolicy   WorkspacePolicy  `json:"workspace_policy"`
 }
 
@@ -565,14 +564,6 @@ type Diagnostics struct {
 	Retention             time.Duration `json:"retention"`
 }
 
-// ReleaseAuthority holds only public verification material. The independent
-// release authority keeps the threshold private signing keys outside this
-// service and submits already signed policy bundles for audit and visibility.
-type ReleaseAuthority struct {
-	PublicKeys []string `json:"public_keys"`
-	Threshold  int      `json:"threshold"`
-}
-
 type Secrets struct {
 	SMTPPassword       string   `json:"smtp_password"`
 	SentryAPIToken     string   `json:"sentry_api_token"`
@@ -971,13 +962,6 @@ func (c Config) Validate() error {
 		if releaseURLErr != nil || releaseURL.Scheme != "https" || releaseURL.User != nil || releaseURL.Hostname() == "" || (releaseURL.Path != "" && releaseURL.Path != "/") || releaseURL.RawQuery != "" || releaseURL.Fragment != "" || !installline.Address(c.ReleaseBaseURL) {
 			errs = append(errs, fmt.Errorf("release_base_url must be an HTTPS origin"))
 		}
-	}
-	if len(c.ReleaseAuthority.PublicKeys) == 0 {
-		if c.ReleaseAuthority.Threshold != 0 {
-			errs = append(errs, fmt.Errorf("release_authority.threshold requires public keys"))
-		}
-	} else if c.ReleaseAuthority.Threshold < 2 || c.ReleaseAuthority.Threshold > len(c.ReleaseAuthority.PublicKeys) || len(c.ReleaseAuthority.PublicKeys) > 16 {
-		errs = append(errs, fmt.Errorf("release_authority.threshold must be between 2 and the number of public keys"))
 	}
 	if c.TerminalSessions.OperationTimeout <= 0 || c.TerminalSessions.RetryBackoff <= 0 || c.TerminalSessions.WorkerInterval <= 0 || c.TerminalSessions.MaxAttemptsBeforeAlert <= 0 || c.TerminalSessions.OperationMaxAge < time.Hour {
 		errs = append(errs, fmt.Errorf("terminal_sessions limits and timings must be positive"))

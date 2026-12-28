@@ -258,8 +258,7 @@ assignment, approval, and runtime API bodies remain JSON.
 ### Signed Updates and Maintenance
 
 - The native installation and signed-release matrix is exactly macOS (`darwin`) ARM64 and
-  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors, release indexes, and
-  release-authority requests are rejected.
+  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors and release indexes are rejected.
 - First installation and update decisions use a TUF-verified
   `paperboat.release-index/v1` target. The signed index carries the artifact digest and length,
   platform and architecture, worker/supervisor compatibility bounds, minimum version, revocation,
@@ -697,8 +696,7 @@ filters before limiting the page, and use a stable ID tie-break. Offset collecti
 Machines and per-machine terminal sessions return `items`; the global terminal catalog
 retains `sessions`, Team Inbox retains `requests`, config repositories retain `items`,
 and config sync status retains `environments`. Config sync summary state covers the full
-filtered inventory. Operator release-authority collections retain `requests` or `bundles`
-and now include the same pagination object. Admission-bounded teams, workspaces, favorites,
+filtered inventory. Admission-bounded teams, workspaces, favorites,
 and environment scope documents remain complete snapshots.
 
 Text `q`, one domain `state`, and `owner=mine|shared|<account_id>` select within current

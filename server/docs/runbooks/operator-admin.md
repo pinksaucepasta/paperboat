@@ -178,7 +178,7 @@ request bodies, provider errors, tokens, keys, terminal or file contents or ENV 
 Every operator mutation requires session/Origin/CSRF checks plus:
 
 - `Operator-Target`: exact resource ID from the path. Product updates use product
-  code; global billing policy uses `billing-policy`; release requests/imports use body `release_id`.
+  code; global billing policy uses `billing-policy`.
 - `Operator-Reason`: why, in plain words, up to 500 characters, percent-encoded. Required for what takes something
   from someone or gives them something (ban, block, pause, drain, grant, …), optional otherwise. For a ban, a block and
   a pause it is what the customer is sent; the body's `note` is then for Paperboat only.

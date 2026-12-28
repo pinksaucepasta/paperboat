@@ -350,7 +350,6 @@ github.com/pinksaucepasta/paperboat/server/internal/publicdial
 github.com/pinksaucepasta/paperboat/server/internal/ratelimit
 github.com/pinksaucepasta/paperboat/server/internal/recipes
 github.com/pinksaucepasta/paperboat/server/internal/recordings
-github.com/pinksaucepasta/paperboat/server/internal/releaseauthority
 github.com/pinksaucepasta/paperboat/server/internal/releases
 github.com/pinksaucepasta/paperboat/server/internal/resourceusage
 github.com/pinksaucepasta/paperboat/server/internal/retention

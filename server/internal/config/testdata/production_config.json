@@ -485,10 +485,6 @@
  },
  "release_directory": "/srv/paperboat-releases/current",
  "release_base_url": "https://get.example.test",
- "release_authority": {
-  "public_keys": null,
-  "threshold": 0
- },
  "workspace_policy": {
   "max_bytes": 262144,
   "max_rules": 1000,
