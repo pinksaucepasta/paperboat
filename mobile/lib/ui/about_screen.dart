@@ -54,7 +54,7 @@ class _AboutScreenState extends State<AboutScreen> {
     if (info != null && info.serverUrl.isNotEmpty) 'Server ${info.serverUrl}',
   ].join('\n');
 
-  Widget _policyRow() {
+  Widget? _policyRow() {
     final about = _about;
     if (_failed != null || about == null) {
       return NavRow(
@@ -65,11 +65,12 @@ class _AboutScreenState extends State<AboutScreen> {
       );
     }
     if (about.privacyUrl.isEmpty) {
+      if (about.privacyError == null) return null;
       return NavRow(
         icon: Icons.privacy_tip_outlined,
         title: 'Privacy policy',
-        subtitle: about.privacyError ?? 'This server publishes no privacy policy address. Ask whoever runs it.',
-        onTap: about.privacyError == null ? null : _load,
+        subtitle: about.privacyError,
+        onTap: _load,
       );
     }
     return NavRow(
@@ -122,7 +123,7 @@ class _AboutScreenState extends State<AboutScreen> {
                   ),
                 ),
                 const SectionHeader('Legal'),
-                _policyRow(),
+                ?_policyRow(),
                 NavRow(
                   icon: Icons.description_outlined,
                   title: 'Open-source licenses',

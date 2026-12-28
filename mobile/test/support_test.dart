@@ -65,14 +65,14 @@ void main() {
       );
     });
 
-    testWidgets('a server without a policy address says so', (tester) async {
+    testWidgets('a server without a policy address hides the row', (
+      tester,
+    ) async {
       final core = FakeCore()..onAboutInfo = () async => const AboutInfo();
       await pumpApp(tester, core);
       await openRow(tester, 'About Paperboat');
-      expect(
-        find.textContaining('publishes no privacy policy address'),
-        findsOneWidget,
-      );
+      expect(find.text('Privacy policy'), findsNothing);
+      expect(find.text('Open-source licenses'), findsOneWidget);
     });
 
     testWidgets('an address that could not be loaded is asked for again', (

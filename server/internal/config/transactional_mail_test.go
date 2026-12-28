@@ -63,3 +63,24 @@ func TestWithoutAMailServerMailIsOff(t *testing.T) {
 		t.Fatalf("mail = %+v", cfg.Mail)
 	}
 }
+
+func TestPrivacyURLIsCheckedEvenWhenMailIsOff(t *testing.T) {
+	env := map[string]string{"PAPERBOAT_PRIVACY_URL": "https://site.example.test/legal/privacy/"}
+	cfg := Default()
+	if err := overlayEnv(&cfg, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mail.PrivacyURL != env["PAPERBOAT_PRIVACY_URL"] {
+		t.Fatalf("privacy_url = %q", cfg.Mail.PrivacyURL)
+	}
+	if err := cfg.Mail.Validate(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"not-a-url", "http://site.example.test/privacy", "https://user:pass@site.example.test/privacy", "https://user@site.example.test/privacy", "https:///privacy"} {
+		withBad := cfg.Mail
+		withBad.PrivacyURL = bad
+		if err := withBad.Validate(""); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_PRIVACY_URL") {
+			t.Errorf("privacy URL %q: %v", bad, err)
+		}
+	}
+}

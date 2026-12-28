@@ -65,6 +65,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_SSH_ENDINGS":                                    "box-example.test,exampleboat",
 		"PAPERBOAT_MACHINES_URL":                                   "https://app.example-site.test/machines",
 		"PAPERBOAT_SUPPORT_EMAIL":                                  "contact@mail.example-site.test",
+		"PAPERBOAT_PRIVACY_URL":                                    "https://example-site.test/legal/privacy/",
 		"PAPERBOAT_MAIL_CONSOLE_ORIGIN":                            "https://app.example-site.test",
 		"PAPERBOAT_MAIL_FROM":                                      "Paperboat <noreply@mail.example-site.test>",
 		"PAPERBOAT_MAIL_SITE_URL":                                  "https://example-site.test",
