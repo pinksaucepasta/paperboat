@@ -65,7 +65,7 @@ func TestMachineMetadataOwnershipAndNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var got []audit.Change
+	var renamed []audit.Change
 	for rows.Next() {
 		var actorType, actorID, result, resourceType, resourceID, rawChanges string
 		if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &resourceID, &rawChanges); err != nil {
@@ -78,15 +78,15 @@ func TestMachineMetadataOwnershipAndNamespace(t *testing.T) {
 		if actorType != "user" || actorID != owner || result != "success" || resourceType != "user_machine" || resourceID != a || len(changes) != 1 {
 			t.Fatalf("machine.renamed row = actor_type=%q actor_user_id=%q result=%q resource_type=%q resource_id=%q changes=%+v", actorType, actorID, result, resourceType, resourceID, changes)
 		}
-		got = append(got, changes[0])
+		renamed = append(renamed, changes[0])
 	}
 	want := []audit.Change{
 		{Field: "name", Before: "office", After: "zoes-office"},
 		{Field: "name", Before: "zoes-office", After: strings.Repeat("a", 63)},
 		{Field: "name", Before: strings.Repeat("a", 63), After: "office"},
 	}
-	if rows.Err() != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
-		t.Fatalf("machine.renamed changes = %+v, want %+v (%v)", got, want, rows.Err())
+	if rows.Err() != nil || fmt.Sprintf("%+v", renamed) != fmt.Sprintf("%+v", want) {
+		t.Fatalf("machine.renamed changes = %+v, want %+v (%v)", renamed, want, rows.Err())
 	}
 	current, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: "transfer-a", ExpectedGeneration: current.Generation, Action: "transfer_to_team", MachineID: a, Confirmation: a})
 	if err != nil {

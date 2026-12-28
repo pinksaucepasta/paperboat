@@ -276,7 +276,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 			if err := json.Unmarshal([]byte(rawTargets), &targets); err != nil {
 				t.Fatal(err)
 			}
-			if actorType != "user" || actorID != f.account || result != "success" || resourceType != "personal_inbox" || resourceID != f.account || machineID != f.machine || files != wantFiles || !slices.Equal(targets, []audit.Target{{Type: "machine", ID: appID}}) {
+			if actorType != "user" || actorID != f.account || result != "success" || resourceType != "personal_inbox" || resourceID != f.account || machineID != f.machine || files != wantFiles || !slices.Equal(targets, []audit.Target{{Type: "machine", ID: appID}, {Type: "machine", ID: f.machine}}) {
 				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource=%s/%s machine=%q count=%d targets=%+v", event, actorType, actorID, result, resourceType, resourceID, machineID, files, targets)
 			}
 			count++
