@@ -108,10 +108,14 @@ const verification = (status) =>
     status,
     status === "pending" ? [] : ["token.challenge.example.test"],
   )
-const apex = [
-  rec(HOST, "A", A, "apex_routing", "not_checked", []),
-  rec(HOST, "A", B, "apex_routing", "not_checked", []),
-]
+const VALUE = "domains.example.test"
+const ADD = `Add it as ALIAS, ANAME or flattened CNAME. If your DNS provider refuses this for @, use www.${HOST} and forward ${HOST} to it, or move the domain's DNS to a provider that allows it.`
+// The root record with the line the server wrote for its state.
+const root = (status, apex_note, observed = [], required = false) => ({
+  ...rec(HOST, "ANAME", VALUE, "apex_routing", status, observed, required),
+  apex_note,
+})
+const apex = [root("not_checked", ADD)]
 const scenarios = {
   healthy: {
     health: "healthy",
@@ -150,6 +154,41 @@ const scenarios = {
     ],
   },
 }
+// A root name a tunnel uses, in each of its states: [status, domain health, pill, the server's line, what DNS answers].
+for (const [status, health, label, note, observed] of [
+  ["verified", "healthy", "Verified", `${HOST} is connected.`, [A]],
+  ["missing", "missing", "Missing", ADD, []],
+  [
+    "wrong_address",
+    "wrong_address",
+    "Wrong address",
+    `DNS returns ${STRAY} for this name. It needs only the ALIAS, ANAME or flattened CNAME to ${VALUE}: remove any A or AAAA record you added there.`,
+    [STRAY],
+  ],
+  [
+    "root_cname",
+    "healthy",
+    "CNAME on root",
+    `${HOST} has a plain CNAME at its root. It opens, but this breaks the domain's e-mail and other records: use ALIAS, ANAME or flattened CNAME instead, or use www.${HOST} and forward ${HOST} to it.`,
+    [A],
+  ],
+  [
+    "pending",
+    "checking",
+    "Checking",
+    "DNS did not answer our question, so this record is not checked yet. Nothing is wrong on your side; it is asked again.",
+    [],
+  ],
+])
+  scenarios[`root-${status}`] = {
+    health,
+    root: { label, note },
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
+      root(status, note, observed, true),
+    ],
+  }
 let state = "healthy"
 const domain = () => ({
   id: "wsd_000000000001",
@@ -275,6 +314,18 @@ try {
         continue
       }
       const text = squash(await panel.innerText())
+      const expectRoot = scenarios[s].root
+      if (expectRoot) {
+        const shown = squash(await panel.$eval("[data-dns-record=apex_routing]", (e) => e.innerText))
+        check(
+          `${name}/${s}: the root record says ${expectRoot.label} and its line`,
+          shown.includes(expectRoot.label) && shown.includes(expectRoot.note),
+          shown,
+        )
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}.png` })
+        await context.close()
+        continue
+      }
       const health = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))
       const healthText = squash(await panel.$eval("[data-dns-health]", (e) => e.innerText))
       const pills = await panel.$$eval("[data-dns-record] [data-dns-status]", (e) =>
@@ -293,8 +344,8 @@ try {
         `${health} ${healthText}`,
       )
       check(
-        `${name}/${s}: the root-domain records are shown as optional`,
-        (await panel.$$("[data-dns-record=apex_routing]")).length === 2 &&
+        `${name}/${s}: the root-domain record is shown as optional`,
+        (await panel.$$("[data-dns-record=apex_routing]")).length === 1 &&
           text.includes(`Optional: only to use ${HOST} itself`),
       )
       const expectPills = {
@@ -304,6 +355,8 @@ try {
         checking: "pending,pending,pending",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
+      const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
+      check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
       const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "wrong") {
@@ -325,7 +378,7 @@ try {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
       const copies = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
-      check(`${name}/${s}: every name and value has a copy button`, copies === 10, `${copies}`)
+      check(`${name}/${s}: every name and value has a copy button`, copies === 8, `${copies}`)
       if (s === "healthy" && name === "desktop") {
         await (await panel.$$("button[aria-label='Copy value']"))[1].click()
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")

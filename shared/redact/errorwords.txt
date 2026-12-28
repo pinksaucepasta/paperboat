@@ -594,6 +594,7 @@ automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
 automatic_off
+automatic_private_access
 automatic_update_checks
 automatic_updates
 autoupdate
@@ -3244,6 +3245,7 @@ in
 in-memory
 in_app
 in_portal
+in_use
 inbound
 inbox
 inbox_delete
@@ -6798,6 +6800,7 @@ room
 root
 root-owned
 root_ca_pem
+root_cname
 root_fingerprint
 root_key_id
 root_key_id_binding

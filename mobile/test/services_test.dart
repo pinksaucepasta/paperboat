@@ -372,18 +372,20 @@ void main() {
     expect(portsText('8000-8100'), 'ports 8000-8100');
   });
 
-  testWidgets('the exit node is chosen under the VPN switch', (tester) async {
+  testWidgets('the exit node is chosen beside the VPN switch', (tester) async {
     final core = FakeCore()
       ..exits = const ExitNodes([
         ExitNode(id: 'm1', alias: 'homelab', online: true),
       ]);
     await pumpApp(tester, core);
+    core.emit(const VpnEvent(VpnState(VpnPhase.on)));
+    await settle(tester);
     await tester.tap(find.byType(ExitNodeRow));
     await settle(tester);
     await tester.tap(find.text('homelab'));
     await settle(tester);
     expect(core.calls, contains('exit.set m1'));
-    expect(find.text('Through homelab'), findsOneWidget);
+    expect(find.text('homelab'), findsOneWidget);
   });
 
   test('an exit node that cannot carry traffic says it is blocked', () {

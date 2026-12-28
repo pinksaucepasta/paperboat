@@ -11912,6 +11912,8 @@ export interface components {
             can_manage: boolean;
             /** @enum {unknown} */
             role: "owner" | "viewer" | "interactive";
+            /** @description Somebody is attached to the running session, as its machine last reported; false for a viewer who may not know who is attached. */
+            in_use: boolean;
             /** @description True when this terminal is discoverable through browser viewer policy only; native join, machine and team grants do not follow from it. */
             browser_only: boolean;
             target: {
@@ -13217,6 +13219,8 @@ export interface components {
                 state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed" | "deleted";
                 /** @description The session's process generation; a share made at another generation ends. */
                 generation: number;
+                /** @description Somebody is attached. Who it is stays on the machine. */
+                in_use: boolean;
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
@@ -14611,7 +14615,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other" | "operators";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other" | "operators";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -15735,7 +15739,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -16079,14 +16083,14 @@ export interface components {
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
                 required: boolean;
                 /**
-                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain).
+                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain). root_cname: a plain CNAME at the root leads here but breaks the domain's e-mail and other records.
                  * @enum {string}
                  */
-                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
+                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
-                /** @description ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records. */
-                addresses?: string[];
+                /** @description ANAME records only: what to do, or how the root name stands, in one line. */
+                apex_note?: string;
             }[];
             observed_records: string[];
             /**
@@ -35478,7 +35482,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -35517,7 +35521,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;

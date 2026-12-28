@@ -4263,6 +4263,7 @@ type UserMachineTerminalSession struct {
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
+	InUse                        bool
 }
 
 type UserMachineTerminalSessionOperation struct {

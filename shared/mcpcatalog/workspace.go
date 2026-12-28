@@ -35,7 +35,7 @@ func workspaceTools() []Tool {
 			nil, explainPolicy),
 		New(Tool{Name: "activity", Title: "Show activity", Toolset: "account", Scope: accountScope,
 			Description: "Show what happened in the workspace, newest first: who did what, when, from where and whether it was allowed."},
-			map[string][]string{"area": {"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}, "result": {"success", "denied"}},
+			map[string][]string{"area": {"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other"}, "result": {"success", "denied"}},
 			showActivity),
 		New(Tool{Name: "recipe_list", Title: "List recipes", Toolset: "account", Scope: accountScope,
 			Description: "List recipes: what each sets up on a machine paired with it, and how many machines use it. Tokens are never shown."}, nil,

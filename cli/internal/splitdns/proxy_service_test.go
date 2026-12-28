@@ -62,8 +62,8 @@ func TestGatewayReachesAnUnlistedPortOfAService(t *testing.T) {
 			t.Errorf("%s resolved", host)
 		}
 	}
-	if _, machine := proxy.machines["home."+testBrowserDomain]; machine {
-		t.Fatal("a LAN service was listed as a port of its machine")
+	if ports, machine := proxy.machines["home."+testBrowserDomain]; !machine || len(ports) != 0 {
+		t.Fatalf("a LAN service gives its machine a page and is no port of it: %v %v", ports, machine)
 	}
 }
 

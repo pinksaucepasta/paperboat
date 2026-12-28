@@ -227,6 +227,11 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		} else if e != nil {
 			return e
 		}
+		if added {
+			if e = recordService(ctx, tx, actor, scope, "service.host_added", publishedName{id, c.scope, c.machine, c.name, c.kind}); e != nil {
+				return e
+			}
+		}
 		return tx.Commit()
 	})
 	return out, err

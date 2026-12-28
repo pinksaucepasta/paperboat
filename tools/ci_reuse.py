@@ -318,7 +318,8 @@ def github_plan(keys, dispatch=False, shared=True, find=donor):
     return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
             "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
-            "run_package": str(bool(packages)).lower(), "reused": ",".join(reused), "keys": encode(keys)}
+            "run_package": str(bool(packages)).lower(), "second": "[]", "run_second": "false",
+            "reused": ",".join(reused), "keys": encode(keys)}
 
 
 def green_groups(states):
@@ -326,12 +327,12 @@ def green_groups(states):
     return [g for g, (_, jobs) in GROUPS.items() if all(states.get(j) == "success" for j in jobs)]
 
 
-def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
+def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git, second_jobs=(), run_attempt=None, inputs=None):
     """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
     states = {name.removeprefix(ci_gate.PREFIX + ": "): v for name, v in ci_gate.circle_jobs(repo, sha, fetch).items()}
     jobs = ci_second_account.run_jobs(repo, run_id, fetch)
     states.update({j["name"]: j.get("conclusion") for j in jobs})
-    states.update(ci_second_account.passed(repo, sha, jobs, fetch))
+    states.update(ci_second_account.passed(repo, sha, jobs, fetch, planned=second_jobs, run_id=run_id, run_attempt=run_attempt, inputs=inputs))
     recorded, failed = [], []
     for group in green_groups(states):
         if group not in keys or donor(group, keys[group], run):
@@ -387,6 +388,9 @@ def main(argv=None):
         if args.mode == "github":
             keys = {} if args.no_keys else plan_keys(args.sha)  # a dispatched run reuses nothing but a full one is recorded
             plan = github_plan(keys, args.dispatch, args.shared == "true")
+            if os.environ.get("SKIP") != "true" and os.environ.get("GH_TOKEN"):
+                inputs = json.loads(os.environ.get("INPUTS_JSON") or "{}") or None
+                plan = ci_second_account.split_plan(plan, args.repo, args.sha, inputs=inputs)
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
             return 0
@@ -397,7 +401,10 @@ def main(argv=None):
             return 0
         if not keys:
             raise ValueError("no reuse keys were handed over (`changes` made none): nothing is recorded")
-        recorded, failed = record(args.repo, args.sha, args.run_id, keys)
+        second_jobs = json.loads(os.environ.get("SECOND_JOBS") or "[]")
+        run_attempt = int(os.environ.get("RUN_ATTEMPT") or 0) or None
+        inputs = json.loads(os.environ.get("INPUTS_JSON") or "{}") or None
+        recorded, failed = record(args.repo, args.sha, args.run_id, keys, second_jobs=second_jobs, run_attempt=run_attempt, inputs=inputs)
         print(f"ci reuse: recorded {recorded or 'nothing new'}")
         return 1 if failed else 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:  # a plan that cannot be made runs everything; a record that fails records nothing

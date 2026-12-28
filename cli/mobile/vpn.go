@@ -416,7 +416,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	if target != "" && port != 443 {
 		var err error
 		switch {
-		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+		case service && port == 80 && host.web && host.name != "" && !wire.HasPort(host.ports, 80), !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
 			page = true
 		case serves():
 			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {

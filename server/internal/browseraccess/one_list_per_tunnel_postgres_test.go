@@ -130,7 +130,7 @@ func TestOneListOpensEveryHostnameOfATunnelPostgres(t *testing.T) {
 		t.Fatalf("a list read before Only me = %v, want ErrPolicyConflict", err)
 	}
 	f.want("the list", "owner 4 {}", `SELECT audience||' '||generation||' '||allowed_emails::text FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, id)
-	f.want("its change", "1 true", `SELECT count(*) OVER ()||' '||(metadata->>'list_ended') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed'`, id)
+	f.want("its change", "1 true", `SELECT count(*) OVER ()||' '||(metadata->>'list_ended') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed' AND metadata->>'list_ended' IS NOT NULL`, id)
 	if err := f.choose(f.owner, id, "private", "again"); err != nil {
 		t.Fatal(err)
 	}

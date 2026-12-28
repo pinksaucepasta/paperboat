@@ -238,6 +238,16 @@ export function canonicalPorts(text: string): string | undefined {
   return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
 }
 
+/** What is wrong with ports typed to add to a service, or undefined when they can be added (or nothing is typed). */
+export function addPortsProblem(text: string, existing?: string): string | undefined {
+  if (!text.trim()) return undefined
+  const added = canonicalPorts(text)
+  if (!added) return "Use ports from 1 to 65535, like 8096 or 53/udp."
+  const current = existing ? canonicalPorts(existing) : undefined
+  if (current && canonicalPorts(`${current},${added}`) === current) return "Already in the list."
+  return undefined
+}
+
 const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
 
 /** What is wrong with a host or range, in the words the server uses; the server still decides what is refused. */

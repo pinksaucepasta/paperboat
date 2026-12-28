@@ -35,7 +35,8 @@ func Check(value string) (string, error) {
 	if !ok {
 		return "", ErrInvalid
 	}
-	if strings.SplitN(local, "+", 2)[0] == "" {
+	// "*@company.com" is a valid address by the letter; people type it to mean everyone there, which no mail reaches.
+	if strings.SplitN(local, "+", 2)[0] == "" || strings.Contains(local, "*") {
 		return "", ErrInvalid
 	}
 	return value, nil

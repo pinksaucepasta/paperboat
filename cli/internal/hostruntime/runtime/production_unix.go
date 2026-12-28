@@ -456,6 +456,14 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dependencies.Executions = ownerDependencies[0].Executions
 		dependencies.ReuseAgentToken = true
 	}
+	attached := make(chan struct{}, 1)
+	runtimeObservation.attached = attached
+	dependencies.AttachmentsChanged = func() {
+		select {
+		case attached <- struct{}{}:
+		default:
+		}
+	}
 	result, err := NewHost(ctx, HostConfig{Runtime: runtimeConfig, ListenAddress: listen, WorkspaceRoot: workspaceRoot, ShellPath: agentShell, AgentEnvironment: agentEnvironment, EnvironmentID: identity.EnvironmentID, MachineID: machineID, InboxPath: inboxPath, ShutdownTimeout: shutdownTimeout, RecoveryExitSignal: recoveryExitSignal, FileTransferPolicy: transferPolicy}, dependencies)
 	if err == nil {
 		capabilityController.SetReconciler(result.reconcileMachineCapabilities)
