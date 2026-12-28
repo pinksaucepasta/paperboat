@@ -417,7 +417,7 @@ function Palette({
           : []
     if (!rows.length) return undefined
     return (
-      <span className="ml-auto flex min-w-0 max-w-[70%] shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground">
+      <span className="ml-auto flex min-w-0 max-w-[78%] shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground">
         {rows.map((row, at) => (
           <span
             key={row.label}
