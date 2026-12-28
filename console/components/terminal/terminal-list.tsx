@@ -21,7 +21,7 @@ import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
 import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -385,7 +385,7 @@ function TerminalDot({
 }) {
   const { date } = useTimeFormat()
   const dot = (label: string, color: { online: boolean; warn?: boolean }, more?: React.ReactNode) => (
-    <HoverTip label={label} content={<StatusDot {...color} letters="mixed" />}>
+    <HoverTip label={label} content={<StatusDot {...color} />}>
       {label}
       {more}
     </HoverTip>
@@ -467,21 +467,22 @@ function TerminalName({
   const name = terminalLabel(session, details)
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {open && !isAway(session) ? (
-        // Terminals open in their own tab, like a meeting from a calendar.
-        <a
-          href={hrefOf(session)}
-          target="_blank"
-          rel="noopener"
-          className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-        >
-          {name}
-        </a>
-      ) : (
-        // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-        <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
-      )}
-      {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+      <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
+        {open && !isAway(session) ? (
+          // Terminals open in their own tab, like a meeting from a calendar.
+          <a
+            href={hrefOf(session)}
+            target="_blank"
+            rel="noopener"
+            className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+          >
+            {name}
+          </a>
+        ) : (
+          // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+          <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
+        )}
+      </WithDot>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">

@@ -1,7 +1,7 @@
 "use client"
 
 import { HoverTip } from "@/components/hover-tip"
-import { StatusDot, type Letters } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { computerTitle } from "@/lib/machine-addresses"
@@ -10,9 +10,10 @@ import { computerTitle } from "@/lib/machine-addresses"
 export function MachineOptionLabel({ machine }: { machine: Machine }) {
   return (
     <>
-      <span className="flex min-w-0 flex-1 items-center gap-2" title={machine.alias}>
-        <span className="truncate-x trim-cap">{machine.alias}</span>
-        <StatusDot online={machine.online} letters="small" />
+      <span className="flex min-w-0 flex-1" title={machine.alias}>
+        <WithDot dot={<StatusDot online={machine.online} />}>
+          <span className="truncate-x trim-cap">{machine.alias}</span>
+        </WithDot>
       </span>
       {machine.assigned_ip && (
         <span title={computerTitle} className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
@@ -41,25 +42,11 @@ export function machineVersion(machine: Machine): string | undefined {
 }
 
 /** The dot beside a machine name; hovering it says when the machine was last seen. */
-export function MachineDot({
-  machine,
-  // A computer's name is lower case; a phone's is as typed, and the dot sits by its capital.
-  letters = machine.app && !/^[a-z]/.test(machine.alias) ? undefined : "small",
-  className,
-}: {
-  machine: Machine
-  letters?: Letters
-  className?: string
-}) {
+export function MachineDot({ machine }: { machine: Machine }) {
   const label = useMachineStatusLabel(machine)
   const time = useTimeFormat()
   return (
-    <HoverTip
-      label={label}
-      trigger={<span />}
-      className={className}
-      content={<StatusDot online={machine.online} letters={letters} />}
-    >
+    <HoverTip label={label} trigger={<span />} content={<StatusDot online={machine.online} />}>
       <span>{label}</span>
       {!machine.app && !machine.online && machine.last_seen_at && (
         <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>

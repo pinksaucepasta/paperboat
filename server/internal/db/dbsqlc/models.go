@@ -388,12 +388,11 @@ type BillingOperatorOperation struct {
 }
 
 type BillingOperatorPolicy struct {
-	Singleton              bool
-	PersonalAllowanceBytes sql.NullInt64
-	TeamAllowanceBytes     sql.NullInt64
-	Revision               int64
-	UpdatedAt              time.Time
-	RenewalGraceSeconds    int32
+	Singleton           bool
+	TeamAllowanceBytes  sql.NullInt64
+	Revision            int64
+	UpdatedAt           time.Time
+	RenewalGraceSeconds int32
 }
 
 type BillingPlanLimit struct {
@@ -1184,7 +1183,6 @@ type ControlTunnelNode struct {
 	EndpointsEpoch                   sql.NullString
 	TunnelEndpointsEpoch             sql.NullString
 	TunnelSnapshotAt                 sql.NullTime
-	Site                             sql.NullString
 	PublicHttpsPort                  sql.NullInt32
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
@@ -1660,21 +1658,6 @@ type GithubNativeLink struct {
 	CreatedAt       time.Time
 }
 
-type GithubOauthToken struct {
-	UserID                 string
-	TokenCiphertext        []byte
-	Scopes                 []string
-	ExpiresAt              sql.NullTime
-	RefreshExpiresAt       sql.NullTime
-	RevokedAt              sql.NullTime
-	LastValidatedAt        sql.NullTime
-	Version                int64
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-	RefreshTokenCiphertext []byte
-	ProviderAccountLogin   string
-}
-
 type GithubRepoProvisioningAttempt struct {
 	UserID         string
 	IdempotencyKey string
@@ -1696,12 +1679,6 @@ type HelperIdentityRenewal struct {
 	IdentityCiphertext []byte
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
-}
-
-type HostHealthReport struct {
-	Source     string
-	Payload    []byte
-	ReportedAt time.Time
 }
 
 type InspectorCredential struct {
@@ -2107,6 +2084,12 @@ type MachinePortName struct {
 	PortsMore             bool
 	PortsFullAt           sql.NullTime
 	PortsFullRequestedAt  sql.NullTime
+}
+
+type MachineRelaySilence struct {
+	MachineID  string
+	Since      time.Time
+	ReportedAt time.Time
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2832,50 +2815,6 @@ type RelaySubjectSet struct {
 	StoredAt       time.Time
 }
 
-type ReleaseAuthorityBundle struct {
-	ID                 string
-	ReleaseID          string
-	Version            string
-	Platform           string
-	Architecture       string
-	Action             string
-	PolicyRevision     int64
-	Payload            []byte
-	PayloadHash        []byte
-	Signatures         []byte
-	IssuedAt           time.Time
-	ExpiresAt          time.Time
-	AuthorityRequestID string
-	ImportedByUserID   string
-	ImportedAt         time.Time
-}
-
-type ReleaseAuthorityImportOperation struct {
-	ActorUserID    string
-	IdempotencyKey string
-	RequestHash    []byte
-	BundleID       string
-	CreatedAt      time.Time
-}
-
-type ReleaseAuthorityRequest struct {
-	ID                string
-	Action            string
-	ReleaseID         string
-	Version           string
-	Platform          string
-	Architecture      string
-	PolicyRevision    int64
-	RolloutPercentage int32
-	Status            string
-	RequestedByUserID string
-	IdempotencyKey    string
-	RequestHash       []byte
-	FulfilledBundleID sql.NullString
-	CreatedAt         time.Time
-	FulfilledAt       sql.NullTime
-}
-
 type ReleaseTargetHash struct {
 	Version      string
 	Platform     string
@@ -3314,25 +3253,6 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
-}
-
-type TeamConfigDefault struct {
-	TeamID               string
-	Provider             string
-	ExternalRepositoryID string
-	DisplayName          string
-	Branch               string
-	Version              int64
-	UpdatedBy            string
-	UpdatedAt            time.Time
-}
-
-type TeamConfigDefaultAdoption struct {
-	TeamID         string
-	AccountID      string
-	DefaultVersion int64
-	RepositoryID   string
-	AdoptedAt      time.Time
 }
 
 type TeamConfigRepository struct {

@@ -310,8 +310,6 @@ func init() {
 			"abuse_report.answered":            "answered an abuse report about",
 			"oldest_version.changed":           "changed the oldest version that still works",
 			"job.retried":                      "ran a job again",
-			"release.signature_requested":      "asked for a release signature",
-			"release.signature_added":          "added a release signature",
 			"signing_key.revoked":              "revoked the signing key",
 			"node.went_silent":                 "stopped hearing from the server",
 			"node.drained":                     "finished emptying the server",

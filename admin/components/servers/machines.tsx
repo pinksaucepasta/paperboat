@@ -7,7 +7,7 @@ import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { Copied, Facts, Panel } from "@/components/page"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -138,12 +138,18 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <span className="flex shrink-0 items-center gap-2 font-medium">
-            {elsewhereNames[each.kind]}
-            <HoverTip
-              label={each.reachable ? "Reachable" : "Not reachable"}
-              content={<StatusDot online={each.reachable} bad={!each.reachable} letters="mixed" />}
-            />
+          <span className="flex shrink-0 font-medium">
+            <WithDot
+              capitals
+              dot={
+                <HoverTip
+                  label={each.reachable ? "Reachable" : "Not reachable"}
+                  content={<StatusDot online={each.reachable} bad={!each.reachable} />}
+                />
+              }
+            >
+              {elsewhereNames[each.kind]}
+            </WithDot>
           </span>
           <HoverTip
             label={each.address}

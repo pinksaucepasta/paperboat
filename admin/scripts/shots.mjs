@@ -117,12 +117,11 @@ export const pages = [
     "/regions/eu",
     async (p) => {
       await press("Add node")(p)
-      await p.getByRole("dialog").locator("[data-port]").first().waitFor()
+      await p.getByRole("dialog").locator("[data-protocol]").first().waitFor()
     },
   ],
   ["region-remove-server", "/regions/eu", choose(1, "Remove node")],
   ["releases", "/releases"],
-  ["releases-signed", "/releases", press("Add signed file")],
   ["announcements", "/announcements"],
   ["announcements-new", "/announcements", press("New announcement")],
   ["analytics", "/analytics"],

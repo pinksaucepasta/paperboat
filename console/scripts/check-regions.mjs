@@ -415,6 +415,15 @@ try {
   // 4. Add node: name and ID, the ports, then one line.
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
+  await dialog.locator("[data-protocol]").first().waitFor(slow)
+  const lines = await dialog.locator("[data-protocol] dd").allInnerTexts()
+  check(
+    "add server: two lines, TCP and UDP, ascending with neighbours joined",
+    lines.join(" | ") === "80, 443, 7272, 7274, 7277, 10000-59999 | 443, 7273-7275, 10000-59999",
+    lines.join(" | "),
+  )
+  check("add server: what each port does is closed", (await dialog.locator("[data-port]").count()) === 0)
+  await dialog.getByRole("button", { name: "What each port does" }).click()
   await dialog.locator("[data-port]").first().waitFor(slow)
   const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => row.dataset.port))
   check(
@@ -482,14 +491,15 @@ try {
   )
   check(
     "added: names the closed port and who has to open it",
-    /Closed: open TCP 7272/.test(await text(dialog)) &&
+    /Closed: 7272/.test(await text(dialog.locator('[data-protocol="tcp"]'))) &&
       /lets TCP 7272 in, so your cloud provider’s firewall blocks it/.test(await text(dialog)),
-    await text(dialog.locator("[data-closed]")),
+    await text(dialog.locator("[data-closed-ports]")),
   )
   await screen("7-added-port-closed")
   await dialog.getByRole("button", { name: "Check again" }).click()
   await dialog.getByText("Checking. This can take a minute.").waitFor(slow)
-  await dialog.locator("[data-closed]").waitFor({ state: "detached", ...slow })
+  await dialog.locator("[data-closed-ports]").waitFor({ state: "detached", ...slow })
+  await dialog.getByRole("button", { name: "What each port does" }).click()
   check(
     "check again: asked once, then every port is open",
     state.posts.check.join() === "fra-1" && (await dialog.getByText("Open", { exact: true }).count()) === 11,
@@ -537,7 +547,7 @@ try {
   // 8. A server's panel: its own firewall blocks two ports.
   await row("ny-1").getByRole("button", { name: "Old laptop" }).click()
   await dialog.getByRole("heading", { name: "Old laptop" }).waitFor(slow)
-  const closed = await text(dialog.locator("[data-closed]"))
+  const closed = await text(dialog.locator("[data-closed-ports]"))
   check(
     "panel: its own firewall, with the line for the closed ports only",
     closed.includes("own firewall (ufw) blocks TCP 7272 and UDP 7273") &&
@@ -545,7 +555,7 @@ try {
       closed.endsWith("proto udp to any port 7273"),
     closed,
   )
-  await dialog.locator("[data-closed]").scrollIntoViewIfNeeded()
+  await dialog.locator("[data-closed-ports]").scrollIntoViewIfNeeded()
   await screen("10-panel-own-firewall")
   await page.keyboard.press("Escape")
   await dialog.waitFor({ state: "detached" })

@@ -14,7 +14,7 @@ import { useFeature } from "@/lib/features"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { machineVersion } from "@/components/machine-status"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -167,10 +167,12 @@ function Network() {
   const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured, isPending: measuring } = useApiQuery({
+  const { data: latency, isPending: measuring } = useApiQuery({
     ...machineLatencyQuery(machine.id),
     enabled: !loading,
   })
+  const measured = latency?.items
+  const silentSince = latency?.relays_silent_since
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -234,6 +236,11 @@ function Network() {
             <RelayList relays={relays} />
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
+          ) : silentSince ? (
+            <p className="text-sm text-muted-foreground">
+              No answer from the relays to {machine.alias} since <Time iso={silentSince} />. Check its network and
+              firewall.
+            </p>
           ) : (
             <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}
@@ -274,8 +281,9 @@ function EdgeTile({
     <div className="surface-pattern flex flex-col gap-3 p-4">
       {/* Fixed height, so a tile with a status word lines up with one without. */}
       <div className="flex h-[1lh] items-center gap-2">
-        <span className="font-medium trim-cap">{name}</span>
-        {status && <StatusDot online={ready} />}
+        <WithDot capitals dot={status && <StatusDot online={ready} />}>
+          <span className="font-medium trim-cap">{name}</span>
+        </WithDot>
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">
             {status === "draining" ? "Being replaced" : "Not reachable"}

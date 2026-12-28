@@ -3,8 +3,10 @@ import {
   actorName,
   changeLines,
   detailLines,
+  eventSentence,
   exportHref,
   flowParams,
+  flowTitle,
   logPoll,
   pathText,
   rangeWindow,
@@ -15,6 +17,7 @@ import {
   targetLabel,
   writeLogFilters,
   type ActivityEvent,
+  type Flow,
 } from "@/lib/logs"
 import { activityParams, defaultLogFilters, protocols } from "@/lib/logs-params"
 import openapi from "../../server/docs/openapi.json"
@@ -165,4 +168,61 @@ test("logs refresh only on the first page and pause while paging or reading a ro
   expect(logPoll(1)).toBe(15_000)
   expect(logPoll(2)).toBe(false)
   expect(logPoll(1, true)).toBe(false)
+})
+
+test("an event is one whole sentence, with what it happened to", () => {
+  const said = (
+    phrase: string,
+    target: Partial<ActivityEvent["target"]> & { kind: string },
+    more: Partial<ActivityEvent> = {},
+  ) =>
+    eventSentence({
+      action: "x.y",
+      phrase,
+      actor: { kind: "user", id: "me" },
+      target: { id: "t1", ...target },
+      ...more,
+    } as ActivityEvent)
+  const homelab = { machine: { id: "m1", name: "homelab" } }
+
+  expect(said("added the domain", { kind: "workspace_domain", name: "example.test" })).toBe(
+    "Added the domain example.test",
+  )
+  expect(said("changed join-code access to", { kind: "terminal_session", name: "build" }, homelab)).toBe(
+    "Changed join-code access to build on homelab",
+  )
+  expect(said("removed the machine", { kind: "user_machine", name: "homelab" }, homelab)).toBe(
+    "Removed the machine homelab",
+  )
+  expect(said("renewed the network certificate", { kind: "user_machine", name: "homelab" }, homelab)).toBe(
+    "Renewed the network certificate on homelab",
+  )
+  expect(said("changed a member's role", { kind: "team", name: "Acme" })).toBe("Changed a member's role in Acme")
+  expect(said("renamed the team", { kind: "team", name: "Acme" })).toBe("Renamed the team Acme")
+
+  // Nothing has a name left.
+  expect(said("changed join-code access to", { kind: "terminal_session" })).toBe(
+    "Changed join-code access to a terminal",
+  )
+  expect(said("added the domain", { kind: "workspace_domain" })).toBe("Added a domain")
+  expect(said("let the tunnel expire:", { kind: "tunnel" })).toBe("Let the tunnel expire")
+  expect(said("let the tunnel expire:", { kind: "tunnel", name: "web" })).toBe("Let the tunnel expire: web")
+  expect(
+    said("replayed a recording from", { kind: "personal_recording", id: "me" }, { action: "recording.replayed" }),
+  ).toBe("Replayed a recording from a machine")
+  expect(said("disconnected", { kind: "user_machine" })).toBe("Disconnected a machine")
+
+  // Their own account needs no name, unless the sentence waits for it.
+  expect(said("signed in", { kind: "user", id: "me", name: "a@example.test" })).toBe("Signed in")
+  expect(said("rotated the key that signs SSH logins of", { kind: "account", id: "me", name: "a@example.test" })).toBe(
+    "Rotated the key that signs SSH logins of a@example.test",
+  )
+})
+
+test("a connection's title says what was reached", () => {
+  const flow = (target: string, machine_name = "homelab") =>
+    ({ protocol: "private_tcp", destination: { machine_id: "m1", machine_name, target } }) as Flow
+  expect(flowTitle(flow("5432"))).toBe("Private TCP to 5432 on homelab")
+  expect(flowTitle(flow(""))).toBe("Private TCP to homelab")
+  expect(flowTitle(flow("", ""))).toBe("Private TCP to a removed machine")
 })

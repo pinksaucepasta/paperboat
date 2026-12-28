@@ -561,7 +561,6 @@ authority_id
 authority_lookup
 authority_refresh
 authority_rejected
-authority_request_id
 authority_scope
 authority_unavailable
 authority_unusable
@@ -740,7 +739,6 @@ blocked
 blocked_services
 blocks
 body
-body_decode
 body_limit
 body_sha256
 bool_and
@@ -1378,6 +1376,8 @@ config_invalid
 config_not_assigned
 config_path
 config_path_invalid
+config_plan
+config_plan_failed
 config_provider_revoke
 config_provider_revoke_failed
 config_repo_branch
@@ -1398,6 +1398,7 @@ config_sync_oldest_pending_resolution_age_seconds
 config_sync_pending_paths
 config_sync_pending_provider_revocations
 config_sync_pending_resolutions
+config_sync_refused
 config_sync_reporting_environments
 config_sync_uncertain_publications
 configapply
@@ -2870,7 +2871,6 @@ github_link_unavailable
 github_link_used
 github_not_connected
 github_oauth_failed
-github_oauth_tokens
 github_reconnect_required
 github_required
 github_scope_denied
@@ -3235,9 +3235,7 @@ image_id
 images
 impersonate
 impersonation
-import
 imported
-imported_at
 in
 in-memory
 in_app
@@ -6377,13 +6375,6 @@ relayshare
 release
 release-plan
 release_all
-release_authority
-release_authority_bundle
-release_authority_bundle_invalid
-release_authority_import_conflict
-release_authority_not_configured
-release_authority_request
-release_authority_signature_invalid
 release_base_url
 release_directory
 release_id
@@ -6393,7 +6384,6 @@ release_metadata_fresh
 release_metadata_unreadable
 release_unavailable
 release_version
-releaseauthority
 released
 releaseeligibility
 releaseindex
@@ -6779,7 +6769,6 @@ rolled_back_at
 rolling_back
 rollout
 rollout-revision
-rollout_percentage
 rollout_policy_revision
 rollout_state
 rolls
@@ -7863,7 +7852,6 @@ team_billing_reconcile
 team_bucket_unavailable
 team_buckets
 team_changed
-team_config_defaults
 team_config_repositories
 team_create
 team_created
@@ -8269,8 +8257,6 @@ ttl
 ttl_invalid
 ttl_seconds
 tuf
-tuf_index_sha256
-tuf_index_target
 tufroot
 tui
 tuilook

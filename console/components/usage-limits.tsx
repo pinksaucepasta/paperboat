@@ -41,6 +41,7 @@ import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from 
 import { BarChartFrame } from "@/components/bar-chart"
 import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
+import { Way } from "@/components/way"
 import { loadState } from "@/lib/load-state"
 
 /**
@@ -300,8 +301,12 @@ function Ways({ usage }: { usage?: Usage }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
   return (
     <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-xl:hidden">
-      <span className="flex items-center gap-1">Sent {amount(traffic?.download)}</span>
-      <span className="flex items-center gap-1">Received {amount(traffic?.upload)}</span>
+      <span className="flex items-center gap-1">
+        <Way up label="Sent" /> {amount(traffic?.download)}
+      </span>
+      <span className="flex items-center gap-1">
+        <Way label="Received" /> {amount(traffic?.upload)}
+      </span>
     </span>
   )
 }

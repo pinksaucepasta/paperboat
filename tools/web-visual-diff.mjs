@@ -460,6 +460,14 @@ const removeFromPage = async (page) => {
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
 };
 
+/** Opens the config sync form of a machine's page; a commit without the button is photographed as it is. */
+const syncForm = (name, dialog) => async (page) => {
+  const button = page.getByRole("button", { name, exact: true });
+  if (!(await button.waitFor({ timeout: 5000 }).then(() => true, () => false))) return;
+  await button.click();
+  if (dialog) await page.getByRole("dialog").waitFor();
+};
+
 /** As in shots-selfhost.mjs, then the pages-stub's scenario; no server name is Paperboat's own cloud. */
 const lists = [
   ["machines", "/"],
@@ -533,6 +541,11 @@ const lists = [
   ["files", "/files"],
   ["files-machine", "/files?machine=m1"],
   ["files-many", "/files", undefined, false, "personal", "", "many"],
+  ["config-start", "/machines/m1/config", undefined, false, "personal", "", "unsynced"],
+  ["config-start-terms", "/machines/m1/config", syncForm("Review and start", true), false, "personal", "", "unsynced"],
+  ["config-start-command", "/machines/m1/config", syncForm("Use the command instead"), false, "personal", "", "unsynced"],
+  ["config-start-offline", "/machines/m4/config"],
+  ["config-change", "/machines/m1/config", syncForm("Change")],
   ["config", "/config"],
   ["config-team", "/config", undefined, false, "acme"],
   ["recipes", "/recipes"],

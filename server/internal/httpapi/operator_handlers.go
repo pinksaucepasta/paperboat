@@ -176,10 +176,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/fleet/rollouts":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/audit/export":                                                    {"admin", "", "audit-search", "", false},
 	"GET /v1/admin/support/{reference}":                                             {"support", "reference", "", "customer_record.opened", false},
-	"GET /v1/admin/release-authority/bundles":                                       {"admin", "", "release-authority", "", false},
-	"POST /v1/admin/release-authority/bundles":                                      {"admin", "body:release_id", "", "release.signature_added", false},
-	"GET /v1/admin/release-authority/requests":                                      {"admin", "", "release-authority", "", false},
-	"POST /v1/admin/release-authority/requests":                                     {"admin", "body:release_id", "", "release.signature_requested", false},
 	"POST /v1/admin/mint/signing-keys/{key_id}/revoke":                              {"admin", "key_id", "", "signing_key.revoked", true},
 	"POST /v1/admin/control-operations/{operation_id}/recover":                      {"operations", "operation_id", "", "job.retried", false},
 	"POST /v1/admin/transactional-mails/{mail_id}/redrive":                          {"operations", "mail_id", "", "mail.retried", false},
@@ -349,7 +345,7 @@ var operatorTargetKinds = map[string]string{
 	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
-	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
+	"selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 

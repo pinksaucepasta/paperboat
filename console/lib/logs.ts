@@ -183,6 +183,93 @@ export const eventPhrase = (event: ActivityEvent) => {
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }
 
+/*
+ * An event as one sentence. The server's phrase is its middle ("<actor> <phrase> <target>"); here it is ended with
+ * what it happened to, also when that has no name (any more).
+ */
+
+/** A phrase that is no sentence without an object: "changed join-code access to", not "signed in". */
+const waits = (phrase: string) =>
+  /\b(to|on|of|for|from|in|with|into|by|installing|removing|update|disconnected|revoked)$|:$/i.test(phrase) &&
+  !/\bsign(ed)? (in|out)$/i.test(phrase)
+
+const machineKinds = [
+  "machine",
+  "user_machine",
+  "environment",
+  "machine_access",
+  "machine_ssh_target",
+  "machine_ssh_host_key_set",
+  "config_environment",
+]
+const teamKinds = ["team", "billing_workspace"]
+
+/** What stands for a target that has no name. */
+const unnamed: Record<string, string> = {
+  terminal_session: "a terminal",
+  tunnel: "a tunnel",
+  recording: "a recording",
+  recipe: "a recipe",
+  team: "the team",
+  billing_workspace: "the workspace",
+  user: "a deleted user",
+  account: "a deleted account",
+  domain_binding: "a domain",
+  workspace_domain: "a domain",
+  config_repository: "a repository",
+  selfhost_installation: "a node",
+  personal_recording: "your account",
+  personal_inbox: "your account",
+  personal_bucket: "your account",
+}
+
+/** An event's words and what they are about: `lead` joins the two ("in Acme"), `named` says it is the target's name. */
+export function eventParts(event: ActivityEvent) {
+  const agent = mcpPhrase(event) !== undefined // an agent's phrase is whole already
+  const words = eventPhrase(event)
+  const open = !agent && waits(words)
+  const { target, actor, machine, action } = event
+  const kind = target?.kind ?? ""
+  const name = targetLabel(target)
+  // What someone did to their own account needs no name: it is theirs, unless the sentence waits for it.
+  if (name && (open || target.id !== actor.id)) {
+    const lead = open
+      ? ""
+      : teamKinds.includes(kind) && !/\bteam$/.test(words)
+        ? "in"
+        : machineKinds.includes(kind) && !/\bmachine$/.test(words)
+          ? "on"
+          : ""
+    return { phrase: words, object: { lead, name, named: true } }
+  }
+  // "Added the domain" with no name left is "Added a domain".
+  if (!open || words.endsWith(":"))
+    return {
+      phrase: words
+        .replace(/:$/, "")
+        .replace(/\bthe (?=(domain|tunnel|machine|recipe|node|self-hosted server|config repository)$)/, "a "),
+    }
+  const recorded = action.startsWith("recording.") && /\b(from|on)$/.test(words)
+  const stand =
+    (machine && (machineKinds.includes(kind) || recorded) && machine.name) ||
+    (recorded || machineKinds.includes(kind) ? "a machine" : (unnamed[kind] ?? "something"))
+  return { phrase: words, object: { lead: "", name: stand, named: false } }
+}
+
+/** "Changed join-code access to build on homelab". */
+export function eventSentence(event: ActivityEvent) {
+  const { phrase, object } = eventParts(event)
+  const machine = event.machine?.name
+  const on = object && machine && machine !== object.name && !machineKinds.includes(event.target?.kind ?? "")
+  return [phrase, object?.lead, object?.name, on && `on ${machine}`].filter(Boolean).join(" ")
+}
+
+/** A connection as a title: "SSH to homelab", "Private TCP to 5432 on homelab". */
+export function flowTitle({ protocol, destination: { machine_name, target } }: Flow) {
+  const machine = machine_name || "a removed machine"
+  return `${protocolText(protocol)} to ${target ? `${target} on ${machine}` : machine}`
+}
+
 /** How a target reads: the person's name when known, with their email in parentheses in details. */
 export function targetLabel(target: ActivityEvent["target"] | undefined, withSecondary = false): string {
   if (!target) return ""
