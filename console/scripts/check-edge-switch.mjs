@@ -239,9 +239,7 @@ try {
   await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
   log(state.previewed > 0, "preview is called when switching between global and own nodes")
   log(
-    await dialog
-      .getByText("TCP and UDP tunnels get a new address, and a new port when the number is taken.")
-      .isVisible(),
+    await dialog.getByText("The port changes too when its number is taken.").isVisible(),
     "says TCP and UDP tunnels get a new address, and a new port when taken",
   )
   log(

@@ -910,7 +910,8 @@ func TestATeamUsesASharedNode(t *testing.T) {
 		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, team)
 		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, team)
 	})
-	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "none", {"account", f.carol}: "none"})
+	// The member's logins use the team's relay for the team's connections, so its region is known to them; its edge is refused above.
+	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "lab", {"account", f.carol}: "none"})
 	if got, err := f.service.OwnTunnelRegions(ctx, member, scope, "example.test"); err != nil || len(got.Regions) != 1 || got.Regions[0].ID != "lab" || got.Regions[0].Name != "The lab" || got.DefaultHostname != "" {
 		t.Errorf("the team's regions: %+v %v", got, err)
 	}
