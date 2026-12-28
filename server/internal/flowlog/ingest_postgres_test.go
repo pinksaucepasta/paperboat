@@ -517,7 +517,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 		rowsFor := func(actor, target string) []serverRow {
 			t.Helper()
-			rows, err := f.store.SQL().QueryContext(ctx, `SELECT flow_key,started_at,last_seen,ended_at,count,final_sequence FROM paperboat.flow_events WHERE dst_machine_id=$1 AND src_account_id=$2 AND path_mode='server' AND coalesce(target,'')=$3 ORDER BY flow_key`, f.machine, actor, target)
+			rows, err := f.store.SQL().QueryContext(ctx, `SELECT flow_key,started_at,last_seen,ended_at,count,final_sequence FROM paperboat.flow_events WHERE dst_machine_id=$1 AND src_account_id=$2 AND path_mode='server' AND coalesce(target,'')=$3 ORDER BY started_at,flow_key`, f.machine, actor, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -650,6 +650,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 		capZero := rowsFor(capActor, "cap-0")[0]
 		f.exec(`UPDATE paperboat.flow_events SET final_sequence=nextval('flow_events_final_sequence'),finalized_at=clock_timestamp() WHERE flow_key=$1`, capZero.key)
+		capZero = rowsFor(capActor, "cap-0")[0]
 		clock = time.Date(2030, 6, 1, 10, 0, 20, 0, time.UTC)
 		if err := refuse(capActor, "cap-0"); err != nil {
 			t.Fatal(err)
@@ -737,7 +738,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		// The refusals past the cap are counted, in the workspace they would have been logged in.
 		var dropped int64
 		want := int64(5 + before)
-		if err := f.store.SQL().QueryRow(`SELECT coalesce(sum(dropped),0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&dropped); err != nil || dropped != want {
+		if err := f.store.SQL().QueryRow(`SELECT coalesce(sum(dropped),0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2 AND hour<'2030-01-01'`, f.machine, f.owner).Scan(&dropped); err != nil || dropped != want {
 			t.Fatalf("server refusals counted dropped = %d, want %d (%v)", dropped, want, err)
 		}
 	})
