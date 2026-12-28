@@ -140,8 +140,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   days).
 - `/v1/admin/fleet/versions` and `/rollouts` (admin, operations): who runs what. Versions counts
   machines, users and teams per pb version and OS (the version each machine reports in its heartbeat), the oldest
-  version still online and the update failure reasons machines report. Rollouts takes each promoted release from
-  the signed release decisions and counts updated, still older, failed or rolled back, and older machines last seen
+  version still online and the update failure reasons machines report. Rollouts takes each published pb release from
+  `release_target_hashes` (newest version first) and counts updated, still older, failed or rolled back, and older machines last seen
   before the rollout began (offline for the whole window, so they could not have updated); its chart reads
   `fleet_version_daily`, one row per day, OS and version, rewritten every 10 minutes and pruned after
   `retention.fleet_daily` (400 days). The machines themselves: `/v1/admin/machines?version=` and `?update=failed`.
