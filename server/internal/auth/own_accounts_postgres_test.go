@@ -32,7 +32,7 @@ func TestSignInsGroupingPagingAndExpiryPostgres(t *testing.T) {
 	auditWriter := audit.NewWriter(store)
 	s := NewService(store, auditWriter, FakeSignInVerifier{}, []string{"sign-ins-test-key"}, true)
 	s.UseOwnAccounts()
-	devices := NewDeviceService(store, auditWriter, config.Default().CLIAuth)
+	devices := NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"sign-ins-test-key"})
 	devices.UseOwnAccounts()
 
 	suffix := fmt.Sprint(time.Now().UnixNano())
