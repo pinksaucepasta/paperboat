@@ -122,8 +122,8 @@ func (s *SQLStore) PutStaged(ctx context.Context, value StoredCertificate) error
 	if err := value.Target().Validate(); err != nil {
 		return err
 	}
-	host, wildcard, err := normalizeHostname(value.Hostname)
-	if err != nil || wildcard || host != value.Hostname {
+	host, _, err := normalizeHostname(value.Hostname)
+	if err != nil || host != value.Hostname {
 		return ErrInvalid
 	}
 	if value.LeafHostname != "" {
