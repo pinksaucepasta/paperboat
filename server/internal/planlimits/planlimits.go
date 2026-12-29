@@ -179,7 +179,7 @@ func CheckNamesTx(ctx context.Context, tx *db.Tx, scope Scope, names int) error 
 	return checkTx(ctx, tx, scope, Names, names, 0)
 }
 
-// WatchAddressesTx is called before a change that may give a tunnel another address; the function it returns, called after
+// WatchAddressesTx is called before a change that may give a tunnel another name on the global tunnel domain; the function it returns, called after
 // it, refuses the change when the tunnel runs and what it added is over the plan's limit.
 func WatchAddressesTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) (check func() error, err error) {
 	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before every other lock of the change, as when a tunnel is made
@@ -504,11 +504,10 @@ const (
 	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
 	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
 	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
-	// Every address of a tunnel counts as a tunnel (user rule 2026-12-29), on the global tunnel domain and on people's own ones; a
-	// wildcard is one, and paths at one address are one.
-	tunnelWeight = `greatest(1,(SELECT count(*) FROM (
-  SELECT coalesce(ar.match_hostname,substring(t.stable_endpoint from 9)) FROM tunnel_routes ar WHERE ar.tunnel_id=t.id AND ar.deleted_at IS NULL AND ar.match_type IN ('managed','catch_all') AND ar.protocol NOT IN ('tcp','udp')
-  UNION SELECT ad.hostname FROM tunnel_domains ad WHERE ad.tunnel_id=t.id AND ad.deleted_at IS NULL) address))::int`
+	// A tunnel counts as one, and as one more for each additional name on the global tunnel domain (user rule 2026-12-29). Paths at
+	// one name are one. Addresses on people's own domains do not count: a wildcard and a proxy behind it hold any number.
+	tunnelWeight = `(1+(SELECT count(DISTINCT ar.match_hostname) FROM tunnel_routes ar WHERE ar.tunnel_id=t.id AND ar.deleted_at IS NULL AND ar.match_type='managed'
+  AND ar.protocol NOT IN ('tcp','udp') AND 'https://'||ar.match_hostname<>t.stable_endpoint))::int`
 	countNames = `managed_hostnames n JOIN tunnels t ON n.resource_kind='tunnel' AND t.id=n.resource_id JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + standingTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id

@@ -246,7 +246,7 @@ func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
 	f.free(account, extra, true)
 }
 
-// Every address of a running tunnel counts as a tunnel, on the global domain and on the workspace's own; the names on the
+// A running tunnel counts as one, and one more for each additional name on the global domain, not for its own domains; the names on the
 // global domain, of paused tunnels too, are at most twice that.
 func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
@@ -283,12 +283,20 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	if err := bind("a", DefaultRouteID("a_"+f.suffix), "*."+domain, "one_label_wildcard"); err != nil {
 		t.Fatal(err)
 	}
-	refused("a fourth address on an own domain", bind("a", DefaultRouteID("a_"+f.suffix), domain, "exact"), planlimits.Publications, 3, 3)
+	if err := bind("a", DefaultRouteID("a_"+f.suffix), domain, "exact"); err != nil { // own domains count nothing
+		t.Fatal(err)
+	}
+	if _, err := f.add("a", "three", f.name("three"), account, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := bind("a", DefaultRouteID("a_"+f.suffix), "app."+domain, "exact"); err != nil {
+		t.Fatalf("an own domain at the limit: %v", err)
+	}
 	_, err := f.add("a", "four", f.name("four"), account, host)
-	refused("a fourth address", err, planlimits.Publications, 3, 3)
+	refused("a third additional name", err, planlimits.Publications, 3, 3)
 	refused("another tunnel", f.create("b", f.name("bbb"), account, host), planlimits.Publications, 3, 3)
 
-	// Paused it does not run, and its two names are still held.
+	// Paused it does not run, and its three names are still held.
 	f.state("a", account, DesiredPaused)
 	for _, id := range []string{"b", "c", "d"} {
 		if err := f.create(id, f.name(id+id+id), account, host); err != nil {
@@ -300,9 +308,6 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	_, err = f.repository.Transition(t.Context(), StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: "a_" + f.suffix, AccountID: account, DesiredState: DesiredActive,
 		ExpectedGeneration: f.tunnel("a"), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key})
 	refused("resuming all three", err, planlimits.Publications, 3, 3)
-	if _, err := f.add("a", "six", f.name("six"), account, host); err != nil { // paused: only a name
-		t.Fatal(err)
-	}
 	f.state("d", account, DesiredPaused)
 	refused("a seventh name", f.create("e", f.name("eee"), account, host), planlimits.Names, 6, 6)
 	f.expire("d")

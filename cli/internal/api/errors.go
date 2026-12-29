@@ -168,7 +168,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "tunnel_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running tunnels; every address of a tunnel counts as one. Pause or stop one you no longer need, or upgrade.", int64(limit))
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels; every additional name on our domain counts as one. Pause or stop one you no longer need, or upgrade.", int64(limit))
 		case "raw_tunnels_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:

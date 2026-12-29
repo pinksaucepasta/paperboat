@@ -1092,10 +1092,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			}
 			return nil
 		}
-		checkAddresses, err := planlimits.WatchAddressesTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID)
-		if err != nil {
-			return err
-		}
 		// The hostname lives under a verified domain of the tunnel's workspace and reuses its verification
 		// and certificate: no DNS step of its own.
 		workspaceDomain, err := workspacedomain.Covering(ctx, tx, input.AccountID, tunnel.OwnerTeamID, input.Hostname)
@@ -1145,9 +1141,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return translate(err)
 		}
 		// Bound to a disabled route, the hostname is lent at once to an active one that answers there.
-		if err := checkAddresses(); err != nil {
-			return err
-		}
 		if err := handOverDomainsTx(ctx, tx, input.TunnelID, route.ID, "", input.Now); err != nil {
 			return err
 		}

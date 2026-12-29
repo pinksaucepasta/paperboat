@@ -106,7 +106,7 @@ type TunnelMove struct {
 }
 
 // TunnelMovesTx is what has to change for the account's tunnels to fit the plan; with only, for that tunnel. What runs goes
-// before what the plan paused, and the oldest first; one that counts more than what is left, because of its addresses, is passed
+// before what the plan paused, and the oldest first; one that counts more than what is left, because of its names, is passed
 // over. A tunnel a person paused is not looked at, nor one that ended. Only Free pauses. An on-demand tunnel is never paused:
 // it ends when nobody uses it, and the next one is refused.
 func (l TunnelLimits) TunnelMovesTx(ctx context.Context, tx *db.Tx, plan Plan, only string) ([]TunnelMove, error) {
