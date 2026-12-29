@@ -907,8 +907,8 @@ func shortDigest(value string) string {
 }
 
 // ReconcileExpired marks the observed tunnel summary as expired without
-// changing durable desired_state, generation, endpoint identity, routes, or
-// domains. Row locks and SKIP LOCKED make concurrent workers safe; the
+// changing durable desired_state, generation, endpoint identity or routes, and
+// takes its domains off it as deleting it does. Row locks and SKIP LOCKED make concurrent workers safe; the
 // deterministic operation key makes a retried worker idempotent.
 func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord) ([]MutationRecord, error) {
 	if input.Now.IsZero() {
@@ -959,6 +959,11 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 				continue
 			}
 			now := input.Now.UTC()
+			// Read the address before its domains are released.
+			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, tunnel.ID)
+			if err != nil {
+				return err
+			}
 			updated, updateErr := tx.Queries().MarkExpiredTunnelV1(ctx, dbsqlc.MarkExpiredTunnelV1Params{
 				Now: now, ID: tunnel.ID, AccountID: tunnel.AccountID,
 			})
@@ -970,14 +975,13 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			} else if updateErr != nil {
 				return translate(updateErr)
 			}
+			if err := endpoints.ReleaseTunnelsTx(ctx, tx, []string{tunnel.ID}, now); err != nil {
+				return translate(err)
+			}
 			if err := RefreshHealth(ctx, tx, tunnel.AccountID, []string{tunnel.ID}, now); err != nil {
 				return err
 			}
 			operation, err = completeOperation(ctx, tx.Queries(), operation.ID, updated.ID, "ready", expiryOutcome(tunnel, updated), now)
-			if err != nil {
-				return err
-			}
-			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, updated.ID)
 			if err != nil {
 				return err
 			}

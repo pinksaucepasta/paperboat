@@ -25,7 +25,7 @@ func EndLeasesTx(ctx context.Context, tx *db.Tx, tunnels []string, reason string
 	return int64(len(ended)), ReleaseTunnelsTx(ctx, tx, ended, now)
 }
 
-// ReleaseTunnelsTx takes every domain off deleted tunnels (nobody else can claim one for DomainQuarantine) and withdraws
+// ReleaseTunnelsTx takes every domain off deleted and expired tunnels (nobody else can claim one for DomainQuarantine) and withdraws
 // every certificate of theirs; the certificate workers revoke those at the CA and on the edges.
 func ReleaseTunnelsTx(ctx context.Context, tx *db.Tx, tunnels []string, now time.Time) error {
 	if _, err := tx.Exec(ctx, `UPDATE paperboat.tunnel_domains SET

@@ -350,3 +350,34 @@ func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
 		}
 	}
 }
+
+// An own domain's hostname is free at the end too, for the workspace's next tunnel at once.
+func TestEndedTunnelGivesUpItsOwnDomainsOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	hostname := "ended-" + strings.ReplaceAll(f.suffix, "_", "-") + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", hostname)
+	bind := func(id string) error {
+		key := "dom_" + id + f.suffix
+		_, err := f.repository.CreateResourceDomain(t.Context(), DomainRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, AccountID: account, TunnelID: id + "_" + f.suffix,
+			DomainID: key, RouteID: DefaultRouteID(id + "_" + f.suffix), Hostname: hostname, MatchType: "exact", ChallengeReference: "dns-challenge://" + key, DNSTarget: "target.example.test",
+			IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host",
+			RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, Now: f.now})
+		return err
+	}
+	for _, id := range []string{"was", "next"} {
+		if err := f.create(id, f.name(id), account, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bind("was"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bind("next"); !errors.Is(err, ErrDomainConflict) {
+		t.Fatalf("a running tunnel's hostname = %v, want ErrDomainConflict", err)
+	}
+	f.expire("was")
+	if err := bind("next"); err != nil {
+		t.Fatalf("an ended tunnel's hostname: %v", err)
+	}
+}
