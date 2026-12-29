@@ -258,21 +258,11 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			row = existing[0]
 			return nil
 		}
-		// Nobody else has a name in, or a private domain around, one of the installation's.
-		installations, err := q.ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+		installations, err := unreservedTx(ctx, tx, hostname, purpose)
 		if err != nil {
 			return err
 		}
-		for _, domain := range installations {
-			if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
-				return ErrReserved
-			}
-		}
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil {
-			return err
-		}
-		if !allowed || hostname == s.cfg.ChallengeZone || strings.HasSuffix(hostname, "."+s.cfg.ChallengeZone) ||
+		if hostname == s.cfg.ChallengeZone || strings.HasSuffix(hostname, "."+s.cfg.ChallengeZone) ||
 			hostname == s.cfg.RoutingBase || strings.HasSuffix(hostname, "."+s.cfg.RoutingBase) {
 			return ErrReserved
 		}
@@ -472,6 +462,9 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 	row, err := tx.Queries().GetCoveringWorkspaceDomain(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) && wildcard && above.ID != "" {
 		row, err = addChild(ctx, tx, account, above, base)
+		if errors.Is(err, pgx.ErrNoRows) { // somebody else added it at the same moment
+			row, err = tx.Queries().GetCoveringWorkspaceDomain(ctx, params)
+		}
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, ErrNotCovered
@@ -527,9 +520,36 @@ func verifiedAbove(ctx context.Context, tx *db.Tx, account string, team sql.Null
 	return row, nil
 }
 
+// unreservedTx fails with ErrReserved for a name of Paperboat's own, or one in (for a private domain also around) a domain of the
+// installation's, which it returns.
+func unreservedTx(ctx context.Context, tx *db.Tx, hostname, purpose string) ([]dbsqlc.WorkspaceDomain, error) {
+	installations, err := tx.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+	if err != nil {
+		return nil, err
+	}
+	for _, domain := range installations {
+		if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
+			return nil, ErrReserved
+		}
+	}
+	var allowed bool
+	if err := tx.QueryRow(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, ErrReserved
+	}
+	return installations, nil
+}
+
 // addChild adds hostname as a domain of the workspace that verified above. Rows of workspaces that never verified it go, as
 // in Add.
 func addChild(ctx context.Context, tx *db.Tx, account string, above dbsqlc.WorkspaceDomain, hostname string) (dbsqlc.WorkspaceDomain, error) {
+	if _, err := unreservedTx(ctx, tx, hostname, PurposeTunnels); errors.Is(err, ErrReserved) {
+		return dbsqlc.WorkspaceDomain{}, ErrNotCovered
+	} else if err != nil {
+		return dbsqlc.WorkspaceDomain{}, err
+	}
 	existing, err := tx.Queries().ListWorkspaceDomainsByHostname(ctx, hostname)
 	if err != nil {
 		return dbsqlc.WorkspaceDomain{}, err

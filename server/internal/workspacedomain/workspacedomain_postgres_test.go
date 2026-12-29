@@ -379,6 +379,30 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A deeper wildcard is refused in a domain of the installation's, as Add refuses it.
+	exec(`INSERT INTO paperboat.workspace_domains(id,hostname,purpose,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,'private','installation','pending',$3)`, "wsd_inst"+suffix, "inst."+hostname, owner)
+	cover := func(host string, then func()) error {
+		return database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			_, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), host)
+			then()
+			return err
+		})
+	}
+	if err := cover("*.x.inst."+hostname, func() {}); !errors.Is(err, ErrNotCovered) {
+		t.Fatalf("a deeper wildcard in the installation's domain = %v", err)
+	}
+	// Two at once: the second waits for the first and uses the domain it added.
+	second := make(chan error, 1)
+	if err := cover("*.c.d."+hostname, func() {
+		go func() { second <- cover("*.c.d."+hostname, func() {}) }()
+		time.Sleep(300 * time.Millisecond)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatalf("the same deeper wildcard at the same moment = %v", err)
+	}
+	exec(`DELETE FROM paperboat.workspace_domains WHERE hostname LIKE '%.'||$1`, hostname)
 
 	// In use: removal is refused and names the use.
 	tunnel := "tun_wsd_" + suffix
