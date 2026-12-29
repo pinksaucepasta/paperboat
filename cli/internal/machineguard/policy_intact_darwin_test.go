@@ -180,7 +180,7 @@ func TestDarwinProtectionIntactReadsPFOnlyAfterAChange(t *testing.T) {
 	} {
 		step.change()
 		*calls = nil
-		intact, err := protectionIntact(t.Context(), Config{}, nil)
+		intact, err := protectionIntact(t.Context(), Config{}, []*guardedLease{{ip: "127.100.253.72", port: 8080}})
 		if err != nil || intact != step.intact || (len(*calls) > 0) != step.reads {
 			t.Fatalf("%s: intact=%v err=%v calls=%q, want intact=%v and PF read=%v", step.name, intact, err, *calls, step.intact, step.reads)
 		}

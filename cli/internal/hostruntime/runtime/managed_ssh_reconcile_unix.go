@@ -232,7 +232,7 @@ func (s *managedSSHKeyReconciler) writeKeys(ctx context.Context, set *managedSSH
 }
 
 // followBridgeSources rewrites the trusted CAs' lines, without asking the server, when the addresses the bridge connects
-// to sshd from have changed since: on a Mac the machine guard's aliases can come back after a restart, or go missing.
+// to sshd from have changed since: on a Mac the machine guard, which adds them, can stop answering or come back.
 func (s *managedSSHKeyReconciler) followBridgeSources() {
 	if s.applied == nil || s.applied.bridgeOnly == s.host.BridgeOnly() {
 		return

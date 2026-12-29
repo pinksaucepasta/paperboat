@@ -41,10 +41,10 @@ func dialSSHD(ctx context.Context, address string, source netip.Addr) (net.Conn,
 	}
 	connection, err := (&net.Dialer{LocalAddr: &net.TCPAddr{IP: source.AsSlice()}}).DialContext(ctx, "tcp", address)
 	if errors.Is(err, syscall.EADDRNOTAVAIL) {
-		// macOS routes only the 127/8 addresses its machine guard aliased: without them the user shares 127.0.0.1's
+		// macOS routes only the 127/8 addresses its machine guard aliased: without a guard the user shares 127.0.0.1's
 		// penalties instead of losing SSH, said once here and by pb doctor (managed_ssh_sources).
 		if !sourceMissingLogged.Swap(true) {
-			diagnosticlog.TryWarn("managed SSH connects to sshd from 127.0.0.1: the per-user source addresses the machine guard adds are missing, so one user's failed logins can block every user's managed SSH; run pb install again, then pb doctor", "source", source.String())
+			diagnosticlog.TryWarn("managed SSH connects to sshd from 127.0.0.1: the per-user source address the machine guard adds is missing, so one user's failed logins can block every user's managed SSH; run pb install again, then pb doctor", "source", source.String())
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	}

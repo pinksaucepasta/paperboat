@@ -121,6 +121,8 @@ type request struct {
 	// PAC is the private-tunnel PAC this daemon's browser gets from the guard's PAC endpoint ("tunnel_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
+	// Sources are the managed SSH source addresses this connection needs from now on ("ssh_sources", macOS).
+	Sources []string `json:"sources,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`
