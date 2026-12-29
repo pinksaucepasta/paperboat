@@ -256,15 +256,23 @@ async function checkReloadOnUpdate() {
   )
   let overrideBuild = null
   let initialBuild = ""
+  let closing = false
   await context.route("**/api/v1/**", async (route) => {
-    const response = await route.fetch()
-    const headers = { ...response.headers() }
-    if (!overrideBuild) {
-      if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
-      return route.fulfill({ response })
+    if (closing) return route.abort().catch(() => {})
+    try {
+      const response = await route.fetch()
+      if (closing) return route.abort().catch(() => {})
+      const headers = { ...response.headers() }
+      if (!overrideBuild) {
+        if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
+        await route.fulfill({ response })
+        return
+      }
+      headers["x-paperboat-build"] = overrideBuild
+      await route.fulfill({ response, headers })
+    } catch {
+      await route.abort().catch(() => {})
     }
-    headers["x-paperboat-build"] = overrideBuild
-    return route.fulfill({ response, headers })
   })
   const page = await context.newPage()
   const errors = []
@@ -333,6 +341,7 @@ async function checkReloadOnUpdate() {
   } catch (error) {
     pass("update / check ran to end", false, String(error.message ?? error).split("\n")[0])
   } finally {
+    closing = true
     await context.close()
   }
 }
