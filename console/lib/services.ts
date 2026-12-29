@@ -1,8 +1,8 @@
 "use client"
 
-import { queryOptions, type QueryClient } from "@tanstack/react-query"
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query"
 import { allPages, api, apiAction, type Data, type Machine, type Schemas } from "@/lib/api"
-import { cursorPage } from "@/lib/cursor-pages"
+import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
 /*
@@ -80,6 +80,26 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
     refetchInterval: (query) => servicesPoll(query.state.data?.items),
   })
 
+/** Cursor-paged services for a picker: bounded to cursorPageSize per request and searchable on the server. */
+export const servicesPagesQuery = (workspace: string, machineId: string | undefined, q: string) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "picker", machineId ?? "all", q] as const,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services">>(
+        `services?${new URLSearchParams({
+          workspace,
+          ...(machineId && { machine_id: machineId }),
+          ...(q && { q }),
+          limit: String(cursorPageSize),
+          ...(pageParam && { cursor: pageParam }),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    enabled: Boolean(workspace),
+  })
+
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
 export const listeningQuery = queryOptions({
   queryKey: ["listening"],
@@ -154,6 +174,25 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
     // Another subnet's hosts are never a placeholder for this one's.
     placeholderData: (previous, query) => (query?.queryKey[3] === id ? previous : undefined),
     refetchInterval: ({ state: { data } }) => subnetHostsPoll(data?.items, scanning),
+  })
+
+/** Offset-paged hosts of a published subnet for a picker. */
+export const subnetHostsPagesQuery = (workspace: string, id: string, q: string) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "hosts-picker", id, q] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services/{service_id}/hosts">>(
+        `services/${enc(id)}/hosts?${new URLSearchParams({
+          workspace,
+          ...(q && { q }),
+          limit: String(subnetHostPageSize),
+          offset: String(pageParam),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.pagination.next_offset ?? undefined,
+    enabled: Boolean(workspace && id),
   })
 
 /** Gives one host of a subnet an address, for a host the scan does not see. */

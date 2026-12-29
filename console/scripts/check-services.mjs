@@ -136,15 +136,37 @@ try {
   await gone(dialog)
   await closePanel()
 
-  // New service asks for the machine first, then offers what listens there; the address follows every change.
+  // New service puts What first and always shows Runs on for App (machines, all published devices, and network devices).
   const chooseMachine = async (name) => {
     await button(dialog, "Choose machine").click()
     await page.getByRole("option", { name: new RegExp(name) }).click()
   }
+  const chooseRunsOn = async (current, name) => {
+    await button(dialog, current).click()
+    await page.getByRole("option", { name }).click()
+  }
   const shows = (address) => dialog.getByRole("button", { name: `Address: ${address}` })
   await button(page, "New service").click()
-  log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
-  await chooseMachine("homelab")
+  log(
+    (await seen(dialog.getByText("What", { exact: true }))) &&
+      (await seen(dialog.getByText("Runs on", { exact: true }))) &&
+      (await dialog.getByLabel("Port", { exact: true }).count()) === 0,
+    "What and Runs on show before anything is chosen, and nothing else is asked",
+  )
+  await button(dialog, "Choose machine or device").click()
+  log(
+    (await seen(page.getByRole("option", { name: /^homelab/ }))) &&
+      (await seen(page.getByRole("option", { name: /^nas.*via homelab/ }))) &&
+      (await seen(page.getByRole("option", { name: /^box.*192\.168\.2\.15 · via victus/ }))),
+    "Runs on lists machines and published devices of every machine at once",
+  )
+  await page.getByRole("option", { name: /^box/ }).click()
+  log(
+    (await seen(dialog.getByRole("group", { name: "Open ports" }).getByRole("button", { name: /^Port 8080/ }))) &&
+      (await seen(shows("<name>.box.victus.boats.example.test"))),
+    "picking a device on another machine sets its machine and address",
+  )
+  await chooseRunsOn("box", /homelab/)
   const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
@@ -184,8 +206,8 @@ try {
 
   // A device is named without its machine unless the other name is chosen; every machine is an app's choice only.
   await button(page, "New service").click()
-  await chooseMachine("homelab")
   await button(dialog, "Device").click()
+  await chooseMachine("homelab")
   await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
   await dialog.getByLabel("Name", { exact: true }).fill("tv")
   log(await seen(shows("tv.boats.example.test")), "a device has the short name")
@@ -228,6 +250,19 @@ try {
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "it is published as an app and opens")
   await closePanel()
+  await button(row("nas"), "nas").click()
+  log(
+    (await seen(panel.getByRole("heading", { name: "Apps", exact: true }))) &&
+      (await seen(panel.getByRole("button", { name: /coolify.*8000/ }))),
+    "the device panel lists the apps published on it",
+  )
+  await panel.getByRole("button", { name: /coolify.*8000/ }).click()
+  log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "clicking an app opens its panel")
+  await button(panel, "nas").click()
+  await button(panel, "New app").click()
+  log(await seen(runsOn("nas")), "the device panel's New app button opens the dialog filled in")
+  await button(dialog, "Cancel").click()
+  await gone(dialog)
   await menu("coolify", "Change port")
   await dialog.getByLabel("Port").fill("8001")
   await button(dialog, "Save").click()
@@ -244,8 +279,8 @@ try {
 
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
-  await chooseMachine("homelab")
   await button(dialog, "Exit node").click()
+  await chooseMachine("homelab")
   log(
     (await dialog.getByRole("switch").count()) === 0 && (await button(dialog, "Cancel").isVisible()),
     "an exit node has Cancel and one button, no switch",
@@ -307,11 +342,20 @@ try {
   log(await gone(panel.getByText(/^homelab is in another network now\./)), "a replaced router is confirmed there")
   await closePanel()
 
-  // The machine's tab: the same dialog without the machine; a scan, a device from it, its port check.
+  // The machine's tab: the same dialog without the machine; Runs on only offers that machine and its devices; a scan, a device from it, its port check.
   await goto("/machines/m1/services")
   log((await row("grafana").count()) === 0 && (await seen(row("nas"))), "a machine's tab lists only its services")
   await button(page, "New service").click()
   log(await seen(dialog.getByText("New service on homelab")), "New service there is for that machine")
+  await button(dialog, "homelab").click()
+  log(
+    (await seen(page.getByRole("option", { name: /^nas/ }))) &&
+      (await page.getByRole("option", { name: /victus/ }).count()) === 0 &&
+      (await page.getByRole("option", { name: /^box/ }).count()) === 0,
+    "a machine's own dialog offers only that machine and its devices",
+  )
+  await page.keyboard.press("Escape")
+  await gone(page.getByRole("option", { name: /^nas/ }))
   await button(dialog, "Device").click()
   await button(dialog, "Scan").click()
   log(await seen(dialog.getByText("Looking around.")), "a scan says it is running")
@@ -451,13 +495,21 @@ try {
   )
   log(await button(page, "Review changes").isEnabled(), "unsaved until it is reviewed")
 
-  // A phone: nothing is wider than the screen.
+  // A phone: nothing is wider than the screen, including at 360px.
   const phone = await open({ width: 390, height: 844 })
   for (const path of ["/?tab=services", "/machines/m1/services"]) {
     await phone.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
+  const narrow = await open({ width: 360, height: 740 })
+  await narrow.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+  await button(narrow, "New service").click()
+  await button(narrow.locator("[data-slot=dialog-content]"), "Choose machine or device").click()
+  await narrow.getByRole("option", { name: /^box/ }).waitFor()
+  const pickerOverflow = await narrow.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  log(pickerOverflow <= 0, "Runs on fits 360px", `${pickerOverflow}px wider`)
+  await narrow.close()
   // Machines, From recipes and Services in one row; below, the search on its own line as on every list with a filter, then
   // Filter and the tab's action in one line.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })

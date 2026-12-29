@@ -147,6 +147,13 @@ export async function startNetworkStub() {
         created_by: { id: "usr_2", display_name: "Bo" },
         reachable_by_you: false,
       }),
+      service("svc7", "box", "host", {
+        machine_id: "m2",
+        machine_alias: "victus",
+        target: "192.168.2.15",
+        ports: "8080",
+        address: "127.100.128.15",
+      }),
     ],
     hosts: [
       subnetHost(20, "nas", "22,80,445"),
@@ -201,15 +208,16 @@ export async function startNetworkStub() {
       workspace_root: "/home/ana",
       enrolled_at: yesterday,
     })
+  const aliasOf = (id) => (id === "m1" ? state.alias : id === "m2" ? "victus" : id === "m3" ? "old-laptop" : undefined)
   /** Every name a service works under, the one shown first (shared/machineservices ServiceNames). */
   const namesOf = (s) => {
     const device = s.on?.kind === "host" && state.services.find((n) => n.id === s.on.id)
-    const parents = device ? namesOf(device) : [state.alias]
+    const parents = device ? namesOf(device) : [aliasOf(s.machine_id) ?? state.alias]
     return [...(s.scope === "top_level" ? [s.name] : []), ...parents.map((parent) => `${s.name}.${parent}`)]
   }
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {
-    const alias = s.machine_id && state.alias
+    const alias = s.machine_id && aliasOf(s.machine_id)
     delete s.workspace
     if (checking && checking < Date.now()) s.ports = "22,80"
     return {
