@@ -398,12 +398,22 @@ func (m chooserModel) itemAtRow(row int) (int, bool) {
 
 func (m chooserModel) View() tea.View { return NewView(m.options.Context, m.render()) }
 
-// tallScreen is the first height with room for a header of several lines above the rows of a full menu.
+// tallScreen is the first height with room for a header of several lines above the rows of a full menu; a lower one has it above a
+// menu that still fits.
 const tallScreen = 28
+
+func (m chooserModel) tall() bool {
+	rows, groups := len(m.choices.items), map[string]bool{}
+	for _, item := range m.choices.items {
+		groups[item.Group] = true
+	}
+	// A heading and a blank line for each group, the hints above and below the rows, the filter, the footer and a title with its lines.
+	return m.height >= tallScreen || rows+2*len(groups)+strings.Count(m.options.Header, "\n")+1+8 <= m.height
+}
 
 func (m chooserModel) header() []string {
 	header := m.options.Header
-	if m.options.ShortHeader != "" && (m.height < tallScreen || !UTF8Locale(os.Getenv)) {
+	if m.options.ShortHeader != "" && (!m.tall() || !UTF8Locale(os.Getenv)) {
 		header = m.options.ShortHeader
 	}
 	if header == "" {

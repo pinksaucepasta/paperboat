@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -146,9 +147,13 @@ func (s *Service) EndSignIn(ctx context.Context, userID, id string) error {
 // EndOtherSignIns signs the person out everywhere but here.
 func (s *Service) EndOtherSignIns(ctx context.Context, userID, sessionID string) error {
 	return s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := s.endSignInsTx(ctx, tx, userID, sessionID); err != nil {
+		ended, err := s.Devices.EndSignInsTx(ctx, tx, userID, sessionID)
+		if err != nil {
 			return err
 		}
-		return s.eventTx(ctx, tx, userID, "user.signed_out_elsewhere", nil)
+		if err := operatorauth.EndSessionsTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		return s.eventTx(ctx, tx, userID, "user.signed_out_elsewhere", map[string]any{"count": ended})
 	})
 }

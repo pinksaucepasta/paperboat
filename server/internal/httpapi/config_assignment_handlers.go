@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strconv"
 	"strings"
@@ -97,7 +98,7 @@ func configRepositories(service *controlplane.ConfigAssignmentService) http.Hand
 			response.MachineCount = item.MachineCount
 			out = append(out, response)
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": out, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(out))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(out, query.Limit, query.Offset, total)})
 	}
 }
 
@@ -112,8 +113,8 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 		if !valid {
 			return
 		}
-		if query.Limit > 100 || query.Q != "" || query.Owner != "" || r.URL.Query().Has("offset") {
-			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 100.")
+		if query.Q != "" || query.Owner != "" || r.URL.Query().Has("offset") {
+			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 200.")
 			return
 		}
 		page, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)

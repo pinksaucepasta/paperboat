@@ -124,3 +124,30 @@ func TestSelfhostRegionErrorsMapToCodes(t *testing.T) {
 		}
 	}
 }
+
+// Console and admin ask for the nodes page by page. Both lists were refused while only the scope was let through.
+func TestServerListsTakeAPage(t *testing.T) {
+	h := &SelfhostHandlers{Service: selfhost.New(nil, strings.Repeat("k", 32))}
+	mux := http.NewServeMux()
+	open := func(next http.Handler) http.Handler { return next }
+	for _, prefix := range []string{"/v1/selfhost", "/v1/admin/selfhost"} {
+		h.registerServers(mux, serverRoutes{prefix: prefix, read: open, write: open}, "", "", "")
+	}
+	for path, refused := range map[string]bool{
+		// Kind global without an operator is refused by the service itself (403), before any database.
+		"/v1/selfhost/servers?scope_kind=global&limit=200":            false,
+		"/v1/selfhost/servers?scope_kind=global&limit=200&offset=200": false,
+		"/v1/selfhost/servers?limit=5&owner=x":                        true,
+		"/v1/selfhost/servers/srv_1?limit=5":                          true,
+		"/v1/admin/selfhost/servers?limit=0":                          true,
+		"/v1/admin/selfhost/servers?limit=5&scope_kind=account":       true,
+	} {
+		request, _, _ := diagnosticRequest(path)
+		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_regions_01"}}))
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		if got := response.Code == http.StatusBadRequest; got != refused {
+			t.Errorf("%s: status=%d body=%s", path, response.Code, response.Body.String())
+		}
+	}
+}

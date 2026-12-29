@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -34,7 +35,7 @@ func backupsIn(file *settings.File) (database.Backups, error) {
 			continue
 		}
 		if !databaseIn(file) {
-			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: %s: pbh backs up only a database it runs on this machine; whoever runs yours backs it up. Take the line out", settingsPath, s.Line, s.Name))
+			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: %s: pbh backs up only a database it runs on this machine; back up your external database yourself, and take this line out", settingsPath, s.Line, s.Name))
 		}
 		if !database.KnownBackupSetting(name) {
 			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
@@ -52,7 +53,7 @@ var errNoRecoveryKey = commandError("there is no recovery key yet, so the backup
 
 // machineKeys are the keys this machine locks and encrypts with: the ones it has, the given ones of the database's machine, or new
 // ones, whose recovery key is shown now and never again.
-func machineKeys(given *database.MachineKeys, unattended bool, out io.Writer) (database.MachineKeys, error) {
+func machineKeys(ctx context.Context, given *database.MachineKeys, unattended bool, out io.Writer) (database.MachineKeys, error) {
 	if given != nil {
 		return *given, saveMachineKeys(*given)
 	}
@@ -70,8 +71,15 @@ func machineKeys(given *database.MachineKeys, unattended bool, out io.Writer) (d
 	if keys, err = recovery.MachineKeys(); err != nil {
 		return keys, err
 	}
+	steps.Last(out)
 	// Shown before it is used: a key that was only used would be lost with this command.
 	fmt.Fprintf(out, "Recovery key      %s\n                  %s\n", recovery.Text(), dim(out, "Shown only once. Store it somewhere else."))
+	if isTerminal(os.Stdin) { // a connection that dropped here must not leave a key in use that nobody saw
+		fmt.Fprint(out, "Press Enter when you have stored it")
+		if err := enter(ctx); err != nil {
+			return keys, withMessage("the recovery key was not confirmed, so the backups are not set up yet. Paperboat runs. Run pbh apply to get a new key", err)
+		}
+	}
 	return keys, saveMachineKeys(keys)
 }
 
@@ -96,7 +104,7 @@ func protect(ctx context.Context, dir string, file *settings.File, image string,
 			given = &code.Keys
 		}
 	}
-	keys, err := machineKeys(given, unattended, out)
+	keys, err := machineKeys(ctx, given, unattended, out)
 	if err != nil {
 		return err
 	}

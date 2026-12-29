@@ -125,7 +125,7 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	}
 	o.MachineID = "another"
 	_, o.Key, _ = ed25519.GenerateKey(nil)
-	if _, err = send(context.Background(), o, report); err == nil || !strings.Contains(err.Error(), "401. refused here") {
+	if _, err = send(context.Background(), o, report); err == nil || !strings.Contains(err.Error(), "401: refused here") {
 		t.Fatalf("a refusal: %v", err)
 	}
 }

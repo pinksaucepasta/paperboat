@@ -1,21 +1,25 @@
 package main
 
 import (
-	"net/netip"
+	"errors"
 	"strings"
 	"testing"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 )
 
-// pb doctor warns, with the fix, when the machine guard's managed SSH source addresses are missing (every user's
-// managed SSH then shares 127.0.0.1's sshd penalties), and passes when all exist.
-func TestDoctorWarnsWhenManagedSSHSourceAddressesAreMissing(t *testing.T) {
-	if check := doctorSSHSourcesCheck(func(netip.Addr) bool { return true }); check.Status != doctorpkg.StatusPass || check.Recovery != "" {
-		t.Fatalf("all addresses present: %+v", check)
+// pb doctor passes when the machine guard gives a connection its managed SSH source address, and warns with the fix and what happens
+// meanwhile when no guard answers (every user shares 127.0.0.1's sshd penalties) or it fails to (SSH fails).
+func TestDoctorWarnsWhenManagedSSHSourceAddressesDoNotWork(t *testing.T) {
+	if check := doctorSSHSourcesCheck(true, nil); check.Status != doctorpkg.StatusPass || check.Recovery != "" {
+		t.Fatalf("working guard: %+v", check)
 	}
-	check := doctorSSHSourcesCheck(func(source netip.Addr) bool { return source.As4()[2] >= 4 })
-	if check.Status != doctorpkg.StatusWarning || check.Code != "managed_ssh_sources" || !strings.HasPrefix(check.Summary, "4 of 64 ") || !strings.Contains(check.Recovery, "pb daemon restart") {
-		t.Fatalf("missing addresses: %+v", check)
+	for want, check := range map[string]doctorpkg.Check{
+		"shares 127.0.0.1": doctorSSHSourcesCheck(false, nil),
+		"pfctl failed":     doctorSSHSourcesCheck(true, errors.New("pfctl failed")),
+	} {
+		if check.Status != doctorpkg.StatusWarning || check.Code != "managed_ssh_sources" || !strings.Contains(check.Summary, want) || !strings.Contains(check.Recovery, "pb daemon restart") {
+			t.Fatalf("%s: %+v", want, check)
+		}
 	}
 }

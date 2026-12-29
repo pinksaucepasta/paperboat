@@ -117,7 +117,7 @@ func (e *APIError) Error() string {
 		return "paperboat-server request failed"
 	}
 	if e.Code == "team_suspended" && e.Team != "" {
-		return fmt.Sprintf("Team %q is suspended, so it cannot be changed. Ask a team owner to restore billing in the console; access returns when the team resumes.", e.Team)
+		return fmt.Sprintf("Team %q is suspended. Contact support.", e.Team)
 	}
 	if e.Code == serverfeature.MissingCode && e.Needed {
 		return "Your server is missing something this pb needs. Ask your admin to update it, or run pb update --to-server-version."

@@ -8,7 +8,7 @@ Take back a waiting send by its ID in pb send list: the kept copy is deleted. Wi
 files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb send cancel <id> [flags]
@@ -28,15 +28,6 @@ pb send cancel <id> [flags]
       --json             print JSON
       --on string        machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
       --session string   terminal session ID for destination context
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

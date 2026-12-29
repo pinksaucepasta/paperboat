@@ -320,3 +320,5 @@ func attributedToSelf(accepted net.Conn) error {
 	_, err := ConnectionOwnerSID(accepted)
 	return err
 }
+
+func portInUse(err error) bool { return errors.Is(windowsProtectedListenError(err), ErrPortInUse) }

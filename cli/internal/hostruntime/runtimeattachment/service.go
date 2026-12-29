@@ -4,6 +4,7 @@ package runtimeattachment
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -54,6 +56,8 @@ type Config struct {
 	Wake <-chan struct{}
 	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
 	EdgesChanged <-chan struct{}
+	// Measure asks this machine's daemon, which measures all its nodes. Without it, or when no daemon answers, the service measures itself.
+	Measure func(context.Context, []netlatency.Target) ([]netlatency.Measurement, error)
 	// Recorded is closed once the server has recorded this worker's first report. Until then it refuses the worker's
 	// carriers, so the first round waits for it, at most recordedWait. Without it the first round runs at once.
 	Recorded <-chan struct{}
@@ -71,7 +75,7 @@ type Service struct {
 	selector     edgeplacement.Selector
 	preference   *edgeplacement.Preference
 	lastProbe    time.Time
-	latency      []edgeLatency                       // edge probe times to send with the next control request
+	latency      []edgeLatency                       // edge times to send with the next control request
 	probeDial    func(context.Context, string) error // tests only; nil dials TCP
 	attached     func() int                          // tests only; nil counts the broadcaster's browsers
 	endTerminals func()                              // closes the browser terminals this worker holds (OnTerminalHandover)
@@ -89,8 +93,9 @@ type Service struct {
 	edgeSessions map[string]attachedSession
 	hubsChanged  chan struct{}
 	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes
-	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
+	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it or tunnelEdges (HostAdmission.TunnelEdges) changes.
 	tunnelsServed  bool
+	tunnelEdges    string
 	tunnelsChanged chan struct{}
 	// leaving is set by the handover: no attachment round runs while the edges move to the next
 	// worker, so this one cannot take its carriers back. handover runs it once (drain or Shutdown).
@@ -178,6 +183,7 @@ type admission struct {
 	ActiveEdgeNodeID       string             `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string             `json:"active_edge_process_epoch,omitempty"`
 	TunnelEndpointsServed  bool               `json:"tunnel_endpoints_served,omitempty"`
+	TunnelEdges            string             `json:"tunnel_edges,omitempty"`
 }
 
 type admissionBinding struct {
@@ -447,9 +453,9 @@ func (s *Service) run(ctx context.Context) {
 		response, err := s.fetch(checkCtx, "", "")
 		var probeErr error
 		if err == nil && len(response.EdgeCandidates) != 0 && (s.lastProbe.IsZero() || time.Since(s.lastProbe) >= 30*time.Second) {
-			measurements, probeFailure := edgeplacement.Probe(checkCtx, response.EdgeCandidates, s.probeDial)
+			first := s.lastProbe.IsZero()
+			measurements, probeFailure := s.measure(checkCtx, response.EdgeCandidates)
 			s.lastProbe = time.Now()
-			s.latency = edgeLatencies(measurements)
 			if probeFailure != nil {
 				// Placement is an optimization: connect with the server's own
 				// ordering and report the probe failure afterwards.
@@ -457,7 +463,7 @@ func (s *Service) run(ctx context.Context) {
 			} else {
 				eligible := measurements[:0]
 				for _, measurement := range measurements {
-					failed := false
+					failed := measurement.Candidate.MeasureOnly
 					for _, retry := range retries {
 						if retry.nodeID == measurement.Candidate.NodeID && retry.epoch == measurement.Candidate.ProcessEpoch && time.Now().Before(retry.next) {
 							failed = true
@@ -470,22 +476,26 @@ func (s *Service) run(ctx context.Context) {
 				}
 				measurements = eligible
 			}
+			// The first times are reported before a carrier is opened: the server places a new workspace by them.
+			report := first && len(s.latency) != 0
 			if probeErr == nil && len(measurements) != 0 {
 				selected, selectErr := s.selector.Select(s.lastProbe, measurements)
 				if selectErr != nil {
 					err = classifyFailure(selectErr, "reconciliation", "service_failed")
 				} else if s.preference == nil || *s.preference != selected {
-					s.preference = &selected
-					response, err = s.fetch(checkCtx, "", "")
+					s.preference, report = &selected, true
 				}
+			}
+			if err == nil && report {
+				response, err = s.fetch(checkCtx, "", "")
 			}
 		}
 		answered := err == nil
 		var retryAt time.Time // when the first carrier that did not connect may be dialed again
 		if answered {
 			s.hubsMu.Lock()
-			if s.tunnelsServed != response.TunnelEndpointsServed {
-				s.tunnelsServed = response.TunnelEndpointsServed
+			if s.tunnelsServed != response.TunnelEndpointsServed || s.tunnelEdges != response.TunnelEdges {
+				s.tunnelsServed, s.tunnelEdges = response.TunnelEndpointsServed, response.TunnelEdges
 				close(s.tunnelsChanged)
 				s.tunnelsChanged = make(chan struct{})
 			}
@@ -755,8 +765,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 		request["edge_preference"] = s.preference
 	}
 	if len(s.latency) != 0 {
-		// The server shows these to the person; one report per probe is enough.
-		request["edge_latency"], s.latency = s.latency, nil
+		// The server shows these to the person; one report per probe is enough. A request that fails keeps them for the
+		// next one.
+		request["edge_latency"] = s.latency
 	}
 	if activeNode != "" {
 		request["active_edge_node_id"], request["active_edge_process_epoch"] = activeNode, activeEpoch
@@ -784,6 +795,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 			statusErr = &refusedAttachment{cause: statusErr}
 		}
 		return out, controlFailure(statusErr)
+	}
+	if _, sent := request["edge_latency"]; sent {
+		s.latency = nil
 	}
 	var envelope struct {
 		Data admission `json:"data"`
@@ -1081,6 +1095,44 @@ func randomID(noun string) (string, error) {
 		return "", err
 	}
 	return noun + "_" + id.String(), nil
+}
+
+// measure returns the machine's time to every candidate that answered and keeps the edges' for the next control request. An edge
+// with a relay on its machine is measured at the relay, under the relay's id.
+func (s *Service) measure(ctx context.Context, candidates []edgeplacement.Candidate) ([]edgeplacement.Measurement, error) {
+	if len(candidates) > edgeplacement.MaximumCandidates {
+		return nil, edgeplacement.ErrInvalid
+	}
+	nodes := make([]netlatency.Target, len(candidates))
+	for i, c := range candidates {
+		if _, _, err := net.SplitHostPort(c.ProbeAddress); err != nil || c.NodeID == "" || c.ProcessEpoch == "" {
+			return nil, edgeplacement.ErrInvalid
+		}
+		nodes[i] = netlatency.Target{NodeID: cmp.Or(c.RelayNodeID, c.NodeID), Address: c.ProbeAddress}
+	}
+	var times []netlatency.Measurement
+	err := errors.ErrUnsupported
+	if s.config.Measure != nil {
+		times, err = s.config.Measure(ctx, nodes)
+	}
+	if err != nil {
+		times = netlatency.Measure(ctx, nodes, s.probeDial)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	byNode := make(map[string]int64, len(times))
+	for _, t := range times {
+		byNode[t.NodeID] = t.RTTMillis
+	}
+	measurements := make([]edgeplacement.Measurement, 0, len(candidates))
+	for i, c := range candidates {
+		if rtt := byNode[nodes[i].NodeID]; rtt > 0 {
+			measurements = append(measurements, edgeplacement.Measurement{Candidate: c, RTT: time.Duration(rtt) * time.Millisecond})
+		}
+	}
+	s.latency = edgeLatencies(measurements)
+	return measurements, nil
 }
 
 // edgeLatencies turns successful probe times into the report the server stores. A probe that failed

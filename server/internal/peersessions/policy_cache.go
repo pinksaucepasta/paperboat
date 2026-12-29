@@ -47,6 +47,7 @@ const maxCachedPolicies = 200_000
 type policyDoc struct {
 	liveKey    string
 	self       networkBinding
+	team       string // of a machine that is a team's
 	peers      []networkPeer
 	expiry     time.Time // the configuration's refresh hint (exp), as built
 	validUntil time.Time

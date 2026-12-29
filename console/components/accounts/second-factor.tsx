@@ -52,7 +52,7 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
       <CodeField value={code} onChange={setCode} error={confirm.error} />
       <Failed error={confirm.error} />
       <Button type="submit" size="lg" disabled={!setup.data || confirm.isPending}>
-        Confirm
+        {confirm.isPending ? "Confirming…" : "Confirm"}
       </Button>
     </form>
   )

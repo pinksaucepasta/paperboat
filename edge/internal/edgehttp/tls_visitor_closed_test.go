@@ -34,7 +34,7 @@ func TestResolveHostNamesWhyATLSNameIsClosed(t *testing.T) {
 		authority := &hostDecisionsAuthority{}
 		authority.set(test.decision)
 		listener := &SharedTLSListener{ctx: t.Context(), authority: authority, httpsHostname: func(string) bool { return test.https }}
-		adm, ok := listener.resolveHost(host)
+		adm, ok := listener.resolveHost(t.Context(), host)
 		if ok != (test.reason == "") || adm.refused != test.reason || !ok && adm.routeID != decision.Binding.RouteID {
 			t.Fatalf("%s: ok=%v refused=%q route=%q", name, ok, adm.refused, adm.routeID)
 		}

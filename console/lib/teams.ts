@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, idempotencyKey, type Data } from "@/lib/api"
+import { allPages, api, idempotencyKey, type Data } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { components } from "@/lib/api-schema"
 
@@ -94,20 +94,9 @@ const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`
 const freshGeneration = async (team: Pick<TeamSummary, "team_id">) =>
   (await api<TeamSummary>(teamPath(team.team_id))).generation
 
-/** Every row of a team list (`members`, `grants`, `machines`), 200 per page, bounded at 50 pages. */
-async function teamRows<T>(team: string, list: string, signal: AbortSignal): Promise<T[]> {
-  const rows: T[] = []
-  let cursor = ""
-  // Safety cap: 100 pages of 200 rows, room for a 10,000-member team.
-  for (let page = 0; page < 100; page++) {
-    const query = new URLSearchParams({ limit: "200", ...(cursor && { cursor }) })
-    const next = await api<{ items: T[]; next_cursor?: string }>(`${teamPath(team)}/${list}?${query}`, { signal })
-    rows.push(...next.items)
-    if (!next.next_cursor) return rows
-    cursor = next.next_cursor
-  }
-  throw new Error(`The team's ${list} list is too long to load.`)
-}
+/** Every row of a team list (`members`, `grants`, `machines`). */
+const teamRows = <T>(team: string, list: string, signal: AbortSignal) =>
+  allPages<T>(`${teamPath(team)}/${list}`, {}, signal)
 
 export const teamQuery = (team: string) =>
   queryOptions({
@@ -128,8 +117,7 @@ export const teamQuery = (team: string) =>
 export const teamInvitationsQuery = (team: string) =>
   queryOptions({
     queryKey: queryKeys.teamInvitations(team),
-    queryFn: async ({ signal }) =>
-      (await api<Data<"/v1/teams/{team_id}/invitations">>(`${teamPath(team)}/invitations`, { signal })).items,
+    queryFn: ({ signal }) => allPages<TeamInvitation>(`${teamPath(team)}/invitations`, {}, signal),
     staleTime: minute,
   })
 
@@ -138,15 +126,15 @@ export const myInvitationsQuery = queryOptions({
   queryKey: queryKeys.myInvitations,
   // `direction=received` is the server default once the mail producer ships; until then the page
   // also filters out invitations the user sent.
-  queryFn: async ({ signal }) => (await api<Data<"/v1/team-invitations">>("team-invitations", { signal })).items,
+  queryFn: ({ signal }) => allPages<TeamInvitation>("team-invitations", {}, signal),
   staleTime: minute,
 })
 
-export function createTeam(teamId: string) {
+export function createTeam(teamId: string, name: string) {
   return api<TeamSummary>("teams", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId }),
+    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId, name }),
   })
 }
 
@@ -156,6 +144,7 @@ export function createTeam(teamId: string) {
  */
 export async function createPaidTeam(
   teamId: string,
+  name: string,
   seats: number,
   interval: "month" | "year",
   key: string,
@@ -170,6 +159,7 @@ export async function createPaidTeam(
     body: JSON.stringify({
       operation_id: key,
       team_id: teamId,
+      name,
       seats,
       interval,
       success_url: `${back}?created=${encodeURIComponent(teamId)}`,
@@ -329,6 +319,13 @@ export async function grantMachine(
 
 /** The server's team ID rule: lowercase letters, digits and inner dashes, 1–63. */
 export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+/** Why the server refuses a team ID; undefined when it takes it. */
+export function teamIdProblem(id: string) {
+  if (id === "personal") return "“personal” is reserved."
+  if (teamIdPattern.test(id)) return
+  if (id.length > 63) return "Use at most 63 characters."
+  return "Start and end with a letter or number."
+}
 
 /**
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its

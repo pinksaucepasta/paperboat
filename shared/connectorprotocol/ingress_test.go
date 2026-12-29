@@ -105,6 +105,15 @@ func TestIngressStrictWireAndTCPBinding(t *testing.T) {
 	if d.Validate(now) == nil {
 		t.Fatal("nonloopback target accepted")
 	}
+	for address, want := range map[string]bool{"192.168.31.20:22": true, "nas.example.test:22": true, "169.254.169.254:80": false, "nas:22": false, "[fe80::1%eth0]:22": false} {
+		d.Binding.OriginAddress, d.Binding.ServiceID = address, "pn_nas"
+		if got := d.Validate(now) == nil; got != want {
+			t.Errorf("service at %s: %v, want %v", address, got, want)
+		}
+		if d.Binding.ServiceID = ""; d.Validate(now) == nil {
+			t.Errorf("typed %s accepted", address)
+		}
+	}
 }
 
 func TestIngressAuthorityAllowsBoundedClockLagWithoutExtendingExpiry(t *testing.T) {
@@ -185,20 +194,20 @@ func TestIngressVersionIgnoresPerAnswerValuesAndOrder(t *testing.T) {
 	a, b := IngressDecision{DecisionID: "decision_1", PolicyGeneration: 1}, IngressDecision{DecisionID: "decision_2", PolicyGeneration: 2}
 	a.IssuedAt, a.ExpiresAt = now, now.Add(time.Second)
 	one := []IngressDecision{a, b}
-	version := IngressVersion(one, nil, nil, nil, nil, nil, nil, "")
+	version := IngressVersion(one, nil, nil, nil, nil, nil, nil, nil)
 	a.DecisionID, a.IssuedAt, a.ExpiresAt = "decision_9", now.Add(time.Minute), now.Add(2*time.Minute)
 	two := []IngressDecision{b, a}
-	if again := IngressVersion(two, nil, nil, nil, nil, nil, nil, ""); again != version || two[0].PolicyGeneration != one[0].PolicyGeneration {
+	if again := IngressVersion(two, nil, nil, nil, nil, nil, nil, nil); again != version || two[0].PolicyGeneration != one[0].PolicyGeneration {
 		t.Fatal("version depends on decision id, times or order")
 	}
 	a.PolicyGeneration = 3
-	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil, "") == version {
+	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil, nil) == version {
 		t.Fatal("version ignores a changed decision")
 	}
-	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.tunnel.test"}}, nil, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
+	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.tunnel.test"}}, nil, nil, nil) == IngressVersion(one, nil, nil, nil, nil, nil, nil, nil) {
 		t.Fatal("version ignores an owner-offline temporary tunnel, so an edge would keep a stale list")
 	}
-	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.tunnel.test"}}, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
+	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.tunnel.test"}}, nil, nil) == IngressVersion(one, nil, nil, nil, nil, nil, nil, nil) {
 		t.Fatal("version ignores a route withheld for the server's failure, so its visitors would keep getting 404")
 	}
 }

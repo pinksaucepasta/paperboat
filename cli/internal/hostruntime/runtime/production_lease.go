@@ -167,7 +167,19 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	return &productionLeaseAssembly{runtime: runtime, keeper: keeper, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runtimeDone: runtimeDone, createTunnel: apiClient.CreateTunnelV1}, nil
+	return &productionLeaseAssembly{runtime: runtime, keeper: keeper, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runtimeDone: runtimeDone, createTunnel: createTunnelFor(apiClient)}, nil
+}
+
+// createTunnelFor creates a tunnel the person asked this machine for, in the workspace the request names: the machine's own client
+// is bound to none, and a client refuses a request for a workspace that is not its own.
+func createTunnelFor(client *clientapi.Client) server.TunnelCreator {
+	return func(ctx context.Context, in clientapi.TunnelCreateInput, key string) (clientapi.TunnelMutation, error) {
+		bound, err := client.ForWorkspace(in.Workspace)
+		if err != nil {
+			return clientapi.TunnelMutation{}, err
+		}
+		return bound.CreateTunnelV1(ctx, in, key)
+	}
 }
 
 // daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the

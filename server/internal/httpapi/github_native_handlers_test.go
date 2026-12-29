@@ -55,6 +55,7 @@ func TestGitHubOAuthCallbackSeparatesRejectionAndOperationalFailure(t *testing.T
 			}()
 
 			cfg := config.Default()
+			cfg.Secrets.GitHubClientID = "client-id" // an OAuth client: without one people connect with a token, which has no scopes
 			authService := auth.NewService(nil, nil, nil, []string{"github-callback-test-key"}, false)
 			state, err := authService.NewOAuthState()
 			if err != nil {

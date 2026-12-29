@@ -19,3 +19,5 @@ DROP TABLE IF EXISTS preview_lease_create_operations;
 DROP TABLE IF EXISTS preview_domains;
 DROP TABLE IF EXISTS preview_leases;
 DROP FUNCTION IF EXISTS workspace_private_domain(text);
+-- AI agents no longer wait for an approval per call; retention.go empties it within a day until then.
+DROP TABLE IF EXISTS mcp_approvals;

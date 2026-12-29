@@ -7,10 +7,9 @@ Generate the autocompletion script for the specified shell
 Generate the autocompletion script for pb for the specified shell.
 See each sub-command's help for details on how to use the generated script.
 
-
 Choose bash, fish, powershell, or zsh to print that shell's completion script to standard output. Follow the selected subcommand's installation instructions; generating a script does not modify your shell configuration.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb completion [flags]
@@ -20,16 +19,6 @@ pb completion [flags]
 
 ```
   -h, --help   help for completion
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

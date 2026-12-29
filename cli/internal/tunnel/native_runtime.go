@@ -753,6 +753,20 @@ func (t *PeerTerminalTunnel) NativeRelayProbeWake() <-chan struct{} {
 	return runtime.authority.RelayProbeWake()
 }
 
+// NativeRelaysInUse are the relays this machine is connected to: its home and the backup of it.
+func (t *PeerTerminalTunnel) NativeRelaysInUse() []string {
+	if t == nil {
+		return nil
+	}
+	t.nativeMu.Lock()
+	runtime := t.nativeRuntime
+	t.nativeMu.Unlock()
+	if runtime == nil || runtime.authority == nil {
+		return nil
+	}
+	return []string{runtime.authority.HomeRelay().NodeID, runtime.authority.RegionalStatus().BackupNodeID}
+}
+
 // NativeRelayLatencies is the native runtime's latest round of relay latency probes and when it ran.
 func (t *PeerTerminalTunnel) NativeRelayLatencies() (map[string]time.Duration, time.Time) {
 	if t == nil {

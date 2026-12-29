@@ -202,17 +202,17 @@ func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	}
 }
 
-// The snapshot marks the hostnames a Free account owns (a mark alone, with no lists, is an entry): RequestLimited is true for
-// them and false for a paid owner's host and an unlisted one, and the mark leaves the IP lists alone.
-func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
+// The snapshot marks the hostnames whose browser page loads need sign-in (NavigationGated), and the mark
+// leaves the IP lists alone.
+func TestIngressAuthorityListsNavigationGatedHostnames(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "free.customer.test", FreeRequests: true},
-				{Hostname: "free-listed.customer.test", FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "free.customer.test"},
+				{Hostname: "free-listed.customer.test", Deny: []string{"203.0.113.0/24"}},
 				{Hostname: "paid-listed.customer.test", Deny: []string{"203.0.113.0/24"}},
-				{Hostname: "gated.customer.test", FreeRequests: true, NavigationGated: true},
+				{Hostname: "gated.customer.test", NavigationGated: true},
 			}})
 	}))
 	defer server.Close()
@@ -224,11 +224,6 @@ func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
 	if _, err := authority.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]bool{"free.customer.test": true, "free-listed.customer.test": true, "paid-listed.customer.test": false, "paid.customer.test": false} {
-		if got := authority.RequestLimited(host); got != want {
-			t.Errorf("RequestLimited(%s) = %v, want %v", host, got, want)
-		}
-	}
 	// Only the hostname the server marked navigation-gated (Free plan, public) gates browser page loads.
 	for host, want := range map[string]bool{"gated.customer.test": true, "free.customer.test": false, "paid-listed.customer.test": false, "unlisted.customer.test": false} {
 		if got := authority.NavigationGated(host); got != want {
@@ -236,7 +231,7 @@ func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
 		}
 	}
 	if !authority.AddressAllowed("free.customer.test", "203.0.113.4") || authority.AddressAllowed("free-listed.customer.test", "203.0.113.4") {
-		t.Error("the Free mark changed who the IP lists admit")
+		t.Error("the navigation-gated mark changed who the IP lists admit")
 	}
 }
 
@@ -273,14 +268,14 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 }
 
 // The snapshot names a hostname's public routes whose owner saved a list of people: only those are listed, and the mark
-// leaves the IP lists and the Free mark alone.
+// leaves the IP lists alone.
 func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "listed.tunnel.test", ListedRoutes: []string{"route_a"}, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
-				{Hostname: "free.tunnel.test", FreeRequests: true},
+				{Hostname: "listed.tunnel.test", ListedRoutes: []string{"route_a"}, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "free.tunnel.test"},
 			}})
 	}))
 	defer server.Close()
@@ -300,8 +295,8 @@ func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 			t.Errorf("RouteListed(%s, %q) = %v, want %v", tc.host, tc.route, got, tc.want)
 		}
 	}
-	if !authority.RequestLimited("listed.tunnel.test") || authority.AddressAllowed("listed.tunnel.test", "203.0.113.4") {
-		t.Error("the list mark changed the Free mark or the IP lists")
+	if authority.AddressAllowed("listed.tunnel.test", "203.0.113.4") {
+		t.Error("the list mark changed the IP lists")
 	}
 	var nilAuthority *IngressAuthority
 	if nilAuthority.RouteListed("listed.tunnel.test", "") {

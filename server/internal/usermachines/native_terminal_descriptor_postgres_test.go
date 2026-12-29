@@ -38,6 +38,34 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Creating the same idempotency key again adds no second terminal.started row.
+	if again, err := f.service.CreateConfiguredTerminalSession(personal, f.account, f.machine, "native", "native_"+f.suffix); err != nil || again.ID != created.ID {
+		t.Fatalf("duplicate create: %+v %v", again, err)
+	}
+	checkEvent := func(event, actorType, reason string) {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'reason','')
+ FROM paperboat.audit_events WHERE event_type=$1 AND resource_id=$2`, event, created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var gotActorType, gotActorID, gotResult, gotResourceType, gotReason string
+			if err := rows.Scan(&gotActorType, &gotActorID, &gotResult, &gotResourceType, &gotReason); err != nil {
+				t.Fatal(err)
+			}
+			if gotActorType != actorType || gotActorID != f.account || gotResult != "success" || gotResourceType != "terminal_session" || gotReason != reason {
+				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource_type=%q reason=%q", event, gotActorType, gotActorID, gotResult, gotResourceType, gotReason)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("%s count = %d, want 1 (%v)", event, count, rows.Err())
+		}
+	}
+	checkEvent("terminal.started", "user", "")
 	// The app polls readiness until it is connectable (461 polls in 10 minutes when this waited for an edge).
 	if ready, err := f.service.ConnectionReadinessForTerminalSession(personal, f.account, f.machine, created.ID); err != nil || !ready.Connectable {
 		t.Fatalf("readiness without an edge: connectable=%v status=%s err=%v", ready.Connectable, ready.Status, err)
@@ -142,6 +170,7 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	if state := listed(); state != "closed" {
 		t.Fatalf("a host-reported exited session lists as %q, want closed", state)
 	}
+	checkEvent("terminal.ended", "system", "exited")
 	// A session someone closed stays closed whatever the host reports; one the server only presumed gone (desired
 	// still open) shows running again, as the host still runs it.
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, created.ID)

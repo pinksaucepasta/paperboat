@@ -69,8 +69,8 @@ func choose(scope string, current []string, retained map[string]bool, rtt map[st
 
 // Rebalance drops the regions of a system-assigned pair that the workspace's own measurements show to be clearly
 // farther than the nearest Size regions, so choose refills the places with the nearer ones. The first assignment has no
-// samples to rank by (the machine is only attaching), so the pair is blind; but every machine measures the relay of every
-// region (latencySQL), so once every usable region has a sample the pair is revisited. A region stays while it is within
+// samples to rank by (the machine is only attaching), so the pair is blind; but every machine measures every region the workspace
+// may use, Paperboat's or its own (latencySQL), so once every usable region has a sample the pair is revisited. A region stays while it is within
 // the slower of the two best regions plus 10 ms or 15 %, the machine's own switching margin (cli edgeplacement.Select), so
 // a small difference does not move the pair. Tailscale does the same for its home DERP: it measures every region and keeps
 // the preferred one unless another is clearly faster (~/ref/tailscale/net/netcheck/netcheck.go, addReportHistoryAndSetPreferredDERP).
@@ -87,7 +87,7 @@ func Rebalance(current []string, rtt map[string]int, usable []string, size int) 
 		return current
 	}
 	sort.Ints(times)
-	limit := times[size-1] + max(10, times[size-1]*15/100)
+	limit := times[size-1] + margin(times[size-1])
 	kept := make([]string, 0, len(current))
 	for _, region := range current {
 		if value, ok := rtt[region]; !ok || value <= limit {
@@ -96,6 +96,22 @@ func Rebalance(current []string, rtt map[string]int, usable []string, size int) 
 	}
 	return kept
 }
+
+// nearestFirst swaps a pair whose second region is clearly nearer, by Rebalance's margin: the first is where a new TCP or UDP port goes.
+func nearestFirst(pair []string, rtt map[string]int) []string {
+	if len(pair) != 2 {
+		return pair
+	}
+	first, ok1 := rtt[pair[0]]
+	second, ok2 := rtt[pair[1]]
+	if ok1 && ok2 && first > second+margin(second) {
+		return []string{pair[1], pair[0]}
+	}
+	return pair
+}
+
+// margin is how much longer than ms a region must take to count as farther.
+func margin(ms int) int { return max(10, ms*15/100) }
 
 func score(scope, region string) uint64 {
 	digest := sha256.Sum256([]byte(scope + "\x00" + region))

@@ -225,4 +225,78 @@ void main() {
       expect(ratio(cs.secondaryContainer, cs.surface), greaterThan(1.1));
     }
   });
+
+  test('brand scheme keeps fixed Usage path colors', () {
+    final light = brandScheme(Brightness.light);
+    expect(light.pathDirect, const Color(0xFF0B3FD8));
+    expect(light.pathRelay, const Color(0xFF437BF3));
+    expect(light.pathEdge, const Color(0xFF80ADFF));
+    final dark = brandScheme(Brightness.dark);
+    expect(dark.pathDirect, const Color(0xFF2E64EA));
+    expect(dark.pathRelay, const Color(0xFF6496F4));
+    expect(dark.pathEdge, const Color(0xFFA0C2FC));
+  });
+
+  test(
+    'wallpaper schemes produce distinct, ordered, readable Usage path colors',
+    () {
+      const seeds = {
+        'red': Color(0xFFBA1A1A),
+        'yellow': Color(0xFFE6C200),
+        'green': Color(0xFF2E7D32),
+        'teal': Color(0xFF006A6A),
+        'purple': Color(0xFF6750A4),
+        'near-grey': Color(0xFF6E7175),
+      };
+      for (final b in Brightness.values) {
+        final brand = brandScheme(b);
+        for (final MapEntry(:key, value: seed) in seeds.entries) {
+          final cs = ColorScheme.fromSeed(seedColor: seed, brightness: b);
+          final d = cs.pathDirect;
+          final r = cs.pathRelay;
+          final e = cs.pathEdge;
+          final tag = '$key ($b)';
+          expect(d, isNot(brand.pathDirect), reason: tag);
+          expect(r, isNot(brand.pathRelay), reason: tag);
+          expect(e, isNot(brand.pathEdge), reason: tag);
+          // Dark-to-light order matches Paperboat's blues in both brightnesses.
+          expect(
+            d.computeLuminance(),
+            lessThan(r.computeLuminance()),
+            reason: '$tag direct < relay',
+          );
+          expect(
+            r.computeLuminance(),
+            lessThan(e.computeLuminance()),
+            reason: '$tag relay < edge',
+          );
+          // Clear step between adjacent shades and readable against surface.
+          expect(ratio(d, r), greaterThan(1.5), reason: '$tag direct vs relay');
+          expect(ratio(r, e), greaterThan(1.5), reason: '$tag relay vs edge');
+          expect(
+            ratio(d, cs.surface),
+            greaterThan(b == Brightness.dark ? 3.0 : 4.5),
+            reason: '$tag direct on surface',
+          );
+          expect(
+            ratio(r, cs.surface),
+            greaterThan(3.0),
+            reason: '$tag relay on surface',
+          );
+          expect(
+            ratio(e, cs.surface),
+            greaterThan(2.0),
+            reason: '$tag edge on surface',
+          );
+          // pathOther and usedUp are unchanged.
+          expect(cs.usedUp, brand.usedUp, reason: tag);
+          expect(
+            cs.pathOther,
+            cs.onSurfaceVariant.withValues(alpha: 0.5),
+            reason: tag,
+          );
+        }
+      }
+    },
+  );
 }

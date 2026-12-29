@@ -13,7 +13,8 @@ import (
 type edgePairService interface {
 	EdgePair(ctx context.Context, actor string, scope selfhost.Scope) (selfhost.EdgePair, error)
 	OwnTunnelRegions(ctx context.Context, actor string, scope selfhost.Scope, base string) (selfhost.TunnelRegions, error)
-	SetEdgePair(ctx context.Context, actor string, scope selfhost.Scope, kind, primaryRegion, fallbackRegion string) (selfhost.EdgePair, error)
+	SetEdgePair(ctx context.Context, actor string, scope selfhost.Scope, kind, primaryRegion, fallbackRegion string) (selfhost.EdgePairChange, error)
+	PreviewEdgePair(ctx context.Context, actor string, scope selfhost.Scope, kind, primaryRegion, fallbackRegion string) (selfhost.TunnelChanges, error)
 }
 
 // edgePairScope is the workspace of ?workspace= (Personal when absent), as the self-host service names it.
@@ -60,7 +61,20 @@ func ownTunnelRegionsGet(service edgePairService, base string) http.HandlerFunc 
 	}
 }
 
+// edgePairPut changes the pair; edgePairPreview answers what that would do to the workspace's tunnels and changes nothing.
 func edgePairPut(service edgePairService) http.HandlerFunc {
+	return edgePairWrite(func(ctx context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (any, error) {
+		return service.SetEdgePair(ctx, actor, scope, kind, primary, fallback)
+	})
+}
+
+func edgePairPreview(service edgePairService) http.HandlerFunc {
+	return edgePairWrite(func(ctx context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (any, error) {
+		return service.PreviewEdgePair(ctx, actor, scope, kind, primary, fallback)
+	})
+}
+
+func edgePairWrite(change func(ctx context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok || principal.User.ID == "" {
@@ -76,20 +90,23 @@ func edgePairPut(service edgePairService) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
-		pair, err := service.SetEdgePair(r.Context(), principal.User.ID, edgePairScope(r, principal.User.ID), body.Kind, body.PrimaryRegion, body.FallbackRegion)
+		answer, err := change(r.Context(), principal.User.ID, edgePairScope(r, principal.User.ID), body.Kind, body.PrimaryRegion, body.FallbackRegion)
 		if err != nil {
 			writeEdgePairError(w, r, err)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: pair})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: answer})
 	}
 }
 
 func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 	var live *selfhost.LivePublicationsError
 	var invalid *selfhost.InvalidPairError
+	var domain *selfhost.DomainRequiredError
 	switch {
+	case errors.As(err, &domain):
+		writeError(w, r, http.StatusConflict, "tunnel_domain_required", domain.Message)
 	case errors.As(err, &live):
 		writeLiveEdgeChange(w, r, live)
 	case expectedHTTPErrorOnly(err, selfhost.ErrUnauthorized):

@@ -9,13 +9,10 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
-	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,11 +21,13 @@ import (
 
 var darwinPlatform struct {
 	sync.Mutex
-	cfg      Config
-	aliases  map[string]bool
-	retiring bool            // darwinRetireLater is scheduled
-	active   map[string]bool // addresses the last applied policy serves
-	applied  string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
+	cfg        Config
+	aliases    map[string]bool
+	retiring   bool            // darwinRetireLater is scheduled
+	active     map[string]bool // addresses the last applied policy serves
+	ssh        string          // the nat rules of the managed SSH connections (applySSHSources)
+	sshApplied string          // the same as pfctl printed them after they were loaded; "" when there are none
+	applied    string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
 	// pfGeneration as it was before the last whole check that found the policy intact; "" when none did since an apply.
 	verified   string
 	verifiedAt time.Time
@@ -131,8 +130,8 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 }
 
 // protectionIntact reports whether the policy the last apply installed is still in force, without changing PF: the
-// anchor's rules as applied, the root filter and translation rules reaching it, PF enabled, and every lease's and
-// managed SSH source's lo0 alias. Another program reloading PF (pfctl -f /etc/pf.conf, -F all, -d) changes one of them.
+// anchor's rules as applied, the root filter and translation rules reaching it, PF enabled, and the one lo0 alias the
+// leases listen on. Another program reloading PF (pfctl -f /etc/pf.conf, -F all, -d) changes one of them.
 // The PF part starts pfctl only when pfGeneration moved: this runs every policyCheckInterval on an idle machine.
 func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bool, error) {
 	darwinPlatform.Lock()
@@ -151,12 +150,10 @@ func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bo
 			darwinPlatform.verified, darwinPlatform.verifiedAt = generation, time.Now()
 		}
 	}
-	for _, address := range darwinServedAddresses(leases) {
-		if exists, err := darwinAliasPresent(address); err != nil || !exists {
-			return false, err
-		}
+	if len(leases) == 0 {
+		return true, nil
 	}
-	return true, nil
+	return darwinAliasPresent(redirectListenIP)
 }
 
 // darwinPolicyIntactLocked is the PF part of protectionIntact, read with pfctl.
@@ -165,12 +162,17 @@ func darwinPolicyIntactLocked(ctx context.Context) (bool, error) {
 	if err != nil || anchor != darwinPlatform.applied {
 		return false, err
 	}
+	if darwinPlatform.sshApplied != "" {
+		if ssh, err := darwinSSHRules(ctx); err != nil || ssh != darwinPlatform.sshApplied {
+			return false, err
+		}
+	}
 	// The apply's own root check: a hook still there, lo0 not skipped, no earlier rule or anchor that bypasses it.
 	if needHook, err := darwinValidate(ctx); err != nil || needHook {
 		return false, err
 	}
 	nat, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "nat")
-	if err != nil || !darwinReachesRdr(string(nat), darwinAnchor) {
+	if err != nil || darwinMissingTranslationHooks(string(nat), darwinAnchor) != "" {
 		return false, err
 	}
 	info, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "info")
@@ -180,10 +182,12 @@ func darwinPolicyIntactLocked(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// darwinValidate is darwinValidatePolicy and darwinAliasPresent the check's alias probe; tests replace them.
+// darwinValidate is darwinValidatePolicy, darwinAliasPresent the check's alias probe and darwinTranslationHooks
+// darwinEnsureTranslationHooks; tests replace them.
 var (
-	darwinValidate     = darwinValidatePolicy
-	darwinAliasPresent = darwinAliasExists
+	darwinValidate         = darwinValidatePolicy
+	darwinAliasPresent     = darwinAliasExists
+	darwinTranslationHooks = darwinEnsureTranslationHooks
 )
 
 // darwinAnchorRules is the guard anchor's filter and translation rules as PF holds them.
@@ -197,43 +201,6 @@ func darwinAnchorRules(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return pfNoise.ReplaceAllString(string(filter)+"\x00"+string(nat), ""), nil
-}
-
-// darwinServedAddresses is every address the policy needs on lo0: the leases' and the managed SSH sources'.
-func darwinServedAddresses(leases []*guardedLease) []string {
-	var addresses []string
-	for _, lease := range leases {
-		addresses = append(addresses, lease.ip)
-	}
-	for _, source := range wire.LoopbackSources() {
-		addresses = append(addresses, source.String())
-	}
-	return addresses
-}
-
-// darwinRestoreLeaseAliasesLocked re-adds a lease's lo0 alias that another program removed (ifconfig lo0 -alias, an
-// interface reset): its listener stays bound, but macOS routes no traffic to an address that is not configured.
-func darwinRestoreLeaseAliasesLocked(ctx context.Context, leases []*guardedLease) error {
-	for _, lease := range leases {
-		if lease.ip == "127.0.0.1" {
-			continue
-		}
-		exists, err := darwinAliasExists(lease.ip)
-		if err != nil {
-			return err
-		}
-		if exists {
-			continue
-		}
-		darwinPlatform.aliases[lease.ip] = true
-		if err = darwinSaveAliases(); err != nil {
-			return err
-		}
-		if _, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", lease.ip, "netmask", "255.255.255.255"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) error {
@@ -251,12 +218,15 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 	if _, err = darwinRun(ctx, rules, "/sbin/pfctl", "-a", darwinAnchor, "-f", "-"); err != nil {
 		return darwinStep("load the Paperboat PF anchor", err)
 	}
+	if err = darwinLoadSSHRulesLocked(ctx, darwinPlatform.ssh); err != nil {
+		return darwinStep("load the managed SSH PF rules", err)
+	}
 	if needHook {
 		if err = darwinInstallHook(ctx); err != nil {
 			return darwinStep("add the Paperboat anchor to the PF root ruleset", err)
 		}
 	}
-	if err = darwinEnsureRdrHook(ctx); err != nil {
+	if err = darwinTranslationHooks(ctx); err != nil {
 		return darwinStep("add the Paperboat anchor to the PF translation rules", err)
 	}
 	status, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "info")
@@ -285,15 +255,13 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 			return darwinStep("record the PF enable reference", errors.Join(err, releaseErr))
 		}
 	}
+	// Every other alias in the journal is retired: an older guard had one per machine and per managed SSH source.
 	active := map[string]bool{}
-	for _, lease := range leases {
-		active[lease.ip] = true
-	}
-	if err = darwinEnsureSSHSourcesLocked(ctx, active); err != nil {
-		return darwinStep("add the managed SSH source addresses", err)
-	}
-	if err = darwinRestoreLeaseAliasesLocked(ctx, leases); err != nil {
-		return darwinStep("restore the machine addresses on lo0", err)
+	if len(leases) > 0 {
+		active[redirectListenIP] = true
+		if err = darwinEnsureAliasLocked(ctx, redirectListenIP); err != nil { // another program can have removed it
+			return darwinStep("put the listen address "+redirectListenIP+" on lo0", err)
+		}
 	}
 	darwinPlatform.active = active
 	return darwinRetireLocked(ctx, len(leases) == 0)
@@ -397,42 +365,6 @@ func darwinRemoveAlias(ctx context.Context, address string) error {
 	return err
 }
 
-// darwinEnsureSSHSourcesLocked aliases every managed SSH source address (wire.LoopbackSources) on lo0 with one
-// ifconfig read, and marks them active: macOS routes only aliased 127/8 addresses, and the user's carrier binds them
-// to reach sshd from one address per user.
-func darwinEnsureSSHSourcesLocked(ctx context.Context, active map[string]bool) error {
-	output, err := darwinRun(ctx, "", "/sbin/ifconfig", "lo0")
-	if err != nil {
-		return err
-	}
-	present := map[string]bool{}
-	for _, line := range strings.Split(string(output), "\n") {
-		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "inet" {
-			present[fields[1]] = true
-		}
-	}
-	for _, source := range wire.LoopbackSources() {
-		address := source.String()
-		active[address] = true
-		if present[address] {
-			continue // ours from an earlier apply, or another owner's: either way it routes
-		}
-		darwinPlatform.aliases[address] = true
-		if err := darwinSaveAliases(); err != nil {
-			return err
-		}
-		if _, err := darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", address, "netmask", "255.255.255.255"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func sshSourceAddress(address string) bool {
-	parsed, err := netip.ParseAddr(address)
-	return err == nil && slices.Contains(wire.LoopbackSources(), parsed)
-}
-
 func darwinStep(step string, err error) error {
 	return fmt.Errorf("machine guard could not %s: %w", step, err)
 }
@@ -515,17 +447,18 @@ func darwinInstallHook(ctx context.Context) error {
 	return err
 }
 
-// darwinEnsureRdrHook makes the root translation rules reach the anchor's rdr rules (portRedirects): macOS's
-// pf.conf does with rdr-anchor "com.apple/*"; a pf.conf without it gets the guard's own rdr-anchor appended
-// (-N reloads only the translation rules, every filter rule and option stays).
-func darwinEnsureRdrHook(ctx context.Context) error {
+// darwinEnsureTranslationHooks makes the root translation rules reach the anchor's rdr rules (the leases) and nat rules
+// (managed SSH): macOS's pf.conf does with rdr-anchor and nat-anchor "com.apple/*"; a pf.conf without one gets the guard's
+// own appended (-N reloads only the translation rules, every filter rule and option stays).
+func darwinEnsureTranslationHooks(ctx context.Context) error {
 	out, err := exec.CommandContext(ctx, "/sbin/pfctl", "-s", "nat").Output()
 	if err != nil {
 		return fmt.Errorf("read the PF translation rules: %w", err)
 	}
-	if darwinReachesRdr(string(out), darwinAnchor) {
+	missing := darwinMissingTranslationHooks(string(out), darwinAnchor)
+	if missing == "" {
 		return nil
 	}
-	_, err = darwinRun(ctx, strings.TrimRight(string(out), "\n")+"\n"+`rdr-anchor "`+darwinAnchor+`" all`+"\n", "/sbin/pfctl", "-N", "-f", "-")
+	_, err = darwinRun(ctx, strings.TrimRight(string(out), "\n")+"\n"+missing, "/sbin/pfctl", "-N", "-f", "-")
 	return err
 }

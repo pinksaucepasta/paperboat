@@ -63,12 +63,12 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if s.http01 != nil {
 		responses = s.http01.ForEdge(input.NodeID)
 	}
-	entry, err := s.entry(r.Context(), input.NodeID)
+	entries, err := s.entries(r.Context(), input.NodeID)
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
 		return
 	}
-	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entry)
+	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entries)
 	if input.Version == version {
 		expires := make([]time.Time, len(decisions))
 		for i, d := range decisions {
@@ -77,17 +77,17 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
 		return
 	}
-	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entry": entry}
+	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entries": entries}
 	if s.http01 != nil {
 		snapshotBody["http01_responses"] = responses
 	}
 	writeEdgeSnapshot(w, r, snapshotBody)
 }
 
-// entry is the edge's region: the TCP and UDP tunnels that come in there are the ones it listens for.
-func (s *EdgeService) entry(ctx context.Context, nodeID string) (entry string, err error) {
-	err = s.store.Pool().QueryRow(ctx, `SELECT coalesce((SELECT region FROM paperboat.control_tunnel_nodes WHERE id=$1),'')`, nodeID).Scan(&entry)
-	return entry, err
+// entries are the regions of the TCP and UDP tunnels the edge listens for, as edge_entry_v1 names them to it.
+func (s *EdgeService) entries(ctx context.Context, nodeID string) (entries []string, err error) {
+	err = s.store.Pool().QueryRow(ctx, `SELECT paperboat.node_entries_v1($1)`, nodeID).Scan(&entries)
+	return entries, err
 }
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
@@ -464,10 +464,6 @@ WHERE r.id = ANY($1::text[])`, routes)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	free, err := freeOwnedRoutes(ctx, store, routes)
-	if err != nil {
-		return nil, err
-	}
 	marks, err := publicLinkMarks(ctx, store, routes)
 	if err != nil {
 		return nil, err
@@ -481,11 +477,10 @@ WHERE r.id = ANY($1::text[])`, routes)
 		if marks[key].listed && d.Binding.Audience == "public" {
 			listed = []string{d.Binding.RouteID}
 		}
-		if !ok && !free[key] && !navigation && listed == nil {
+		if !ok && !navigation && listed == nil {
 			continue
 		}
 		if i, dup := seen[d.Binding.Hostname]; dup {
-			rules[i].FreeRequests = rules[i].FreeRequests || free[key]
 			rules[i].NavigationGated = rules[i].NavigationGated || navigation
 			if listed != nil && !slices.Contains(rules[i].ListedRoutes, listed[0]) {
 				rules[i].ListedRoutes = append(rules[i].ListedRoutes, listed[0])
@@ -493,7 +488,7 @@ WHERE r.id = ANY($1::text[])`, routes)
 			continue
 		}
 		seen[d.Binding.Hostname] = len(rules)
-		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, FreeRequests: free[key], NavigationGated: navigation, ListedRoutes: listed})
+		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, NavigationGated: navigation, ListedRoutes: listed})
 	}
 	return rules, nil
 }
@@ -522,26 +517,4 @@ WHERE r.id = ANY($1::text[]) AND r.protocol='http' AND t.access_mode='public'`, 
 		marks[id] = m
 	}
 	return marks, rows.Err()
-}
-
-// freeOwnedRoutes picks, from the routes of an edge's decisions, those a Free account owns: not owned by a team, and the
-// owner has no paid personal plan (the plan test of planlimits.planTx).
-// The edge applies the Free request rates to exactly these (edgelimits.FreeRequests).
-func freeOwnedRoutes(ctx context.Context, store *db.DB, routes []string) (map[string]bool, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($1::text[]) AND t.owner_team_id IS NULL AND coalesce((SELECT w.product_code FROM billing_workspaces w
- WHERE w.user_id=t.account_id AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') NOT LIKE 'pro-%'`, routes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	free := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		free[id] = true
-	}
-	return free, rows.Err()
 }

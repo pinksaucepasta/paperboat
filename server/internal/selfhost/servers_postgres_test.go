@@ -51,7 +51,7 @@ func (f *enrollFixture) join(node *fakeClaimNode, token string) error {
 
 func (f *enrollFixture) servers() []Server {
 	f.t.Helper()
-	list, err := f.service.ListServers(f.t.Context(), f.owner, Scope{}, false)
+	list, err := allServers(f.service, f.t.Context(), f.owner, Scope{}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -204,8 +204,8 @@ func TestServerIDsAreUniqueAndCanChange(t *testing.T) {
 		}
 	}
 	server := f.servers()[0]
-	id, name := "fra-main", "Frankfurt main"
-	if v, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, server.ServerID, ServerChange{ID: &id, Name: &name}, false); err != nil || v.ID != id || v.Name != name || !v.Tunnels.On || !v.Relay.On {
+	name := "Frankfurt main"
+	if v, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, server.ServerID, ServerChange{Name: &name}, false); err != nil || v.ID != server.ID || v.Name != name || !v.Tunnels.On || !v.Relay.On {
 		t.Fatalf("renamed: %+v %v", v, err)
 	}
 	stranger := f.user("stranger")

@@ -4,7 +4,7 @@ import { UserIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
@@ -65,7 +65,8 @@ export function MachineAccess({
   const [editing, setEditing] = useState<string | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
   const machines = (team.machines ?? []).filter((m) => m.active && (admin || m.owner_account === accountId))
-  if (!machines.length) return null
+  // An owner or admin always has the section to link to, machines or not; a member who manages none sees nothing.
+  if (!machines.length && !admin) return null
   const machine = machines.find((m) => m.machine_id === editing)
   return (
     <Section
@@ -78,6 +79,7 @@ export function MachineAccess({
       <Table
         data-machine-access
         lastLine
+        empty="No machines yet"
         items={machines}
         rowKey={(m) => m.machine_id}
         menu={(m, draw) =>
@@ -196,14 +198,19 @@ export function AccessForm({
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <NativeSelect id="machine-access-audience" value={account} onChange={(event) => setAccount(event.target.value)}>
-          <option value="">Everyone in the team</option>
-          {people.map((member) => (
-            <option key={member.account_id} value={member.account_id}>
-              {names.get(member.account_id)}
-            </option>
-          ))}
-        </NativeSelect>
+        <SimpleSelect
+          id="machine-access-audience"
+          name="audience"
+          value={account || "all"}
+          onValueChange={(next) => setAccount(next === "all" ? "" : next)}
+          options={[
+            { value: "all", label: "Everyone in the team" },
+            ...people.map((member) => ({
+              value: member.account_id,
+              label: names.get(member.account_id) ?? member.account_id,
+            })),
+          ]}
+        />
         {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>
       <ul className="flex flex-col gap-3">
@@ -239,6 +246,9 @@ export function AccessForm({
         </p>
       )}
       <DialogFooter>
+        <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="submit" size="lg" disabled={save.isPending || unchanged || nothingToRemove}>
           {save.isPending ? "Saving…" : "Save access"}
         </Button>

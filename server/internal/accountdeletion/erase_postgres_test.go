@@ -231,6 +231,29 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")
 	}
+	delRows, err := f.store.SQL().QueryContext(t.Context(), `SELECT actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,''),coalesce(changes::text,''),coalesce(targets::text,''),coalesce(client_ip,''),coalesce(user_agent,'')
+ FROM audit_events WHERE event_type='account.deleted' AND resource_id=$1`, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer delRows.Close()
+	delCount := 0
+	for delRows.Next() {
+		var actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawMeta, rawChanges, rawTargets, clientIP, userAgent string
+		if err := delRows.Scan(&actorType, &actorUserID, &actorEmail, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges, &rawTargets, &clientIP, &userAgent); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "deleted_user" || actorUserID != "" || actorEmail != "" || actorID != "" || result != "success" || resourceType != "account" || targetName != "" || rawChanges != "" || rawTargets != "" || clientIP != "" || userAgent != "" {
+			t.Fatalf("account.deleted = actor_type=%q actor_user_id=%q actor_email=%q actor_id=%q result=%q resource_type=%q target=%q changes=%q targets=%q ip=%q ua=%q", actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawChanges, rawTargets, clientIP, userAgent)
+		}
+		if strings.Contains(rawMeta, u.PrimaryEmail) || strings.Contains(rawMeta, u.ProviderSubject) || strings.Contains(rawMeta, "@") {
+			t.Fatalf("account.deleted metadata kept personal data: %s", rawMeta)
+		}
+		delCount++
+	}
+	if delRows.Err() != nil || delCount != 1 {
+		t.Fatalf("account.deleted count = %d, want 1 (%v)", delCount, delRows.Err())
+	}
 	if n := f.count(`SELECT count(*) FROM sign_in_links WHERE email=$1`, tagged); n != 0 {
 		t.Error("a sign-in link to another form of the address is still there")
 	}

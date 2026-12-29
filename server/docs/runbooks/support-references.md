@@ -26,7 +26,7 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.05%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
+The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.1%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
 (`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
 There is no automatic raw log forwarding, session replay or user payload capture.
@@ -153,12 +153,12 @@ Sentry handles issue grouping and stack inspection; PB owns operation correlatio
 
 ### Trace sampling and GlitchTip's budget
 
-GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.2 transactions a second (17k a day) across
-every component**; each component has one sampling value, and the numbers below keep the sum at about 16k a day, under 17k:
+GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.3 transactions a second (26k a day) across
+every component**; each component has one sampling value, and the numbers below keep the sum at about 22k a day, under 26k:
 
 | Component | Value | Default | At the expected load |
 |---|---|---|---|
-| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
+| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.001 | 135 req/s today (PLAN.md PR-03): 0.14 tx/s, 11.7k a day. Ten times the traffic needs a rate ten times lower |
 | console, server and browser | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
 | admin panel | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
 | relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
@@ -169,8 +169,8 @@ The console and admin also drop everything past 10 error events and 60 transacti
 operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
 spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
 never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those
-reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.07 + console 0.04 + admin 0.01 + relay
-and edge under 0.07 = under 0.2 tx/s.
+reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.14 + console 0.04 + admin 0.01 + relay
+and edge under 0.07 = under 0.3 tx/s.
 
 pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second, PLAN.md:2568) start
 their span sampled whatever the rate (`cli/internal/errorreport/signals.go` `start`) and keep one success in ten plus every failure:

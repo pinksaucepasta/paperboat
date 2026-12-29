@@ -23,8 +23,8 @@ import (
 const (
 	teamHost    = `{"id":"mch_team","alias":"team-host","platform":"linux","state":"online","online":true,"shared":true,"owner_team_id":"team_1","capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 	offlineHost = `{"id":"mch_off","alias":"laptop","platform":"darwin","state":"offline","online":false,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
-	ownPhone    = `{"id":"machine_1","alias":"Zed","platform":"android","device_type":"phone","state":"online","online":true,"can_manage":true,"phone":{"model":"Pixel 9","os_version":"16","app_version":"1.2","waiting_on":[]}}`
-	otherPhone  = `{"id":"machine_2","alias":"Pixel","platform":"android","device_type":"phone","state":"offline","online":false,"last_seen_at":"2026-12-01T10:00:00Z","phone":{"waiting_on":[]}}`
+	ownPhone    = `{"id":"machine_1","alias":"Zed","platform":"android","device_type":"phone","state":"online","online":true,"can_manage":true,"app":{"model":"Pixel 9","os_version":"16","app_version":"1.2","waiting_on":[]}}`
+	otherPhone  = `{"id":"machine_2","alias":"Pixel","platform":"android","device_type":"phone","state":"offline","online":false,"last_seen_at":"2026-12-01T10:00:00Z","tags":["tag:pocket"],"app":{"waiting_on":[]}}`
 	ownHost     = `{"id":"mch_1","environment_id":"env_1","alias":"nas","platform":"linux","state":"online","online":true,"installation_generation":1,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 )
 
@@ -44,7 +44,7 @@ func (p *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.asked = append(p.asked, r.Method+" "+r.URL.Path)
 	switch r.Method + " " + r.URL.Path {
 	case "GET /v1/machines/machine_2":
-		fmt.Fprintf(w, `{"data":{"id":"machine_2","alias":"Pixel","online":%t,"phone":{"waiting_on":[]}}}`, p.online)
+		fmt.Fprintf(w, `{"data":{"id":"machine_2","alias":"Pixel","online":%t,"app":{"waiting_on":[]}}}`, p.online)
 	case "GET /v1/machines":
 		fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, p.machines, strings.Count(p.machines, `"alias"`))
 	case "GET /v1/me/preferences":
@@ -172,7 +172,7 @@ func TestPhonesListLeavesThisPhoneOut(t *testing.T) {
 	if len(phones) != 1 {
 		t.Fatalf("phones = %v", phones)
 	}
-	if row := phones[0].(map[string]any); row["id"] != "machine_2" || row["name"] != "Pixel" || row["online"] != false || row["lastSeenAt"] != "2026-12-01T10:00:00Z" {
+	if row := phones[0].(map[string]any); row["id"] != "machine_2" || row["name"] != "Pixel" || row["online"] != false || row["lastSeenAt"] != "2026-12-01T10:00:00Z" || fmt.Sprint(row["tags"]) != "[tag:pocket]" {
 		t.Fatalf("phone = %v", row)
 	}
 }
@@ -191,7 +191,7 @@ func TestMachinesListHasThePhones(t *testing.T) {
 	}{{"machine_1", true}, {"machine_2", false}} {
 		row := rows[i+1].(map[string]any)
 		phone, _ := row["phone"].(map[string]any)
-		if row["id"] != want.id || phone["own"] != want.own || row["canTerminal"] != nil || row["dnsName"] != nil {
+		if row["id"] != want.id || phone["own"] != want.own || row["canTerminal"] != nil || row["dnsName"] != nil || !want.own && fmt.Sprint(row["tags"]) != "[tag:pocket]" {
 			t.Fatalf("row %d = %v", i+1, row)
 		}
 	}
@@ -205,7 +205,7 @@ func TestRenameAPhoneKeepsTheTypedName(t *testing.T) {
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch && r.URL.Path == "/v1/machines/machine_2" {
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			fmt.Fprint(w, `{"data":{"id":"machine_2","alias":"Ada's Pixel","phone":{"waiting_on":[]}}}`)
+			fmt.Fprint(w, `{"data":{"id":"machine_2","alias":"Ada's Pixel","app":{"waiting_on":[]}}}`)
 			return
 		}
 		fmt.Fprint(w, `{"data":{}}`)

@@ -3,6 +3,7 @@
 # container with its own systemd and Docker, that gets only the console with one line. The name stays here until the page answers there;
 # then a person opens the real console there and signs in. At the end the console comes back.
 set -euo pipefail
+exec </dev/null # as in test-one-machine.sh: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d) commit=$(git -C "$(dirname "$0")" rev-parse HEAD)
 domain=boat.example.test console=my.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
@@ -90,7 +91,7 @@ refused() {
 step "a page that never gets ready leaves the name where it is"
 there systemd-run --quiet --unit=taken socat TCP-LISTEN:443,fork,reuseaddr /dev/null
 if line >"$work/line" 2>&1; then fail "it went on without port 443: $(cat "$work/line")"; fi
-grep -q "port 443 is taken by socat" "$work/line" || fail "it does not name the port: $(cat "$work/line")"
+grep -q "port 443 is already used by socat" "$work/line" || fail "it does not name the port: $(cat "$work/line")"
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
 }
 part refused
@@ -153,7 +154,7 @@ part back
 
 uninstalled() {
 step "uninstall leaves nothing on the second machine"
-there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Main servers" "$work/gone" || fail "it does not say where to remove the machine"
+there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Servers, this machine" "$work/gone" || fail "it does not say where to remove the machine"
 [ -z "$(there docker ps -aq)$(there docker volume ls -q)" ] || fail "containers or volumes are still there"
 there test ! -e "$state" || fail "$state is still there"
 }

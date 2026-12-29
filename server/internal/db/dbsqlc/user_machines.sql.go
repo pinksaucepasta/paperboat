@@ -521,11 +521,17 @@ func (q *Queries) ClearTerminalSessionTransferDestination(ctx context.Context, a
 }
 
 const clearUserTransferDestinationDefault = `-- name: ClearUserTransferDestinationDefault :execrows
-DELETE FROM user_transfer_destination_defaults WHERE user_id = $1
+DELETE FROM user_transfer_destination_defaults
+WHERE user_id = $1 AND workspace_team_id = $2
 `
 
-func (q *Queries) ClearUserTransferDestinationDefault(ctx context.Context, userID string) (int64, error) {
-	result, err := q.db.Exec(ctx, clearUserTransferDestinationDefault, userID)
+type ClearUserTransferDestinationDefaultParams struct {
+	UserID          string
+	WorkspaceTeamID string
+}
+
+func (q *Queries) ClearUserTransferDestinationDefault(ctx context.Context, arg ClearUserTransferDestinationDefaultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID)
 	if err != nil {
 		return 0, err
 	}
@@ -2239,7 +2245,7 @@ func (q *Queries) GetReplayableMachineControlRenewal(ctx context.Context, arg Ge
 }
 
 const getSharedUserMachineTerminalSession = `-- name: GetSharedUserMachineTerminalSession :one
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s WHERE s.id=$1 AND s.deleted_at IS NULL AND terminal_session_role($2,s.id) IN ('viewer','interactive')
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s WHERE s.id=$1 AND s.deleted_at IS NULL AND terminal_session_role($2,s.id) IN ('viewer','interactive')
 `
 
 type GetSharedUserMachineTerminalSessionParams struct {
@@ -2271,6 +2277,7 @@ func (q *Queries) GetSharedUserMachineTerminalSession(ctx context.Context, arg G
 		&i.OwnerTeamID,
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
+		&i.InUse,
 	)
 	return i, err
 }
@@ -3571,7 +3578,7 @@ func (q *Queries) GetUserMachineRuntimeMetrics(ctx context.Context) (GetUserMach
 }
 
 const getUserMachineTerminalSession = `-- name: GetUserMachineTerminalSession :one
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.id=$1 AND s.user_machine_id=$2
   AND s.owner_account=$3 AND machine_capability_allowed($3,m.id,'terminal') AND m.deleted_at IS NULL AND s.deleted_at IS NULL
@@ -3607,12 +3614,13 @@ func (q *Queries) GetUserMachineTerminalSession(ctx context.Context, arg GetUser
 		&i.OwnerTeamID,
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
+		&i.InUse,
 	)
 	return i, err
 }
 
 const getUserMachineTerminalSessionByIdempotencyKey = `-- name: GetUserMachineTerminalSessionByIdempotencyKey :one
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.user_machine_id=$1 AND s.owner_account=$2 AND machine_capability_allowed($2,m.id,'terminal')
   AND s.idempotency_key=$3 AND s.deleted_at IS NULL
@@ -3648,12 +3656,13 @@ func (q *Queries) GetUserMachineTerminalSessionByIdempotencyKey(ctx context.Cont
 		&i.OwnerTeamID,
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
+		&i.InUse,
 	)
 	return i, err
 }
 
 const getUserMachineTerminalSessionByIdempotencyKeyInWorkspace = `-- name: GetUserMachineTerminalSessionByIdempotencyKeyInWorkspace :one
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.user_machine_id=$1 AND s.owner_account=$2
   AND s.owner_team_id IS NOT DISTINCT FROM $3::text
@@ -3700,6 +3709,7 @@ func (q *Queries) GetUserMachineTerminalSessionByIdempotencyKeyInWorkspace(ctx c
 		&i.OwnerTeamID,
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
+		&i.InUse,
 	)
 	return i, err
 }
@@ -3786,7 +3796,7 @@ func (q *Queries) GetUserMachineTerminalSessionHostForUser(ctx context.Context, 
 }
 
 const getUserMachineTerminalSessionInWorkspace = `-- name: GetUserMachineTerminalSessionInWorkspace :one
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.id=$1 AND s.user_machine_id=$2
   AND s.owner_account=$3 AND s.owner_team_id IS NOT DISTINCT FROM $4::text
@@ -3833,6 +3843,7 @@ func (q *Queries) GetUserMachineTerminalSessionInWorkspace(ctx context.Context, 
 		&i.OwnerTeamID,
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
+		&i.InUse,
 	)
 	return i, err
 }
@@ -3841,12 +3852,21 @@ const getUserTransferDestinationDefault = `-- name: GetUserTransferDestinationDe
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.exit_node_offered, m.presence_server, m.owned_since FROM user_transfer_destination_defaults d
 JOIN user_machines m ON m.id = d.machine_id
 WHERE d.user_id = $1
+  AND d.workspace_team_id = $2
   AND m.user_id = d.user_id
   AND m.deleted_at IS NULL
+  AND ((d.workspace_team_id = '' AND m.owner_team_id IS NULL)
+    OR (d.workspace_team_id <> '' AND (m.owner_team_id = d.workspace_team_id
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = d.workspace_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
 `
 
-func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, userID string) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, getUserTransferDestinationDefault, userID)
+type GetUserTransferDestinationDefaultParams struct {
+	UserID          string
+	WorkspaceTeamID string
+}
+
+func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, arg GetUserTransferDestinationDefaultParams) (UserMachine, error) {
+	row := q.db.QueryRow(ctx, getUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID)
 	var i UserMachine
 	err := row.Scan(
 		&i.ID,
@@ -4372,7 +4392,7 @@ func (q *Queries) ListRevokedUserMachineEnvironmentsForUser(ctx context.Context,
 }
 
 const listUserMachineTerminalSessions = `-- name: ListUserMachineTerminalSessions :many
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.user_machine_id=$1 AND s.owner_account=$2 AND machine_capability_allowed($2,m.id,'terminal')
   AND m.deleted_at IS NULL AND s.deleted_at IS NULL
@@ -4414,6 +4434,7 @@ func (q *Queries) ListUserMachineTerminalSessions(ctx context.Context, arg ListU
 			&i.OwnerTeamID,
 			&i.ClosedReason,
 			&i.RuntimeGeneration,
+			&i.InUse,
 		); err != nil {
 			return nil, err
 		}
@@ -4426,7 +4447,7 @@ func (q *Queries) ListUserMachineTerminalSessions(ctx context.Context, arg ListU
 }
 
 const listUserMachineTerminalSessionsByIDs = `-- name: ListUserMachineTerminalSessionsByIDs :many
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.id=ANY($1::text[]) AND s.user_machine_id=$2
   AND s.owner_account=$3 AND machine_capability_allowed($3,m.id,'terminal') AND m.deleted_at IS NULL AND s.deleted_at IS NULL
@@ -4469,6 +4490,7 @@ func (q *Queries) ListUserMachineTerminalSessionsByIDs(ctx context.Context, arg 
 			&i.OwnerTeamID,
 			&i.ClosedReason,
 			&i.RuntimeGeneration,
+			&i.InUse,
 		); err != nil {
 			return nil, err
 		}
@@ -4481,7 +4503,7 @@ func (q *Queries) ListUserMachineTerminalSessionsByIDs(ctx context.Context, arg 
 }
 
 const listUserMachineTerminalSessionsByIDsInWorkspace = `-- name: ListUserMachineTerminalSessionsByIDsInWorkspace :many
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.id=ANY($1::text[]) AND s.user_machine_id=$2
   AND s.owner_account=$3 AND s.owner_team_id IS NOT DISTINCT FROM $4::text
@@ -4535,6 +4557,7 @@ func (q *Queries) ListUserMachineTerminalSessionsByIDsInWorkspace(ctx context.Co
 			&i.OwnerTeamID,
 			&i.ClosedReason,
 			&i.RuntimeGeneration,
+			&i.InUse,
 		); err != nil {
 			return nil, err
 		}
@@ -4547,7 +4570,7 @@ func (q *Queries) ListUserMachineTerminalSessionsByIDsInWorkspace(ctx context.Co
 }
 
 const listUserMachineTerminalSessionsInWorkspace = `-- name: ListUserMachineTerminalSessionsInWorkspace :many
-SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation FROM user_machine_terminal_sessions s
+SELECT s.id, s.user_machine_id, s.name, s.idempotency_key, s.is_default, s.desired_state, s.runtime_state, s.last_activity_at, s.last_runtime_sync_at, s.last_runtime_sequence, s.deleted_at, s.version, s.created_at, s.updated_at, s.transfer_destination_machine_id, s.owner_account, s.closed_at, s.owner_team_id, s.closed_reason, s.runtime_generation, s.in_use FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id
 WHERE s.user_machine_id=$1 AND s.owner_account=$2
   AND s.owner_team_id IS NOT DISTINCT FROM $3::text
@@ -4595,6 +4618,7 @@ func (q *Queries) ListUserMachineTerminalSessionsInWorkspace(ctx context.Context
 			&i.OwnerTeamID,
 			&i.ClosedReason,
 			&i.RuntimeGeneration,
+			&i.InUse,
 		); err != nil {
 			return nil, err
 		}
@@ -5354,6 +5378,23 @@ func (q *Queries) OptInUserMachineKeepAwake(ctx context.Context, arg OptInUserMa
 		&i.OwnedSince,
 	)
 	return i, err
+}
+
+const personalNameHolder = `-- name: PersonalNameHolder :one
+SELECT coalesce((SELECT CASE WHEN service_id IS NULL THEN 'machine' ELSE 'service' END FROM workspace_names
+  WHERE workspace = $1 AND name = lower($2)), '')::text
+`
+
+type PersonalNameHolderParams struct {
+	UserID string
+	Name   string
+}
+
+func (q *Queries) PersonalNameHolder(ctx context.Context, arg PersonalNameHolderParams) (string, error) {
+	row := q.db.QueryRow(ctx, personalNameHolder, arg.UserID, arg.Name)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const queueUserMachineTerminalSessionOperation = `-- name: QueueUserMachineTerminalSessionOperation :exec
@@ -6575,28 +6616,32 @@ func (q *Queries) SetUserMachineRoute(ctx context.Context, arg SetUserMachineRou
 }
 
 const setUserTransferDestinationDefault = `-- name: SetUserTransferDestinationDefault :one
-INSERT INTO user_transfer_destination_defaults (user_id, machine_id)
-SELECT $1, m.id FROM user_machines m
-WHERE m.id = $2
+INSERT INTO user_transfer_destination_defaults (user_id, workspace_team_id, machine_id)
+SELECT $1, $2, m.id FROM user_machines m
+WHERE m.id = $3
   AND m.user_id = $1
   AND m.deleted_at IS NULL
   AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
   AND m.seat_state = 'occupied'
   AND m.online
-ON CONFLICT (user_id) DO UPDATE
+  AND (($2::text = '' AND m.owner_team_id IS NULL)
+    OR ($2::text <> '' AND (m.owner_team_id = $2::text
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = $2::text AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
+ON CONFLICT (user_id, workspace_team_id) DO UPDATE
 SET machine_id = EXCLUDED.machine_id,
     version = user_transfer_destination_defaults.version + 1,
     updated_at = now()
-RETURNING user_id, machine_id, version, created_at, updated_at
+RETURNING user_id, machine_id, version, created_at, updated_at, workspace_team_id
 `
 
 type SetUserTransferDestinationDefaultParams struct {
-	UserID    string
-	MachineID string
+	UserID          string
+	WorkspaceTeamID string
+	MachineID       string
 }
 
 func (q *Queries) SetUserTransferDestinationDefault(ctx context.Context, arg SetUserTransferDestinationDefaultParams) (UserTransferDestinationDefault, error) {
-	row := q.db.QueryRow(ctx, setUserTransferDestinationDefault, arg.UserID, arg.MachineID)
+	row := q.db.QueryRow(ctx, setUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID, arg.MachineID)
 	var i UserTransferDestinationDefault
 	err := row.Scan(
 		&i.UserID,
@@ -6604,6 +6649,7 @@ func (q *Queries) SetUserTransferDestinationDefault(ctx context.Context, arg Set
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkspaceTeamID,
 	)
 	return i, err
 }
@@ -6949,25 +6995,6 @@ func (q *Queries) UpsertUserMachineEntitlement(ctx context.Context, arg UpsertUs
 		arg.CurrentPeriodEnd,
 	)
 	return err
-}
-
-const userMachineAliasExists = `-- name: UserMachineAliasExists :one
-SELECT EXISTS (
-  SELECT 1 FROM user_machines
-  WHERE user_id = $1 AND owner_team_id IS NULL AND lower(alias) = lower($2) AND deleted_at IS NULL
-)
-`
-
-type UserMachineAliasExistsParams struct {
-	UserID string
-	Alias  string
-}
-
-func (q *Queries) UserMachineAliasExists(ctx context.Context, arg UserMachineAliasExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userMachineAliasExists, arg.UserID, arg.Alias)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const userMachineEntitlementIsActive = `-- name: UserMachineEntitlementIsActive :one

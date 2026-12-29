@@ -1,13 +1,13 @@
 "use client"
 
+import type { ComponentType } from "react"
 import {
   AppleLogoIcon,
   CaretDownIcon,
   CaretRightIcon,
-  DeviceMobileIcon,
   LinuxLogoIcon,
   WindowsLogoIcon,
-  type Icon,
+  type IconProps,
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useFeatures } from "@/lib/features"
@@ -35,11 +35,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { PaperboatCard } from "@/components/paperboat-card"
+import { AppKindIcon } from "@/components/app-kind-icon"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
 import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
+import { Way } from "@/components/way"
 import { loadState } from "@/lib/load-state"
 
 /**
@@ -101,11 +103,11 @@ export function UsageLimits() {
   )
 }
 
-const systems: { key: string; name: string; icon: Icon }[] = [
-  { key: "linux", name: "Linux", icon: LinuxLogoIcon },
-  { key: "macos", name: "macOS", icon: AppleLogoIcon },
-  { key: "windows", name: "Windows", icon: WindowsLogoIcon },
-  { key: "android", name: "Phone", icon: DeviceMobileIcon },
+const systems: { key: keyof typeof filterKeys.os.options; icon: ComponentType<IconProps> }[] = [
+  { key: "linux", icon: LinuxLogoIcon },
+  { key: "macos", icon: AppleLogoIcon },
+  { key: "windows", icon: WindowsLogoIcon },
+  { key: "app", icon: AppKindIcon },
 ]
 
 /**
@@ -159,25 +161,32 @@ function Machines({ summary }: { summary?: MachineSummary }) {
         {state("offline", (summary?.total ?? 0) - online, "bg-muted-foreground/40")}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:gap-x-4" data-machine-platforms>
-        {systems.map(({ key, name, icon: SystemIcon }) => (
-          <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
-            <span className="flex items-center gap-1">
-              <SystemIcon weight="fill" className="size-4" />
-              {summary ? (
-                <span
-                  className={cn(
-                    "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
-                    filters.os === key && "underline",
-                  )}
-                >
-                  {formatCount(counts[key] ?? 0)}
-                </span>
-              ) : (
-                <Placeholder className="h-2.5 w-2" />
-              )}
-            </span>
-          </button>
-        ))}
+        {systems.map(({ key, icon: SystemIcon }) => {
+          const name = filterKeys.os.options[key]
+          return (
+            <button
+              key={key}
+              aria-label={`${name}: ${counts[key] ?? 0}`}
+              {...filter("os", key, counts[key] ?? 0, name)}
+            >
+              <span className="flex items-center gap-1">
+                <SystemIcon weight="fill" className="size-4" />
+                {summary ? (
+                  <span
+                    className={cn(
+                      "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
+                      filters.os === key && "underline",
+                    )}
+                  >
+                    {formatCount(counts[key] ?? 0)}
+                  </span>
+                ) : (
+                  <Placeholder className="h-2.5 w-2" />
+                )}
+              </span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
@@ -292,8 +301,12 @@ function Ways({ usage }: { usage?: Usage }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
   return (
     <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-xl:hidden">
-      <span className="flex items-center gap-1">Sent {amount(traffic?.download)}</span>
-      <span className="flex items-center gap-1">Received {amount(traffic?.upload)}</span>
+      <span className="flex items-center gap-1">
+        <Way up label="Sent" /> {amount(traffic?.download)}
+      </span>
+      <span className="flex items-center gap-1">
+        <Way label="Received" /> {amount(traffic?.upload)}
+      </span>
     </span>
   )
 }

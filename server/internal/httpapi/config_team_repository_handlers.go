@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -23,7 +24,30 @@ func teamConfigRepositories(service *controlplane.ConfigAssignmentService) http.
 func teamConfigRepositoryConnect(service *controlplane.ConfigAssignmentService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		if err := service.ConnectTeamRepository(r.Context(), p.User.ID, r.PathValue("team_id"), r.PathValue("repository_id")); err != nil {
+		if err := service.ConnectTeamRepository(r.Context(), p.User.ID, r.PathValue("team_id"), r.PathValue("repository_id"), ""); err != nil {
+			writeTeamConfigRepositoryError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// teamConfigRepositoryConnectToken connects the repository a pasted access token reads, on a server without a GitHub app.
+// The token is never answered, logged or put in an error.
+func teamConfigRepositoryConnectToken(service *controlplane.ConfigAssignmentService) http.HandlerFunc {
+	type request struct {
+		Token string `json:"token"`
+		// RepositoryID: the token is a new one for this repository.
+		RepositoryID string `json:"repository_id"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := principalFromContext(r.Context())
+		var body request
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.Token == "" {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must carry the access token.")
+			return
+		}
+		if err := service.ConnectTeamRepository(r.Context(), p.User.ID, r.PathValue("team_id"), body.RepositoryID, body.Token); err != nil {
 			writeTeamConfigRepositoryError(w, r, err)
 			return
 		}
@@ -50,6 +74,15 @@ func writeTeamConfigRepositoryError(w http.ResponseWriter, r *http.Request, err 
 		writeError(w, r, http.StatusConflict, "team_repository_limit", "The team has the most repositories it can connect. Remove one first.")
 	case errors.Is(err, controlplane.ErrAssignmentUnavailable), errors.Is(err, pbgithub.ErrTeamConnectionsUnavailable):
 		writeError(w, r, http.StatusConflict, "team_repositories_unavailable", "This server cannot connect repositories for teams: its GitHub App key is not set.")
+	case errors.Is(err, pbgithub.ErrClientNotConfigured):
+		NotOnThisServer(w, r)
+	case writeGitHubTokenRefusal(w, r, err, "Read-only"):
+	case errors.Is(err, pbgithub.ErrTokenManyRepositories):
+		writeError(w, r, http.StatusBadRequest, "github_token_many_repositories", "This token reaches more than one private repository. On GitHub, set Repository access to Only select repositories, with only the team's config repository.")
+	case errors.Is(err, pbgithub.ErrTokenOtherRepository):
+		writeError(w, r, http.StatusBadRequest, "github_token_other_repository", "This token is for another repository. On GitHub, set Repository access to Only select repositories, with the repository you are reconnecting.")
+	case errors.Is(err, pbgithub.ErrTokenWrites):
+		writeError(w, r, http.StatusBadRequest, "github_token_writes", "This token can change the repository. On GitHub, set the Contents permission to Read-only, and Administration to No access.")
 	case writeGitHubAppNotInstalled(w, r, err):
 	case errors.Is(err, pbgithub.ErrNotConnected), errors.Is(err, pbgithub.ErrMissingScopes):
 		writeError(w, r, http.StatusConflict, "github_not_connected", "Connect your own GitHub account first. It shows GitHub that the repository is yours to give.")

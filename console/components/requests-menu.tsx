@@ -1,16 +1,14 @@
 "use client"
 
-import { BellIcon } from "@phosphor-icons/react"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { BellEmpty, BellMenu } from "@/components/bell-menu"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Button } from "@/components/button"
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AnnouncementLink } from "@/components/announcement-banner"
-import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
+import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
 import { decideRequest, type InboxRequest } from "@/lib/files"
 import { RequestFileName } from "@/components/files/request-files"
@@ -27,19 +25,16 @@ import {
   type RequestKind,
 } from "@/lib/requests"
 import { answerInvitation, changeTeamMachine, roleLabels, type TeamInvitation } from "@/lib/teams"
-import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * The header's bell: things waiting for you to accept or decline (files teammates want to send, team
- * invitations, machines members asked to add) and Paperboat's announcements. The bell is always there,
- * like any inbox; the badge shows only while something waits or is unread.
+ * invitations, machines members asked to add) and Paperboat's announcements.
  */
 export function RequestsMenu() {
-  const workspace = useWorkspace()?.id ?? ""
-  const files = useApiQuery({ ...waitingFilesQuery(workspace, 1), enabled: Boolean(workspace) })
+  const files = useApiQuery(waitingFilesQuery(1))
   const invitations = useApiQuery(waitingInvitationsQuery(1))
   const teams = useApiQuery(workspacesQuery).data?.filter(answersMachines) ?? []
   const summaries = useQueries({ queries: teams.map((team) => teamRequestsQuery(team.id)) })
@@ -53,32 +48,9 @@ export function RequestsMenu() {
   }
   const total = counts.files + counts.invitations + counts.machines + counts.announcements
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className="relative"
-            aria-label={total ? `Requests, ${total} waiting` : "Requests"}
-          />
-        }
-      >
-        <BellIcon />
-        {total > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-medium text-primary-foreground tabular-nums">
-            {total > 99 ? "99+" : total}
-          </span>
-        )}
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label="Requests"
-        align="end"
-        className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-2rem))] gap-2 overflow-y-auto p-3 text-sm"
-      >
-        <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} workspace={workspace} />
-      </PopoverContent>
-    </Popover>
+    <BellMenu label="Requests" total={total} waiting="waiting">
+      <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} />
+    </BellMenu>
   )
 }
 
@@ -86,12 +58,10 @@ function RequestList({
   counts,
   machines,
   notices,
-  workspace,
 }: {
   counts: Record<RequestKind, number>
   machines: MachineRequest[]
   notices: AnnouncementNotice[]
-  workspace: string
 }) {
   // Read announcements stay listed: only the unread count is a number to answer.
   const kinds = requestKinds.filter(
@@ -101,16 +71,7 @@ function RequestList({
   const [asked, setPage] = useShellState("requests-menu.tsx:asked", 1)
   const kind = kinds.find((entry) => entry.id === chosen)?.id ?? kinds[0]?.id
   if (!kind) {
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <BellIcon />
-          </EmptyMedia>
-          <EmptyTitle>Nothing waiting</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <BellEmpty>Nothing waiting</BellEmpty>
   }
   // Answering the last row of the last page leaves that page empty: show the one before it.
   const page = Math.min(asked, Math.max(1, Math.ceil(counts[kind] / requestsPageSize)))
@@ -127,7 +88,7 @@ function RequestList({
         }}
       />
       <div {...tabPanelProps(kind, "requests")} className="flex flex-col gap-2">
-        {kind === "files" && <FileRequests workspace={workspace} total={counts.files} page={page} go={setPage} />}
+        {kind === "files" && <FileRequests total={counts.files} page={page} go={setPage} />}
         {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
         {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
         {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
@@ -168,34 +129,24 @@ function Answer({
   )
 }
 
-function FileRequests({
-  workspace,
-  total,
-  page,
-  go,
-}: {
-  workspace: string
-  total: number
-  page: number
-  go: (page: number) => void
-}) {
-  const requests = useApiQuery({ ...waitingFilesQuery(workspace, page), placeholderData: (previous) => previous })
+function FileRequests({ total, page, go }: { total: number; page: number; go: (page: number) => void }) {
+  const requests = useApiQuery({ ...waitingFilesQuery(page), placeholderData: (previous) => previous })
   return (
     <>
       {requests.data?.rows.map((request) => (
-        <FileRequest key={request.request_id} request={request} workspace={workspace} />
+        <FileRequest key={request.request_id} request={request} />
       ))}
       <ListPager page={page} size={requestsPageSize} total={total} go={go} />
     </>
   )
 }
 
-function FileRequest({ request, workspace }: { request: InboxRequest; workspace: string }) {
+function FileRequest({ request }: { request: InboxRequest }) {
   const queryClient = useQueryClient()
   const decide = useMutation({
     mutationFn: (reply: "accept" | "decline") => decideRequest(request, reply === "accept" ? "approve" : "decline"),
     onSuccess: async (_, reply) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.inboxRequests(workspace) })
+      await queryClient.invalidateQueries({ queryKey: ["team-inbox"] })
       toast.success(reply === "accept" ? "Accepted" : "Declined")
     },
   })
@@ -311,7 +262,12 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
   return (
     <div data-announcements>
       {unread > 0 && (
-        <Button variant="ghost" className="self-start" disabled={read.isPending} onClick={() => read.mutate(unreadIds)}>
+        <Button
+          variant="secondary"
+          className="self-start"
+          disabled={read.isPending}
+          onClick={() => read.mutate(unreadIds)}
+        >
           Mark all as read
         </Button>
       )}
@@ -323,11 +279,15 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
                 <span className="sr-only">Unread</span>
               </span>
             )}
-            <span className={notice.read ? "min-w-0 break-words" : "min-w-0 font-medium break-words"}>
+            <span className={notice.read ? "min-w-0 break-words" : "min-w-0 font-medium break-words"} data-sentence>
               {notice.title}
             </span>
           </div>
-          {notice.body && <p className="break-words text-muted-foreground">{notice.body}</p>}
+          {notice.body && (
+            <p className="break-words text-muted-foreground" data-sentence>
+              {notice.body}
+            </p>
+          )}
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <Time iso={notice.sent_at} relative />
             {notice.link_url && (
@@ -337,7 +297,7 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
             )}
             {!notice.read && (
               <Button
-                variant="ghost"
+                variant="secondary"
                 className="ml-auto"
                 disabled={read.isPending}
                 onClick={() => read.mutate([notice.id])}

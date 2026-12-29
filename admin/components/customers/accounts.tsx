@@ -1,12 +1,13 @@
 "use client"
 
+import { useAllPages } from "@/lib/paging"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, TextField } from "@/components/fields"
 import { teamName } from "@/components/links"
 import type { DialogControl } from "@/components/row-menu"
-import { operatorAction, useApiQuery, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 
 // Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
 
@@ -24,8 +25,7 @@ const mailed = (link: Link) => {
 export function InvitePerson(control: DialogControl) {
   const [email, setEmail] = useState("")
   const [team, setTeam] = useState(none)
-  const teams =
-    useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-invite"], "/v1/admin/teams?state=active").data?.teams ?? []
+  const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active").data ?? []
   const to = email.trim()
   return (
     <ActionDialog<Link>
@@ -33,6 +33,7 @@ export function InvitePerson(control: DialogControl) {
       title="Invite a person"
       target="users"
       submitLabel="Invite"
+      pendingLabel="Inviting…"
       valid={isEmail(to)}
       run={(h) =>
         operatorAction("POST", "/v1/admin/users/invitations", h, {
@@ -65,6 +66,7 @@ export function ResetLink({ id, name, ...control }: { id: string; name: string }
       description="The link works once, for 20 minutes."
       target={id}
       submitLabel="Make a reset link"
+      pendingLabel="Making a reset link…"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/reset-link`, h)}
       secrets={linkSecrets(`Mail is off, send it to ${name}`)}
       onDone={mailed}
@@ -80,6 +82,7 @@ export function ConfirmEmail({ id, email, ...control }: { id: string; email: str
       description="Only do this if you know the address is theirs. Links shared with this address, or with everyone at its domain, then open for them."
       target={id}
       submitLabel="Confirm email"
+      pendingLabel="Confirming email…"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/confirm-email`, h)}
     />
   )
@@ -93,7 +96,7 @@ export function NewTeam(control: DialogControl) {
     ["accounts", "owner", owner],
     isEmail(owner) ? `/v1/admin/accounts?q=${encodeURIComponent(owner)}` : null,
   )
-  const account = found.data?.accounts.find(
+  const account = found.data?.items.find(
     (each) => each.primary_email.toLowerCase() === owner && each.status === "active",
   )
   const unknown = isEmail(owner) && found.data !== undefined && !account
@@ -103,12 +106,13 @@ export function NewTeam(control: DialogControl) {
       title="Create a team"
       target="teams"
       submitLabel="Create"
+      pendingLabel="Creating…"
       valid={name.trim() !== "" && Boolean(account)}
       run={(h) => operatorAction("POST", "/v1/admin/teams", h, { name: name.trim(), owner_user_id: account!.id })}
     >
       <TextField label="Name" maxLength={63} autoComplete="off" value={name} onChange={setName} />
       <TextField
-        label="Owner's email"
+        label="Owner’s email"
         type="email"
         autoComplete="off"
         value={email}
