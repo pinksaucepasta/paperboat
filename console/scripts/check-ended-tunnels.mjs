@@ -41,7 +41,10 @@ for (const { kind, id, name } of cases) {
     await row.waitFor()
     const links = await row.locator("a").evaluateAll((all) => all.map((el) => el.getAttribute("href")))
     expect(JSON.stringify(links) === JSON.stringify([`/tunnels/${id}`]), `row links: ${JSON.stringify(links)}`)
-    const buttons = await row.locator("button").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))
+    // The status dot is a HoverTip button ("Ended"); it is not a row action.
+    const buttons = (
+      await row.locator("button").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))
+    ).filter((label) => label !== "Ended")
     expect(
       JSON.stringify(buttons) === JSON.stringify([`Actions for ${name}`]),
       `row buttons: ${JSON.stringify(buttons)}`,
@@ -75,16 +78,21 @@ for (const { kind, id, name } of cases) {
     expect(liveLinks === 0, `found ${liveLinks} external link(s)`)
     const header = main.locator("[data-link-header]")
     expect((await header.locator("a[href^='http']").count()) === 0, "header has an external link")
-    expect((await header.locator("button").count()) === 0, "header has buttons")
-    const outsideButtons = await main
+    const headerButtons = await header
       .locator("button")
-      .evaluateAll(
-        (all, tunnelId) =>
-          all
-            .filter((el) => !el.closest("dl") || !el.textContent?.includes(tunnelId))
-            .map((el) => el.textContent?.trim() || el.getAttribute("aria-label")),
-        id,
-      )
+      .evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))
+    expect(
+      headerButtons.every((label) => label === "Ended"),
+      `header has buttons: ${JSON.stringify(headerButtons)}`,
+    )
+    const outsideButtons = await main.locator("button").evaluateAll(
+      (all, tunnelId) =>
+        all
+          .filter((el) => el.getAttribute("aria-label") !== "Ended")
+          .filter((el) => !el.closest("dl") || !el.textContent?.includes(tunnelId))
+          .map((el) => el.textContent?.trim() || el.getAttribute("aria-label")),
+      id,
+    )
     expect(outsideButtons.length === 0, `unexpected buttons: ${JSON.stringify(outsideButtons)}`)
     const text = await main.innerText()
     expect(!/Danger zone|Delete tunnel|Stop tunnel|Make permanent|See requests/i.test(text), `page text: ${text}`)
