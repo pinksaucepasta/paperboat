@@ -11,7 +11,7 @@ import (
 )
 
 // The bridge reaches sshd from the user's own loopback source (OpenSSH 9.8+ penalties are per source address), and
-// where the system cannot bind it (macOS without the machine guard's aliases) from the shared 127.0.0.1 instead of
+// on macOS without a machine guard from the shared 127.0.0.1 instead of
 // failing the login.
 func TestBridgeConnectsToSSHDFromTheUsersLoopbackSource(t *testing.T) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP("127.0.0.1")})
