@@ -384,7 +384,7 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 	shared := map[string]bool{"two": true, "twin": true}
 	names := Names(InWorkspace(services, "team-a"), owner, shared)
 	want := map[string][]string{"svc_nas": {"nas", "nas.home"}, "svc_box": {"box.home"}, "svc_home": {"home.home"}, "svc_two": {"two.home"}, "svc_gw": {"gateway.home"},
-		"svc_long": {"long.home"}, "svc_nas2": {"nas.lab"}}
+		"svc_long": {"long.home"}}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
@@ -393,6 +393,10 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 	}
 	if other := Names(InWorkspace(services, "team-b"), owner, shared); len(other) != 0 {
 		t.Errorf("names = %v in a workspace that has none of them", other)
+	}
+	// In its own workspace the second machine's same-named service keeps its dotted name.
+	if own := Names(InWorkspace(services, "personal"), owner, shared); !slices.Equal(own["svc_nas2"], []string{"nas", "nas.lab"}) {
+		t.Errorf("personal names = %v, want svc_nas2 named nas and nas.lab", own)
 	}
 	services[0].LANServices = append(services[0].LANServices, api.LANService{ID: "svc_web", Name: "web", Kind: "host_port", Names: []string{"web", "web.nas", "web.nas.home"}, Target: "192.168.1.5", Port: 8000, Workspace: "team-a"})
 	names = Names(InWorkspace(services, "team-a"), owner, shared)
@@ -410,12 +414,12 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 	if got := router.Short(); len(got) != 1 || got[0] != "nas" {
 		t.Errorf("Short() = %v", got)
 	}
-	for name, id := range map[string]string{"nas.example.test": "svc_nas", "nas.home.example.test": "svc_nas", "nas.lab.example.test": "svc_nas2", "long.home.example.test": "svc_long"} {
+	for name, id := range map[string]string{"nas.example.test": "svc_nas", "nas.home.example.test": "svc_nas", "long.home.example.test": "svc_long"} {
 		if target, err := router.Resolve(name, 22); err != nil || target.ServiceID != id {
 			t.Errorf("%s: %+v %v", name, target, err)
 		}
 	}
-	for _, name := range []string{"box.example.test", "home.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test", "web.example.test", "web.nas.home.example.test"} {
+	for _, name := range []string{"box.example.test", "home.example.test", "nas.lab.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test", "web.example.test", "web.nas.home.example.test"} {
 		if target, err := router.Resolve(name, 22); err == nil {
 			t.Errorf("%s leads to %+v", name, target)
 		}
