@@ -20,7 +20,7 @@ func TestChecklistNamesOnlyWhatThisServerHas(t *testing.T) {
 	}
 	var c config.Config
 	c.Secrets.GitHubClientSecret, c.Secrets.DiagnosticsAccessKey = "x", "x"
-	c.Secrets.SentryAPIToken, c.Secrets.PostHogPersonalKey, c.Certificates.Enabled = "x", "x", true
+	c.Secrets.SentryAPIToken, c.Certificates.Enabled = "x", true
 	if got, want := names(c), "GitHub, Mail server, DNS company and ACME, Diagnostics storage, Error tracker, PostHog, Database"; got != want {
 		t.Fatalf("a full server: %q, want %q", got, want)
 	}

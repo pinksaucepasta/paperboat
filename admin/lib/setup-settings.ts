@@ -24,7 +24,6 @@ const words: Record<string, string> = {
   ID: "ID",
   IP: "IP",
   MCP: "MCP",
-  POSTHOG: "PostHog",
   S3: "S3",
   SENTRY: "Sentry",
   SMTP: "SMTP",

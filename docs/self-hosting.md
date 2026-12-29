@@ -316,21 +316,9 @@ breaks. With `PAPERBOAT_SENTRY_DSN` set, `pbh` reports there and not to us.
 
 ### PostHog
 
-To have the server and the console send their product events to your PostHog:
-
-```sh
-PAPERBOAT_POSTHOG_CAPTURE_HOST=https://posthog.example.com
-PAPERBOAT_POSTHOG_CAPTURE_KEY=...
-```
-
-For the numbers on the admin panel's Analytics page, add:
-
-```sh
-PAPERBOAT_POSTHOG_HOST=https://posthog.example.com
-PAPERBOAT_POSTHOG_PROJECT_ID=1
-# a personal API key that may read queries
-PAPERBOAT_POSTHOG_PERSONAL_API_KEY_FILE=/etc/paperboat/posthog-key
-```
+Set it in the admin panel under **Settings**, **Server**. The first two fields send the events of the server and the console to
+your PostHog. The other three let the panel's Analytics page read the numbers; the personal API key needs to read queries and
+nothing else, is stored encrypted and is never shown again. A change holds within seconds, without a restart.
 
 ## Uninstall
 

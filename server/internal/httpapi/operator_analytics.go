@@ -24,7 +24,7 @@ func consoleRead(ctx context.Context, s *posthogquery.Service, days int) (any, e
 	return s.Console(ctx, days)
 }
 
-func analyticsRead(service *posthogquery.Service, read func(context.Context, *posthogquery.Service, int) (any, error)) http.Handler {
+func analyticsRead(live *posthogquery.Live, read func(context.Context, *posthogquery.Service, int) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		days := 0
 		if raw := r.URL.Query().Get("days"); raw != "" {
@@ -34,6 +34,11 @@ func analyticsRead(service *posthogquery.Service, read func(context.Context, *po
 				return
 			}
 			days = n
+		}
+		service, err := live.Service(r.Context())
+		if err != nil {
+			writeSettingUnavailable(w, r, err)
+			return
 		}
 		out, err := read(r.Context(), service, days)
 		switch {

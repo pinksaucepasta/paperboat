@@ -3216,7 +3216,7 @@
               "host",
               "key"
             ],
-            "description": "The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else.",
+            "description": "The PostHog project an admin set, absent without one; the console sends usage statistics there and nowhere else.",
             "properties": {
               "host": {
                 "type": "string",
@@ -25589,6 +25589,38 @@
           },
           "sender": {
             "type": "string"
+          }
+        }
+      },
+      "Analytics": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events_host",
+          "events_key",
+          "host",
+          "project_id"
+        ],
+        "properties": {
+          "events_host": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Where the events of the server and the console go, an https address without a path; empty: nowhere."
+          },
+          "events_key": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The project API key events are sent with. Every browser that sends one has it."
+          },
+          "host": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The PostHog the Analytics page reads, an https address without a path; empty: none."
+          },
+          "project_id": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "The project it reads: a number, or @current."
           }
         }
       },
@@ -73515,6 +73547,229 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/analytics": {
+      "get": {
+        "operationId": "get_v1_admin_settings_analytics",
+        "summary": "The PostHog project",
+        "description": "Without the personal API key, which is never shown.",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Analytics"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_v1_admin_settings_analytics",
+        "summary": "Change the PostHog project",
+        "description": "Holds within seconds on every server process. The personal API key is kept only for the host it was entered for. Error codes: analytics_key_needed.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "events_host": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "Where the events of the server and the console go, an https address without a path; empty: nowhere."
+                  },
+                  "events_key": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "The project API key events are sent with. Every browser that sends one has it."
+                  },
+                  "host": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "The PostHog the Analytics page reads, an https address without a path; empty: none."
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "The project it reads: a number, or @current."
+                  },
+                  "personal_key": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "A personal API key that may read queries; empty keeps the stored one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Analytics"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_admin_settings_analytics",
+        "summary": "Remove the PostHog project",
+        "description": "No more events are sent, and the Analytics page has no numbers.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
           },
           "400": {
             "$ref": "#/components/responses/Error"

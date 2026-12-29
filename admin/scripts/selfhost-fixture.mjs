@@ -73,6 +73,12 @@ export const selfhostReads = {
     sender: "Paperboat <boat@example.test>",
   },
   "/v1/admin/settings/links": { support_email: "help@example.test", privacy_url: "", status_url: "" },
+  "/v1/admin/settings/analytics": {
+    events_host: "https://eu.i.posthog.com",
+    events_key: "phc_fixture",
+    host: "https://eu.posthog.com",
+    project_id: "12345",
+  },
   "/v1/admin/settings/logs": { audit_days: 365, network_days: 90 },
   "/v1/admin/settings/file": {
     settings: [

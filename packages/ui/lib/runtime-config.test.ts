@@ -4,13 +4,9 @@ import { configFromEnv, configScript } from "./runtime-config"
 test("only the named public settings leave the environment", () => {
   const config = configFromEnv({
     PAPERBOAT_CONSOLE_CLIENT_IP_KEY: "never-sent",
-    PAPERBOAT_POSTHOG_KEY: "phc_test",
-    PAPERBOAT_POSTHOG_HOST: "https://analytics.example.test",
     PAPERBOAT_DOCS_URL: "https://docs.example.test/start",
   })
   expect(JSON.parse(JSON.stringify(config))).toEqual({
-    posthogKey: "phc_test",
-    posthogHost: "https://analytics.example.test",
     docsUrl: "https://docs.example.test/start",
   })
   const bad = configFromEnv({

@@ -349,7 +349,7 @@ console_browser() { # against stub servers, no real one
   SHOTS=/tmp/ci-output/shots/dns in_dir console timeout 600 node scripts/check-dns-status.mjs # likewise
   SHOTS=/tmp/ci-output/shots/dns-badges in_dir console timeout 600 node scripts/check-dns-binding-badges.mjs # likewise
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
-  (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
+  (cd console && PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs

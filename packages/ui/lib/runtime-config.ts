@@ -5,8 +5,6 @@
 export type PublicConfig = {
   sentryDsn?: string
   sentryTracesSampleRate?: number
-  posthogKey?: string
-  posthogHost?: string
   docsUrl?: string
   stripeDashboardUrl?: string
   /** Not our own cloud: the brand bar has its own look (styles/globals.css). */
@@ -32,12 +30,9 @@ function rate(raw: string | undefined): number | undefined {
 }
 
 export function configFromEnv(env: Record<string, string | undefined>): PublicConfig {
-  const key = env.PAPERBOAT_POSTHOG_KEY
   return {
     sentryDsn: httpsUrl(env.PAPERBOAT_SENTRY_DSN, true),
     sentryTracesSampleRate: rate(env.PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE),
-    posthogKey: key && /^[A-Za-z0-9_-]+$/.test(key) ? key : undefined,
-    posthogHost: httpsUrl(env.PAPERBOAT_POSTHOG_HOST),
     docsUrl: httpsUrl(env.PAPERBOAT_DOCS_URL),
     stripeDashboardUrl: httpsUrl(env.PAPERBOAT_STRIPE_DASHBOARD_URL),
     selfHosted: env.PAPERBOAT_SELF_HOSTED === "true" || undefined,

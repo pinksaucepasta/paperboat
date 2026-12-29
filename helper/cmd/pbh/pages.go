@@ -28,8 +28,6 @@ var pageSettingNames = []struct{ page, name, setting string }{
 	{"admin", "STATUS_ADMIN_TOKEN", installation.StatusAdminToken},
 	{"admin", "PAPERBOAT_STRIPE_DASHBOARD_URL", installation.StripeDashboard},
 	{"", "PAPERBOAT_SITE_URL", "PAPERBOAT_MAIL_SITE_URL"},
-	{"", "PAPERBOAT_POSTHOG_KEY", "PAPERBOAT_POSTHOG_CAPTURE_KEY"},
-	{"", "PAPERBOAT_POSTHOG_HOST", "PAPERBOAT_POSTHOG_CAPTURE_HOST"},
 	{"", "PAPERBOAT_SENTRY_DSN", installation.PagesSentryDSN},
 }
 

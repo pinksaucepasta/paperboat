@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/agenttokens"
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -244,7 +245,10 @@ func New(opts Options) (*App, error) {
 		authService.RequireProviderSessions(opts.Config.Secrets.EncryptionKey)
 	}
 	// Product analytics: off unless a capture host and key are configured; never blocks a request.
-	analyticsCapture := posthogcapture.New(posthogcapture.Config{Host: opts.Config.Analytics.PostHogCaptureHost, Key: opts.Config.Analytics.PostHogCaptureKey})
+	analyticsCapture := posthogcapture.New(posthogcapture.Config{Current: func(ctx context.Context) (string, string, error) {
+		s, err := analytics.Read(ctx, store.Pool())
+		return s.EventsHost, s.EventsKey, err
+	}})
 	authService.SetAnalytics(analyticsCapture)
 	if err := authService.ConfigureSessions(opts.Config.BrowserSessions); err != nil {
 		_ = store.Close()
@@ -948,7 +952,7 @@ func New(opts Options) (*App, error) {
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
-		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorAnalytics:        &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }},
 		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,

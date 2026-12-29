@@ -1540,6 +1540,33 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("PostHog keeps its key only while its address stays", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("https://eu.posthog.com, project 12345").waitFor()
+        await main().getByRole("button", { name: "Analytics actions" }).click()
+        await p.getByRole("menuitem", { name: "Change" }).click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Numbers come from").fill("https://other.example.test")
+        expect(await save.isDisabled(), "another PostHog is saved without its key")
+        await dialog().getByLabel("Numbers come from").fill("https://eu.posthog.com")
+        await dialog().getByLabel("Project ID").fill("777")
+        await shot(`analytics-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/analytics")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(body.project_id === "777" && body.personal_key === "", JSON.stringify(body))
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a shorter time for the logs is saved only with the word that older entries go", async () => {
     try {
       for (const width of [1280, 360]) {

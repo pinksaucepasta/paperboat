@@ -1,5 +1,6 @@
 "use client"
 
+import { Analytics } from "@/components/settings/analytics"
 import { Links } from "@/components/settings/links"
 import { LogDays } from "@/components/settings/log-days"
 import { MailServer } from "@/components/settings/mail-server"
@@ -13,6 +14,7 @@ export function Server() {
     <>
       <MailServer />
       <Links />
+      <Analytics />
       {own && <LogDays />}
       {own && <SetupSettings />}
     </>

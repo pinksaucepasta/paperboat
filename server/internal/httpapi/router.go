@@ -108,7 +108,7 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	// Middleware wraps the routes of the build's edition around them all (server/ee); nil in the core.
 	Middleware        func(http.Handler) http.Handler
-	OperatorAnalytics *posthogquery.Service
+	OperatorAnalytics *posthogquery.Live
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service

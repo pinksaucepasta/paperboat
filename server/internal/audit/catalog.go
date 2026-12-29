@@ -356,6 +356,8 @@ func init() {
 			"github_app.removed":               "removed the GitHub App",
 			"mail_server.changed":              "changed the mail server",
 			"mail_server.removed":              "removed the mail server",
+			"analytics.changed":                "changed the analytics project",
+			"analytics.removed":                "removed the analytics project",
 			"links.changed":                    "changed the links",
 			"log_days.changed":                 "changed how long logs are kept",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",

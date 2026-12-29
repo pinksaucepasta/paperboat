@@ -37,7 +37,7 @@ func ThirdParty(c config.Config) []Provider {
 	// The DSN an official build carries is not this server's to rotate.
 	ownDSN := c.Secrets.SentryDSN != "" && c.Secrets.SentryDSN != config.DefaultSentryDSN
 	add(c.Secrets.SentryAPIToken != "" || ownDSN, Provider{"Error tracker", "API token, DSNs", "the error tracker's API tokens and client keys", ""})
-	add(c.Secrets.PostHogPersonalKey != "" || c.Analytics.PostHogCaptureKey != "", Provider{"PostHog", "personal API key, project key", "PostHog, Personal API keys", "https://app.posthog.com/settings/user-api-keys"})
+	add(true, Provider{"PostHog", "personal API key, if PostHog is set in this panel", "PostHog, Personal API keys, then Settings, Server", "https://app.posthog.com/settings/user-api-keys"})
 	add(true, Provider{"Database", "role password and DSN", "the database provider, then PAPERBOAT_DATABASE_DSN", ""})
 	return list
 }

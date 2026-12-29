@@ -1,6 +1,6 @@
 /**
- * What this app's server says about usage statistics. A server with its own accounts is somebody's own: they go only to
- * the PostHog project its owner connected. Until the server's answer is read, none are sent. (Error reports go to the
+ * What this app's server says about usage statistics. They go only to the PostHog
+ * project an admin set on the server. Until the server's answer is read, none are sent. (Error reports go to the
  * tracker this installation's settings name, and nowhere without one: lib/sentry-options.ts.)
  */
 export type ServerReporting = { features: string[]; usage_statistics?: { host: string; key: string } }

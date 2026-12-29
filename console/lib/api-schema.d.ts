@@ -10029,6 +10029,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The PostHog project
+         * @description Without the personal API key, which is never shown.
+         */
+        get: operations["get_v1_admin_settings_analytics"];
+        /**
+         * Change the PostHog project
+         * @description Holds within seconds on every server process. The personal API key is kept only for the host it was entered for. Error codes: analytics_key_needed.
+         */
+        put: operations["put_v1_admin_settings_analytics"];
+        post?: never;
+        /**
+         * Remove the PostHog project
+         * @description No more events are sent, and the Analytics page has no numbers.
+         */
+        delete: operations["delete_v1_admin_settings_analytics"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/links": {
         parameters: {
             query?: never;
@@ -12387,7 +12415,7 @@ export interface components {
              * @description The status page; absent when the server sets none.
              */
             status_url?: string;
-            /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */
+            /** @description The PostHog project an admin set, absent without one; the console sends usage statistics there and nowhere else. */
             usage_statistics?: {
                 /** Format: uri */
                 host: string;
@@ -18547,6 +18575,16 @@ export interface components {
             port?: 465 | 587;
             username?: string;
             sender?: string;
+        };
+        Analytics: {
+            /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
+            events_host: string;
+            /** @description The project API key events are sent with. Every browser that sends one has it. */
+            events_key: string;
+            /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+            host: string;
+            /** @description The project it reads: a number, or @current. */
+            project_id: string;
         };
         Links: {
             /** @description The one address people write to for help; empty: none is shown. */
@@ -42937,6 +42975,110 @@ export interface operations {
                         };
                     };
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Analytics"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
+                    events_host?: string;
+                    /** @description The project API key events are sent with. Every browser that sends one has it. */
+                    events_key?: string;
+                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+                    host?: string;
+                    /** @description The project it reads: a number, or @current. */
+                    project_id?: string;
+                    /** @description A personal API key that may read queries; empty keeps the stored one. */
+                    personal_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Analytics"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

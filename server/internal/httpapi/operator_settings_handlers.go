@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 )
@@ -91,5 +92,45 @@ func registerOperatorLinks(mux *http.ServeMux, opts Options) {
 			return err
 		}
 		return data(w, out)
+	})
+}
+
+// registerOperatorAnalyticsProject is the PostHog project events go to and the Analytics page reads.
+func registerOperatorAnalyticsProject(mux *http.ServeMux, opts Options) {
+	admin := operatorSetting(mux, opts, func(w http.ResponseWriter, r *http.Request, err error) {
+		noStore(w)
+		var invalid analytics.Invalid
+		switch {
+		case errors.As(err, &invalid):
+			writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
+		case errors.Is(err, analytics.ErrKeyNeeded):
+			writeError(w, r, http.StatusConflict, "analytics_key_needed", "Enter the personal API key. The stored one goes only to the PostHog it was entered for.")
+		default:
+			writeSettingUnavailable(w, r, err)
+		}
+	})
+	admin("GET /v1/admin/settings/analytics", func(w http.ResponseWriter, r *http.Request, _ principal) error {
+		out, err := analytics.Read(r.Context(), opts.SettingsStore.Pool())
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+	admin("PUT /v1/admin/settings/analytics", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		var in analytics.Input
+		if !operatorSecretBody(w, r, 8192, &in) {
+			return analytics.Invalid("Enter the addresses, the keys and the project ID, each as text.")
+		}
+		out, err := analytics.Save(r.Context(), opts.SettingsStore, p.User.ID, in)
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+	admin("DELETE /v1/admin/settings/analytics", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := analytics.Remove(r.Context(), opts.SettingsStore, p.User.ID); err != nil {
+			return err
+		}
+		return done(w)
 	})
 }

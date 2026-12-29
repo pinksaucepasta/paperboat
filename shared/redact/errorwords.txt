@@ -328,6 +328,7 @@ amount_total
 an
 analytics
 analytics_capture
+analytics_key_needed
 analytics_not_configured
 analytics_tail
 analytics_unavailable
@@ -5654,11 +5655,6 @@ postgres_unique_violation
 postgresql
 postgresql-common
 posthog
-posthog_capture_host
-posthog_capture_key
-posthog_host
-posthog_personal_api_key
-posthog_project_id
 posthogcapture
 posthogquery
 powerclearrequest
@@ -7630,6 +7626,7 @@ status_page
 status_path
 status_revision_stale
 status_transitions
+status_url
 statusbar
 stay
 stayed
@@ -7761,6 +7758,7 @@ supervisor_maintenance_required
 supplied
 support
 support_cleanup_failed
+support_email
 support_ref
 support_reference
 support_references

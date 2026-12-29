@@ -7,12 +7,6 @@
   "invitation_lifetime_seconds": 2592000,
   "invitation_mail_dedup_seconds": 86400
  },
- "analytics": {
-  "posthog_host": "https://eu.posthog.com",
-  "posthog_project_id": "12345",
-  "posthog_capture_host": "https://eu.i.posthog.com",
-  "posthog_capture_key": "phc_placeholder"
- },
  "operator_bootstrap_email": "operator@example.test",
  "reporting": {
   "worker_stall_timeout": 0,

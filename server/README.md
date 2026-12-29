@@ -191,7 +191,7 @@ secrets above) and its extras (`PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_I
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), the GitHub App
 (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`; with `PAPERBOAT_GITHUB_APP_PRIVATE_KEY`
 teams can connect repositories of their own),
-GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
+GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, several server regions
 (`PAPERBOAT_REGIONAL_*`, `server/ee` only) and test

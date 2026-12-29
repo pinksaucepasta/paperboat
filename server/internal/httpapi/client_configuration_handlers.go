@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
@@ -40,8 +41,8 @@ type clientConfigurationResponse struct {
 	PushPublicKey string `json:"push_public_key,omitempty"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
 	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
-	// UsageStatistics is the operator's own PostHog project (paperboat.env), published only by a server with its own
-	// accounts: its console sends usage statistics there and nowhere else. A capture key is made to be public.
+	// UsageStatistics is the PostHog project an admin set: the console sends usage statistics there and nowhere else. A
+	// capture key is made to be public.
 	UsageStatistics *usageStatistics `json:"usage_statistics,omitempty"`
 }
 
@@ -50,19 +51,12 @@ type usageStatistics struct {
 	Key  string `json:"key"`
 }
 
-func ownUsageStatistics(features []string, a config.Analytics) *usageStatistics {
-	if a.PostHogCaptureKey == "" || !slices.Contains(features, serverfeature.OwnAccounts) {
-		return nil
-	}
-	return &usageStatistics{Host: a.PostHogCaptureHost, Key: a.PostHogCaptureKey}
-}
-
 type PurchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
 }
 
-// features are what this server has now: an admin can set or remove its mail server and its GitHub App while it runs.
+// features are what this server has now: an admin can set or remove its mail server, its analytics and its GitHub App while it runs.
 func (o Options) features(ctx context.Context) ([]string, error) {
 	out := slices.Clone(o.Features)
 	if o.Mail != nil {
@@ -72,6 +66,15 @@ func (o Options) features(ctx context.Context) ([]string, error) {
 		}
 		if on {
 			out = append(out, serverfeature.Mail)
+		}
+	}
+	if o.SettingsStore != nil {
+		project, err := analytics.Read(ctx, o.SettingsStore.Pool())
+		if err != nil {
+			return nil, err
+		}
+		if project.Host != "" {
+			out = append(out, serverfeature.Analytics)
 		}
 	}
 	if o.GitHub == nil {
@@ -107,7 +110,6 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		SharedFileMaxBytes:    cfg.Tunnel.SharedFileMaxBytes,
 		PushPublicKey:         opts.PushPublicKey,
 		PurchaseConsent:       opts.PurchaseConsent,
-		UsageStatistics:       ownUsageStatistics(opts.Features, cfg.Analytics),
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +123,6 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 			return
 		}
 		answer := response
-		answer.Features = features
 		if opts.SettingsStore != nil {
 			to, err := links.Read(r.Context(), opts.SettingsStore.Pool())
 			if err != nil {
@@ -129,7 +130,16 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 				return
 			}
 			answer.SupportEmail, answer.PrivacyURL, answer.StatusURL = to.SupportEmail, to.PrivacyURL, to.StatusURL
+			project, err := analytics.Read(r.Context(), opts.SettingsStore.Pool())
+			if err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "client_configuration_unavailable", "The server's analytics could not be read. Try again.", err)
+				return
+			}
+			if project.EventsHost != "" {
+				answer.UsageStatistics = &usageStatistics{Host: project.EventsHost, Key: project.EventsKey}
+			}
 		}
+		answer.Features = features
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: answer})
 	}
 }

@@ -62,21 +62,11 @@ type Reporting struct {
 	IssueURL           string        `json:"issue_url"`
 }
 
-// Analytics locates the PostHog project the operator panel reads, and where the server captures its own events:
-// the capture host (the ingestion origin) and the project's public capture key, both or neither.
-type Analytics struct {
-	PostHogHost        string `json:"posthog_host"`
-	PostHogProjectID   string `json:"posthog_project_id"`
-	PostHogCaptureHost string `json:"posthog_capture_host"`
-	PostHogCaptureKey  string `json:"posthog_capture_key"`
-}
-
 type Config struct {
 	// Extension is the settings of server/ee, nil in the core alone.
 	Extension Extension `json:"-"`
 
 	Mail                   TransactionalMail `json:"mail"`
-	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
@@ -569,13 +559,12 @@ type Diagnostics struct {
 }
 
 type Secrets struct {
-	SentryAPIToken     string   `json:"sentry_api_token"`
-	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
-	StatusNodesToken   string   `json:"status_nodes_token"`
-	TestFixturesToken  string   `json:"test_fixtures_token"`
-	SentryDSN          string   `json:"sentry_dsn"`
-	SessionKeys        []string `json:"session_keys"`
-	EncryptionKey      string   `json:"encryption_key"`
+	SentryAPIToken    string   `json:"sentry_api_token"`
+	StatusNodesToken  string   `json:"status_nodes_token"`
+	TestFixturesToken string   `json:"test_fixtures_token"`
+	SentryDSN         string   `json:"sentry_dsn"`
+	SessionKeys       []string `json:"session_keys"`
+	EncryptionKey     string   `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`

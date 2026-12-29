@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
@@ -48,6 +49,73 @@ func testOperatorLogDays(t *testing.T, store *db.DB,
 	call("GET", "", 200, `"network_days":90`)
 	call("PUT", `{"audit_days":400,"network_days":30,"delete_older":true}`, 200, `"network_days":30`)
 	call("GET", "", 200, `"audit_days":400,"network_days":30`)
+}
+
+// testOperatorAnalytics: the personal key never comes back, belongs to its PostHog, and both halves hold at once.
+func testOperatorAnalytics(t *testing.T, store *db.DB,
+	request func(string, string, string, bool, ...map[string]string) *httptest.ResponseRecorder, operatorID string,
+) {
+	t.Helper()
+	const path = "/v1/admin/settings/analytics"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.Pool().Exec(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`DELETE FROM installation_settings WHERE name='analytics'`)
+	defer exec(`DELETE FROM installation_settings WHERE name='analytics'`)
+	headers := map[string]string{"Operator-Target": "analytics", "Idempotency-Key": "analytics-test"}
+	call := func(method, body string, code int, want string) {
+		t.Helper()
+		r := request(method, path, body, method != http.MethodGet, headers)
+		if r.Code != code || !strings.Contains(r.Body.String(), want) || strings.Contains(r.Body.String(), "phx_") {
+			t.Fatalf("%s %s = %d %s, want %d with %s", method, body, r.Code, r.Body.String(), code, want)
+		}
+	}
+	key := func() string {
+		cfg, err := analytics.Query(t.Context(), store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Host + " " + cfg.ProjectID + " " + cfg.Key
+	}
+	const events = `"events_host":"https://in.example.test","events_key":"phc_1"`
+	exec(`UPDATE operator_accounts SET role='operations' WHERE id=$1`, operatorID)
+	call("GET", "", 403, `"forbidden"`)
+	call("PUT", `{`+events+`}`, 403, `"forbidden"`)
+	call("DELETE", "", 403, `"forbidden"`)
+	exec(`UPDATE operator_accounts SET role='admin' WHERE id=$1`, operatorID)
+
+	for body, want := range map[string]string{
+		`{}`: "or both",
+		`{"events_host":"http://in.example.test","events_key":"phc_1"}`:                   "events go to must be like https",
+		`{"events_host":"https://in.example.test"}`:                                       "project API key",
+		`{"events_key":"phc_1","host":"https://ph.example.test","project_id":"1"}`:        "events go to must be like https",
+		`{"host":"https://u:p@ph.example.test","project_id":"1","personal_key":"phx_1"}`:  "PostHog address must be like https",
+		`{"host":"https://ph.example.test/api","project_id":"1","personal_key":"phx_1"}`:  "PostHog address must be like https",
+		`{"host":"https://ph.example.test","project_id":"1/../2","personal_key":"phx_1"}`: "must be a number",
+		`{"host":"https://ph.example.test","project_id":"1","personal_key":"bad key"}`:    "cannot be used",
+		`{"host":["https://ph.example.test"]}`:                                            "each as text",
+	} {
+		call("PUT", body, 400, want)
+	}
+	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`)
+	call("PUT", `{`+events+`,"host":"https://ph.example.test","project_id":"1","personal_key":"phx_1"}`, 200, `"events_key":"phc_1"`)
+	call("GET", "", 200, `"project_id":"1"`)
+	call("PUT", `{`+events+`,"host":"https://ph.example.test","project_id":"@current"}`, 200, `"@current"`)
+	if got := key(); got != "https://ph.example.test @current phx_1" {
+		t.Fatalf("the stored key is not kept: %q", got)
+	}
+	call("PUT", `{"host":"https://other.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`)
+	call("PUT", `{`+events+`}`, 200, `"host":""`)
+	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`) // it went with its PostHog
+	call("DELETE", "", 204, "")
+	call("GET", "", 200, `"events_host":""`)
+	var leaked int
+	if err := store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE event_type LIKE 'analytics.%' AND row_to_json(audit_events)::text ~ 'ph[cx]_1'`).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("%d audit entries have a key (%v)", leaked, err)
+	}
 }
 
 // testOperatorLinks: only an admin changes the links, a wrong one is refused with its reason, and what is saved is what the
