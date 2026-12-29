@@ -228,6 +228,11 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 func checkCovR3Win09PrepareChildIO(t *testing.T, supervisorPipe bool) {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "child.log")
+	// Pre-create the log as the sibling test does: openServiceLog gives a newly
+	// created file a SYSTEM+Administrators-only DACL the unelevated test cannot read.
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// Size Stdin to the payload written below: prepareChildIO sizes the pipe to len(Stdin)+1.
 	spec := UserChildSpec{Stdin: []byte("hello"), CaptureStdout: 4096, SupervisorPipe: supervisorPipe, LogPath: logPath}
 	cio, err := prepareChildIO(spec)
