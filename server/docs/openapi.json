@@ -10381,7 +10381,7 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: the addresses of running tunnels, on Paperboat's domain and your own (a wildcard is one, paths of one address are one, and every tunnel counts at least one); browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",

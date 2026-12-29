@@ -8894,6 +8894,7 @@ wildcard
 wildcard_fallback
 wildcard_labels
 wildcard_suffix
+wildcards
 will
 will_send_input
 window

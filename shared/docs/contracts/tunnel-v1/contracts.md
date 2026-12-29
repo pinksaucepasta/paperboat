@@ -401,8 +401,11 @@ connector metadata, never client-supplied headers or reusable browser credential
 ### Browser origin and session isolation
 
 Managed tunnel and lazy labels use the random three-word/four-digit
-format defined above. Display names are not DNS identity. No managed label is ever
-reassigned to another resource/account, including after deletion.
+format defined above. Display names are not DNS identity. A managed label belongs to its
+tunnel while that exists, running or paused. Once the tunnel is deleted or expired, or its
+last route at the label is removed, anyone may take it; for two minutes only the workspace
+that had it can, while an edge may still route it to the old machine. The next owner starts
+without policies, keys, certificates or logs of the one before.
 
 The chosen deployment prerequisite is Public Suffix List PRIVATE entries for
 the public base domain (`pprbt.app` in production). It prevents
