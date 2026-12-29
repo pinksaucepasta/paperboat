@@ -5590,7 +5590,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The errors customers were shown, newest first
+         * The errors customers were shown, newest first; grouped by program, operation and code when listing all errors
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_support"];
@@ -17754,6 +17754,7 @@ export interface components {
         OperatorSupportReference: {
             support_reference: string;
             owner: components["schemas"]["OperatorPerson"];
+            people?: number;
             /** Format: date-time */
             last_seen: string;
             reports: number;
@@ -31982,7 +31983,7 @@ export interface operations {
                 account?: string;
                 /** @description A whole support reference or request id */
                 q?: string;
-                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
+                /** @description The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes */
                 related?: string;
             };
             header?: never;

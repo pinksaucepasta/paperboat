@@ -23277,6 +23277,10 @@
           "owner": {
             "$ref": "#/components/schemas/OperatorPerson"
           },
+          "people": {
+            "type": "integer",
+            "minimum": 0
+          },
           "last_seen": {
             "type": "string",
             "format": "date-time"
@@ -51461,7 +51465,7 @@
     "/v1/admin/support": {
       "get": {
         "operationId": "get_v1_admin_support",
-        "summary": "The errors customers were shown, newest first",
+        "summary": "The errors customers were shown, newest first; grouped by program, operation and code when listing all errors",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -51583,7 +51587,7 @@
               "type": "string",
               "maxLength": 128
             },
-            "description": "The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes"
+            "description": "The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes"
           }
         ],
         "security": [
