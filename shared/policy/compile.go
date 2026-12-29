@@ -451,3 +451,22 @@ func compileConfigSync(c *collector, d Document, x *index, groups, tags map[stri
 		}
 	}
 }
+
+// addedByTargets are the machines of every added-by: target of the rules and config_sync, by addedByKey.
+func addedByTargets(d Document, x *index, groups map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	add := func(dst []string) {
+		for _, t := range dst {
+			if who, ok := strings.CutPrefix(t, addedBy); ok {
+				out[addedByKey(x, t)] = machinesAddedBy(&collector{}, x, groups, "", who)
+			}
+		}
+	}
+	for _, r := range d.Rules {
+		add(r.Dst)
+	}
+	for _, r := range d.ConfigSync {
+		add(r.Dst)
+	}
+	return out
+}

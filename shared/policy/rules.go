@@ -145,25 +145,6 @@ func addedByKey(x *index, target string) string {
 	return target
 }
 
-// addedByTargets are the machines of every added-by: target of the rules and config_sync, by addedByKey.
-func addedByTargets(d Document, x *index, groups map[string][]string) map[string][]string {
-	out := map[string][]string{}
-	add := func(dst []string) {
-		for _, t := range dst {
-			if who, ok := strings.CutPrefix(t, addedBy); ok {
-				out[addedByKey(x, t)] = machinesAddedBy(&collector{}, x, groups, "", who)
-			}
-		}
-	}
-	for _, r := range d.Rules {
-		add(r.Dst)
-	}
-	for _, r := range d.ConfigSync {
-		add(r.Dst)
-	}
-	return out
-}
-
 // ruleTargets returns the rule's family ("machine", "resource", "service" or "env") and its targets. groups is nil for a
 // scope, which names machines and tags but not who added them.
 func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p string, dst []string, deny bool) (string, []Target) {
