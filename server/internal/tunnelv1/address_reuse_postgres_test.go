@@ -360,6 +360,25 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	if err := f.create("e", f.name("eee"), account, host); err != nil {
 		t.Fatalf("an expired tunnel's name counted: %v", err)
 	}
+
+	// A turned-off extra-name route still holds its name, does not count toward the running limit,
+	// and re-enabling it is checked against the running limit.
+	if err := patchRoute("a", "three", "", "disabled"); err != nil {
+		t.Fatalf("disabling an extra-name route: %v", err)
+	}
+	f.state("c", account, DesiredPaused)
+	f.state("e", account, DesiredPaused)
+	if err := f.turn("a", account, DesiredActive); err != nil {
+		t.Fatalf("resuming tunnel a with one extra name disabled: %v", err)
+	}
+	if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.managed_hostnames WHERE resource_kind='tunnel' AND resource_id=$1`, "a_"+f.suffix).Scan(&names); err != nil || names != 3 {
+		t.Fatalf("tunnel a holds %d names with a route disabled, %v; want 3", names, err)
+	}
+	refused("re-enabling an extra name at the limit", patchRoute("a", "three", "", "active"), planlimits.Publications, 3, 3)
+	f.state("b", account, DesiredPaused)
+	if err := patchRoute("a", "three", "", "active"); err != nil {
+		t.Fatalf("re-enabling an extra name with room: %v", err)
+	}
 }
 
 // Ended means done, however the tunnel ended and whether it ran or was paused: every change is refused, and deleting it is all

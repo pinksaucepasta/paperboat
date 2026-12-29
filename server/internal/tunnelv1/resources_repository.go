@@ -306,10 +306,12 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			return ErrGenerationConflict
 		}
 		checkAddresses := func() error { return nil }
-		if input.MatchTypeSet {
+		if input.MatchTypeSet || input.DesiredStateSet && input.DesiredState == DesiredActive && current.DesiredState != DesiredActive {
 			if checkAddresses, err = planlimits.WatchAddressesTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID); err != nil {
 				return err
 			}
+		}
+		if input.MatchTypeSet {
 			protocol := current.Protocol
 			if input.ProtocolSet {
 				protocol = input.Protocol
