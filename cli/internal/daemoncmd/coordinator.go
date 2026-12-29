@@ -62,7 +62,7 @@ type Coordinator struct {
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
-	// portNames is each listed machine's server port names and front desk, and machineAliases how many inventory
+	// portNames is each listed machine's port names and front desk in the selected workspace, and machineAliases how many inventory
 	// machines carry each name, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames      map[string]api.MachineServicesMachine
 	machineAliases map[string]int
@@ -297,23 +297,24 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	for alias := range names.Shared {
 		ambiguous[alias] = true
 	}
-	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, lanroute.InWorkspace(services, names.Workspace)))
+	selected := lanroute.InWorkspace(services, names.Workspace) // only its services, names and front desks are named here
+	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, selected))
 	if c.cfg.ObserveServices != nil && c.cfg.ObserveServices(machines, services, names, c.localDomain()) {
 		c.wakeInventory()
 	}
-	serviceNames := lanroute.Names(services, names.Owner, names.Shared, names.Workspace)
+	serviceNames := lanroute.Names(selected, names.Owner, names.Shared)
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
 			claimMachines = append(claimMachines, m.ID)
 		}
 	}
-	byID := make(map[string]api.MachineServicesMachine, len(services))
+	byID, listed := make(map[string]api.MachineServicesMachine, len(services)), make(map[string]api.MachineServicesMachine, len(services))
 	// A listed service stays forwarded until the next list (topic, nudge or idle refresh) or until
 	// its machine leaves the inventory; the server's snapshot lease is the host's to renew.
-	for _, service := range services {
+	for i, service := range services {
 		if service.ExpiresAt.After(listedAt) {
-			byID[service.MachineID] = service
+			byID[service.MachineID], listed[service.MachineID] = service, selected[i]
 		}
 	}
 	for _, service := range byID { // a published LAN host holds a claim like a machine
@@ -331,9 +332,9 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
-	c.portNames, c.machineAliases, c.names, c.shortNames = byID, machineAliases, names, lanroute.ShortNames(services, serviceNames, names.Owner, names.Shared)
+	c.portNames, c.machineAliases, c.names, c.shortNames = listed, machineAliases, names, lanroute.ShortNames(selected, serviceNames, names.Owner, names.Shared)
 	c.mu.Unlock()
-	c.pages.Store(&listedPages{byID: byID, owner: names.Owner})
+	c.pages.Store(&listedPages{byID: listed, owner: names.Owner})
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
 	for _, m := range machines {
 		if m.AssignedIP == "" || !m.NetworkApproved || !m.Online || m.State != "online" {

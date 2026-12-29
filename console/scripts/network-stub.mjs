@@ -276,7 +276,7 @@ export async function startNetworkStub() {
     })
   }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
-  const discovery = () => {
+  const discovery = (workspace) => {
     if (state.scan.state === "pending" && Date.now() > state.scan.until)
       state.scan = { state: "done", finished_at: iso() }
     const found = state.scan.finished_at ? state.neighbors : []
@@ -285,7 +285,9 @@ export async function startNetworkStub() {
       warm: true,
       ...(state.scan.finished_at && { finished_at: state.scan.finished_at }),
       items: found.map((n) => {
-        const published = state.services.find((s) => s.kind === "host" && s.target === n.ip)
+        const published = state.services.find(
+          (s) => s.workspace === workspace && s.kind === "host" && s.target === n.ip,
+        )
         return { ...n, ...(published && { published_service_id: published.id }) }
       }),
     }
@@ -430,7 +432,8 @@ export async function startNetworkStub() {
         const own = state.services.filter(
           (s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1",
         )
-        const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
+        const names = (scope) =>
+          own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port, workspace: "personal" }))
         const item = {
           machine_id: "m1",
           alias: state.alias,
@@ -445,13 +448,13 @@ export async function startNetworkStub() {
           udp_services: [],
           port_names: names("machine"),
           top_level_names: names("top_level"),
-          front_desk: state.desk,
+          front_desks: [{ workspace: "personal", ...state.desk }],
           lan_services: [],
           exit_node: state.exit,
         }
         return ok(response, { items: state.online ? [item] : [] })
       }
-      if (path === "machines/m1/discovered") return ok(response, discovery())
+      if (path === "machines/m1/discovered") return ok(response, discovery(workspace))
       if (/^workspaces\/[^/]+\/policy$/.test(path))
         return ok(response, {
           ...answerFor(path),

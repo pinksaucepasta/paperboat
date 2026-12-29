@@ -18,9 +18,9 @@ func TestFlowNamesKindsAndRefusalsOnPostgres(t *testing.T) {
 	ctx := context.Background()
 	s := f.service(nil)
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, f.machine) })
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES('pn_web'||$1,'machine','web',$2,$3,'port',3000)`, f.s, f.machine, f.owner)
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES('pn_nas'||$1,'machine','nas',$2,$3,'host','192.168.1.10','127.100.129.77')`, f.s, f.machine, f.owner)
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES('pn_net'||$1,'machine','lan',$2,$3,'subnet','10.1.0.0/24',NULL)`, f.s, f.machine, f.owner)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,port) VALUES('pn_web'||$1,'machine',$4,'web',$2,$3,'port',3000)`, f.s, f.machine, f.owner, f.team)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES('pn_nas'||$1,'machine',$4,'nas',$2,$3,'host','192.168.1.10','127.100.129.77')`, f.s, f.machine, f.owner, f.team)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES('pn_net'||$1,'machine',$4,'lan',$2,$3,'subnet','10.1.0.0/24',NULL)`, f.s, f.machine, f.owner, f.team)
 
 	authority := func(name, kind, resource, capability string) string {
 		id := "fl_" + name + "_" + f.s

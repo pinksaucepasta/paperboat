@@ -11,6 +11,7 @@ import {
   defaultAppName,
   defaultName,
   deviceExample,
+  discoveredQuery,
   exitNodeChanged,
   exitOffered,
   foundSubnets,
@@ -338,4 +339,25 @@ test("a just-published service snapshot is dropped once the list has it, answers
   expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: true, settled: false })).toBe(true)
   expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: true })).toBe(true)
   expect(shouldDropFreshService({ freshId: "s1", openId: "", foundInList: false, settled: false })).toBe(true)
+})
+
+test("discoveredQuery sends the selected workspace and keeps each workspace's cache separate", async () => {
+  const personal = discoveredQuery("personal", "m1")
+  const team = discoveredQuery("acme", "m1")
+  expect([...personal.queryKey]).toEqual(["discovered", "personal", "m1"])
+  expect([...team.queryKey]).toEqual(["discovered", "acme", "m1"])
+  expect(discoveredQuery("", "m1").enabled).toBe(false)
+  expect(team.enabled).toBe(true)
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({ data: { state: "idle", warm: false, items: [] } })
+  }) as unknown as typeof fetch
+  try {
+    await team.queryFn!({ signal: new AbortController().signal } as Parameters<NonNullable<typeof team.queryFn>>[0])
+    expect(requested).toEqual(["/api/v1/machines/m1/discovered?workspace=acme"])
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })
