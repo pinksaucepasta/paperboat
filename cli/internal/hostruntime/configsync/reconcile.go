@@ -83,9 +83,8 @@ func PlanReconciliationMode(baseline, local, remote map[string]FileState, mode A
 func AcceptedBaseline(
 	previous, local, remote map[string]FileState,
 	mode AssignmentMode,
-	writesEnabled bool,
 ) map[string]FileState {
-	if mode == ModeBidirectional && writesEnabled || mode == ModePushOnly && writesEnabled {
+	if mode == ModeBidirectional || mode == ModePushOnly {
 		return cloneFileStates(local)
 	}
 	accepted := make(map[string]FileState, len(previous)+len(local))

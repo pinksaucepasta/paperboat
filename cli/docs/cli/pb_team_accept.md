@@ -7,7 +7,7 @@ Accept an invitation bound to this account
 Accept an invitation addressed to this account and join the team. Find the invitation ID
 with pb team invitations. The command prints the team as it is after you joined.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb team accept <invitation> [flags]
@@ -25,15 +25,6 @@ pb team accept <invitation> [flags]
 ```
   -h, --help   help for accept
       --json   print canonical JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -25,8 +25,6 @@ import (
 const (
 	IdempotencyHeader = "Idempotency-Key"
 	IfMatchHeader     = "If-Match"
-	DefaultPageLimit  = 50
-	MaximumPageLimit  = 200
 	maximumCursorSize = 2048
 	maximumCursorBody = 512
 )
@@ -158,17 +156,6 @@ func ParseIfMatch(header http.Header, resourceKind, resourceID string) (int64, e
 		return 0, ErrInvalidETag
 	}
 	return generation, nil
-}
-
-func PageLimit(raw string) (int, error) {
-	if strings.TrimSpace(raw) == "" {
-		return DefaultPageLimit, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > MaximumPageLimit {
-		return 0, fmt.Errorf("limit must be between 1 and %d", MaximumPageLimit)
-	}
-	return limit, nil
 }
 
 type EventPosition struct {

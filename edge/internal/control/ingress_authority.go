@@ -35,12 +35,11 @@ type IngressAuthority struct {
 	blocked       map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
 	ipRules       map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
 	listed        map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
-	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
 	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
 	offline       map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
 	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
-	entry         string                                       // this edge's region, from the same fetch
+	entries       []string                                     // the regions this edge listens for, from the same fetch
 	fetched       time.Time
 	invalidated   bool
 	invalidations uint64 // a fetch started before the latest Invalidate does not clear it
@@ -114,11 +113,11 @@ func (a *IngressAuthority) Snapshot(ctx context.Context) ([]connectorprotocol.In
 	return a.snapshot(ctx, false)
 }
 
-// Entry is this edge's region, the one of the TCP and UDP tunnels it listens for.
-func (a *IngressAuthority) Entry() string {
+// Entries are the regions of the TCP and UDP tunnels this edge listens for.
+func (a *IngressAuthority) Entries() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.entry
+	return a.entries
 }
 
 // SnapshotForHost returns every binding for the exact hostname in the current authority.
@@ -374,7 +373,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		return
 	}
 	a.decisions, a.fetched, a.version = snapshot.Decisions, now, snapshot.Version
-	a.entry = snapshot.Entry
+	a.entries = snapshot.Entries
 	a.indexDecisionsLocked()
 	a.markWarmLocked()
 	if fenced {
@@ -401,14 +400,10 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.unavailable[u.Hostname] = true
 	}
 	a.ipRules = make(map[string]addressRule, len(snapshot.IPRules))
-	a.freeRequests = make(map[string]bool)
 	a.listed = make(map[string][]string)
 	a.navGated = make(map[string]bool)
 	for _, r := range snapshot.IPRules {
 		a.ipRules[r.Hostname] = compileAddressRule(r)
-		if r.FreeRequests {
-			a.freeRequests[r.Hostname] = true
-		}
 		if len(r.ListedRoutes) > 0 {
 			a.listed[r.Hostname] = r.ListedRoutes
 		}
@@ -568,17 +563,6 @@ func (a *IngressAuthority) RouteListed(hostname, routeID string) bool {
 	defer a.mu.RUnlock()
 	routes := a.listed[hostname]
 	return routeID == "" && len(routes) > 0 || slices.Contains(routes, routeID)
-}
-
-// RequestLimited reports whether the last server snapshot lists hostname as owned by a Free account, whose requests
-// meet the Free request rates (edgehttp.FreeRequestLimits).
-func (a *IngressAuthority) RequestLimited(hostname string) bool {
-	if a == nil {
-		return false
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.freeRequests[hostname]
 }
 
 // NavigationGated reports whether the last server snapshot lists hostname as a public Free publication whose browser

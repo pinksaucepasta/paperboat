@@ -44,7 +44,10 @@ function useBars() {
 }
 
 export default function AnalyticsPage() {
-  const [app, setApp] = useTab(["site", "console"])
+  const [tab, setApp] = useTab(["site", "console"])
+  // The website is ours: a server of one's own has none to show.
+  const own = useFeature("own_accounts")
+  const app = own ? "console" : tab
   const [asked, setDays] = useUrlParam("days", "30")
   const days = asked in periods ? asked : "30"
   // The shell draws no page before it knows the operator, so false means the server lacks it.
@@ -58,16 +61,18 @@ export default function AnalyticsPage() {
   return (
     <Page title="Analytics">
       <div className="flex flex-col gap-6">
-        <PageTabs
-          label="Analytics"
-          value={app}
-          onChange={setApp}
-          tabs={[
-            { id: "site", title: "Website" },
-            { id: "console", title: "Console" },
-          ]}
-        />
-        <div {...tabPanelProps(app)} className="flex min-w-0 flex-col gap-8">
+        {!own && (
+          <PageTabs
+            label="Analytics"
+            value={app}
+            onChange={setApp}
+            tabs={[
+              { id: "site", title: "Website" },
+              { id: "console", title: "Console" },
+            ]}
+          />
+        )}
+        <div {...(!own && tabPanelProps(app))} className="flex min-w-0 flex-col gap-8">
           <View
             key={app}
             app={app}

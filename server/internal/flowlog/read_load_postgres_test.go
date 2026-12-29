@@ -33,8 +33,8 @@ func TestLoadOwnFlowsOnPostgres(t *testing.T) {
 		for range 15 { // past the five plans made for the values
 			started := time.Now()
 			p, err := r.List(t.Context(), c.account, f.teamScope(), Query{})
-			if err != nil || len(p.Flows) != c.flows {
-				t.Fatalf("%s: %d flows, %v", c.name, len(p.Flows), err)
+			if err != nil || len(p.Items) != c.flows {
+				t.Fatalf("%s: %d flows, %v", c.name, len(p.Items), err)
 			}
 			took = append(took, time.Since(started))
 		}

@@ -12,15 +12,15 @@ import (
 )
 
 // On real PF: the guard notices its anchor flushed (pfctl -a <anchor> -F all, what a pf.conf reload or another
-// firewall app does to it) and a lease's lo0 alias removed, and puts both back within its check bound with no daemon
+// firewall app does to it) and its lo0 alias removed, and puts both back within its check bound with no daemon
 // apply. The GitHub "cli root on macOS" job runs it as root. It uses its own anchor and blocks only its own address.
 func TestRealPFPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for pfctl and ifconfig")
 	}
-	const address = "127.100.253.80"
+	const address = redirectListenIP
 	previousAnchor, previousPrefix := darwinAnchor, darwinPrefix
-	darwinAnchor, darwinPrefix = "com.apple/000.paperboat-watch-test", "{ "+address+" }"
+	darwinAnchor, darwinPrefix = "com.apple/000.paperboat-watch-test", "{ 127.100.253.80 "+address+" }"
 	if existing, err := exec.Command("/sbin/pfctl", "-a", darwinAnchor, "-sr").Output(); err != nil || strings.TrimSpace(string(existing)) != "" {
 		t.Fatalf("test anchor already holds rules or cannot be read: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestRealPFPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 		}
 		darwinAnchor, darwinPrefix = previousAnchor, previousPrefix
 	})
-	lease := &guardedLease{ip: address, port: 47080, uid: "501"}
+	lease := &guardedLease{ip: "127.100.253.80", port: 47080, uid: "501"}
 	state := t.TempDir()
 	darwinPlatform.Lock()
 	err := darwinLoadAliases(Config{StateDir: state})

@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -10,14 +9,15 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/spf13/cobra"
 )
 
 // The relay and the edge report nothing until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
 // Install stores it in the protected state directory, where the containers read it by path; a rerun replaces or
 // removes it. The DSN is a project key for sending events, not a credential that reads anything.
-func addSentryFlags(fs *flag.FlagSet) {
-	fs.String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)")
-	fs.Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
+func addSentryFlagsC(command *cobra.Command) {
+	command.Flags().String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)")
+	command.Flags().Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
 }
 
 // sentryChange is what install does to the stored DSN: nothing, store dsn, or remove it.
@@ -26,8 +26,8 @@ type sentryChange struct {
 	remove bool
 }
 
-func sentryFromFlags(fs *flag.FlagSet) (sentryChange, error) {
-	dsn, remove := strings.TrimSpace(fs.Lookup("sentry-dsn").Value.String()), fs.Lookup("remove-sentry-dsn").Value.String() == "true"
+func sentryFromFlags(src flagSource) (sentryChange, error) {
+	dsn, remove := strings.TrimSpace(src.flagValue("sentry-dsn")), src.flagValue("remove-sentry-dsn") == "true"
 	if dsn != "" && remove {
 		return sentryChange{}, usage("give --sentry-dsn or --remove-sentry-dsn, not both")
 	}

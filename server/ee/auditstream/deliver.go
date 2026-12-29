@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
+	"github.com/pinksaucepasta/paperboat/shared/sigv4"
 )
 
 // httpDoer sends one request; publicdial.Client in production.
@@ -109,7 +110,7 @@ func objectURL(endpoint, bucket, key string) (*url.URL, error) {
 		return nil, &DeliveryError{Reason: "the endpoint must be an https URL"}
 	}
 	u.Path = "/" + bucket + "/" + key
-	u.RawPath = canonicalPath(u.Path)
+	u.RawPath = sigv4.Path(u.Path)
 	return u, nil
 }
 
@@ -135,7 +136,7 @@ func sendS3(ctx context.Context, client httpDoer, d Destination, secrets Secrets
 	req.ContentLength = int64(gz.Len())
 	req.Header.Set("Content-Type", "application/x-ndjson")
 	req.Header.Set("Content-Encoding", "gzip")
-	signV4(req, d.AccessKeyID, secrets.SecretAccessKey, d.Region, hexSHA(gz.Bytes()), now)
+	sigv4.Sign(req, d.AccessKeyID, secrets.SecretAccessKey, d.Region, sigv4.Hash(gz.Bytes()), now)
 	res, err := client.Do(req)
 	if err != nil {
 		return deliveryFailure(err)

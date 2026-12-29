@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -31,7 +31,7 @@ func tunnelList(tunnels tunnelv1.API) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "lifetime must be temporary or lasting.")
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return

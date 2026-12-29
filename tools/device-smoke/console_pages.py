@@ -463,7 +463,7 @@ def pending_requests(m, state, team, names, seconds=240):
     while time.monotonic() < deadline:
         status, body = api(m, state, 'GET', '/v1/team-inbox/requests?workspace=' + team)
         if status == 200:
-            listed = (body.get('data') or body).get('requests') or []
+            listed = (body.get('data') or body).get('items') or []
             found = {x['basename'] for r in listed if r['status'] == 'pending' for x in r['files']}
             if set(names) <= found:
                 return True

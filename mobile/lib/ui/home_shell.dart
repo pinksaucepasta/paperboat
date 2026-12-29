@@ -328,9 +328,9 @@ class _HomeShellState extends State<HomeShell> {
       current: _page,
       pinned: pinned,
       onSelect: _select,
-      onWeb: (page) {
+      onConsole: () {
         _scaffold.currentState?.closeDrawer();
-        unawaited(openConsole(context, page.path));
+        unawaited(openConsole(context));
       },
       onSettings: () {
         _scaffold.currentState?.closeDrawer();
@@ -370,7 +370,7 @@ class _HomeShellState extends State<HomeShell> {
             actions: [
               if (_page == Destination.files)
                 IconButton(
-                  tooltip: 'Share a file or folder',
+                  tooltip: 'Share files',
                   onPressed: () => shareFromFiles(context),
                   icon: const Icon(Icons.add_link),
                 ),
@@ -383,8 +383,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) => Column(
         children: [
           if (_page == Destination.machines) _searchBar(pinned),
-          AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
+          MotionSize(
             child: _models.session.online
                 ? const SizedBox(width: double.infinity)
                 : const OfflineBanner(),

@@ -23,7 +23,7 @@ func TestCompletionOffersLiveTunnelsOfBothKindsByName(t *testing.T) {
 				t.Errorf("completion listed closed terminal sessions: %s", r.URL.RawQuery)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"sessions": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}}})
 			return
 		}
 		if r.URL.Path != "/v1/tunnels" {
@@ -72,7 +72,7 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 			session := func(id, name, machine string) map[string]any {
 				return map[string]any{"id": id, "name": name, "state": "running", "target": map[string]any{"kind": "machine", "id": machine, "machine_id": machine}}
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"sessions": []any{
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []any{
 				session("pts_a", "build", "machine_a"), session("pts_b", "pts_b", "machine_b"), session("pts_x", "other", "machine_unlisted"),
 			}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 3, "next_offset": nil}}})
 		default:

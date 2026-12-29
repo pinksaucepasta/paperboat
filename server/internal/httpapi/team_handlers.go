@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
-	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -16,9 +16,9 @@ type teamAPI interface {
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
 	List(context.Context, string) ([]teams.Team, error)
 	Get(context.Context, string, string) (teams.Team, error)
-	Members(context.Context, string, string, string, string, int) (teams.Page[teams.Member], error)
-	Grants(context.Context, string, string, string, int) (teams.Page[teams.Grant], error)
-	Machines(context.Context, string, string, string, int) (teams.Page[teams.MachineBinding], error)
+	Members(context.Context, string, string, string, string, int) (paging.Page[teams.Member], error)
+	Grants(context.Context, string, string, string, int) (paging.Page[teams.Grant], error)
+	Machines(context.Context, string, string, string, int) (paging.Page[teams.MachineBinding], error)
 	Mutate(context.Context, string, string, teams.MutationRequest) (teams.Team, error)
 	Invite(context.Context, string, string, teams.InviteRequest) (teams.Invitation, error)
 	Accept(context.Context, string, string, teams.AcceptRequest) (teams.Team, error)
@@ -27,7 +27,7 @@ type teamAPI interface {
 	Attach(context.Context, string, string, teams.AttachRequest) (teams.Team, error)
 }
 
-const teamSuspendedMessage = "Ask the team owner to restore billing or resume the team."
+const teamSuspendedMessage = "This team is suspended. Contact support."
 
 func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(http.Handler) http.Handler) {
 	registerTeamInvitationRoutes(mux, service, read, write)
@@ -48,7 +48,8 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				out = teams.Matrix()
 			case "members", "grants", "machines":
 				var limit int
-				if limit, err = pageLimitParam(r, teams.MaximumPageLimit); err != nil {
+				if limit, err = paging.Limit(r.URL.Query()); err != nil {
+					err = teams.ErrInvalid
 					break
 				}
 				cursor := r.URL.Query().Get("cursor")
@@ -134,8 +135,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusNotFound, "not_found", "Team or resource is unavailable.")
 			case expectedHTTPErrorOnly(err, teams.ErrBillingActive):
 				writeError(w, r, http.StatusConflict, "team_subscription_active", "Cancel the team subscription or resolve its pending checkout before deleting the team.")
-			case expectedHTTPErrorOnly(err, teams.ErrMachineAliasConflict):
-				writeError(w, r, http.StatusConflict, "machine_name_conflict", teams.ErrMachineAliasConflict.Error())
+			case writeMachineNameTaken(w, r, err):
 			case expectedHTTPErrorOnly(err, teams.ErrMachinePublication):
 				writeError(w, r, http.StatusConflict, "machine_publication_active", teams.ErrMachinePublication.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineTeamResources):
@@ -145,7 +145,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
-				writeError(w, r, http.StatusConflict, "already_member", "Invite step: this person is already a member of the team. Nothing to do.")
+				writeError(w, r, http.StatusConflict, "already_member", "This person is already in the team.")
 			case expectedHTTPErrorOnly(err, teams.ErrConflict):
 				writeError(w, r, http.StatusConflict, "team_changed", "Team changed. Refresh its current state before retrying.")
 			case expectedHTTPErrorOnly(err, teams.ErrExpired):
@@ -222,17 +222,4 @@ func teamViewFor(out any, account string) any {
 		return views
 	}
 	return out
-}
-
-// pageLimitParam reads ?limit (absent means the service default, 0).
-func pageLimitParam(r *http.Request, maximum int) (int, error) {
-	raw := r.URL.Query().Get("limit")
-	if raw == "" {
-		return 0, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > maximum {
-		return 0, teams.ErrInvalid
-	}
-	return limit, nil
 }

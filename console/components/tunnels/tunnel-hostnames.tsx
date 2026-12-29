@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { HoverTip } from "@/components/hover-tip"
 import {
@@ -53,6 +53,7 @@ import {
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { BindingDns } from "@/components/domains/binding-dns"
+import { DomainsLink } from "@/components/domains/domains-link"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -155,7 +156,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const domains = useApiQuery(domainsQuery(tunnel.id))
   const [adding, setAdding] = useShellState("tunnels/tunnel-hostnames.tsx:adding", false)
   const rows = addressRows(routes.data ?? [], domains.data)
-  // The address Paperboat gave the website, never a port's: that one can be an IP address.
+  // The address Paperboat gave the website, never a port's.
   const managed =
     rows.find(({ route }) => route.host_match.type === "managed_exact")?.route.host_match.hostname ??
     (isWebAddress(tunnel.stable_endpoint) ? hostOf(tunnel.stable_endpoint) : "")
@@ -164,7 +165,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     <Section
       title="Public hostnames"
       action={
-        <Button variant="secondary" size="lg" onClick={() => setAdding(true)}>
+        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Add
         </Button>
@@ -214,10 +215,10 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
     ...(alias
       ? []
       : ([
-          { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
+          { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
           ...(route.protocol === "http"
             ? ([
-                { kind: "item", label: "Edit rules…", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
+                { kind: "item", label: "Edit rules", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
               ] satisfies Entry[])
             : []),
           { kind: "item", label: off ? "Turn on" : "Turn off", icon: PowerIcon, onSelect: () => toggle.mutate() },
@@ -321,15 +322,19 @@ export function RouteLine({
     <div className="border-b border-divider py-2 text-sm data-popup-open:bg-surface">
       <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className={cn("min-w-0 font-mono text-code wrap-anywhere trim-cap", off && "text-muted-foreground")}>
-            {address}
-          </span>
+          <WithDot
+            dot={off && <HoverTip label="Off" content={<StatusDot online={false} />} />}
+            className="font-mono text-code"
+          >
+            <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
+              {address}
+            </span>
+          </WithDot>
           {phoneBadge && (
             <Badge variant="outline" className={cn(muted, "sm:hidden")}>
               {phoneBadge}
             </Badge>
           )}
-          {off && <HoverTip label="Off" content={<StatusDot online={false} letters="small" />} />}
           {badge && (
             <Badge variant="outline" className={muted}>
               {badge}
@@ -596,6 +601,7 @@ export function RouteDialog({
             ) : (
               <p className="text-sm text-destructive">
                 {needsConfirmation(save.error) ? save.error.message : <ErrorMessage error={save.error} />}
+                <DomainsLink error={save.error} onClick={onClose} />
               </p>
             ))}
           <DialogFooter>
@@ -603,7 +609,7 @@ export function RouteDialog({
               <MorePorts />
             ) : (
               <>
-                <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+                <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
                   Cancel
                 </Button>
                 <Button type="submit" size="lg" disabled={!ready || save.isPending}>

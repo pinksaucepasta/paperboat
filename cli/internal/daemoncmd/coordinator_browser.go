@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
@@ -73,7 +74,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
@@ -213,6 +214,25 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	old.browserRoutes = routes
 	c.webRoutes[old.base] = old
 	return old, nil
+}
+
+// listedPages is one inventory's listed machines and which of them each local name means.
+type listedPages struct {
+	byID  map[string]api.MachineServicesMachine
+	owner map[string]string
+}
+
+// pageListing is splitdns.ProxyConfig.Listing over the last inventory.
+func (c *Coordinator) pageListing(alias, machineID string) (api.MachineServicesMachine, bool) {
+	listed := c.pages.Load()
+	if listed == nil {
+		return api.MachineServicesMachine{}, false
+	}
+	if machineID == "" {
+		machineID = listed.owner[strings.ToLower(alias)]
+	}
+	listing, ok := listed.byID[machineID]
+	return listing, ok
 }
 
 // browserGatewayRoutes validates routes and returns the denied alias hostnames.

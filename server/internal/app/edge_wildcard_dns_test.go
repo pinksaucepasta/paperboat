@@ -463,7 +463,7 @@ func TestEdgeWildcardNeverEmptiesRegionWithBothFamilies(t *testing.T) {
 }
 
 // The cap on the answer cuts the last of each region's ranks, not whole regions and not the highest node ids: regions
-// of 6, 3 and 2 nodes have a serving set of 4, 3 and 2, and a cap of 8 takes ranks round-robin across regions.
+// of 6, 3 and 2 nodes have no per-region cap (all 11 serve), and a cap of 8 takes ranks round-robin across regions.
 func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 	f := newWildcardFixture(t)
 	var logs bytes.Buffer
@@ -491,7 +491,7 @@ func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 		}
 		return out
 	}
-	// No cap in play: every region's first four nodes (a: 1-4, b: 1-3, c: 1-2), round-robin by rank then region.
+	// No cap in play: every live node of every region (a: 1-6, b: 1-3, c: 1-2), round-robin by rank then region.
 	f.wildcard.maxNodes = 32
 	f.sync()
 	var want []string
@@ -504,11 +504,13 @@ func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 	want = append(want, at(a, 3)...)
 	want = append(want, at(b, 3)...)
 	want = append(want, at(a, 4)...)
+	want = append(want, at(a, 5)...)
+	want = append(want, at(a, 6)...)
 	f.want(want...)
 	if bytes.Contains(logs.Bytes(), []byte("edge_wildcard_dns_truncated")) {
 		t.Fatalf("truncation logged without a cut: %s", logs.String())
 	}
-	// A cap of 8 cuts the last rank of a (4) and keeps every region: 9 serving nodes, the 9th (a rank 4) is dropped.
+	// A cap of 8 cuts the last ranks of a (4-6) and keeps every region: 11 serving nodes, the last 3 are dropped.
 	f.wildcard.maxNodes = 8
 	f.wildcard.reconciled = nil
 	f.published.reset()

@@ -28,7 +28,7 @@ const (
 )
 
 // NoMail is what a watcher says when the server has no mail server for it to tell anybody with.
-const NoMail = "This watcher can see a dead server but cannot tell you. Set a mail server."
+const NoMail = "This watcher can see a dead server but cannot tell you: there is no mail server. Set one in the server's settings file and run pbh apply there."
 
 // CannotTell reports whether the watcher whose state is in dir was told there is no mail server.
 func CannotTell(dir string) bool {

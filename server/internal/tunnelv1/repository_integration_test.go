@@ -182,16 +182,34 @@ INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, arch
 			t.Errorf("%s: address %q, want %q", name, got[0], got[1])
 		}
 	}
-	var auditActorType, auditActorID string
+	var auditActorType, auditActorID, auditHostname string
 	var auditActorUserID sql.NullString
 	if err := database.SQL().QueryRowContext(ctx, `
-SELECT actor_type, actor_id, actor_user_id
+SELECT actor_type, actor_id, actor_user_id, coalesce(metadata->>'hostname','')
 FROM paperboat.audit_events
-WHERE id=$1`, "aud_create_"+suffix).Scan(&auditActorType, &auditActorID, &auditActorUserID); err != nil {
+WHERE id=$1`, "aud_create_"+suffix).Scan(&auditActorType, &auditActorID, &auditActorUserID, &auditHostname); err != nil {
 		t.Fatal(err)
 	}
 	if auditActorType != "host" || auditActorID != hostID || auditActorUserID.Valid {
 		t.Fatalf("host audit identity = type=%q id=%q user_id=%#v", auditActorType, auditActorID, auditActorUserID)
+	}
+	if want := strings.TrimPrefix(created.Tunnel.StableEndpoint, "https://"); auditHostname != want {
+		t.Fatalf("tunnel.created hostname = %q, want %q", auditHostname, want)
+	}
+	for _, tc := range []struct {
+		id, event, want string
+	}{
+		{"aud_create_public_tcp_" + suffix, "tunnel.created", publicTCP.Tunnel.StableEndpoint},
+		{"aud_tcp_state_2_" + suffix, "tunnel.deleted", publicTCP.Tunnel.StableEndpoint},
+		{"aud_reuse_tcp_" + suffix, "tunnel.created", reused.Tunnel.StableEndpoint},
+	} {
+		var gotEvent, gotHost string
+		if err := database.SQL().QueryRowContext(ctx, `SELECT event_type, coalesce(metadata->>'hostname','') FROM paperboat.audit_events WHERE id=$1`, tc.id).Scan(&gotEvent, &gotHost); err != nil {
+			t.Fatalf("%s: %v", tc.id, err)
+		}
+		if gotEvent != tc.event || gotHost != tc.want {
+			t.Fatalf("%s: got (%q, %q), want (%q, %q)", tc.id, gotEvent, gotHost, tc.event, tc.want)
+		}
 	}
 	var configGeneration int64
 	var configState string
@@ -231,6 +249,13 @@ WHERE tunnel_id=$1`, created.Tunnel.ID).Scan(&configGeneration, &configState, &c
 	}
 	if expiredTunnel.Tunnel.SummaryCode != "expired" || expiredTunnel.Tunnel.DesiredState != DesiredActive || expiredTunnel.Tunnel.StableEndpoint != stableEndpoint {
 		t.Fatalf("expiry changed durable state/identity: %#v", expiredTunnel.Tunnel)
+	}
+	var expiredHost string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT coalesce(metadata->>'hostname','') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.expired' ORDER BY created_at LIMIT 1`, created.Tunnel.ID).Scan(&expiredHost); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimPrefix(stableEndpoint, "https://"); expiredHost != want {
+		t.Fatalf("tunnel.expired hostname = %q, want %q", expiredHost, want)
 	}
 
 	extended := expiresAt.Add(3 * time.Hour)
@@ -616,7 +641,7 @@ func TestSQLRepositoryTRK07ConfigChainScopeAndConflictsOnPostgres(t *testing.T) 
 	pathPrefix := "/v1"
 	serverName, caReference, mtlsReference := "backend.example.test", testOriginCA, "keychain://paperboat/mtls/"+fixture.suffix
 	route.PathPrefix = nullableString(pathPrefix)
-	route.Origin = RouteOriginRequest{Scheme: "https", Address: "backend.example.test:443", PreserveHost: false,
+	route.Origin = RouteOriginRequest{Scheme: "https", Address: "localhost:443", PreserveHost: false,
 		HostOverride: resourceStringPtr("origin.example.test"), TLS: &RouteTLSRequest{Verification: "custom_ca", ServerName: &serverName, CA: &caReference, ClientCredentialReference: &mtlsReference}}
 	routeResult, err := fixture.repository.CreateResourceRoute(ctx, route)
 	if err != nil {

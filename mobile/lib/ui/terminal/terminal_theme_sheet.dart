@@ -36,8 +36,9 @@ Future<void> showTerminalThemes(BuildContext context, AppModels models) {
       builder: (sheet, _) {
         final own = prefs.ownTheme;
         return Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
+            Flexible(
               child: _ThemeList(
                 selected: prefs.themeId,
                 controller: controller,
@@ -131,6 +132,7 @@ class _ThemeListState extends State<_ThemeList> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return ListView.builder(
       controller: widget.controller,
+      shrinkWrap: true,
       itemExtent: _rowHeight,
       itemCount: terminalThemes.length + 1,
       itemBuilder: (context, i) {

@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
@@ -44,8 +44,7 @@ func activityRequest(w http.ResponseWriter, r *http.Request, extra ...string) (s
 	q := activity.Query{Cursor: values.Get("cursor"), MachineID: values.Get("machine_id"), Area: values.Get("area"), Search: values.Get("q"),
 		Actor: values.Get("actor"), Action: values.Get("action"), Target: values.Get("target"), Result: values.Get("result")}
 	if values.Has("limit") {
-		q.Limit, err = strconv.Atoi(values.Get("limit"))
-		if err != nil || q.Limit < 1 {
+		if q.Limit, err = paging.Limit(values); err != nil {
 			writeError(w, r, 400, "invalid_activity_query", "Choose an activity limit from 1 to 200.")
 			return "", scope, q, false
 		}

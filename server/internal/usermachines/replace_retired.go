@@ -127,7 +127,9 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	// implicit host-key path only reclaims a name the new record got as a numbered variant of it.
 	if replacement.Alias != retired.Alias && (!onlyRetired || isNumberedVariant(replacement.Alias, retired.Alias)) {
 		// Part of the replacement, on the row locked above: RenameUserMachine would refuse a suspended team's.
-		if _, err := tx.Exec(ctx, `UPDATE paperboat.user_machines SET alias=$2,updated_at=now(),version=version+1 WHERE id=$1`, replacement.ID, retired.Alias); err != nil {
+		// A name another machine or a service took since the old record gave it up stays theirs.
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.user_machines m SET alias=$2,updated_at=now(),version=version+1 WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_names
+ WHERE name=lower($2) AND workspace=CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE 'team:'||m.owner_team_id END)`, replacement.ID, retired.Alias); err != nil {
 			return false, err
 		}
 	}

@@ -38,7 +38,7 @@ func accountServer(t *testing.T) (*httptest.Server, func() int) {
 			inboxReads++
 			mu.Unlock()
 			waiting := append([]map[string]string{}, requests[workspace]...) // [] for none, as the server sends
-			body, _ := json.Marshal(map[string]any{"data": map[string]any{"requests": waiting, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(waiting), "next_offset": nil}}})
+			body, _ := json.Marshal(map[string]any{"data": map[string]any{"items": waiting, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(waiting), "next_offset": nil}}})
 			_, _ = w.Write(body)
 		default:
 			t.Errorf("unexpected request %s", r.URL.RequestURI())

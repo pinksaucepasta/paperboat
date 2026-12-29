@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app.dart';
 import 'core/channel_core.dart';
-import 'core/licences.dart';
+import 'core/licenses.dart';
 import 'core/reporting.dart';
 import 'state/app_models.dart';
 import 'state/settings.dart';
@@ -32,12 +32,13 @@ Future<void> main() async {
     serverUrl: _serverUrl,
     terminalPrefs: terminalPrefs,
   );
-  // Reporting starts once the core allows it, and only when the person has not turned it off (Settings, Error reports).
+  // Reporting starts once the core has said where to, and only when the person has not turned it off (Settings).
   await followReporting(
     dsn: _reportingDsn,
     release: _release,
-    enabled: () => models.sendsReports,
-    changes: Listenable.merge([settings, models.reportsAllowed]),
+    to: () => models.sendsReports,
+    toServer: (event) => reportToServer(models.core, event),
+    changes: Listenable.merge([settings, models.reportsTo]),
   );
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   runApp(PaperboatApp(models: models));

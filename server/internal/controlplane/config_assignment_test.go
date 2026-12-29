@@ -67,7 +67,8 @@ func TestConfigAssignmentOwnershipConcurrencyAndMachineConsent(t *testing.T) {
 		t.Fatalf("accepted = %#v, %v", accepted, err)
 	}
 	warning, err := service.Warning(ctx, userA, machineID)
-	if err != nil || warning.Revision != "warning-1" || warning.MachineName != "machine" || warning.RepositoryName != "R" || warning.CanonicalScope != "/workspace" || !strings.Contains(warning.RepositoryVisibility, "ordinary plaintext") || !strings.Contains(warning.HistoryRetention, "Git history") || !strings.Contains(warning.AccessConsequence, "may read") {
+	wantWarning := "Anyone who can open R can read the synced files, old versions included."
+	if err != nil || warning.Revision != "warning-1" || warning.Text != wantWarning {
 		t.Fatalf("warning = %#v, %v", warning, err)
 	}
 	pending, err := service.RemoveConsent(ctx, userA, machineID, accepted.Version)
@@ -204,7 +205,6 @@ func TestConfigCredentialIsBoundReplaySafeAndRevokedWithAssignment(t *testing.T)
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	issued, err := credentials.Issue(ctx, identity.Credential, proof, body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +428,6 @@ func TestConfigUpdatePolicyPreservesBaselineIdentity(t *testing.T) {
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	issued, err := credentials.Issue(ctx, identity.Credential, proof, body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)

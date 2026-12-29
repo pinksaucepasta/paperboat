@@ -172,7 +172,7 @@ func bugreportJSONFailure(err error, result bugreportpkg.Result) *bugreportpkg.F
 	if result.Uploaded {
 		code, message = "bugreport_cleanup_failed", "The redacted bundle was uploaded; closing the local bundle failed. The local copy was preserved."
 	} else if result.BundleCreated {
-		code, message = "bugreport_upload_failed", "The operation did not finish; the local redacted bundle was preserved."
+		code, message = "bugreport_upload_failed", "Could not upload the bug report; the saved bundle is still on this computer. Try again when online."
 	}
 	return &bugreportpkg.Failure{Code: code, Stage: stage, Message: message}
 }

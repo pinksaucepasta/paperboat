@@ -32,10 +32,10 @@ func planLimitDetails(limit *planlimits.LimitError) map[string]any {
 }
 
 // RawTunnelsNeedPro answers a public TCP or UDP tunnel on a plan that includes none (Free).
-const RawTunnelsNeedPro = "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port."
+const RawTunnelsNeedPro = "Public TCP and UDP tunnels need Pro or your own edge (add one under Network, Regions). Private access works already, with nothing to create."
 
 // BrowserPublicNeedsPro answers a fully public viewer policy on the Free plan (P4); a self-hosted edge is not gated.
-const BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
+const BrowserPublicNeedsPro = "On the Free plan, only you and people you add can open a link. Upgrade to Pro to make it public, or add your own edge under Network, Regions."
 
 func planLimitMessage(l *planlimits.LimitError) string {
 	if l.Plan == planlimits.None { // a server without billing: only its safety ceiling refuses
@@ -46,7 +46,7 @@ func planLimitMessage(l *planlimits.LimitError) string {
 	case planlimits.Machines:
 		return fmt.Sprintf("This workspace has reached its plan's limit of %d machines. Remove machines you no longer use, or upgrade your plan.", l.Limit)
 	case planlimits.Publications:
-		return fmt.Sprintf("This workspace has reached its plan's limit of %d active tunnels. Stop one you no longer need, or upgrade your plan.", l.Limit)
+		return fmt.Sprintf("This workspace has reached its plan's limit of %d active tunnels. Pause or stop one you no longer need, or upgrade your plan.", l.Limit)
 	case planlimits.RawTunnels:
 		if l.Limit == 0 && l.Plan == planlimits.Free {
 			return RawTunnelsNeedPro

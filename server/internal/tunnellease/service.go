@@ -119,6 +119,7 @@ type CreateRequest struct {
 	OwnerSessionID   string
 	OwnerSessionKind string
 	Target           Target
+	ServiceID        string // the published service it opens: Target then says only its scheme and port
 	AccessMode       string
 	ExpiresAt        *time.Time
 	Domains          []string
@@ -289,7 +290,7 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 			OperationID: operationID, LeaseID: leaseID, AuditEventID: auditID,
 			AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID, ActorType: actorType(request.Actor),
 			OwnerMachineID: strings.TrimSpace(input.OwnerMachineID), OwnerSessionID: strings.TrimSpace(input.OwnerSessionID), OwnerSessionKind: input.OwnerSessionKind,
-			TargetScheme: input.Target.Scheme, TargetAddress: strings.TrimSpace(input.Target.Address), HostHeader: nullableHostHeader(leaseHostHeader(input.Target)), AccessMode: accessMode,
+			TargetScheme: input.Target.Scheme, TargetAddress: strings.TrimSpace(input.Target.Address), ServiceID: input.ServiceID, HostHeader: nullableHostHeader(leaseHostHeader(input.Target)), AccessMode: accessMode,
 			Endpoint: endpoint, LeaseDeadline: leaseDeadline, UserDeadline: userDeadline,
 			RequestHash: requestHash[:], IdempotencyKey: input.IdempotencyKey, CorrelationID: request.CorrelationID,
 			RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: now,
@@ -690,10 +691,11 @@ func hashCreateRequest(input CreateRequest) [sha256.Size]byte {
 		OwnerSessionID   string     `json:"owner_session_id"`
 		OwnerSessionKind string     `json:"owner_session_kind"`
 		Target           Target     `json:"target"`
+		ServiceID        string     `json:"service_id,omitempty"`
 		AccessMode       string     `json:"access_mode,omitempty"`
 		ExpiresAt        *time.Time `json:"expires_at"`
 		Domains          []string   `json:"domains"`
-	}{input.OwnerMachineID, input.OwnerSessionID, input.OwnerSessionKind, input.Target, input.AccessMode, input.ExpiresAt, input.Domains}
+	}{input.OwnerMachineID, input.OwnerSessionID, input.OwnerSessionKind, input.Target, input.ServiceID, input.AccessMode, input.ExpiresAt, input.Domains}
 	encoded, _ := json.Marshal(payload)
 	return sha256.Sum256(encoded)
 }
