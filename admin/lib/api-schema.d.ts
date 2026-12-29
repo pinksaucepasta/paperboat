@@ -15358,6 +15358,8 @@ export interface components {
             delivery_generation: number;
             document_id: string;
             fence_generation: number;
+            /** @description The workspace's own team owns the machine: recipient_account then only names who enrolled it. */
+            team_owned: boolean;
         };
         /** @description Bounded metadata only; no ENV names, values or terminal content. Applied reports require null error_code; failed reports require environment_projection_invalid. Exact current source, recipient key, delivery document/generation and fence are checked before accepting a report. */
         EnvironmentVaultLayerObservation: {
