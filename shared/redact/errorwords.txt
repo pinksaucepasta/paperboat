@@ -4007,7 +4007,9 @@ machine-name
 machine-scope
 machine-wide
 machine_access
+machine_access_change
 machine_access_denied_audit_failed
+machine_access_detail
 machine_access_sessions
 machine_alias
 machine_ambiguous

@@ -184,6 +184,16 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			metadata["audience"] = r.Audience
 			metadata["capabilities"] = r.Capabilities
 			metadata["active"] = r.Active
+		case MachineAccessChange:
+			metadata["machine_id"] = r.MachineID
+			metadata["active"] = len(r.Add) > 0
+			metadata["capabilities"] = slices.Concat(r.Add, r.Remove)
+			switch {
+			case r.Everyone && len(r.AccountIDs) == 0:
+				metadata["audience"] = "all_members"
+			case !r.Everyone && len(r.AccountIDs) == 1:
+				metadata["audience"], metadata["target_account"] = "selected_member", r.AccountIDs[0]
+			}
 		case TerminalSessionGrantRequest:
 			metadata["terminal_session_id"] = r.TerminalSessionID
 			metadata["target_account"] = r.AccountID
@@ -220,6 +230,8 @@ func writeAccounts(account string, request any) []string {
 		target = r.AccountID
 	case MachineGrantRequest:
 		target = r.AccountID
+	case MachineAccessChange:
+		return append([]string{account}, r.AccountIDs...)
 	case TerminalSessionGrantRequest:
 		target = r.AccountID
 	case AttachRequest:

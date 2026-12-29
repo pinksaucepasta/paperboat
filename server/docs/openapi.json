@@ -16806,6 +16806,190 @@
           }
         }
       },
+      "TeamMachineAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "machine_id",
+          "items"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "granted",
+                "policy"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string",
+                  "description": "Empty for everybody in the team."
+                },
+                "granted": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Given on this machine by hand; POST /v1/teams/{team_id}/machine-access changes it."
+                },
+                "policy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Given by other rules of the access policy."
+                }
+              }
+            }
+          }
+        }
+      },
+      "TeamMachineAccessChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "expected_generation",
+          "machine_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          },
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Change what everybody in the team may do."
+          },
+          "account_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Change what each of these members may do."
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "Actions to give."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "Actions to take away."
+          }
+        }
+      },
+      "TeamMachineAccessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/TeamMachineAccessRow"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every machine the caller may ask about."
+          }
+        }
+      },
+      "TeamMachineAccessRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "machine_id",
+          "team",
+          "people"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "team": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "What every member may do."
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many members may do more than that."
+          }
+        }
+      },
       "TeamMachineGrantRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -60043,6 +60227,257 @@
         ]
       }
     },
+    "/v1/teams/{team_id}/machine-access": {
+      "get": {
+        "operationId": "team_machine_access",
+        "summary": "List who has access to a team's machines",
+        "description": "Keyset page ordered by machine id, for whoever reads the access policy; a member sees the machines they shared. It counts access given on the machine and access given by the policy's other rules.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor returned by the preceding page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded page with the total.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamMachineAccessPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "team_machine_access_change",
+        "summary": "Change access to a team machine",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "responses": {
+          "200": {
+            "description": "Authenticated current state or exact committed operation result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamTeam"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Owners and admins, and the machine's owner, give and take actions on a team machine for everybody in the team and for up to 100 members, all or nothing. Actions not named stay as each of them has them.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamMachineAccessChange"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/machine-access/{machine_id}": {
+      "get": {
+        "operationId": "team_machine_access_detail",
+        "summary": "Read access to a team machine",
+        "description": "What everybody in the team (the first item) and each named member may do on the machine: given there by hand, and given by the policy's other rules.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "description": "A member to answer for; repeat it for up to 100.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string"
+              }
+            },
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everybody first, then the members in the order asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamMachineAccess"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/machine-grants": {
       "post": {
         "operationId": "team_machine_grant",
@@ -63749,6 +64184,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search text: matches the member's name or email.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
             }
           },
           {

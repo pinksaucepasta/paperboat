@@ -583,6 +583,60 @@ async function logs(context, page, view) {
   pass(`${view}: Activity lists the new sentences and opens one`, true)
 }
 
+/** Who has access to a machine: what the policy gives is ticked and fixed, a search finds people, several are changed at once. */
+async function accessDialog(context, page, view) {
+  await context.addCookies([{ name: "pb-workspace", value: "acme", url: origin }])
+  await visit(page, "/team#machine-access")
+  const table = page.locator("[data-machine-access]")
+  await table.getByText("Team, 1 person", { exact: true }).waitFor()
+  pass(`${view}: a machine the policy opens to people says so`, await table.getByText("3 people").isVisible())
+  await table.scrollIntoViewIfNeeded()
+  await shot(page, `access-list-${view}`)
+  await table
+    .getByRole("button", { name: /^Manage access to/ })
+    .first()
+    .click()
+  const dialog = page.getByRole("dialog").filter({ hasText: "Access to" })
+  const box = (name) => dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) })
+  await box("Run commands").waitFor()
+  pass(
+    `${view}: what the policy gives is ticked, fixed and links to the policy`,
+    (await box("Run commands").getAttribute("aria-checked")) === "true" &&
+      (await box("Run commands").getAttribute("aria-disabled")) === "true" &&
+      (await dialog.getByRole("link", { name: "access policy" }).getAttribute("href")) === "/access",
+  )
+  await shot(page, `access-dialog-${view}`)
+  await dialog.getByRole("button", { name: "Everyone in the team" }).click()
+  const search = page.getByPlaceholder("Search members")
+  await search.fill("ben")
+  await page.getByRole("option", { name: "Chloe Martin" }).waitFor({ state: "detached" })
+  await page.getByRole("option", { name: "Ben Osei" }).click()
+  await search.fill("")
+  await page.getByRole("option", { name: "Chloe Martin" }).click()
+  await shot(page, `access-picker-${view}`)
+  await search.press("Escape")
+  await dialog.getByRole("button", { name: "Ben Osei, Chloe Martin" }).waitFor()
+  await dialog.locator('[role=checkbox][aria-checked="mixed"]').first().waitFor()
+  pass(
+    `${view}: what only some of them have is mixed`,
+    (await box("SSH").getAttribute("aria-checked")) === "mixed" &&
+      (await box("Tunnels").getAttribute("aria-checked")) === "mixed" &&
+      (await box("Files").getAttribute("aria-checked")) === "false",
+  )
+  await box("Files").click()
+  await shot(page, `access-mixed-${view}`)
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/teams/acme/machine-access"))
+  await dialog.getByRole("button", { name: "Save access" }).click()
+  const { account_ids, add, remove, everyone } = (await sent).postDataJSON()
+  pass(
+    `${view}: saving sends the chosen people and only what was touched, once`,
+    JSON.stringify([account_ids, add, remove, everyone]) ===
+      JSON.stringify([["acc_1", "acc_2"], ["files"], [], undefined]),
+    JSON.stringify({ account_ids, add, remove, everyone }),
+  )
+  await dialog.waitFor({ state: "detached" })
+}
+
 /** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
 async function machineAccess(context, page, view) {
   // The team page's reads arrive from the server (WithSession), so the empty machine list is the stub's to serve (pb-stub=teamnomachines), not a browser route's.
@@ -843,12 +897,13 @@ for (const [view, device] of Object.entries(views)) {
     people,
     logs,
     machineAccess,
+    accessDialog,
     search,
     accountMenu,
   ]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table, deleted, logs, machineAccess, search, accountMenu].includes(run)
+      await ([people, network, table, deleted, logs, machineAccess, accessDialog, search, accountMenu].includes(run)
         ? run(context, page, view)
         : run(page, view))
     } catch (error) {

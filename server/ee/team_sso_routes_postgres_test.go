@@ -173,6 +173,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel":              `{` + change + `}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend":              `{` + op + `}`,
+		"POST /v1/teams/{team_id}/machine-access":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","everyone":true,"add":["exec"]}`,
 		"POST /v1/teams/{team_id}/machine-grants":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","audience":"all_members","capabilities":["exec"],"active":true}`,
 		"POST /v1/teams/{team_id}/machines":                                        `{` + change + `,"machine_id":"` + ssoMachine + `","action":"share"}`,
 		"POST /v1/teams/{team_id}/recording-key":                                   `{"key":{"generation":1,"public_key":"` + raw(hybridkem.PublicKeySize) + `","signing_public_key":"` + raw(32) + `"},` + grants + `}`,

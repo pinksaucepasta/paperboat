@@ -7274,6 +7274,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/machine-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who has access to a team's machines
+         * @description Keyset page ordered by machine id, for whoever reads the access policy; a member sees the machines they shared. It counts access given on the machine and access given by the policy's other rules.
+         */
+        get: operations["team_machine_access"];
+        put?: never;
+        /**
+         * Change access to a team machine
+         * @description Owners and admins, and the machine's owner, give and take actions on a team machine for everybody in the team and for up to 100 members, all or nothing. Actions not named stay as each of them has them.
+         */
+        post: operations["team_machine_access_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/machine-access/{machine_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read access to a team machine
+         * @description What everybody in the team (the first item) and each named member may do on the machine: given there by hand, and given by the policy's other rules.
+         */
+        get: operations["team_machine_access_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/machine-grants": {
         parameters: {
             query?: never;
@@ -15871,6 +15915,43 @@ export interface components {
             action: "share" | "unshare" | "approve" | "decline" | "transfer_to_team" | "transfer_to_personal" | "remove";
             /** @description The machine id, for transfer_to_team, transfer_to_personal and remove. */
             confirmation?: string;
+        };
+        TeamMachineAccess: {
+            machine_id: string;
+            items: {
+                /** @description Empty for everybody in the team. */
+                account_id: string;
+                /** @description Given on this machine by hand; POST /v1/teams/{team_id}/machine-access changes it. */
+                granted: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Given by other rules of the access policy. */
+                policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+            }[];
+        };
+        TeamMachineAccessChange: {
+            operation_id: string;
+            expected_generation: number;
+            machine_id: string;
+            /** @description Change what everybody in the team may do. */
+            everyone?: boolean;
+            /** @description Change what each of these members may do. */
+            account_ids?: string[];
+            /** @description Actions to give. */
+            add?: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+            /** @description Actions to take away. */
+            remove?: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+        };
+        TeamMachineAccessPage: {
+            items: components["schemas"]["TeamMachineAccessRow"][];
+            next_cursor?: string;
+            /** @description Every machine the caller may ask about. */
+            total: number;
+        };
+        TeamMachineAccessRow: {
+            machine_id: string;
+            /** @description What every member may do. */
+            team: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+            /** @description How many members may do more than that. */
+            people: number;
         };
         /** @description Sets what an audience may do on a team machine. Capabilities are the complete set; an inactive grant removes the access. */
         TeamMachineGrantRequest: {
@@ -35910,6 +35991,114 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    team_machine_access: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor returned by the preceding page. */
+                cursor?: string;
+                /** @description Defaults to 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded page with the total. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamMachineAccessPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    team_machine_access_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMachineAccessChange"];
+            };
+        };
+        responses: {
+            /** @description Authenticated current state or exact committed operation result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamTeam"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    team_machine_access_detail: {
+        parameters: {
+            query?: {
+                /** @description A member to answer for; repeat it for up to 100. */
+                account_id?: string[];
+            };
+            header?: never;
+            path: {
+                team_id: string;
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everybody first, then the members in the order asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamMachineAccess"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     team_machine_grant: {
         parameters: {
             query?: never;
@@ -37703,6 +37892,8 @@ export interface operations {
     team_members: {
         parameters: {
             query?: {
+                /** @description Search text: matches the member's name or email. */
+                q?: string;
                 /** @description Opaque cursor returned by the preceding page. */
                 cursor?: string;
                 /** @description Defaults to 50. */
