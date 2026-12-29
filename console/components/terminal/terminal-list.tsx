@@ -34,6 +34,7 @@ import { RememberedEmpty } from "@/components/remembered-empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Head, Rows, type Column } from "@/components/data-table"
 import { ListTable } from "@/components/list-table"
+import { Time } from "@/components/time"
 import { copyWithToast } from "@/lib/clipboard"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useLastCount } from "@/lib/last-count"
@@ -209,6 +210,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Terminal",
       bar: "w-48",
+      second: "w-32",
       cell: ({ session }) => (
         <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
       ),
@@ -246,6 +248,12 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         ) : (
           !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>
         ),
+    },
+    {
+      header: "Started",
+      className: "hidden w-36 xl:table-cell",
+      bar: "w-28",
+      cell: ({ session }) => session.created_at && <Time iso={session.created_at} relative />,
     },
     view === "closed" && {
       header: "State",
@@ -466,14 +474,17 @@ function TerminalName({
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
   const ownName = name !== session.name ? session.name : undefined
+  // The made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
+  // name column until other columns had no room. The second line is always there (blank without a made-up name),
+  // so every row keeps the same height.
   const label = (muted?: boolean) => (
     <>
       <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
-      {ownName && <span className="shrink-0 font-normal text-muted-foreground trim-cap">{ownName}</span>}
+      <span className="truncate text-xs font-normal text-muted-foreground">{ownName ?? "\u00a0"}</span>
     </>
   )
   return (
-    <div className="flex h-[1lh] min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
         {open && !isAway(session) ? (
           // Terminals open in their own tab, like a meeting from a calendar.
@@ -481,13 +492,13 @@ function TerminalName({
             href={hrefOf(session)}
             target="_blank"
             rel="noopener"
-            className="flex min-w-0 items-baseline gap-2 after:absolute after:inset-0"
+            className="flex min-w-0 flex-col after:absolute after:inset-0"
           >
             {label()}
           </a>
         ) : (
           // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-          <span className="flex min-w-0 items-baseline gap-2">{label(true)}</span>
+          <span className="flex min-w-0 flex-col">{label(true)}</span>
         )}
       </WithDot>
       {/* Someone else's terminal; your own need no label. */}
@@ -579,7 +590,7 @@ function TerminalMenu({
 
 /**
  * A group heading's cell, spanning just the columns shown at each width (Terminal and the "…" on a
- * phone, then Status, Machine, Folder and Running as they appear). One cell spanning every column,
+ * phone, then Status, Machine, Folder, Running and Started as they appear). One cell spanning every column,
  * hidden ones included, gave the table phantom columns that squeezed the names to "smok…" on a phone.
  */
 function SpanShown({
@@ -600,7 +611,7 @@ function SpanShown({
     ["hidden sm:table-cell md:hidden", sm],
     ["hidden md:table-cell lg:hidden", md],
     ["hidden lg:table-cell xl:hidden", md + 1],
-    ["hidden xl:table-cell", md + 1 + (running ? 1 : 0)],
+    ["hidden xl:table-cell", md + 2 + (running ? 1 : 0)],
   ]
   return spans.map(([display, span]) => (
     <th key={display} colSpan={span} className={cn("px-3 pt-4 pb-2 text-left text-xs font-normal", display)}>

@@ -205,7 +205,8 @@ const answers = (path, method, body) => {
         ...list,
         items: machines,
         total: machines.length,
-        pagination: { ...list.pagination, total: machines.length },
+        // One page: the synthesised next_offset (0) would send every list reader round again.
+        pagination: { ...list.pagination, total: machines.length, next_offset: null },
       },
       edges: {
         items: [
