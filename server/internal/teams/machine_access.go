@@ -35,6 +35,9 @@ type MachineAccessEntry struct {
 	Granted   []string `json:"granted"`
 	Policy    []string `json:"policy"`
 	Blocked   []string `json:"blocked"`
+	// BlockedPorts are the ports of private_access that the owner of a personal machine denies there in Personal, like
+	// "22,8000-8100"; empty when Blocked has private_access.
+	BlockedPorts string `json:"blocked_ports"`
 }
 
 // MachineAccessDetail is one machine's entries, everybody first.
@@ -340,6 +343,18 @@ func (s *Service) MachineAccess(ctx context.Context, account, team, machine stri
 				return ErrNotFound
 			}
 			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Policy: givenByPolicy(rest, inv, id, machine), Blocked: blockedActions(whole, inv, id, machine)})
+		}
+		if inv.Machines[0].PersonalOwner == "" {
+			return nil
+		}
+		for i := range out.Items {
+			if slices.Contains(out.Items[i].Blocked, policy.ActionPrivateAccess) {
+				continue
+			}
+			if err := tx.QueryRow(ctx, `SELECT coalesce(string_agg(CASE WHEN upper(r)-lower(r)=1 THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY r),'')
+			 FROM unnest(machine_policy_denied_ports($1,$2,'private_access')) r`, out.Items[i].AccountID, machine).Scan(&out.Items[i].BlockedPorts); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

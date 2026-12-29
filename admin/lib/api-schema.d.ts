@@ -15943,6 +15943,8 @@ export interface components {
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Taken away by a deny, given or not. */
                 blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access. */
+                blocked_ports: string;
             }[];
         };
         TeamMachineAccessChange: {

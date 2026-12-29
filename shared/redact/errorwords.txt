@@ -738,6 +738,7 @@ block_read_bytes
 block_write_bytes
 blocked
 blocked_addresses
+blocked_ports
 blocked_services
 blocks
 body
@@ -7368,6 +7369,7 @@ sign-in
 sign-on
 sign_in
 sign_in_burst
+sign_in_due
 sign_in_expired
 sign_in_locked
 sign_in_per_minute

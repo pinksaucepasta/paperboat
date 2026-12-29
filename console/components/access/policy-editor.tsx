@@ -67,7 +67,7 @@ export function PolicyEditor({
         </span>
         {editable && (
           <>
-            <SchemaHelp file="policy" />
+            <SchemaHelp file="policy" personal={workspace === "personal"} />
             <Button
               variant="outline"
               size="lg"
@@ -133,14 +133,14 @@ export function PolicyEditor({
 }
 
 /** The editor before its file is known: its own buttons and labels, with placeholders for what the file says. */
-export function PolicyEditorSkeleton() {
+export function PolicyEditorSkeleton({ workspace }: { workspace?: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-40 flex-1">
           <Skeleton className="h-3 w-64 max-w-full" />
         </span>
-        <SchemaHelp file="policy" />
+        <SchemaHelp file="policy" personal={workspace === "personal"} />
         {["Format", "Validate", "Discard"].map((label) => (
           <Button key={label} variant="outline" size="lg" disabled>
             {label}
