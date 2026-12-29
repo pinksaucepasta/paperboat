@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/realclientip/realclientip-go"
 	"golang.org/x/net/http/httpguts"
@@ -495,6 +496,15 @@ const (
 	edgeRateLimitedMessage = busyMessage
 )
 
+// publishedName is the name the server keeps the matched route's lists and marks under: the wildcard that served the request,
+// or the host asked for.
+func publishedName(rule route.RouteRule, host string) string {
+	if rule.WildcardSuffix != "" {
+		return nodemesh.WildcardKey(rule.WildcardSuffix)
+	}
+	return host
+}
+
 // writeIPRestricted answers a client address the owner's IP lists refuse; the visitor is not told
 // which list or entry matched.
 func writeIPRestricted(w http.ResponseWriter, r *http.Request) {
@@ -665,13 +675,14 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErrorPage(w, http.StatusRequestHeaderFieldsTooLarge, "")
 		return
 	}
-	if p.config.AddressAllowed != nil && !p.config.AddressAllowed(host, p.clientIP(r)) {
+	name := publishedName(matched.Rule, host)
+	if p.config.AddressAllowed != nil && !p.config.AddressAllowed(name, p.clientIP(r)) {
 		writeIPRestricted(w, r)
 		return
 	}
-	if p.config.FreeRequests != nil && p.config.RequestLimited != nil && p.config.RequestLimited(host) {
-		if rates := p.config.FreeRequests.over(host, p.clientIP(r)); rates != nil {
-			edgetelemetry.NoteRefusal(host)
+	if p.config.FreeRequests != nil && p.config.RequestLimited != nil && p.config.RequestLimited(name) {
+		if rates := p.config.FreeRequests.over(name, p.clientIP(r)); rates != nil {
+			edgetelemetry.NoteRefusal(name)
 			writeFreeRequestLimited(w, r, rates)
 			return
 		}
@@ -711,9 +722,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	navigationGated := false
 	openApp := matched.Rule.AccessMode == "public" && !privateAuthorized && isAppRouteKind(expectedKind)
 	listed := func() bool {
-		return p.config.RouteListed != nil && p.config.RouteListed(host, ruleRouteID(matched.Rule))
+		return p.config.RouteListed != nil && p.config.RouteListed(name, ruleRouteID(matched.Rule))
 	}
-	closed := func() bool { return listed() || p.config.NavigationGated != nil && p.config.NavigationGated(host) }
+	closed := func() bool { return listed() || p.config.NavigationGated != nil && p.config.NavigationGated(name) }
 	refusal := func() string {
 		switch {
 		case !pageLoad(r):

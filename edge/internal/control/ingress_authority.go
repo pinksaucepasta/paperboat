@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -121,7 +122,7 @@ func (a *IngressAuthority) Entries() []string {
 	return a.entries
 }
 
-// SnapshotForHost returns every binding for the exact hostname in the current authority.
+// SnapshotForHost returns every binding for the hostname in the current authority: its own, or without one its wildcard's.
 func (a *IngressAuthority) SnapshotForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
 	if a == nil || a.Client == nil || ctx == nil || hostname == "" {
 		return nil, ErrControlInvalid
@@ -222,11 +223,18 @@ func (a *IngressAuthority) snapshotFor(ctx context.Context, force bool, hostname
 		if hostname == "" || err != nil {
 			return decisions, err
 		}
-		var out []connectorprotocol.IngressDecision
+		wild, _ := nodemesh.WildcardMatch(hostname)
+		var out, covering []connectorprotocol.IngressDecision
 		for _, d := range decisions {
-			if d.Binding.Hostname == hostname {
+			switch d.Binding.Hostname {
+			case hostname:
 				out = append(out, d)
+			case wild:
+				covering = append(covering, d)
 			}
+		}
+		if len(out) == 0 {
+			out = covering
 		}
 		return out, nil
 	}
@@ -500,10 +508,14 @@ func (a *IngressAuthority) servedLocked(now time.Time) []connectorprotocol.Ingre
 	return out
 }
 
-// servedHostLocked is servedLocked for the decisions of one hostname.
+// servedHostLocked is servedLocked for the decisions of one hostname, or without any for those of the wildcard over it.
 func (a *IngressAuthority) servedHostLocked(now time.Time, hostname string) []connectorprotocol.IngressDecision {
+	indexes := a.hostIndexesLocked(hostname)
+	if wild, ok := nodemesh.WildcardMatch(hostname); ok && len(indexes) == 0 {
+		indexes = a.hostIndexesLocked(wild)
+	}
 	var out []connectorprotocol.IngressDecision
-	for _, i := range a.hostIndexesLocked(hostname) {
+	for _, i := range indexes {
 		if d, ok := a.servedDecisionLocked(now, i); ok {
 			out = append(out, d)
 		}
@@ -601,7 +613,8 @@ func (a *IngressAuthority) TunnelOffline(hostname string) bool {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.offline[hostname]
+	wild, _ := nodemesh.WildcardMatch(hostname)
+	return a.offline[hostname] || a.offline[wild]
 }
 
 // Withheld reports whether the last server snapshot withheld the hostname: an operator took it down, or the server
@@ -620,17 +633,20 @@ func (a *IngressAuthority) Unavailable(hostname string) bool {
 // internal failure, answered 503 with a support reference, never "does not exist".
 var ErrServerWithheld = fmt.Errorf("%w: the server could not issue this route's decision", ErrControlUnavailable)
 
-// withheldError is the typed refusal for a withheld hostname; nil otherwise.
+// withheldError is the typed refusal for a hostname withheld by its own name or by the wildcard over it; nil otherwise.
 func (a *IngressAuthority) withheldError(hostname string) error {
 	if a == nil {
 		return nil
 	}
+	wild, _ := nodemesh.WildcardMatch(hostname)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if legal, blocked := a.blocked[hostname]; blocked {
-		return connectorprotocol.PublicationBlockedError{Legal: legal}
+	for _, name := range []string{hostname, wild} {
+		if legal, blocked := a.blocked[name]; blocked {
+			return connectorprotocol.PublicationBlockedError{Legal: legal}
+		}
 	}
-	if a.unavailable[hostname] {
+	if a.unavailable[hostname] || a.unavailable[wild] {
 		return ErrServerWithheld
 	}
 	return nil
@@ -640,7 +656,16 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 	if a == nil || a.Client == nil || ctx == nil {
 		return connectorprotocol.IngressDecision{}, ErrControlInvalid
 	}
-	decisions, err := a.snapshotFor(ctx, false, r.Hostname)
+	// A wildcard rule is served under its wildcard's decision; r.Hostname is the name asked for, which an operator may have
+	// taken down on its own.
+	name := r.Hostname
+	if r.WildcardSuffix != "" {
+		name = nodemesh.WildcardKey(r.WildcardSuffix)
+		if err := a.withheldError(r.Hostname); errors.Is(err, connectorprotocol.ErrPublicationBlocked) {
+			return connectorprotocol.IngressDecision{}, err
+		}
+	}
+	decisions, err := a.snapshotFor(ctx, false, name)
 	if err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
@@ -654,7 +679,7 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 	for _, newer := range []bool{false, true} {
 		for _, d := range decisions {
 			generation := d.Binding.RouteGeneration == r.RouteGeneration || newer && d.Binding.RouteGeneration > r.RouteGeneration
-			if d.Binding.Hostname == r.Hostname && d.Binding.RouteID == id && d.Binding.TunnelID == r.TunnelID && d.Binding.AccountID == r.AccountID && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration && d.AssignmentGeneration == r.AssignmentGeneration && generation && d.Binding.Audience == r.AccessMode && d.PolicyGeneration == r.ViewerPolicyGeneration && d.Validate(time.Now().UTC()) == nil {
+			if d.Binding.Hostname == name && d.Binding.RouteID == id && d.Binding.TunnelID == r.TunnelID && d.Binding.AccountID == r.AccountID && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration && d.AssignmentGeneration == r.AssignmentGeneration && generation && d.Binding.Audience == r.AccessMode && d.PolicyGeneration == r.ViewerPolicyGeneration && d.Validate(time.Now().UTC()) == nil {
 				return d, nil
 			}
 		}
