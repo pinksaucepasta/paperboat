@@ -144,10 +144,6 @@ test("unknown current build or broken storage never reloads", () => {
   const broken = makeHarness({
     current: "build-a",
     storage: {
-      length: 0,
-      clear: () => {},
-      key: () => null,
-      removeItem: () => {},
       getItem: () => {
         throw new Error("blocked")
       },
