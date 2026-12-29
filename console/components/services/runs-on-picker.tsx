@@ -2,7 +2,7 @@
 
 import { CircleNotchIcon, DesktopIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useIsFetching } from "@tanstack/react-query"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useDebounced } from "@/hooks/use-debounced"
 import { machineSearchQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { machineListQuery } from "@/lib/machine-list"
@@ -41,6 +41,7 @@ export function RunsOnPicker({
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
+  const inputRef = useRef<HTMLInputElement>(null)
   const q = useDebounced(search.trim(), 200)
   const lower = q.toLowerCase()
   const searching = q.length > 0
@@ -119,6 +120,7 @@ export function RunsOnPicker({
   const hasError = Boolean(activeMachines?.isError || devicesQuery.isError || networksQuery.isError)
   const hasItems = machines.length > 0 || devices.length > 0
   const retryFailed = () => {
+    inputRef.current?.focus()
     if (activeMachines?.isError) void activeMachines.refetch()
     if (devicesQuery.isError) void devicesQuery.refetch()
     if (networksQuery.isError) void networksQuery.refetch()
@@ -163,7 +165,12 @@ export function RunsOnPicker({
       </FieldPickerTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) max-w-(--available-width) gap-0 p-0">
         <Command shouldFilter={false} defaultValue={current}>
-          <CommandInput placeholder="Search machines or devices" value={search} onValueChange={setSearch} />
+          <CommandInput
+            ref={inputRef}
+            placeholder="Search machines or devices"
+            value={search}
+            onValueChange={setSearch}
+          />
           <CommandList>
             {!loading && !hasError && <CommandEmpty>No machines or devices found</CommandEmpty>}
             {machines.length > 0 && (
@@ -240,34 +247,34 @@ export function RunsOnPicker({
                 />
               </CommandGroup>
             )}
-            {loading && (
-              <div
-                role="status"
-                className={cn(
-                  "flex items-center justify-center gap-2 text-sm text-muted-foreground",
-                  hasItems ? "border-t border-divider px-2.5 py-2" : "px-2.5 py-6",
-                )}
-              >
-                <CircleNotchIcon className="size-3.5 animate-spin" />
-                <span>Loading…</span>
-              </div>
-            )}
-            {hasError && (
-              <div
-                role="alert"
-                className={cn(
-                  "flex items-center justify-between gap-3 px-2.5 text-sm",
-                  hasItems || loading ? "border-t border-divider py-2" : "py-4",
-                )}
-              >
-                <span className="min-w-0 text-destructive">Couldn’t load machines or devices.</span>
-                <Button type="button" variant="outline" onClick={retryFailed}>
-                  Retry
-                </Button>
-              </div>
-            )}
           </CommandList>
         </Command>
+        {loading && (
+          <div
+            role="status"
+            className={cn(
+              "flex items-center justify-center gap-2 text-sm text-muted-foreground",
+              hasItems ? "border-t border-divider px-2.5 py-2" : "px-2.5 py-6",
+            )}
+          >
+            <CircleNotchIcon className="size-3.5 animate-spin" />
+            <span>Loading…</span>
+          </div>
+        )}
+        {hasError && (
+          <div
+            role="alert"
+            className={cn(
+              "flex items-center justify-between gap-3 px-2.5 text-sm",
+              hasItems || loading ? "border-t border-divider py-2" : "py-4",
+            )}
+          >
+            <span className="min-w-0 text-destructive">Couldn’t load machines or devices.</span>
+            <Button type="button" variant="outline" onClick={retryFailed}>
+              Retry
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

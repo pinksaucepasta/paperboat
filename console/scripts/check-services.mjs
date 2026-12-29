@@ -686,15 +686,34 @@ try {
     await seen(loadMore)
     const input = checkPage.getByPlaceholder("Search machines or devices")
     await input.focus()
+    const steps = []
     let reached = false
     for (let i = 0; i < 12; i++) {
+      const selected = await checkPage.evaluate(
+        () => document.querySelector('[cmdk-item][aria-selected="true"]')?.getAttribute("data-value") ?? "none",
+      )
+      steps.push(selected)
       if ((await loadMore.getAttribute("aria-selected")) === "true") {
         reached = true
         break
       }
       await checkPage.keyboard.press("ArrowDown")
     }
-    log(reached, "Load more devices is reachable with the arrow keys")
+    const diag = reached
+      ? ""
+      : await checkPage.evaluate(
+          (s) =>
+            `steps=${s.join(">")} active=${document.activeElement?.getAttribute("data-slot") ?? document.activeElement?.tagName} items=${[
+              ...document.querySelectorAll("[cmdk-item]"),
+            ]
+              .map(
+                (el) =>
+                  `${el.getAttribute("data-value")}(dis=${el.getAttribute("aria-disabled")},sel=${el.getAttribute("aria-selected")})`,
+              )
+              .join(",")}`,
+          steps,
+        )
+    log(reached, "Load more devices is reachable with the arrow keys", diag)
     await checkPage.keyboard.press("Enter")
     log(await seen(checkPage.getByRole("option", { name: /^late-nas-2\b/ })), "Enter on Load more loads the next page")
     await checkPage.context().close()
