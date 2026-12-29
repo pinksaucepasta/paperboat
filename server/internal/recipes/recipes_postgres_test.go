@@ -363,6 +363,8 @@ func TestCollectMachines(t *testing.T) {
 		t.Fatalf("lifetime removal: %v", f.removed)
 	}
 
+	// Clear the earlier personal recipe rows since the fake remove callback does not delete them.
+	f.exec(`DELETE FROM paperboat.recipe_machines WHERE machine_id IN ($1,$2)`, f.web, gone)
 	// Team recipe machine owned by Personal (shared into teamA and teamB): expiry removes it from teamA only.
 	teamA, teamB := "rcpa-"+f.account[3:], "rcpb-"+f.account[3:]
 	shared := "mrcshared_" + f.account
