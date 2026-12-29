@@ -1179,7 +1179,7 @@ try {
     expect(
       (await p.getByRole("tab").count()) === 0 &&
         (await main()
-          .getByText(/Direct traffic|Relay traffic|Edge traffic|Service|Current release/)
+          .getByText(/Direct traffic|Relay traffic|Edge traffic|Servers|Current release/)
           .count()) === 0,
       "the overview shows what they can't open",
     )
@@ -1259,6 +1259,104 @@ try {
         await shot(`update-stopped-${width}`)
       }
     } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("overview lists each machine with its problem title, and clicking opens those problems", async () => {
+    const list = selfhostReads["/v1/admin/main-servers"]
+    const before = structuredClone(list)
+    const snap = async (name) => {
+      if (!process.env.SHOTS) return
+      const size = p.viewportSize()
+      for (const view of [
+        { width: 1280, height: 800 },
+        { width: 360, height: 800 },
+      ]) {
+        await p.setViewportSize(view)
+        for (const colorScheme of ["dark", "light"]) {
+          await p.emulateMedia({ colorScheme })
+          await p.waitForTimeout(400)
+          await p.screenshot({ path: `${process.env.SHOTS}/${name}-${view.width}-${colorScheme}.png` })
+        }
+      }
+      await p.setViewportSize(size)
+    }
+    try {
+      list.machines = [
+        {
+          ...before.machines[0],
+          machine_id: "m_anvit",
+          name: "anvit",
+          parts: ["server", "database", "console", "admin", "storage", "node", "watcher"],
+          problems: 1,
+          open_problems: [
+            {
+              problem_id: "p_disk",
+              title: "anvit disk is 93% full",
+              detail: "Machine. Full in about 2 days.",
+              level: "now",
+              since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+            },
+          ],
+        },
+      ]
+      list.elsewhere = []
+      await open("/overview")
+      await main().getByRole("heading", { name: "Servers", exact: true }).waitFor()
+      expect((await main().getByRole("heading", { name: "Service", exact: true }).count()) === 0, "still says Service")
+      const service = main().locator("[data-service]")
+      expect((await service.getAttribute("data-service")) === "1", "expected one machine row")
+      const text = await service.innerText()
+      expect(
+        text.includes("anvit") &&
+          text.includes("Server, database, console, admin panel, file storage") &&
+          text.includes("anvit disk is 93% full") &&
+          !/Has a problem|Mail|Watcher|Tunnels and relay/.test(text),
+        text.replaceAll("\n", " | "),
+      )
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        expect(
+          await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `overview scrolls sideways at ${width}`,
+        )
+      }
+      await snap("overview-servers")
+      await service.getByRole("link", { name: "anvit" }).click()
+      await p.waitForURL(`${ORIGIN}/servers?machine=m_anvit`)
+      await ready()
+      const problems = dialog().locator("[data-machine-problems]")
+      await problems.waitFor()
+      const dialogText = await dialog().innerText()
+      expect(
+        dialogText.includes("anvit disk is 93% full") &&
+          dialogText.includes("Machine. Full in about 2 days.") &&
+          !dialogText.includes("Open problems"),
+        dialogText.replaceAll("\n", " | "),
+      )
+      const fullRuns = "Server, database, console, admin panel, file storage, tunnels and relay, watcher"
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        expect(
+          await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth),
+          `machine dialog scrolls sideways at ${width}`,
+        )
+        const runsCell = await dialog()
+          .locator("dl > div")
+          .filter({ has: p.locator("dt", { hasText: /^Runs$/ }) })
+          .locator("dd > div")
+          .evaluate((el) => ({
+            text: el.textContent,
+            cut: el.scrollWidth > el.clientWidth || getComputedStyle(el).textOverflow === "ellipsis",
+          }))
+        expect(runsCell.text === fullRuns && !runsCell.cut, `Runs at ${width}: ${JSON.stringify(runsCell)}`)
+      }
+      await snap("server-dialog-problem")
+      await p.keyboard.press("Escape")
+      await gone()
+      await row("anvit").getByRole("button", { name: "anvit disk is 93% full", exact: true }).waitFor()
+    } finally {
+      Object.assign(list, before)
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
