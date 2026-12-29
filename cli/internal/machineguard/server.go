@@ -82,6 +82,7 @@ type guardServer struct {
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
 	leasePAC        map[controlConn]string
+	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -665,6 +666,10 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.persist()
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
+	case "ssh_source":
+		return g.openSSHSource(ctx, conn, uid, in.IP, in.Port)
+	case "ssh_source_release":
+		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "names":
@@ -781,6 +786,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 			g.fail(err)
 		}
 	}
+	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn }) // reports itself
 }
 
 // servedNames is every (hostname, address) conn holds a listener for. The browser gateway's own address is never a
