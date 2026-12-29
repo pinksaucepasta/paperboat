@@ -424,6 +424,7 @@ ORDER BY p.last_seen DESC,p.component DESC,p.operation DESC,p.code DESC`
 	return p, nil
 }
 
+// Tunnel is one address a customer serves.
 type Tunnel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

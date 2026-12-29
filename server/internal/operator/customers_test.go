@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -290,9 +292,9 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 		ref := func(n string) string { return "support_00000000-0000-4000-8" + n + "-" + tail }
 		exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Ann','active'),($2,$2,$2||'@example.test','Bob','active')`, ann, bob)
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		addGroup := func(owner, fp, comp, op, code, outcome string, first, last, expires time.Time, occurrences int64) {
+		addGroup := func(owner, fp, comp, op, code, outcome, severity string, first, last, expires time.Time, occurrences int64) {
 			exec(`INSERT INTO support_report_groups(owner_id,fingerprint,component,operation,stage,code,cause,error_type,http_status,outcome,source_file,source_function,source_line,severity,errno,first_seen,last_seen,occurrences,expires_at)
- VALUES($1,$2,$3,$4,'save',$5,'','',503,$6,'','',0,'error',0,$7,$8,$9,$10)`, owner, fp, comp, op, code, outcome, first, last, occurrences, expires)
+ VALUES($1,$2,$3,$4,'save',$5,'','',503,$6,'','',0,$7,0,$8,$9,$10,$11)`, owner, fp, comp, op, code, outcome, severity, first, last, occurrences, expires)
 		}
 		addOcc := func(id, owner, r, fp, rel string, at, expires time.Time) {
 			exec(`INSERT INTO support_report_occurrences(id,owner_id,support_reference,fingerprint,request_id,correlation_id,release,created_at,expires_at,sentry_event_id,reporting)
@@ -303,38 +305,45 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 
 		// Two signed-in people and nobody signed in hit the same error (one group is older than 7 days with expired rows).
 		// Bob's occurrence is rejected and newest; Ann's is failed and second newest.
-		addGroup(bob, "fb"+x, "paperboat-server", "http_edge", "control_unavailable", "rejected", now.Add(-1*time.Minute), now.Add(-1*time.Minute), live, 3)
+		addGroup(bob, "fb"+x, "paperboat-server", "http_edge", "control_unavailable", "rejected", "warning", now.Add(-1*time.Minute), now.Add(-1*time.Minute), live, 3)
 		addOcc("occ_b1_"+x, bob, ref("001"), "fb"+x, "r-bob", now.Add(-1*time.Minute), live)
-		addGroup(ann, "fa"+x, "paperboat-server", "http_edge", "control_unavailable", "failed", now.Add(-8*24*time.Hour), now.Add(-2*time.Minute), live, 10)
+		addGroup(ann, "fa"+x, "paperboat-server", "http_edge", "control_unavailable", "failed", "error", now.Add(-8*24*time.Hour), now.Add(-2*time.Minute), live, 10)
 		addOcc("occ_a_old1_"+x, ann, ref("002"), "fa"+x, "r-old", now.Add(-8*24*time.Hour), expired)
 		addOcc("occ_a_old2_"+x, ann, ref("003"), "fa"+x, "r-old", now.Add(-9*24*time.Hour), expired)
 		addOcc("occ_a1_"+x, ann, ref("004"), "fa"+x, "r-ann", now.Add(-2*time.Minute), live)
 		addOcc("occ_a2_"+x, ann, ref("005"), "fa"+x, "r-ann", now.Add(-30*time.Minute), live)
-		addGroup("", "fu"+x, "paperboat-server", "http_edge", "control_unavailable", "failed", now.Add(-3*time.Minute), now.Add(-3*time.Minute), live, 4)
+		addGroup("", "fu"+x, "paperboat-server", "http_edge", "control_unavailable", "failed", "error", now.Add(-3*time.Minute), now.Add(-3*time.Minute), live, 4)
 		addOcc("occ_u1_"+x, "", ref("006"), "fu"+x, "r-anon", now.Add(-3*time.Minute), live)
 
 		// A second program with the same operation and code must be its own row, tied on last_seen with an unauth row.
 		tie := now.Add(-10 * time.Minute)
-		addGroup(ann, "fc"+x, "paperboat-cli", "http_edge", "control_unavailable", "failed", tie, tie, live, 2)
+		addGroup(ann, "fc"+x, "paperboat-cli", "http_edge", "control_unavailable", "failed", "error", tie, tie, live, 2)
 		addOcc("occ_c1_"+x, ann, ref("007"), "fc"+x, "r-cli", tie, live)
-		addGroup("", "fd"+x, "paperboat-server", "http_tunnels", "region_unavailable", "failed", tie, tie, live, 1)
+		addGroup("", "fd"+x, "paperboat-server", "http_tunnels", "region_unavailable", "failed", "error", tie, tie, live, 1)
 		addOcc("occ_d1_"+x, "", ref("008"), "fd"+x, "r-srv", tie, live)
 		// One signed-in person plus nobody signed in names that one person.
-		addGroup("", "fe0_"+x, "paperboat-server", "http_files", "storage_unavailable", "failed", now.Add(-20*time.Minute), now.Add(-20*time.Minute), live, 1)
+		addGroup("", "fe0_"+x, "paperboat-server", "http_files", "storage_unavailable", "failed", "error", now.Add(-20*time.Minute), now.Add(-20*time.Minute), live, 1)
 		addOcc("occ_e0_"+x, "", ref("009"), "fe0_"+x, "r-f0", now.Add(-20*time.Minute), live)
-		addGroup(ann, "fe1_"+x, "paperboat-server", "http_files", "storage_unavailable", "failed", now.Add(-21*time.Minute), now.Add(-21*time.Minute), live, 1)
+		addGroup(ann, "fe1_"+x, "paperboat-server", "http_files", "storage_unavailable", "failed", "error", now.Add(-21*time.Minute), now.Add(-21*time.Minute), live, 1)
 		addOcc("occ_e1_"+x, ann, ref("010"), "fe1_"+x, "r-f1", now.Add(-21*time.Minute), live)
+		// An observed partial failure stays in failures=1; an expected retryable 503 is rejected and left out.
+		observed := supportreport.ObserveFromContext(ctx, "paperboat-server", "http_files", "service_error", "github_connection_unavailable", syscall.ETIMEDOUT)
+		addGroup(ann, "fo"+x, observed.Component, observed.Operation, observed.Code, observed.Outcome, observed.Severity, now.Add(-30*time.Minute), now.Add(-30*time.Minute), live, 1)
+		addOcc("occ_o1_"+x, ann, ref("012"), "fo"+x, "r-obs", now.Add(-30*time.Minute), live)
+		retryable := supportreport.ProjectFault(ctx, "paperboat-server", "http_tunnels", "http_handler", "carrier_unavailable", supportreport.WithExpectedRetryableStatus(503, syscall.ETIMEDOUT))
+		addGroup(ann, "fr"+x, retryable.Component, retryable.Operation, retryable.Code, retryable.Outcome, retryable.Severity, now.Add(-40*time.Minute), now.Add(-40*time.Minute), live, 1)
+		addOcc("occ_r1_"+x, ann, ref("013"), "fr"+x, "r-ret", now.Add(-40*time.Minute), live)
 		// A fully expired error is neither shown nor counted.
-		addGroup(ann, "fx"+x, "paperboat-server", "http_auth", "expired_code", "failed", now.Add(-8*24*time.Hour), now.Add(-8*24*time.Hour), expired, 9)
+		addGroup(ann, "fx"+x, "paperboat-server", "http_auth", "expired_code", "failed", "error", now.Add(-8*24*time.Hour), now.Add(-8*24*time.Hour), expired, 9)
 		addOcc("occ_x1_"+x, ann, ref("011"), "fx"+x, "r-exp", now.Add(-8*24*time.Hour), expired)
 
-		// All errors grouped: 4 rows; page through them 1 at a time to prove tie-breaking and cursor paging.
+		// All errors grouped: 6 rows; page through them 1 at a time to prove tie-breaking and cursor paging.
 		var all []SupportReference
 		after := ""
-		for range 5 {
+		for range 7 {
 			p := read("support", "support_references", "", after, 1).(SupportReferencePage)
-			if p.Count() != 4 {
-				t.Fatalf("total=%d want 4", p.Count())
+			if p.Count() != 6 {
+				t.Fatalf("total=%d want 6", p.Count())
 			}
 			all = append(all, p.Items...)
 			after = p.NextCursor
@@ -342,7 +351,7 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 				break
 			}
 		}
-		if after != "" || len(all) != 4 {
+		if after != "" || len(all) != 6 {
 			t.Fatalf("paged %d rows, remaining cursor %q: %+v", len(all), after, all)
 		}
 		if g := all[0]; g.Component != "paperboat-server" || g.Code != "control_unavailable" || g.Reference != ref("001") || g.Release != "r-bob" || g.People != 2 || g.Owner.ID != "" || g.Reports != 9 {
@@ -357,11 +366,20 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 		if g := all[3]; g.Component != "paperboat-server" || g.Code != "storage_unavailable" || g.People != 1 || g.Owner.ID != ann || g.Reports != 2 {
 			t.Fatalf("row 3 (one person + unauth names that person): %+v", g)
 		}
+		if g := all[4]; g.Code != "github_connection_unavailable" || g.Reference != ref("012") {
+			t.Fatalf("row 4 (observed partial failure): %+v", g)
+		}
+		if g := all[5]; g.Code != "carrier_unavailable" || g.Reference != ref("013") {
+			t.Fatalf("row 5 (expected retryable 503): %+v", g)
+		}
 
-		// failures=1 excludes Bob's rejected group from the counts, owner, newest reference and release.
+		// failures=1 excludes Bob's rejected group and the expected retryable 503, but keeps the observed partial failure.
 		failures := read("support", "support_references", "failures=1", "", 10).(SupportReferencePage)
-		if failures.Count() != 4 || failures.Items[0].Reference != ref("004") || failures.Items[0].Release != "r-ann" || failures.Items[0].People != 1 || failures.Items[0].Owner.ID != ann || failures.Items[0].Reports != 6 {
+		if failures.Count() != 5 || failures.Items[0].Reference != ref("004") || failures.Items[0].Release != "r-ann" || failures.Items[0].People != 1 || failures.Items[0].Owner.ID != ann || failures.Items[0].Reports != 6 {
 			t.Fatalf("failures=1 row 0 (ann 2 + unauth 4 = 6): %+v", failures.Items)
+		}
+		if failures.Items[4].Code != "github_connection_unavailable" {
+			t.Fatalf("failures=1 must keep observed partial failure and omit expected retryable 503: %+v", failures.Items)
 		}
 
 		// related lists the other live occurrences of the same error (across people and past 10 minutes), paged.
@@ -386,7 +404,7 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 
 		// Single-account stays ungrouped.
 		owned := read("support", "support_references", "account="+ann, "", 10).(SupportReferencePage)
-		if owned.Count() != 4 || owned.Items[0].People != 0 {
+		if owned.Count() != 6 || owned.Items[0].People != 0 {
 			t.Fatalf("account list must stay ungrouped: %+v", owned)
 		}
 	})

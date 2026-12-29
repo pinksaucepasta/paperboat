@@ -1600,23 +1600,41 @@ function read(w: World, url: URL, session: string): unknown {
         ["paperboat-server", "http_files", "storage_unavailable"],
         ["cli", "install", "download_failed"],
       ]
-      const shown = Array.from(
-        { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
-        (_, i): S["OperatorSupportReference"] & { request: string } => {
-          const [component, operation, code] = pick(kinds, i)
-          return {
-            support_reference: i ? reference(`err${i}`) : reference("err"),
-            owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 3),
-            last_seen: ago(20 * minute + i * 47 * minute),
-            reports: i ? 1 : 3,
-            component,
-            operation,
-            code,
-            release: pick(versions, i),
-            request: `request_${reference(`req${i % 7}`).slice(8)}`,
-          }
-        },
-      )
+      const shown = [
+        ...Array.from(
+          { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
+          (_, i): S["OperatorSupportReference"] & { request: string } => {
+            const [component, operation, code] = pick(kinds, i)
+            return {
+              support_reference: i ? reference(`err${i}`) : reference("err"),
+              owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 3),
+              last_seen: ago(20 * minute + i * 47 * minute),
+              reports: i ? 1 : 3,
+              component,
+              operation,
+              code,
+              release: pick(versions, i),
+              request: `request_${reference(`req${i % 7}`).slice(8)}`,
+            }
+          },
+        ),
+        ...(w.size === "none" || w.size === "one"
+          ? []
+          : Array.from({ length: 18 }, (_, k): S["OperatorSupportReference"] & { request: string } => {
+              const [component, operation, code] = kinds[0]
+              return {
+                support_reference: reference(`rel${k}`),
+                owner: person(k % 2),
+                last_seen: ago(20 * minute + (9 + k) * 47 * minute),
+                reports: 1,
+                component,
+                operation,
+                code,
+                release: pick(versions, k),
+                request: `request_${reference(`rel${k}`).slice(8)}`,
+              }
+            })),
+      ]
       if (!id) {
         if (!q("account") && !q("q") && !q("related")) {
           const grouped = new Map<string, { row: S["OperatorSupportReference"]; owners: Set<string> }>()
