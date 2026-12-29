@@ -7,7 +7,7 @@ test("a setting has a plain name", () => {
     ["PAPERBOAT_DNS_PROVIDER", "DNS provider"],
     ["PAPERBOAT_DNS_CLOUDFLARE_TOKEN", "DNS Cloudflare token"],
     ["PAPERBOAT_DATABASE_DSN_FILE", "Database"],
-    ["PAPERBOAT_BACKUP_SCHEDULE", "Backup schedule"],
+    ["PAPERBOAT_BACKUP_TO_TYPE", "Backups go to"],
     ["PAPERBOAT_GITHUB_APP_ID", "GitHub app ID"],
   ])
     expect(plainName(name)).toBe(plain)

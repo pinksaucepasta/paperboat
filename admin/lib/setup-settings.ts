@@ -5,8 +5,8 @@ const names: Record<string, string> = {
   OPERATOR_EMAIL: "First admin",
   TUNNEL_BASE_DOMAIN: "Tunnel domain",
   LOCAL_ACCESS_BASE_DOMAIN: "Private access domain",
-  BACKUP_KEEP_DAYS: "Days backups are kept",
-  BACKUP_ANY_SECOND: "Back up every change",
+  BACKUP_TO_TYPE: "Backups go to",
+  BACKUP_ALSO_TO_TYPE: "Backups also go to",
   DATABASE_DSN: "Database",
   TELEMETRY: "Error reports to Paperboat",
 }
@@ -35,7 +35,6 @@ const words: Record<string, string> = {
 
 /** What a setting is without its line in the file. */
 const defaults: Record<string, string> = {
-  BACKUP_ANY_SECOND: "false",
   DEBUG: "0",
   ENV: "production",
   RELEASE_CHANNEL: "stable",

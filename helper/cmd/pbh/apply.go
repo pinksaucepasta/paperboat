@@ -532,8 +532,14 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
 		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
-		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
+		for _, prefix := range []string{installation.DNSPrefix, installation.StorageToS3Prefix} {
 			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		}
+		if strings.HasPrefix(name, backupPrefix) { // one line for each place, without its keys
+			if !strings.HasSuffix(name, "_TYPE") {
+				continue
+			}
+			s.Value, hidden = describePlace(file, strings.TrimSuffix(name, "TYPE")), false
 		}
 		if hidden {
 			s.Value = ""

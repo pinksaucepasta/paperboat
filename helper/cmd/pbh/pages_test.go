@@ -22,6 +22,12 @@ func TestEachPageGetsItsOwnSettings(t *testing.T) {
 	}
 	file, err := settings.Parse("PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + client + `
 PAPERBOAT_MAIL_SITE_URL=https://example.test
+PAPERBOAT_BACKUP_TO_TYPE=s3
+PAPERBOAT_BACKUP_TO_ENDPOINT=s3.example.test
+PAPERBOAT_BACKUP_TO_REGION=eu
+PAPERBOAT_BACKUP_TO_BUCKET=boat
+PAPERBOAT_BACKUP_TO_ACCESS_KEY=key-1
+PAPERBOAT_BACKUP_TO_SECRET_KEY=secret-1
 PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=token-1
 PAPERBOAT_SENTRY_DSN=https://server@tracker.example.test/1
@@ -52,6 +58,9 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 		}
 		if strings.HasSuffix(s.Name, "TOKEN") && (s.Value != "" || !s.Secret) {
 			t.Errorf("the admin panel shows %s", s.Name)
+		}
+		if strings.HasPrefix(s.Name, backupPrefix) && (s.Name != installation.BackupToPrefix+"TYPE" || s.Value != "S3 bucket boat at s3.example.test") {
+			t.Errorf("the backup place is shown as %+v", s)
 		}
 	}
 	own, _ := settings.Parse("PAPERBOAT_SERVER_URL=https://api.example.test\nPAPERBOAT_STATUS_ADMIN_TOKEN=token-1\n")

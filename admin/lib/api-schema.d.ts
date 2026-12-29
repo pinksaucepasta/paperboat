@@ -10029,6 +10029,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * When the database is backed up
+         * @description The place is in the settings file of the database machine.
+         */
+        get: operations["get_v1_admin_settings_backups"];
+        /**
+         * Change when the database is backed up
+         * @description pbh on the database machine follows within five minutes; until then backups go on as before. Fewer days delete older backups and need delete_older. Error codes: backups_deleted.
+         */
+        put: operations["put_v1_admin_settings_backups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/analytics": {
         parameters: {
             query?: never;
@@ -18575,6 +18599,19 @@ export interface components {
             port?: 465 | 587;
             username?: string;
             sender?: string;
+        };
+        BackupPlan: {
+            /** @description When: five cron fields, at least once a month, in the time of the database machine. */
+            schedule: string;
+            /** @description Also saves every change between backups. */
+            any_second: boolean;
+            /** @description Days backups are kept. */
+            keep_days: number;
+            /**
+             * @description off: the settings file names no place for backups. elsewhere: pbh does not run the database, so it does not back it up.
+             * @enum {string}
+             */
+            state: "on" | "off" | "elsewhere";
         };
         Analytics: {
             /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
@@ -42973,6 +43010,80 @@ export interface operations {
                         data: {
                             sent_to: string;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BackupPlan"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_backups: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description When: five cron fields, at least once a month, in the time of the database machine. */
+                    schedule: string;
+                    /** @description Also saves every change between backups. */
+                    any_second: boolean;
+                    /** @description Days backups are kept. */
+                    keep_days: number;
+                    /** @description Confirms that backups past a shorter time are deleted for good. */
+                    delete_older?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BackupPlan"];
                     };
                 };
             };

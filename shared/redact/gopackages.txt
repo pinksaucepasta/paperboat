@@ -276,6 +276,7 @@ github.com/pinksaucepasta/paperboat/server/internal/accountprefs
 github.com/pinksaucepasta/paperboat/server/internal/activity
 github.com/pinksaucepasta/paperboat/server/internal/admission
 github.com/pinksaucepasta/paperboat/server/internal/agenttokens
+github.com/pinksaucepasta/paperboat/server/internal/analytics
 github.com/pinksaucepasta/paperboat/server/internal/announcements
 github.com/pinksaucepasta/paperboat/server/internal/apitokens
 github.com/pinksaucepasta/paperboat/server/internal/app

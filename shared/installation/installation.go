@@ -43,10 +43,6 @@ const (
 	RegistryToken  = "PAPERBOAT_REGISTRY_TOKEN"
 	ReleaseChannel = "PAPERBOAT_RELEASE_CHANNEL" // stable (default) or next
 
-	BackupSchedule  = "PAPERBOAT_BACKUP_SCHEDULE"   // none (default), hourly, daily, weekly, or a cron line
-	BackupAnySecond = "PAPERBOAT_BACKUP_ANY_SECOND" // true also sends every change
-	BackupKeepDays  = "PAPERBOAT_BACKUP_KEEP_DAYS"
-
 	// DatabaseClients are the addresses of the server machines a database alone on its machine lets in, separated by commas.
 	DatabaseClients = "PAPERBOAT_DATABASE_CLIENTS"
 
@@ -81,8 +77,8 @@ const (
 var settings = map[string]bool{
 	PartsHere: true, ServerAddress: true, Address: true, RegionName: true, RegionID: true, NodeID: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
-	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
-	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
+	DatabaseClients: true,
+	HTTPProxy:       true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
 	PagesSentryDSN: true, StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
 }

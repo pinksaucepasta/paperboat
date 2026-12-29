@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
+	"github.com/pinksaucepasta/paperboat/server/internal/backupplan"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 )
@@ -132,5 +133,39 @@ func registerOperatorAnalyticsProject(mux *http.ServeMux, opts Options) {
 			return err
 		}
 		return done(w)
+	})
+}
+
+// registerOperatorBackupPlan is when pbh backs the database up and how long it keeps the backups.
+func registerOperatorBackupPlan(mux *http.ServeMux, opts Options) {
+	admin := operatorSetting(mux, opts, func(w http.ResponseWriter, r *http.Request, err error) {
+		noStore(w)
+		var invalid backupplan.Invalid
+		switch {
+		case errors.As(err, &invalid):
+			writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
+		case errors.Is(err, backupplan.ErrDeletes):
+			writeError(w, r, http.StatusConflict, "backups_deleted", "A shorter time deletes older backups for good. Confirm that this is what you want.")
+		default:
+			writeSettingUnavailable(w, r, err)
+		}
+	})
+	admin("GET /v1/admin/settings/backups", func(w http.ResponseWriter, r *http.Request, _ principal) error {
+		out, err := backupplan.Read(r.Context(), opts.SettingsStore.Pool())
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+	admin("PUT /v1/admin/settings/backups", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		var in backupplan.Input
+		if !operatorSecretBody(w, r, 1024, &in) {
+			return backupplan.Invalid("Enter the schedule as text and the days as a whole number.")
+		}
+		out, err := backupplan.Save(r.Context(), opts.SettingsStore, p.User.ID, in)
+		if err != nil {
+			return err
+		}
+		return data(w, out)
 	})
 }

@@ -327,7 +327,7 @@ var questions = []question{
 	}, shownStorage, asker.storage},
 	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
-	{"backups", "Backups", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
+	{"backups", "Backups", databaseIn, has(installation.BackupToPrefix + "TYPE"), shownBackups, asker.backups},
 }
 
 func serverIn(file *settings.File) bool {

@@ -1567,6 +1567,39 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("fewer days for the backups are saved only with the word that older ones go", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("Every day at 01:00").waitFor()
+        await main()
+          .getByRole("heading", { name: "Backups" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Days kept").fill("7")
+        expect(await save.isDisabled(), "backups are deleted without a word")
+        await dialog().getByLabel("Delete older backups for good").click()
+        await dialog().getByLabel("Also save every change in between").click()
+        await shot(`backups-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/backups")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(
+          body.schedule === "0 1 * * *" && body.any_second && body.keep_days === 7 && body.delete_older === true,
+          JSON.stringify(body),
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a shorter time for the logs is saved only with the word that older entries go", async () => {
     try {
       for (const width of [1280, 360]) {

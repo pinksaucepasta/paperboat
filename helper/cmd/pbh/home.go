@@ -154,7 +154,7 @@ func loadHome(dir string) (*homeView, error) {
 		return nil, commandError(err.Error())
 	}
 	v.file, v.unapplied = file, settingsUnapplied(dir, file.Text())
-	v.backups = databaseIn(file) && !slices.Contains([]string{"", "none", "off"}, file.Get(installation.BackupSchedule))
+	v.backups = databaseIn(file) && !slices.Contains([]string{"", database.NoPlace}, file.Get(installation.BackupToPrefix+"TYPE"))
 	return v, nil
 }
 

@@ -79,6 +79,7 @@ export const selfhostReads = {
     host: "https://eu.posthog.com",
     project_id: "12345",
   },
+  "/v1/admin/settings/backups": { schedule: "0 1 * * *", any_second: false, keep_days: 14, state: "on" },
   "/v1/admin/settings/logs": { audit_days: 365, network_days: 90 },
   "/v1/admin/settings/file": {
     settings: [
@@ -88,8 +89,7 @@ export const selfhostReads = {
       { name: "PAPERBOAT_NODE_ID", value: "mumbai-1", secret: false },
       { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
-      { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
-      { name: "PAPERBOAT_BACKUP_S3_BUCKET", value: "acme-backups", secret: false },
+      { name: "PAPERBOAT_BACKUP_TO_TYPE", value: "S3 bucket acme-backups at s3.eu.example.test", secret: false },
       { name: "PAPERBOAT_TELEMETRY", value: "on", secret: false },
     ],
   },

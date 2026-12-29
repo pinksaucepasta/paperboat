@@ -25592,6 +25592,42 @@
           }
         }
       },
+      "BackupPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schedule",
+          "any_second",
+          "keep_days",
+          "state"
+        ],
+        "properties": {
+          "schedule": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "When: five cron fields, at least once a month, in the time of the database machine."
+          },
+          "any_second": {
+            "type": "boolean",
+            "description": "Also saves every change between backups."
+          },
+          "keep_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Days backups are kept."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "elsewhere"
+            ],
+            "description": "off: the settings file names no place for backups. elsewhere: pbh does not run the database, so it does not back it up."
+          }
+        }
+      },
       "Analytics": {
         "type": "object",
         "additionalProperties": false,
@@ -73542,6 +73578,170 @@
                           "type": "string"
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/backups": {
+      "get": {
+        "operationId": "get_v1_admin_settings_backups",
+        "summary": "When the database is backed up",
+        "description": "The place is in the settings file of the database machine.",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BackupPlan"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_v1_admin_settings_backups",
+        "summary": "Change when the database is backed up",
+        "description": "pbh on the database machine follows within five minutes; until then backups go on as before. Fewer days delete older backups and need delete_older. Error codes: backups_deleted.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "schedule",
+                  "any_second",
+                  "keep_days"
+                ],
+                "properties": {
+                  "schedule": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "When: five cron fields, at least once a month, in the time of the database machine."
+                  },
+                  "any_second": {
+                    "type": "boolean",
+                    "description": "Also saves every change between backups."
+                  },
+                  "keep_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650,
+                    "description": "Days backups are kept."
+                  },
+                  "delete_older": {
+                    "type": "boolean",
+                    "description": "Confirms that backups past a shorter time are deleted for good."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BackupPlan"
                     }
                   }
                 }

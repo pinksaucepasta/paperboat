@@ -633,8 +633,10 @@ backup
 backup_archiver
 backup_fresh
 backup_passphrase
+backup_plan
 backup_wal
 backups
+backups_deleted
 backwards
 bad
 bad_refresh_token
@@ -1689,7 +1691,6 @@ credentials_minted_total
 credits_exhausted
 critical
 crl
-cron
 crypto
 csrf
 csrf_failed
@@ -2440,6 +2441,8 @@ event
 event_id
 event_type
 events
+events_host
+events_key
 events_unavailable
 every
 everybody
@@ -3127,7 +3130,6 @@ hosts
 hostservice
 hoststate
 hour
-hourly
 hours
 how
 html_url
@@ -5512,6 +5514,7 @@ personal_auto_enabled
 personal_bucket
 personal_buckets
 personal_inbox
+personal_key
 personal_recording
 personal_subscription
 pf
@@ -8865,7 +8868,6 @@ website
 websites
 websocket
 websocket_ticket
-weekly
 weekly_active
 welcome
 welcome_invalid

@@ -350,6 +350,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 
 	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
 	testOperatorAnalytics(t, store, request, operatorID)
+	testOperatorBackupPlan(t, store, request, operatorID)
 	testOperatorLinks(t, store, request, operatorID)
 	testOperatorLogDays(t, store, request, operatorID)
 

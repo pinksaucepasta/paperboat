@@ -35,7 +35,7 @@ func good(change func(*sample)) sample {
 	return s
 }
 
-var daily = Backups{Schedule: "0 1 * * *", AnySecond: true}
+var daily = Backups{BackupPlan: installation.BackupPlan{Schedule: "0 1 * * *", AnySecond: true}}
 
 func TestProblems(t *testing.T) {
 	old := memory{FailedCount: 2, StatsReset: 1}
@@ -52,7 +52,7 @@ func TestProblems(t *testing.T) {
 		{"never archived", good(func(s *sample) { s.archived = 0 }), old, daily, "backup_archiver", "no WAL has been archived yet"},
 		{"stale", good(func(s *sample) { s.archived = ago(61 * time.Minute) }), old, daily, "backup_archiver", "last WAL archived 1.0 h ago"},
 		{"stale, nothing written", good(func(s *sample) { s.archived, s.written = ago(5*hour), false }), old, daily, "", ""},
-		{"stale without any second", good(func(s *sample) { s.archived = ago(5 * hour) }), old, Backups{Schedule: "0 1 * * *"}, "", ""},
+		{"stale without any second", good(func(s *sample) { s.archived = ago(5 * hour) }), old, Backups{BackupPlan: installation.BackupPlan{Schedule: "0 1 * * *"}}, "", ""},
 		{"stale, at the bound", good(func(s *sample) { s.archived = ago(hour) }), old, daily, "", ""},
 		{"failing", good(func(s *sample) { s.lastFailed, s.failedCount, s.archived = ago(30*time.Second), 2, ago(90*time.Second) }), old, daily, "backup_archiver", "fails since"},
 		{"old failure", good(func(s *sample) { s.lastFailed, s.failedCount = ago(10*time.Minute), 2 }), old, daily, "", ""},
@@ -68,9 +68,9 @@ func TestProblems(t *testing.T) {
 		{"at the bounds", good(func(s *sample) { s.places[0].backups = copies(8*day, 30*hour) }), healthy, daily, "", ""},
 		{"full too old", good(func(s *sample) { s.places[0].backups = copies(8*day+time.Second, 5*hour) }), healthy, daily, "backup_fresh", "full backup is 192.0 h old"},
 		{"no full", good(func(s *sample) { s.places[0].backups = []copyOf{{stop: testNow}} }), healthy, daily, "backup_fresh", "no full backup"},
-		{"hourly allows 3 h", good(func(s *sample) { s.places[0].backups = copies(day, 3*hour) }), healthy, Backups{Schedule: "0 * * * *"}, "", ""},
-		{"hourly over 3 h", good(func(s *sample) { s.places[0].backups = copies(day, 3*hour+time.Minute) }), healthy, Backups{Schedule: "0 * * * *"}, "backup_fresh", "newest backup"},
-		{"weekly allows a week", good(func(s *sample) { s.places[0].backups = copies(7*day+6*hour, 7*day+6*hour) }), healthy, Backups{Schedule: "0 1 * * 0"}, "", ""},
+		{"hourly allows 3 h", good(func(s *sample) { s.places[0].backups = copies(day, 3*hour) }), healthy, Backups{BackupPlan: installation.BackupPlan{Schedule: "0 * * * *"}}, "", ""},
+		{"hourly over 3 h", good(func(s *sample) { s.places[0].backups = copies(day, 3*hour+time.Minute) }), healthy, Backups{BackupPlan: installation.BackupPlan{Schedule: "0 * * * *"}}, "backup_fresh", "newest backup"},
+		{"weekly allows a week", good(func(s *sample) { s.places[0].backups = copies(7*day+6*hour, 7*day+6*hour) }), healthy, Backups{BackupPlan: installation.BackupPlan{Schedule: "0 1 * * 0"}}, "", ""},
 		{"second place", good(func(s *sample) { s.places = append(s.places, placeSample{code: 99}) }), healthy, daily, "backup_fresh", "second place: the backup place cannot"},
 	}
 	for _, c := range cases {

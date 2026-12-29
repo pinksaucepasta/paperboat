@@ -358,6 +358,7 @@ func init() {
 			"mail_server.removed":              "removed the mail server",
 			"analytics.changed":                "changed the analytics project",
 			"analytics.removed":                "removed the analytics project",
+			"backup_plan.changed":              "changed when backups run",
 			"links.changed":                    "changed the links",
 			"log_days.changed":                 "changed how long logs are kept",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",

@@ -83,7 +83,7 @@ PAPERBOAT_DOMAIN=boat.example.com
 PAPERBOAT_OPERATOR_EMAIL=you@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
 PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
-PAPERBOAT_BACKUP_SCHEDULE=none
+PAPERBOAT_BACKUP_TO_TYPE=none
 EOF
 ```
 
@@ -221,12 +221,14 @@ old one keeps serving and you see why. `pbh update --to VERSION` goes to a versi
 The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
 the file storage yourself.
 
-Backups are set in the settings file. `PAPERBOAT_BACKUP_SCHEDULE` is `none` by default, which means off; it can be `hourly`,
-`daily`, `weekly` or a cron expression. `PAPERBOAT_BACKUP_TO_TYPE` names the place (`s3`, `azure`, `gcs`, `sftp` or `disk`), and
-the `PAPERBOAT_BACKUP_TO_*` settings for that type give the rest. `PAPERBOAT_BACKUP_ANY_SECOND=true` saves every change too, and
-`PAPERBOAT_BACKUP_KEEP_DAYS` sets how many days are kept (14 by default, 28 with ANY_SECOND). A second place goes in the
-`PAPERBOAT_BACKUP_ALSO_TO_*` settings. When backups are switched on, setup or `pbh apply` shows the **recovery key** once:
-store it somewhere else.
+Where they go is in the settings file, because a restore needs it when the server is gone. `PAPERBOAT_BACKUP_TO_TYPE` names the
+place (`s3`, `azure`, `gcs`, `sftp` or `disk`, or `none` for no backups), and the `PAPERBOAT_BACKUP_TO_*` settings for that type
+give the rest. A second place goes in the `PAPERBOAT_BACKUP_ALSO_TO_*` settings. When you first name a place, setup or `pbh apply`
+shows the **recovery key** once: store it somewhere else.
+
+When they run and how long they are kept is in the admin panel under **Settings**, **Server**. At first that is every day at 01:00
+and 14 days. A change reaches the database's machine within five minutes; until then, and while the server is down, backups go on
+as before.
 
 **On a new machine**: switch the old one off, run the install command and choose **Restore from a backup**.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
