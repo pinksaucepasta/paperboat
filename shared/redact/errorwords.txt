@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
