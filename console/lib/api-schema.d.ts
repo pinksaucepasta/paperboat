@@ -9937,6 +9937,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The mail server
+         * @description Never with its password. Without one this server sends no mail.
+         */
+        get: operations["get_v1_admin_settings_mail"];
+        /**
+         * Set or change the mail server
+         * @description The next mail uses it, on every server process and without a restart. The password is stored encrypted and never answered. Error codes: mail_password_needed, mail_unavailable.
+         */
+        put: operations["put_v1_admin_settings_mail"];
+        post?: never;
+        /**
+         * Remove the mail server
+         * @description This server sends no mail from then on, and mail that still waits is dropped.
+         */
+        delete: operations["delete_v1_admin_settings_mail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test mail
+         * @description Sends one mail to the signed-in operator through the stored mail server and waits up to 10 seconds. Error codes: mail_off, mail_test_failed (its message holds the mail server's reply).
+         */
+        post: operations["post_v1_admin_settings_mail_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -18340,6 +18388,15 @@ export interface components {
             servers_on: number;
             /** @description Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that. */
             servers_on_by_file: string[];
+        };
+        MailServer: {
+            /** @description False: no mail server is set, and the other fields are missing. */
+            on: boolean;
+            host?: string;
+            /** @enum {integer} */
+            port?: 465 | 587;
+            username?: string;
+            sender?: string;
         };
         MaintenanceInput: {
             on: boolean;
@@ -42455,6 +42512,146 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A host name or address without scheme or port. It may be inside a private network. */
+                    host: string;
+                    /**
+                     * @description 587 is STARTTLS, 465 is TLS from the first byte.
+                     * @enum {integer}
+                     */
+                    port: 465 | 587;
+                    username: string;
+                    /** @description Empty or missing keeps the stored one, which is only for the host it was entered for. */
+                    password?: string;
+                    /** @description The address mail comes from, with or without a name: Paperboat <paperboat@example.com>. */
+                    sender: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_mail_test: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            sent_to: string;
+                        };
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

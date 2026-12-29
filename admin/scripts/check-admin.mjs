@@ -1129,6 +1129,7 @@ try {
       "analytics",
       "audit",
       "settings",
+      "settings?tab=server",
       "settings?tab=domains",
       "settings?tab=plans",
       "settings?tab=me",
@@ -1299,6 +1300,81 @@ try {
     await p.getByRole("switch", { name: "Sign in with a password" }).click()
     await dialog().getByText("could not sign in any more").waitFor()
   })
+  await step("the mail server is set, tested, changed and removed, and setup is told in plain names", async () => {
+    const mail = selfhostReads["/v1/admin/settings/mail"]
+    const before = structuredClone(mail)
+    const menu = async (name) => {
+      await main().getByRole("button", { name: "Mail server actions" }).click()
+      await p.getByRole("menuitem", { name }).click()
+      await dialog().waitFor()
+    }
+    const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    const sent = (method) =>
+      p.waitForRequest((r) => r.method() === method && r.url().endsWith("/v1/admin/settings/mail"))
+    let answer = { json: { data: { sent_to: "root@example.test" } } }
+    await p.route("**/v1/admin/settings/mail/test", (route) => route.fulfill(answer))
+    try {
+      for (const width of [1440, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        for (const key of Object.keys(mail)) delete mail[key]
+        mail.on = false
+        await open("/settings?tab=server")
+        await button("Set mail server")
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Mail server").fill("smtp.example.test")
+        await dialog().getByLabel("User name").fill("boat")
+        await dialog().getByLabel("Sender").fill("boat@example.test")
+        expect(await save.isDisabled(), "a new server is saved without its password")
+        await dialog().getByLabel("Password").fill("not-a-real-password")
+        expect(await fits(), `the form is wider than ${width}`)
+        await shot(`mail-form-${width}`)
+        const [put] = await Promise.all([sent("PUT"), save.click()])
+        await dialog().waitFor({ state: "detached" })
+        const body = put.postDataJSON()
+        expect(body.port === 587 && body.password === "not-a-real-password", `port ${body.port}`)
+        Object.assign(mail, before)
+        await open("/settings?tab=server")
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await button("Send test mail")
+        await main().getByText("The mail server took a test mail to root@example.test.").waitFor()
+        answer = {
+          status: 409,
+          json: {
+            error: { code: "mail_test_failed", message: "Mail server refused the sign-in: 535 Bad credentials" },
+          },
+        }
+        await button("Send test mail")
+        await main().getByText("535 Bad credentials").waitFor()
+        answer = { json: { data: { sent_to: "root@example.test" } } }
+        // The saved password stays only with the host it was entered for.
+        await menu("Change")
+        expect(await dialog().getByRole("button", { name: "Save" }).isEnabled(), "a change needs the password again")
+        await dialog().getByLabel("Mail server").fill("smtp.other.test")
+        expect(
+          await dialog().getByRole("button", { name: "Save" }).isDisabled(),
+          "another host gets the saved password",
+        )
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        await menu("Remove")
+        await Promise.all([sent("DELETE"), dialog().getByRole("button", { name: "Remove" }).click()])
+        await dialog().waitFor({ state: "detached" })
+        const said = await main().innerText()
+        expect(
+          said.includes("DNS provider") && !/PAPERBOAT_|Support email|Error reports/.test(said),
+          said.replaceAll("\n", " | "),
+        )
+        expect(await fits(), `the page is wider than ${width}`)
+        await shot(`server-${width}`)
+      }
+      await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()
+      await p.getByText("PAPERBOAT_DOMAIN", { exact: true }).waitFor()
+    } finally {
+      Object.assign(mail, before)
+      await p.unroute("**/v1/admin/settings/mail/test")
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({
@@ -1366,7 +1442,7 @@ try {
       "/audit",
       "/settings?tab=sign-in",
       "/settings?tab=github",
-      "/settings?tab=file",
+      "/settings?tab=server",
       "/settings?tab=domains",
       "/settings?tab=me",
       "/settings?tab=emergency",

@@ -75,11 +75,10 @@ type Report struct {
 }
 
 type Service struct {
-	audit       *audit.Writer
-	store       *db.DB
-	now         func() time.Time
-	mail        config.TransactionalMail
-	mailEnabled bool
+	audit *audit.Writer
+	store *db.DB
+	now   func() time.Time
+	mail  config.TransactionalMail
 }
 
 func New(store *db.DB) *Service {
@@ -89,8 +88,8 @@ func New(store *db.DB) *Service {
 // ConfigureMail turns on the operator alert: every report is mailed to the support address
 // (mail.support_email) in the same transaction, so no report goes unseen. Without mail or a mailbox,
 // reports are only stored.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // validate checks a report and returns its normalized form and hostname.
@@ -139,7 +138,7 @@ func (s *Service) Submit(ctx context.Context, in Input) (Report, error) {
 			report.ID, report.Hostname, report.URL, report.Reason, report.Details, report.ReporterEmail, report.CreatedAt); err != nil {
 			return err
 		}
-		if s.mailEnabled && s.mail.SupportEmail != "" {
+		if s.mail.SupportEmail != "" {
 			if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, "abuse-report:"+report.ID, alertMessage(s.mail, report)); err != nil {
 				return err
 			}

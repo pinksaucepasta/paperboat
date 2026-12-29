@@ -105,7 +105,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
-	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
 func New(opts Options) (*App, error) {
@@ -328,16 +327,8 @@ func New(opts Options) (*App, error) {
 	}
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
-	mailService := &transactionalmail.Service{DB: store, From: opts.Config.Mail.From}
-	var receiptSender teaminbox.ReceiptSender // for teams without a mail server of their own
-	if mail := opts.Config.Mail; !mail.Enabled() {
-		opts.Logger.Warn("mail is off: no mail server is set (PAPERBOAT_SMTP_HOST), so no invitation, notice or receipt is mailed")
-	} else {
-		mailServer := smtpmail.Server{Host: mail.SMTPHost, Port: mail.SMTPPort, ImplicitTLS: mail.SMTPPort == 465,
-			Username: mail.SMTPUsername, Password: opts.Config.Secrets.SMTPPassword, IdempotencyHeader: mail.SMTPIdempotencyHeader}
-		mailService.Mailer, receiptSender = mailServer, &teaminbox.SMTPReceiptSender{Server: mailServer, From: mail.From}
-	}
-	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, receiptSender, time.Second)
+	mailService := &transactionalmail.Service{DB: store, Policy: opts.Config.Mail}
+	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, &teaminbox.SMTPReceiptSender{Mail: mailService}, time.Second)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure Team Inbox receipt delivery: %w", err)
@@ -770,16 +761,15 @@ func New(opts Options) (*App, error) {
 		runtime.ReadMemStats(&memory)
 		supportService.Gauge("paperboat.runtime.heap_bytes", float64(memory.HeapAlloc))
 	})
-	mailEnabled := opts.Config.Mail.Enabled()
 	teamService := teams.NewService(store)
-	teamService.ConfigureMail(opts.Config.Mail, mailEnabled)
+	teamService.ConfigureMail(opts.Config.Mail)
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
 	operatorActions := operatoractions.NewService(store)
-	operatorActions.ConfigureMail(opts.Config.Mail, mailEnabled)
+	operatorActions.ConfigureMail(opts.Config.Mail)
 	abuseReports := abusereports.New(store)
-	abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
+	abuseReports.ConfigureMail(opts.Config.Mail)
 	customerNotices := customernotices.New(store)
-	customerNotices.ConfigureMail(opts.Config.Mail, mailEnabled)
+	customerNotices.ConfigureMail(opts.Config.Mail)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
 	planlimits.ConfigureSDKRates(opts.Config.RateLimits)
 	userMachineService.ConfigureRuntimeQuota(parts.Billing)
@@ -924,7 +914,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
+	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail,
 		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version}
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
@@ -1006,6 +996,7 @@ func New(opts Options) (*App, error) {
 		AccountPreferences:       accountPreferences,
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
+		Mail:                     mailService,
 		ControlDiagnostics:       controlDiagnostics,
 		OperationRecovery:        operationRecovery,
 		PeerIdentity:             peerIdentityService,
@@ -1019,7 +1010,7 @@ func New(opts Options) (*App, error) {
 		PurchaseConsent:          parts.PurchaseConsent,
 		PushPublicKey:            phoneWaker.PublicKey(),
 		Providers:                parts.Providers,
-		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
+		Features:                 append(connected(opts.Config), parts.Features...),
 		Recordings:               recordingService,
 		TeamBuckets:              teamBuckets,
 		NativePrivateAccess:      nativePrivateService,

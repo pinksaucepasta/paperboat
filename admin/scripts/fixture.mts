@@ -1432,6 +1432,8 @@ function read(w: World, url: URL, session: string): unknown {
         url,
         (e) => e.id,
       )
+    case "settings":
+      return { on: false } satisfies S["MailServer"]
     case "operators":
       if (sub === "sessions")
         return paged(

@@ -3,15 +3,10 @@ package smtpmail
 import (
 	"bufio"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io"
-	"math/big"
 	"mime"
 	"mime/multipart"
 	"net"
@@ -21,136 +16,33 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail/smtpmailtest"
 )
 
 const testPassword = "test-password-value"
 
-// fakeServer speaks enough SMTP for one mail per connection. replies overrides the answer to a verb ("DATA." is the
-// answer to the finished mail, "" hangs up instead of answering).
+// fakeServer is the test mail server and the client's settings for it.
 type fakeServer struct {
-	replies    map[string]string
-	noStartTLS bool
-	commands   chan string // every line after TLS and sign-in, and "plain:"+line before TLS
-	mails      chan string
-	Server
+	*smtpmailtest.Server
+	client Server
 }
 
-func startServer(t *testing.T, implicit bool, change func(*fakeServer)) *fakeServer {
+func (s *fakeServer) Send(ctx context.Context, message Message) (string, error) {
+	return s.client.Send(ctx, message)
+}
+
+func startServer(t *testing.T, implicit bool, change func(*smtpmailtest.Server)) *fakeServer {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"mail.example.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
-	raw, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, err := x509.ParseCertificate(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	roots := x509.NewCertPool()
-	roots.AddCert(certificate)
-	s := &fakeServer{commands: make(chan string, 100), mails: make(chan string, 10), Server: Server{Host: "mail.example.test", Port: 587, ImplicitTLS: implicit,
-		Username: "test-user", Password: testPassword, IdempotencyHeader: "Example-Idempotency-Key", rootCAs: roots,
+	fake := smtpmailtest.Start(t, implicit, change)
+	return &fakeServer{Server: fake, client: Server{Host: smtpmailtest.Host, Port: 587, ImplicitTLS: implicit,
+		Username: "test-user", Password: testPassword, IdempotencyHeader: "Example-Idempotency-Key", RootCAs: fake.Roots,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address != "mail.example.test:587" {
 				t.Errorf("dialled %s", address)
 			}
-			return (&net.Dialer{}).DialContext(ctx, network, listener.Addr().String())
+			return fake.Dial(ctx, network, address)
 		}}}
-	if change != nil {
-		change(s)
-	}
-	config := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{raw}, PrivateKey: key}}}
-	go func() {
-		for {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go s.serve(connection, config, implicit)
-		}
-	}()
-	return s
-}
-
-func (s *fakeServer) serve(connection net.Conn, config *tls.Config, secure bool) {
-	defer func() { _ = connection.Close() }()
-	if secure {
-		connection = tls.Server(connection, config)
-	}
-	lines := bufio.NewReader(connection)
-	say := func(verb, fallback string) bool {
-		reply, changed := s.replies[verb]
-		if !changed {
-			reply = fallback
-		}
-		_, err := io.WriteString(connection, reply+"\r\n")
-		return err == nil && reply != ""
-	}
-	if !say("greeting", "220 ready") {
-		return
-	}
-	for {
-		line, err := lines.ReadString('\n')
-		if err != nil {
-			return
-		}
-		line = strings.TrimSpace(line)
-		verb, _, _ := strings.Cut(strings.ToUpper(line), " ")
-		if !secure {
-			line = "plain:" + line
-		}
-		s.commands <- line
-		ok := true
-		switch verb {
-		case "EHLO":
-			offer := "250-mail.example.test\r\n250 AUTH PLAIN"
-			if !secure && !s.noStartTLS {
-				offer = "250-mail.example.test\r\n250 STARTTLS"
-			}
-			ok = say(verb, offer)
-		case "STARTTLS":
-			if s.noStartTLS {
-				_ = say(verb, "502 no")
-				continue
-			}
-			ok = say(verb, "220 go")
-			connection, secure = tls.Server(connection, config), true
-			lines = bufio.NewReader(connection)
-		case "AUTH":
-			ok = say(verb, "235 welcome")
-		case "DATA":
-			if ok = say(verb, "354 go on"); !ok || s.replies[verb] != "" {
-				continue
-			}
-			var content strings.Builder
-			for {
-				line, err := lines.ReadString('\n')
-				if err != nil {
-					return
-				}
-				if line == ".\r\n" {
-					break
-				}
-				content.WriteString(strings.TrimPrefix(line, "."))
-			}
-			s.mails <- content.String()
-			ok = say("DATA.", "250 taken")
-		default:
-			ok = say(verb, "250 ok")
-		}
-		if !ok {
-			return
-		}
-	}
 }
 
 func testMessage() Message {
@@ -169,7 +61,7 @@ func TestSendsTheSameHTMLAndTextMailOnBothTLSModes(t *testing.T) {
 		if _, err = s.Send(t.Context(), message); err != nil {
 			t.Fatal(err)
 		}
-		first, second := <-s.mails, <-s.mails
+		first, second := <-s.Mails, <-s.Mails
 		if first != second {
 			t.Fatal("a second try is not the same mail")
 		}
@@ -207,7 +99,7 @@ func TestSendsTheSameHTMLAndTextMailOnBothTLSModes(t *testing.T) {
 		}
 		var seen []string
 		for goodbyes := 0; goodbyes < 2; { // Send does not wait for the server to read its goodbye
-			line := <-s.commands
+			line := <-s.Commands
 			if seen = append(seen, line); line == "QUIT" {
 				goodbyes++
 			}
@@ -239,21 +131,38 @@ func TestOnlyAMissingAddressIsFinal(t *testing.T) {
 		{"DATA.", "", "content", 0, false, false},
 	} {
 		t.Run(tc.verb+" "+tc.reply, func(t *testing.T) {
-			s := startServer(t, true, func(s *fakeServer) { s.replies = map[string]string{tc.verb: tc.reply} })
+			s := startServer(t, true, func(s *smtpmailtest.Server) { s.Replies = map[string]string{tc.verb: tc.reply} })
 			id, err := s.Send(t.Context(), testMessage())
 			var failure *Error
 			if id != "" || !errors.As(err, &failure) || failure.Step != tc.step || failure.Code != tc.code || Refused(err) != tc.final || Untold(err) != tc.untold {
 				t.Fatalf("id=%q err=%#v", id, err)
 			}
-			if tc.code != 0 && strings.Contains(err.Error(), "example.test") {
-				t.Fatalf("the server's words are in the text: %v", err)
+			if tc.code != 0 && (strings.Contains(err.Error(), "example.test") || failure.Told() != "mail server refused the "+tc.step+": "+tc.reply) {
+				t.Fatalf("the server's words belong in Told only: %v, %s", err, failure.Told())
 			}
 		})
 	}
 }
 
+// Another service on the port may answer with something private, and a mail server with too much.
+func TestOnlyAReplyIsRepeated(t *testing.T) {
+	for reply, want := range map[string]string{
+		"SSH-2.0-secret-internal-name":             "mail failed at the connection: what answered there is not a mail server",
+		"554-first\x07 line\r\n554 second":         "mail server refused the connection: 554 first line second",
+		"554 " + strings.Repeat("a", 2*maxReply):   "mail server refused the connection: 554 " + strings.Repeat("a", maxReply),
+		"HTTP/1.1 400 Bad Request secret-internal": "mail failed at the connection: what answered there is not a mail server",
+	} {
+		s := startServer(t, true, func(s *smtpmailtest.Server) { s.Replies = map[string]string{"greeting": reply} })
+		_, err := s.Send(t.Context(), testMessage())
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Told() != want || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%.40q: told %v, error %v", reply, failure.Told(), err)
+		}
+	}
+}
+
 func TestATakenMailIsSentEvenWhenTheGoodbyeFails(t *testing.T) {
-	s := startServer(t, true, func(s *fakeServer) { s.replies = map[string]string{"QUIT": ""} })
+	s := startServer(t, true, func(s *smtpmailtest.Server) { s.Replies = map[string]string{"QUIT": ""} })
 	if id, err := s.Send(t.Context(), testMessage()); err != nil || id == "" {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
@@ -261,18 +170,19 @@ func TestATakenMailIsSentEvenWhenTheGoodbyeFails(t *testing.T) {
 
 func TestThePasswordNeverLeavesWithoutTrustedTLS(t *testing.T) {
 	for name, change := range map[string]func(*fakeServer){
-		"no STARTTLS":           func(s *fakeServer) { s.noStartTLS = true },
-		"untrusted certificate": func(s *fakeServer) { s.rootCAs = x509.NewCertPool() },
-		"other name":            func(s *fakeServer) { s.Host, s.Dial = "other.example.test", redial(s.Dial) },
+		"no STARTTLS":           func(s *fakeServer) { s.NoStartTLS = true },
+		"untrusted certificate": func(s *fakeServer) { s.client.RootCAs = x509.NewCertPool() },
+		"other name":            func(s *fakeServer) { s.client.Host, s.client.Dial = "other.example.test", s.Dial },
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := startServer(t, false, change)
+			s := startServer(t, false, nil)
+			change(s)
 			if _, err := s.Send(t.Context(), testMessage()); err == nil || Refused(err) {
 				t.Fatalf("err = %v", err)
 			}
 			for {
 				select {
-				case line := <-s.commands:
+				case line := <-s.Commands:
 					if strings.Contains(line, "AUTH") {
 						t.Fatalf("signed in: %q", line)
 					}
@@ -285,16 +195,10 @@ func TestThePasswordNeverLeavesWithoutTrustedTLS(t *testing.T) {
 	}
 }
 
-func redial(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
-	return func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return dial(ctx, network, "mail.example.test:587")
-	}
-}
-
 func TestACancelledSendEndsAtOnce(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	s := startServer(t, true, nil)
-	s.Dial = func(context.Context, string, string) (net.Conn, error) {
+	s.client.Dial = func(context.Context, string, string) (net.Conn, error) {
 		here, there := net.Pipe()
 		t.Cleanup(func() { _ = there.Close() })
 		time.AfterFunc(20*time.Millisecond, cancel)

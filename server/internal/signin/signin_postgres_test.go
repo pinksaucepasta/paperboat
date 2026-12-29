@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 const (
@@ -312,7 +313,7 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	s, ctx := testService(t)
 	_, taken := s.account(t, ctx)
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	fresh := address("fresh")
 	for _, email := range []string{taken, fresh} {
@@ -573,7 +574,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	if err := s.Forgot(ctx, email); err != nil {
 		t.Fatal(err)
 	}

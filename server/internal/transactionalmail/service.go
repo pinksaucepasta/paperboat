@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
@@ -30,12 +31,10 @@ type Message struct {
 
 type Service struct {
 	DB *db.DB
-	// From is the sender of every mail: a mail queued under a wrong setting goes out with the right one.
-	From string
-	// Mailer hands a mail to the mail server. Nil is mail off: queued mail waits.
-	Mailer interface {
-		Send(context.Context, smtpmail.Message) (messageID string, err error)
-	}
+	// Policy is what every mail looks like and links to.
+	Policy config.TransactionalMail
+	// Deliver hands a mail to the mail server; nil is smtpmail.Server.Send.
+	Deliver func(context.Context, smtpmail.Server, smtpmail.Message) (messageID string, err error)
 }
 
 // EnqueueTx stores the finished mail under a stable id (its idempotency key)
@@ -52,8 +51,8 @@ func EnqueueTx(ctx context.Context, tx *db.Tx, id string, invitation *string, me
 	return err
 }
 
-// EnqueueOnceTx is EnqueueTx for notices that must be sent at most once per stable id:
-// a repeated call with the same id is a no-op, and it reports whether it queued the mail.
+// EnqueueOnceTx is EnqueueTx for notices that must be sent at most once per stable id: a repeated call with the same id
+// is a no-op, and so is every call while there is no mail server. It reports whether it queued the mail.
 func EnqueueOnceTx(ctx context.Context, tx *db.Tx, id string, message Message) (bool, error) {
 	payload, err := json.Marshal(message)
 	if err != nil {
@@ -62,7 +61,7 @@ func EnqueueOnceTx(ctx context.Context, tx *db.Tx, id string, message Message) (
 	if len(payload) > payloadLimit || len(id) < 1 || len(id) > 256 {
 		return false, errors.New("mail request exceeds payload or idempotency key bounds")
 	}
-	result, err := tx.Exec(ctx, `INSERT INTO transactional_mail_outbox(mail_id,payload) VALUES($1,$2) ON CONFLICT(mail_id) DO NOTHING`, id, payload)
+	result, err := tx.Exec(ctx, `INSERT INTO transactional_mail_outbox(mail_id,payload) SELECT $1,$2::jsonb WHERE EXISTS(SELECT 1 FROM installation_settings WHERE name=$3) ON CONFLICT(mail_id) DO NOTHING`, id, payload, serverSetting)
 	if err != nil {
 		return false, err
 	}
@@ -74,15 +73,16 @@ func EnqueueOnceTx(ctx context.Context, tx *db.Tx, id string, message Message) (
 func (s *Service) Dispatch(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second) // under the lease, over one send
 	defer cancel()
-	if s.Mailer == nil {
-		return nil
+	server, err := ReadServer(ctx, s.DB)
+	if err != nil || server == nil {
+		return err // without a mail server nothing goes out
 	}
 	var id string
 	var payload []byte
 	var attempts int
 	var queuedAt time.Time
 	// Suppress obsolete invitation messages, including earlier resend generations.
-	_, err := s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox o SET state='cancelled',payload='{}' WHERE state='queued' AND invitation_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE i.invitation_id=o.invitation_id AND (i.accepted_at IS NOT NULL OR i.cancelled_at IS NOT NULL OR i.expires_at<=now() OR t.deleted_at IS NOT NULL OR t.suspended OR i.latest_mail_id IS DISTINCT FROM o.mail_id))`)
+	_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox o SET state='cancelled',payload='{}' WHERE state='queued' AND invitation_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE i.invitation_id=o.invitation_id AND (i.accepted_at IS NOT NULL OR i.cancelled_at IS NOT NULL OR i.expires_at<=now() OR t.deleted_at IS NOT NULL OR t.suspended OR i.latest_mail_id IS DISTINCT FROM o.mail_id))`)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	if err = json.Unmarshal(payload, &message); err != nil {
 		return err
 	}
-	messageID, sendErr := s.Mailer.Send(ctx, smtpmail.Message{ID: id, Date: queuedAt, From: s.From, To: message.To, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
+	messageID, sendErr := s.send(ctx, *server, smtpmail.Message{ID: id, Date: queuedAt, To: message.To, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
 	// The answer is noted even when the server is told to stop meanwhile: a mail noted as unsent goes out twice.
 	ctx, cancelNote := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelNote()

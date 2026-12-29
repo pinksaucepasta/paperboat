@@ -64,6 +64,13 @@ export const selfhostReads = {
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
   "/v1/admin/settings/sign-in/providers": [provider],
   "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
+  "/v1/admin/settings/mail": {
+    on: true,
+    host: "smtp.example.test",
+    port: 587,
+    username: "boat@example.test",
+    sender: "Paperboat <boat@example.test>",
+  },
   "/v1/admin/settings/file": {
     settings: [
       { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },
@@ -74,8 +81,8 @@ export const selfhostReads = {
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
       { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
       { name: "PAPERBOAT_BACKUP_S3_BUCKET", value: "acme-backups", secret: false },
-      { name: "PAPERBOAT_SMTP_HOST", value: "smtp.example.test", secret: false },
-      { name: "PAPERBOAT_SMTP_PASSWORD", secret: true },
+      { name: "PAPERBOAT_SUPPORT_EMAIL", value: "", secret: false },
+      { name: "PAPERBOAT_TELEMETRY", value: "on", secret: false },
     ],
   },
   "/v1/admin/updates": {
