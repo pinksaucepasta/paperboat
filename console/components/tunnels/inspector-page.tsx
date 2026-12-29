@@ -8,7 +8,6 @@ import { captureMatcher, type ReplayEdit } from "@/lib/inspector/capture"
 import { pageFailure, useInspectorChannel, type ChannelPhase, type InspectorScope } from "@/lib/inspector/channel"
 import { useCaptureFeed, type Capture, type OpenRequest } from "@/lib/inspector/feed"
 import {
-  ended,
   hostOf,
   isRouting,
   isTemporary,
@@ -28,6 +27,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
+import { isOver } from "@/components/tunnels/tunnel-status"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Label } from "@/components/label"
@@ -92,18 +92,16 @@ function TunnelInspector({ id }: { id: string }) {
           title={failure === "gone" ? "Tunnel not found" : "Couldn’t load"}
           detail={<ErrorMessage error={failed} />}
         />
+      ) : tunnel && isOver(tunnel, now) ? (
+        <State title="Tunnel ended" detail="It has ended. Create a new one to inspect requests." />
       ) : tunnel && isTemporary(tunnel) ? (
-        ended(tunnel, now) ? (
-          <State title="Tunnel ended" detail="It has ended. Create a new one to inspect requests." />
-        ) : (
-          <Inspector
-            scope={{ resource: tunnel.id, route: tunnel.lease.route_id }}
-            machineId={tunnel.created_by_host_id}
-            address={tunnel.stable_endpoint}
-            routing={isRouting(tunnel)}
-            stillRouting={stillRouting}
-          />
-        )
+        <Inspector
+          scope={{ resource: tunnel.id, route: tunnel.lease.route_id }}
+          machineId={tunnel.created_by_host_id}
+          address={tunnel.stable_endpoint}
+          routing={isRouting(tunnel)}
+          stillRouting={stillRouting}
+        />
       ) : !tunnel || !web ? (
         <State {...connecting} />
       ) : tunnel.desired_state !== "active" ? (

@@ -128,7 +128,7 @@ export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
   lease.state === "expired" ||
   lease.state === "stopped" ||
   lease.state === "owner_disconnected" ||
-  Date.parse(expires_at ?? lease.deadline) < now
+  Date.parse(expires_at ?? lease.deadline) <= now
 
 /** Whether a lasting tunnel's summary says it has ended or lost its machine. */
 export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>

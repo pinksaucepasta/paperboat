@@ -87,8 +87,8 @@ export function TunnelPage({ id }: { id: string }) {
 
 /**
  * A tunnel, laid out like a machine's Overview: who and where it serves, the hostnames it publishes (Cloudflare's
- * "public hostnames"), and deletion. A temporary one has its address as its title, is stopped instead of paused or
- * deleted, and once it ended only its facts are left.
+ * "public hostnames"), and deletion. A temporary one has its address as its title and is stopped instead of paused or
+ * deleted. Once either kind ended, only its facts are left.
  */
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
@@ -96,7 +96,6 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
     onDeleted: () => router.push("/tunnels"),
   })
   const temporary = isTemporary(tunnel)
-  const gone = temporary && over
   const address = tunnelAddress(tunnel)
   const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
   const hostnames = routes.data?.filter((route) => !isPortRoute(route)) ?? []
@@ -105,19 +104,37 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   // A tunnel that is one port has one address: it stands on top, and there is no list. Turned off (with pb), it is listed to turn on.
   const listed = ports.length > 1 || ports.some(({ route }) => web || route.desired_state === "disabled")
 
-  const words = tunnelWords(tunnel, gone, true)
+  const words = tunnelWords(tunnel, over, true)
 
   return (
     <>
       <LinkHeader
-        title={!temporary && <TunnelTitle tunnel={tunnel} dot={<TunnelDot tunnel={tunnel} over={gone} />} />}
+        title={
+          !temporary &&
+          (over ? (
+            <h1 className="flex min-w-0 text-xl font-semibold">
+              <WithDot capitals dot={<TunnelDot tunnel={tunnel} over />}>
+                <span className="truncate">{tunnel.name}</span>
+              </WithDot>
+            </h1>
+          ) : (
+            <TunnelTitle tunnel={tunnel} dot={<TunnelDot tunnel={tunnel} over={false} />} />
+          ))
+        }
         link={
           !temporary ? (
-            (web || !listed) && <AddressValue tunnel={tunnel} />
+            (web || !listed) &&
+            (over ? (
+              <span className="truncate font-mono text-muted-foreground" title={hostOf(address)}>
+                {hostOf(address)}
+              </span>
+            ) : (
+              <AddressValue tunnel={tunnel} />
+            ))
           ) : (
             <h1 className="flex min-w-0 text-xl font-semibold">
-              <WithDot dot={<TunnelDot tunnel={tunnel} over={gone} />} className="font-mono">
-                {gone || !address ? (
+              <WithDot dot={<TunnelDot tunnel={tunnel} over={over} />} className="font-mono">
+                {over || !address ? (
                   <span className="truncate font-mono text-muted-foreground" title={hostOf(address)}>
                     {hostOf(address) || "Ended tunnel"}
                   </span>
@@ -142,7 +159,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
             ) : (
               <OnMachine id={tunnel.created_by_host_id} />
             )}
-            {!gone && (tunnel.expires_at || temporary) && (
+            {!over && (tunnel.expires_at || temporary) && (
               <>
                 <span aria-hidden>·</span>
                 <span>
@@ -159,7 +176,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           </>
         }
       >
-        {!gone && (
+        {!over && (
           <>
             {temporary && (
               <DangerButton onClick={openDelete}>
@@ -197,7 +214,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       {temporary && <TemporaryHostnames tunnel={tunnel} over={over} />}
 
-      {!gone && (
+      {!over && (
         <>
           <PlanPauseNotice tunnel={tunnel} />
           <HealthNotice tunnel={tunnel} />
@@ -225,10 +242,10 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          <Detail label="Forwards to" mono control={!web}>
+          <Detail label="Forwards to" mono control={!web && !over}>
             {routes.isPending ? (
               <Skeleton className="h-4 w-32 max-w-full" />
-            ) : !listed && ports.length ? (
+            ) : !over && !listed && ports.length ? (
               <PortTarget tunnel={tunnel} row={ports[0]} />
             ) : (
               // One per service: hostnames of a tunnel can lead to several.
@@ -241,8 +258,8 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           <Detail label="Created">
             <Time iso={tunnel.created_at} />
           </Detail>
-          <Detail label={gone ? "Ended" : "Ends"}>
-            {gone ? (
+          <Detail label={over ? "Ended" : "Ends"}>
+            {over ? (
               <Time iso={endedAt(tunnel)} />
             ) : tunnel.expires_at ? (
               <Time iso={tunnel.expires_at} />
@@ -258,7 +275,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         </dl>
       </section>
 
-      {!temporary && (
+      {!temporary && !over && (
         <DangerZone>
           <DangerRow
             title="Delete tunnel"
@@ -304,11 +321,13 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
               <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
             </WithDot>
           )}
-          <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
-            <BindingDns hostname={domain.hostname} />
-            {domain.state !== "ready" && (domainStates[domain.state] ?? "Setting up")}
-            <RenewalFailed domain={domain} />
-          </span>
+          {!over && (
+            <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
+              <BindingDns hostname={domain.hostname} />
+              {domain.state !== "ready" && (domainStates[domain.state] ?? "Setting up")}
+              <RenewalFailed domain={domain} />
+            </span>
+          )}
         </div>
       ))}
     </Section>
