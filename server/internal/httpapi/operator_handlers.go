@@ -88,6 +88,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"PUT /v1/admin/settings/mail":                                     {"admin", "", "mail-server", "mail_server.changed", false},
 	"DELETE /v1/admin/settings/mail":                                  {"admin", "", "mail-server", "mail_server.removed", false},
 	"POST /v1/admin/settings/mail/test":                               {"admin", "", "mail-server", "", false},
+	"GET /v1/admin/settings/logs":                                     {"admin", "", "log-days", "", false},
+	"PUT /v1/admin/settings/logs":                                     {"admin", "", "log-days", "log_days.changed", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
@@ -348,7 +350,7 @@ func operatorTargetKind(pattern string) string {
 var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
-	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "users": "account", "users/invitations": "sign_in",
+	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "settings/logs": "log_days", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
@@ -410,6 +412,7 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.Mail != nil {
 		registerOperatorMail(mux, opts)
+		registerOperatorLogDays(mux, opts)
 	}
 	if opts.Operator == nil {
 		return

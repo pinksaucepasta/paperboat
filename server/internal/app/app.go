@@ -124,10 +124,6 @@ func New(opts Options) (*App, error) {
 	if certificateRuntime != nil && (opts.CertificateWorker != nil || opts.CertificateDistribution != nil) {
 		return nil, fmt.Errorf("certificate runtime cannot be combined with legacy certificate options")
 	}
-	// Plan times decide what is deleted: only a server without plans takes them from the settings file.
-	if b := opts.Config.Business; opts.Edition.Parts != nil && (b.AuditLog != 0 || b.NetworkLog != 0) {
-		return nil, errors.New("PAPERBOAT_AUDIT_LOG_DAYS and PAPERBOAT_NETWORK_LOG_DAYS are for a server without plans; this one keeps each plan's own times, so remove them")
-	}
 	store, err := db.Open(opts.Config.Database)
 	if err != nil {
 		return nil, err
@@ -1000,6 +996,7 @@ func New(opts Options) (*App, error) {
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
 		Mail:                     mailService,
+		SettingsStore:            store,
 		ControlDiagnostics:       controlDiagnostics,
 		OperationRecovery:        operationRecovery,
 		PeerIdentity:             peerIdentityService,

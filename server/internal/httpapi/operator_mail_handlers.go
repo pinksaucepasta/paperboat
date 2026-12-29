@@ -12,14 +12,7 @@ import (
 // registerOperatorMail is the mail server in the admin panel's Settings.
 func registerOperatorMail(mux *http.ServeMux, opts Options) {
 	s := opts.Mail
-	admin := func(pattern string, run func(w http.ResponseWriter, r *http.Request, p principal) error) {
-		mux.Handle(pattern, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, _ := principalFromContext(r.Context())
-			if err := run(w, r, p); err != nil {
-				writeOperatorMailError(w, r, err)
-			}
-		})))
-	}
+	admin := operatorSetting(mux, opts, writeOperatorMailError)
 	admin("GET /v1/admin/settings/mail", func(w http.ResponseWriter, r *http.Request, _ principal) error {
 		out, err := s.Settings(r.Context())
 		if err != nil {

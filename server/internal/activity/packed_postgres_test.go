@@ -540,3 +540,35 @@ func TestRetentionReachesChunksOnPostgres(t *testing.T) {
 	kept("personal:pk_pro", 30)
 	kept("team:"+f.team, 365)
 }
+
+// A time an admin sets holds at the next prune of any server process, and a setting that cannot be read deletes nothing.
+func TestPruneFollowsTheLogDaysOfThePanel(t *testing.T) {
+	f := newPackedFixture(t, 400, 200)
+	own := config.Default().WithoutPlans().Business
+	f.service = New(f.store, own)
+	set := func(value string) {
+		f.exec(`INSERT INTO installation_settings(name,value,updated_by) VALUES('log_days',$1::jsonb,'operator_1') ON CONFLICT(name) DO UPDATE SET value=excluded.value`, value)
+	}
+	t.Cleanup(func() { f.exec(`DELETE FROM installation_settings WHERE name='log_days'`) })
+	prune := func() error {
+		for {
+			if n, err := f.service.Prune(f.t.Context()); err != nil || n == 0 {
+				return err
+			}
+		}
+	}
+	older := func(days int) int {
+		return f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-make_interval(days=>$1)`, days)
+	}
+	if err := prune(); err != nil || older(100) == 0 {
+		t.Fatalf("365 days keep everything: %v, %d left", err, older(100))
+	}
+	set(`"broken"`)
+	if err := prune(); err == nil || older(100) == 0 {
+		t.Fatalf("an unreadable setting: %v, %d left", err, older(100))
+	}
+	set(`{"audit_days":100,"network_days":30}`)
+	if err := prune(); err != nil || older(100) != 0 || older(60) == 0 {
+		t.Fatalf("100 days: %v, %d and %d left", err, older(100), older(60))
+	}
+}

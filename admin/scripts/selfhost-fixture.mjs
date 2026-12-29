@@ -72,6 +72,7 @@ export const selfhostReads = {
     username: "boat@example.test",
     sender: "Paperboat <boat@example.test>",
   },
+  "/v1/admin/settings/logs": { audit_days: 365, network_days: 90 },
   "/v1/admin/settings/file": {
     settings: [
       { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },

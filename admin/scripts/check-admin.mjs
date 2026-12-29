@@ -1508,6 +1508,37 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("a shorter time for the logs is saved only with the word that older entries go", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("Kept for 365 days").waitFor()
+        await main()
+          .getByRole("heading", { name: "Logs" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Network log, days").fill("366")
+        expect(await save.isDisabled(), "a network log longer than the audit log is saved")
+        await dialog().getByLabel("Network log, days").fill("30")
+        expect(await save.isDisabled(), "entries are deleted without a word")
+        await dialog().getByLabel("Delete older entries for good").click()
+        await shot(`log-days-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/logs")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(body.audit_days === 365 && body.network_days === 30 && body.delete_older === true, JSON.stringify(body))
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({

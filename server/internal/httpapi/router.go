@@ -164,6 +164,7 @@ type Options struct {
 	Announcements            *announcements.Service
 	CustomerNotices          *customernotices.Service
 	Mail                     *transactionalmail.Service
+	SettingsStore            *db.DB // keeps what an admin sets in the panel (serversettings)
 	ControlDiagnostics       *controlplane.DiagnosticsService
 	OperationRecovery        *controlplane.OperationRecoveryService
 	PeerIdentity             *peeridentity.Service

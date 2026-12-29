@@ -197,8 +197,8 @@ GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`
 (`PAPERBOAT_REGIONAL_*`, `server/ee` only) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
 
-How long a server without plans keeps its logs: `PAPERBOAT_AUDIT_LOG_DAYS` (365 when unset, at least 30) and
-`PAPERBOAT_NETWORK_LOG_DAYS` (90 when unset, never more than the audit log).
+How long a server without plans keeps its logs is set in the admin panel (Settings, Server): 365 days of audit log (at
+least 30) and 90 of network log (never more than the audit log) until an admin changes it.
 
 Diagnostics object storage (required in production):
 

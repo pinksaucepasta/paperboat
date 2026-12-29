@@ -20,9 +20,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 
-	if err := overlayLogDays(&c.Business, lookup); err != nil {
-		return err
-	}
 	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_SUPPORT_EMAIL", &c.Mail.SupportEmail)

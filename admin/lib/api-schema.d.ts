@@ -10029,6 +10029,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long logs are kept
+         * @description Only on a server without plans: with plans, each plan has its own times.
+         */
+        get: operations["get_v1_admin_settings_logs"];
+        /**
+         * Change how long logs are kept
+         * @description Holds at once on every server process. A shorter time deletes older entries within minutes and needs delete_older. Error codes: log_days_deletes.
+         */
+        put: operations["put_v1_admin_settings_logs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -18494,6 +18518,12 @@ export interface components {
             port?: 465 | 587;
             username?: string;
             sender?: string;
+        };
+        LogDays: {
+            /** @description Days the audit log is kept. */
+            audit_days: number;
+            /** @description Days the network log is kept: never more than the audit log. */
+            network_days: number;
         };
         MaintenanceInput: {
             on: boolean;
@@ -42868,6 +42898,78 @@ export interface operations {
                         data: {
                             sent_to: string;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_logs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LogDays"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_logs: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Days the audit log is kept. */
+                    audit_days: number;
+                    /** @description Days the network log is kept: never more than the audit log. */
+                    network_days: number;
+                    /** @description Confirms that entries past a shorter time are deleted for good. */
+                    delete_older?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LogDays"];
                     };
                 };
             };
