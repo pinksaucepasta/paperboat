@@ -62,17 +62,25 @@ const connected: Record<string, string> = {
   "/releases": "releases",
 }
 
-/** The groups with only the pages this role can open. A server with its own accounts has people, not customers. */
-export const navigationFor = (role: Role, features?: string[]) =>
-  groups
+/** The groups with only the pages this role can open. A server with its own accounts has people, not customers, and no abuse reports. */
+export const navigationFor = (role: Role, features?: string[]) => {
+  const own = Boolean(features?.includes("own_accounts"))
+  return groups
     .map((group) => ({
-      label: group.label === "Customers" && features?.includes("own_accounts") ? "People" : group.label,
-      items: group.items.filter(
-        (page) =>
-          page.roles.includes(role) && (!features || !connected[page.href] || features.includes(connected[page.href])),
-      ),
+      label: group.label === "Customers" && own ? "People" : group.label,
+      items: group.items
+        .filter(
+          (page) =>
+            page.roles.includes(role) && (!features || !connected[page.href] || features.includes(connected[page.href])),
+        )
+        .map((page) => (page.href === "/abuse" && own ? { ...page, title: "Blocked addresses" } : page)),
     }))
     .filter((group) => group.items.length > 0)
+}
 
 export const pagesFor = (role: Role, features?: string[]) =>
   navigationFor(role, features).flatMap((group) => group.items)
+
+/** Pages matching a command-search query for this operator. */
+export const matchingPages = (role: Role, features: string[] | undefined, query: string) =>
+  pagesFor(role, features).filter((page) => page.title.toLowerCase().includes(query.trim().toLowerCase()))
