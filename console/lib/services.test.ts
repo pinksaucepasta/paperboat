@@ -309,8 +309,8 @@ test("a just-published service snapshot is dropped once the list has it, answers
 test("discoveredQuery sends the selected workspace and keeps each workspace's cache separate", async () => {
   const personal = discoveredQuery("personal", "m1")
   const team = discoveredQuery("acme", "m1")
-  expect(personal.queryKey).toEqual(["discovered", "personal", "m1"])
-  expect(team.queryKey).toEqual(["discovered", "acme", "m1"])
+  expect([...personal.queryKey]).toEqual(["discovered", "personal", "m1"])
+  expect([...team.queryKey]).toEqual(["discovered", "acme", "m1"])
   expect(discoveredQuery("", "m1").enabled).toBe(false)
   expect(team.enabled).toBe(true)
   const realFetch = globalThis.fetch
