@@ -6,10 +6,18 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { loadedMachines, useMachines, useWorkspace, type Machine, type Workspace } from "@/lib/api"
+import {
+  loadedMachines,
+  meQuery,
+  useApiQuery,
+  useMachines,
+  useWorkspace,
+  type Machine,
+  type Workspace,
+} from "@/lib/api"
 import { isPhone } from "@/lib/phones"
 import { allowRuleHref } from "@/lib/policy-rule"
-import { exitNodeChanged, setExitNode } from "@/lib/services"
+import { exitNodeChanged, mayOfferExit, setExitNode } from "@/lib/services"
 import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot, WithDot } from "@/components/status-dot"
@@ -62,6 +70,7 @@ const Steps = ({ of }: { of: string[] }) => (
 /** An exit node, opened from its row: how to use it, who may, and the way to stop offering it. */
 export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStopped: () => void }) {
   const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
   const team = workspace?.kind === "team"
   const admin = workspace?.role === "owner" || workspace?.role === "admin"
   const [from, setFrom] = useState<"computer" | "phone">("computer")
@@ -140,7 +149,7 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
             )}
           </div>
         </PanelSection>
-        {machine.can_manage && (
+        {mayOfferExit(machine, me) && (
           <DangerButton className="self-start" onClick={() => setStopping(true)}>
             Stop offering
           </DangerButton>
@@ -163,6 +172,7 @@ export function StopOffering({
   onStopped?: () => void
 }) {
   const queryClient = useQueryClient()
+  const ws = useWorkspace()?.id ?? ""
   return (
     <ConfirmAction
       open={open}
@@ -172,10 +182,10 @@ export function StopOffering({
       action="Stop offering"
       pending="Stopping…"
       mutation={{
-        mutationFn: () => setExitNode(machine.id, false),
+        mutationFn: () => setExitNode(ws, machine.id, false),
         onSuccess: ({ offered }) => {
           onStopped?.()
-          exitNodeChanged(queryClient, machine.id, offered)
+          exitNodeChanged(queryClient, ws, machine.id, offered)
           toast.success(`${machine.alias} is no longer an exit node`)
         },
       }}

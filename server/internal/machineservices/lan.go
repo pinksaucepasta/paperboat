@@ -405,35 +405,46 @@ func unknownMACs(ctx context.Context, tx *sql.Tx, machine string) (out []wire.MA
 	return out, rows.Err()
 }
 
-// ExitNodeOffered reports whether a machine is offered as an exit node, to its managers.
-func (s *Service) ExitNodeOffered(ctx context.Context, actor, machine string) (bool, error) {
-	return exitNodeOffered(ctx, s.DB, actor, machine)
+// ExitNodeOffered reports whether a machine is offered as an exit node in scope, to its managers.
+func (s *Service) ExitNodeOffered(ctx context.Context, actor string, scope workspace.Scope, machine string) (bool, error) {
+	return exitNodeOffered(ctx, s.DB, actor, scope, machine)
 }
 
 type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func exitNodeOffered(ctx context.Context, q rowQuerier, actor, machine string) (bool, error) {
+// exitWorkspace is machine $1 and the workspace (w.team, NULL for Personal) where its manager $2 may offer it: team $3, or with
+// "" Personal. With $4, no workspace selected, it is the one the machine lives in. No row: not a manager, or not in that workspace.
+const exitWorkspace = `paperboat.user_machines m CROSS JOIN LATERAL (SELECT CASE WHEN $4::boolean THEN m.owner_team_id ELSE nullif($3::text,'') END AS team) w
+ WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.machine_management_allowed($2,m.id)
+ AND CASE WHEN w.team IS NULL THEN m.owner_team_id IS NULL ELSE EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
+  WHERE b.team_id=w.team AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END`
+
+func exitNodeOffered(ctx context.Context, q rowQuerier, actor string, scope workspace.Scope, machine string) (bool, error) {
 	var offered bool
-	e := q.QueryRowContext(ctx, `SELECT exit_node_offered FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND revoked_at IS NULL AND paperboat.machine_management_allowed($2,id)`, machine, actor).Scan(&offered)
+	e := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.machine_exit_offers o WHERE o.machine_id=m.id AND o.team_id IS NOT DISTINCT FROM w.team) FROM `+exitWorkspace,
+		machine, actor, scope.TeamID, scope.ID == "").Scan(&offered)
 	if machineServiceRowMissing(e) {
 		return false, ErrDenied
 	}
 	return offered, e
 }
 
-// SetExitNode offers a machine as an exit node or stops offering it (machine managers), and tells every daemon
-// that lists the machine.
-func (s *Service) SetExitNode(ctx context.Context, actor, machine string, offered bool) error {
+// SetExitNode offers a machine as an exit node in one workspace or stops offering it there (machine managers), and tells
+// every daemon that lists the machine.
+func (s *Service) SetExitNode(ctx context.Context, actor string, scope workspace.Scope, machine string, offered bool) error {
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
 		if e != nil {
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		result, e := tx.ExecContext(ctx, `UPDATE paperboat.user_machines SET exit_node_offered=$3 WHERE id=$1 AND deleted_at IS NULL AND revoked_at IS NULL
- AND paperboat.machine_management_allowed($2,id) AND exit_node_offered<>$3`, machine, actor, offered)
+		change := `DELETE FROM paperboat.machine_exit_offers o USING (SELECT m.id,w.team FROM ` + exitWorkspace + `) h WHERE o.machine_id=h.id AND o.team_id IS NOT DISTINCT FROM h.team`
+		if offered {
+			change = `INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) SELECT m.id,w.team FROM ` + exitWorkspace + ` ON CONFLICT DO NOTHING`
+		}
+		result, e := tx.ExecContext(ctx, change, machine, actor, scope.TeamID, scope.ID == "")
 		if e != nil {
 			return e
 		}
@@ -441,7 +452,7 @@ func (s *Service) SetExitNode(ctx context.Context, actor, machine string, offere
 			return e
 		} else if n == 0 {
 			// Unchanged, or not a manager: tell them apart without a second write.
-			if _, e = exitNodeOffered(ctx, tx, actor, machine); e != nil {
+			if _, e = exitNodeOffered(ctx, tx, actor, scope, machine); e != nil {
 				return e
 			}
 			return tx.Commit()
@@ -473,9 +484,9 @@ func blockedServices(ctx context.Context, tx *sql.Tx, actor string, machines []s
 
 // viewerLAN returns, for the listed machines, the host, subnet and host_port services the viewer may reach (with the hosts of a
 // subnet that have an address and that they may reach; the ones in the machine's network now first, as a client takes the first of
-// two subnets that hold an address) and whether each machine is an exit node the viewer may use.
-func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string]bool, resultErr error) {
-	lan, exits = map[string][]wire.LANService{}, map[string]bool{}
+// two subnets that hold an address) and the workspaces where each machine is an exit node the viewer may use.
+func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string][]string, resultErr error) {
+	lan, exits = map[string][]wire.LANService{}, map[string][]string{}
 	if len(machines) == 0 {
 		return lan, exits, nil
 	}
@@ -483,29 +494,32 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
 	if e != nil {
 		return nil, nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
+	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,(SELECT jsonb_agg(coalesce(a.team_id,'personal') ORDER BY a.team_id NULLS FIRST) FROM paperboat.machine_exit_authorities($2,id) a) AS exits
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
-SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.port,0),m.alias,coalesce(n.device,''),coalesce(n.device_scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
+SELECT m.id,coalesce(m.exits,'[]'::jsonb),coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.port,0),m.alias,coalesce(n.device,''),coalesce(n.device_scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',`+shownHostName+`,
   'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.viewer_subnet_hosts($2,n.id) v JOIN paperboat.machine_subnet_hosts h ON h.service_id=n.id AND h.ip=v.found),'[]'::jsonb),coalesce(n.workspaces,'[]'::jsonb)
 FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal') ORDER BY w.team NULLS FIRST) FROM (SELECT NULL::text AS team
   UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=p.machine_id AND b.active) w
   WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces,d.name AS device,d.scope AS device_scope
  FROM paperboat.machine_port_names p LEFT JOIN paperboat.machine_port_names d ON d.id=p.device_id WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
-WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.elsewhere,n.name`, encoded, actor, seconds(subnetProbeWait))
+WHERE m.exits IS NOT NULL OR n.id IS NOT NULL ORDER BY m.id,n.elsewhere,n.name`, encoded, actor, seconds(subnetProbeWait))
 	if e != nil {
 		return nil, nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var machine, nameScope, alias, device, deviceScope string
-		var exit bool
 		var l wire.LANService
-		var hosts, workspaces []byte
+		var exit, hosts, workspaces []byte
 		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &nameScope, &l.Port, &alias, &device, &deviceScope, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
 			return nil, nil, e
 		}
-		exits[machine] = exit
+		var offeredIn []string
+		if e = json.Unmarshal(exit, &offeredIn); e != nil {
+			return nil, nil, e
+		}
+		exits[machine] = offeredIn
 		if l.ID == "" {
 			continue
 		}

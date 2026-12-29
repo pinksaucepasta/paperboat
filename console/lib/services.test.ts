@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
+import { machinePlaceholder } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
@@ -11,6 +12,7 @@ import {
   defaultName,
   deviceExample,
   exitNodeChanged,
+  exitOffered,
   foundSubnets,
   firstInRange,
   hostName,
@@ -180,7 +182,7 @@ test("the address is written out for each choice before it is published", () => 
   )
 })
 
-test("an exit node offered or stopped shows in every machine list at once", () => {
+test("an exit node offered or stopped shows in every list of its workspace at once, and in no other", () => {
   const client = new QueryClient()
   const machines = [
     { id: "m1", exit_node_offered: false },
@@ -189,9 +191,10 @@ test("an exit node offered or stopped shows in every machine list at once", () =
   client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
   client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
   client.setQueryData(["machines", "personal", "summary"], { total: 2 })
-  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "team-a"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "one", "m1"], { ...machines[0], exit_workspaces: ["team-a"] })
   client.setQueryData(["machines", "events"], "7")
-  exitNodeChanged(client, "m1", true)
+  exitNodeChanged(client, "personal", "m1", true)
   const lists = [
     ["machines", "personal"],
     ["machines", "personal", "list", ""],
@@ -200,11 +203,43 @@ test("an exit node offered or stopped shows in every machine list at once", () =
     expect(
       client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered),
     ).toEqual([true, false])
-  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect(client.getQueryData<unknown>(["machines", "team-a"])).toEqual({ items: machines, total: 2 })
+  const one = () => client.getQueryData<Parameters<typeof exitOffered>[0]>(["machines", "one", "m1"])!
+  expect(["personal", "team-a", "team-b"].map((workspace) => exitOffered(one(), workspace))).toEqual([
+    true,
+    true,
+    false,
+  ])
+  exitNodeChanged(client, "team-a", "m1", false)
+  expect(["personal", "team-a"].map((workspace) => exitOffered(one(), workspace))).toEqual([true, false])
   expect([
     client.getQueryData<unknown>(["machines", "personal", "summary"]),
     client.getQueryData<unknown>(["machines", "events"]),
   ]).toEqual([{ total: 2 }, "7"])
+})
+
+test("a machine cached from another workspace never claims to be an exit node here", () => {
+  const client = new QueryClient()
+  const inTeamA = { id: "m1", alias: "box", exit_node_offered: true }
+  client.setQueryData(["machines", "team-a"], { items: [inTeamA], total: 1 })
+  const fromOther = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
+  expect(exitOffered(fromOther!, "personal")).toBe(false)
+  expect(machinePlaceholder(client, "", "m1")?.exit_node_offered).toBe(false)
+
+  client.setQueryData(["machines", "personal"], { items: [inTeamA], total: 1 })
+  const fromActive = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromActive).toEqual(inTeamA)
+  expect(exitOffered(fromActive!, "personal")).toBe(true)
+
+  client.setQueryData(["machines", "team-a"], {
+    items: [{ id: "m2", alias: "nas", exit_node_offered: true, exit_workspaces: ["team-a"] }],
+    total: 1,
+  })
+  const withWorkspaces = machinePlaceholder(client, "personal", "m2")
+  expect(withWorkspaces?.exit_node_offered).toBe(false)
+  expect(exitOffered(withWorkspaces!, "personal")).toBe(false)
+  expect(exitOffered(withWorkspaces!, "team-a")).toBe(true)
 })
 
 test("a found host's announced ports, and the networks the hosts are in", () => {

@@ -113,6 +113,18 @@ export const teamQuery = (team: string) =>
     staleTime: minute,
   })
 
+/** Members whose name or e-mail has `q`, searched on the server; without it the first ones. */
+export const memberSearchQuery = (team: string, q: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.team(team), "members", q],
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/teams/{team_id}/members">>(
+        `${teamPath(team)}/members?${new URLSearchParams({ limit: "20", active: "true", ...(q && { q }) })}`,
+        { signal },
+      ),
+    staleTime: 30_000,
+  })
+
 /** Invitations a team has sent; the page shows the pending ones. */
 export const teamInvitationsQuery = (team: string) =>
   queryOptions({
@@ -290,29 +302,88 @@ export const machineCapabilities = [
 
 export type MachineCapability = (typeof machineCapabilities)[number]["id"]
 
+/** Who has access to each team machine, as the access policy decides it. */
+export const machineAccessQuery = (team: string) =>
+  queryOptions({
+    // Under the team's key, so a change to the team reads it again; a saved policy changes it too, so it is never fresh.
+    queryKey: [...queryKeys.team(team), "machine-access"],
+    queryFn: ({ signal }) => teamRows<Schemas["TeamMachineAccessRow"]>(team, "machine-access", signal),
+    staleTime: 0,
+  })
+
+/** What everybody in the team and each of `accounts` may do on one machine. */
+export const machineAccessOfQuery = (team: string, machine: string, accounts: string[]) =>
+  queryOptions({
+    queryKey: [...queryKeys.team(team), "machine-access", machine, accounts],
+    queryFn: ({ signal }) =>
+      api<Schemas["TeamMachineAccess"]>(
+        `${teamPath(team)}/machine-access/${encodeURIComponent(machine)}?${new URLSearchParams(
+          accounts.map((account) => ["account_id", account]),
+        )}`,
+        { signal },
+      ),
+    staleTime: 0,
+  })
+
+export type MachineAccessEntry = Pick<Schemas["TeamMachineAccess"]["items"][number], "granted" | "policy" | "blocked">
+
+/** The people one access change can be about (the server's limit). */
+export const maximumAccessPeople = 100
+
 /**
- * Sets what the whole team (`account` empty) or one member may do on a team machine. `capabilities`
- * is the complete set; turning access off sends the previous set with `active: false`.
+ * One action's box for the chosen people: ticked when all of them have it, mixed when only some do, fixed when the
+ * policy gives it to all of them or takes it from all of them. `touched` is what the person ticked (true) or cleared (false).
  */
-export async function grantMachine(
-  team: TeamSummary,
+export function accessBox(entries: MachineAccessEntry[], id: MachineCapability, touched: boolean | undefined) {
+  const byPolicy = entries.filter((entry) => entry.policy.includes(id)).length
+  const blocked = entries.filter((entry) => entry.blocked.includes(id)).length
+  const have = entries.filter(
+    (entry) => entry.policy.includes(id) || (entry.granted.includes(id) && !entry.blocked.includes(id)),
+  ).length
+  const given = entries.length > 0 && byPolicy === entries.length
+  const denied = entries.length > 0 && blocked === entries.length
+  return {
+    byPolicy,
+    blocked,
+    fixed: given || denied,
+    checked: given || (!denied && (touched ?? (entries.length > 0 && have === entries.length))),
+    mixed: touched === undefined && have > 0 && have < entries.length,
+  }
+}
+
+/** What saving sends: only the touched actions that change something for somebody chosen. */
+export function accessChange(entries: MachineAccessEntry[], touched: Partial<Record<MachineCapability, boolean>>) {
+  const ids = machineCapabilities.map((capability) => capability.id)
+  return {
+    add: ids.filter(
+      (id) => touched[id] === true && entries.some((e) => !e.policy.includes(id) && !e.granted.includes(id)),
+    ),
+    remove: ids.filter(
+      (id) =>
+        touched[id] === false &&
+        entries.some((e) => e.granted.includes(id)) &&
+        !entries.every((e) => e.policy.includes(id)),
+    ),
+  }
+}
+
+/** Gives and takes actions on a team machine for everybody (`accounts` empty) or for each of `accounts`: all or nothing. */
+export async function changeMachineAccess(
+  team: Pick<TeamSummary, "team_id">,
   machineId: string,
-  audience: { account?: string },
-  capabilities: string[],
-  active: boolean,
+  accounts: string[],
+  change: ReturnType<typeof accessChange>,
 ) {
   const expected_generation = await freshGeneration(team)
-  return api<TeamSummary>(`${teamPath(team.team_id)}/machine-grants`, {
+  return api<TeamSummary>(`${teamPath(team.team_id)}/machine-access`, {
     method: "POST",
     headers: json,
     body: JSON.stringify({
       operation_id: idempotencyKey(),
       expected_generation,
       machine_id: machineId,
-      audience: audience.account ? "selected_member" : "all_members",
-      ...(audience.account ? { account_id: audience.account } : {}),
-      capabilities,
-      active,
+      ...(accounts.length ? { account_ids: accounts } : { everyone: true }),
+      ...change,
     }),
   })
 }

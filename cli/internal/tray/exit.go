@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,12 +11,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// exitNodes are the machines this account may use as exit node, online ones first, then by name.
+// exitNodes are the machines the active workspace offers this account as exit node, online ones first, then by name.
 func exitNodes(s State) []localapi.ExitNode {
 	if s.Snapshot.Account == nil {
 		return nil
 	}
-	nodes := append([]localapi.ExitNode(nil), s.Snapshot.Account.ExitNodes...)
+	active := slices.IndexFunc(s.Workspace, func(w Workspace) bool { return w.Active })
+	if active < 0 {
+		return nil
+	}
+	nodes := slices.Clone(s.Snapshot.Account.ExitNodes)
+	nodes = slices.DeleteFunc(nodes, func(node localapi.ExitNode) bool { return !slices.Contains(node.Workspaces, s.Workspace[active].ID) })
 	sort.SliceStable(nodes, func(i, j int) bool {
 		if nodes[i].Online != nodes[j].Online {
 			return nodes[i].Online
@@ -30,11 +36,12 @@ func exitNodes(s State) []localapi.ExitNode {
 // usable, as the daemon itself treats it (exitnode.Rule.Unusable).
 func exitStatus(s State) exitnode.Status {
 	selection, selected := s.Exit.Selection, s.Exit.Selected && s.Service == ServiceReady && s.SignedIn && s.Controls
-	known := s.Snapshot.Account != nil
-	allowed, online := !known, !known
-	for _, node := range exitNodes(s) {
-		if node.ID == selection.MachineID {
-			selection.Alias, allowed, online = node.Name, true, node.Online
+	allowed, online := s.Snapshot.Account == nil, s.Snapshot.Account == nil
+	if s.Snapshot.Account != nil {
+		for _, node := range s.Snapshot.Account.ExitNodes { // it stays in use when another workspace becomes the active one
+			if node.ID == selection.MachineID && slices.Contains(node.Workspaces, selection.Workspace) {
+				selection.Alias, allowed, online = node.Name, true, node.Online
+			}
 		}
 	}
 	return exitnode.Evaluate(selection, selected, allowed, online)
@@ -143,7 +150,7 @@ func exitNodeItem(s State) Item {
 		chosenShown = chosenShown || chosen
 		row(node.Name, node.ID, why, chosen)
 	}
-	if !chosenShown {
+	if !chosenShown { // offered by another workspace, or not any more
 		row(status.Machine, status.MachineID, map[exitnode.State]string{exitnode.Offline: "offline", exitnode.NotAllowed: "no longer available"}[status.State], true)
 	}
 	switch {

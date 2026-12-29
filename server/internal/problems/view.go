@@ -162,6 +162,7 @@ type MainServer struct {
 	Backup       *mainBackup       `json:"backup,omitempty"`
 	Folder       string            `json:"storage_folder,omitempty"`
 	Problems     int               `json:"problems"`
+	OpenProblems []Entry           `json:"open_problems"`
 }
 
 // MainServers is the Servers page.
@@ -177,19 +178,30 @@ func (s *Service) MainServers(ctx context.Context) (MainServers, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.Store.Pool().Query(ctx, `SELECT source,count(*) FROM paperboat.installation_problems WHERE ended_at IS NULL AND shown GROUP BY source`)
+	rows, err := s.Store.Pool().Query(ctx, `SELECT `+problemColumns+` FROM paperboat.installation_problems WHERE ended_at IS NULL AND shown AND source LIKE 'machine:%' ORDER BY array_position(ARRAY['now','today','later'],level),since,key`)
 	if err != nil {
-		return out, fmt.Errorf("count the problems: %w", err)
+		return out, fmt.Errorf("read the problems: %w", err)
 	}
-	open, source, count := map[string]int{}, "", 0
-	if _, err = pgx.ForEachRow(rows, []any{&source, &count}, func() error { open[source] = count; return nil }); err != nil {
-		return out, fmt.Errorf("count the problems: %w", err)
+	list, err := pgx.CollectRows(rows, scanProblem)
+	if err != nil {
+		return out, fmt.Errorf("read the problems: %w", err)
 	}
+	counts, open := map[string]int{}, map[string][]Entry{}
 	now := s.now()
+	for _, p := range list {
+		counts[p.Source]++
+		if len(open[p.Source]) < listed {
+			open[p.Source] = append(open[p.Source], p.entry(now))
+		}
+	}
 	for _, m := range machines {
 		r := m.Report
+		machineProblems := open["machine:"+m.ID]
+		if machineProblems == nil {
+			machineProblems = []Entry{}
+		}
 		view := MainServer{ID: m.ID, Name: m.Name, Parts: m.Parts, Version: m.Version, Address: m.Address, LastReportAt: m.LastReport, Silent: now.Sub(m.seen()) > SilentMachine,
-			CPU: r.CPU, Folder: r.StorageFolder, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: open["machine:"+m.ID]}
+			CPU: r.CPU, Folder: r.StorageFolder, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: counts["machine:"+m.ID], OpenProblems: machineProblems}
 		for _, d := range r.Disks {
 			view.Disks = append(view.Disks, mainDisk(d))
 		}

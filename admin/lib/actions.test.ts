@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { ApiError, operatorAction, type Role } from "@/lib/api"
-import { navigationFor, pagesFor } from "@/lib/sections"
+import { matchingPages, navigationFor, pagesFor } from "@/lib/sections"
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -111,4 +111,23 @@ test("each role sees only the pages the server lets it read", () => {
   expect(navigationFor("admin", ["own_accounts"]).map((group) => group.label)).toContain("People")
   expect(seen("support")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])
   expect(seen("billing")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])
+})
+
+test("menu and command search rename Abuse to Blocked addresses on self-hosted only", () => {
+  const cloud = ["billing", "status_page", "releases", "error_tracker", "analytics"]
+  const selfhost = ["own_accounts", "mail", "server_storage", "personal_bucket"]
+  for (const role of ["admin", "operations"] as const) {
+    expect(pagesFor(role, cloud).find((p) => p.href === "/abuse")?.title).toBe("Abuse")
+    expect(matchingPages(role, cloud, "abuse").map((p) => p.href)).toEqual(["/abuse"])
+    expect(matchingPages(role, cloud, "blocked")).toEqual([])
+
+    expect(pagesFor(role, selfhost).find((p) => p.href === "/abuse")?.title).toBe("Blocked addresses")
+    expect(pagesFor(role, selfhost).map((p) => p.title)).not.toContain("Abuse")
+    expect(matchingPages(role, selfhost, "abuse")).toEqual([])
+    expect(matchingPages(role, selfhost, "blocked").map((p) => ({ href: p.href, title: p.title }))).toEqual([
+      { href: "/abuse", title: "Blocked addresses" },
+    ])
+  }
+  expect(matchingPages("support", selfhost, "blocked")).toEqual([])
+  expect(matchingPages("billing", selfhost, "blocked")).toEqual([])
 })

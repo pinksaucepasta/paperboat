@@ -665,13 +665,13 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 		t.Fatalf("blocked for the owner: %v", got.BlockedServices)
 	}
 	f.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
-	if e := f.s.SetExitNode(f.ctx, f.member, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
+	if e := f.s.SetExitNode(f.ctx, f.member, f.personal, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("exit node by a non-manager: %v", e)
 	}
-	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true); e != nil {
 		t.Fatal(e)
 	}
-	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.machine); e != nil || !offered {
+	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.personal, f.machine); e != nil || !offered {
 		t.Fatalf("offered %v %v", offered, e)
 	}
 	if got, _ := f.item(f.owner); !got.ExitNode {
@@ -680,8 +680,34 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	if got, _ := f.item(f.member); got.ExitNode {
 		t.Fatal("member may use an exit node no policy allows")
 	}
-	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true); e != nil {
 		t.Fatalf("offering again: %v", e)
+	}
+
+	// The offer is Personal's: a team has its own, and only where the machine is.
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{"personal"}) {
+		t.Fatalf("offered in %v, want Personal", got.ExitWorkspaces)
+	}
+	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1`, f.team)
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.teamScope, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("offered in a team the machine is not in: %v", e)
+	}
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT(team_id,resource_kind,resource_id) DO UPDATE SET active=true`, f.team, f.machine, f.owner)
+	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.teamScope, f.machine); e != nil || offered {
+		t.Fatalf("a Personal offer shows in the team: %v %v", offered, e)
+	}
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.teamScope, f.machine, true); e != nil {
+		t.Fatal(e)
+	}
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{"personal", f.team}) {
+		t.Fatalf("offered in %v, want both", got.ExitWorkspaces)
+	}
+	// No workspace selected is the one the machine lives in.
+	if e := f.s.SetExitNode(f.ctx, f.owner, workspace.Scope{}, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{f.team}) {
+		t.Fatalf("offered in %v, want the team alone", got.ExitWorkspaces)
 	}
 }
 
@@ -1346,11 +1372,11 @@ func TestServiceChangesAreActivityOnPostgres(t *testing.T) {
 			e = f.s.SetFrontDesk(f.ctx, f.owner, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"})
 		}
 		if e == nil {
-			e = f.s.SetExitNode(f.ctx, f.owner, f.machine, true)
+			e = f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true)
 		}
 	}
 	if e == nil {
-		e = f.s.SetExitNode(f.ctx, f.owner, f.machine, false)
+		e = f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, false)
 	}
 	var policy wire.Policy
 	if e == nil {

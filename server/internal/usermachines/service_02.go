@@ -504,8 +504,12 @@ type UserMachine struct {
 	RuntimeDiagnostics       RuntimeDiagnostics  `json:"runtime_diagnostics"`
 	Installation             *ClientInstallation `json:"installation,omitempty"`
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
-	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
+	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node) in the selected
+	// workspace; with none selected, in one of ExitWorkspaces.
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// ExitWorkspaces are the workspaces ("personal" or a team) it is offered in, as far as the viewer manages the machine or
+	// may use it there. Only without a selected workspace.
+	ExitWorkspaces []string `json:"exit_workspaces,omitempty"`
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
@@ -529,6 +533,7 @@ func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
+	out.ExitWorkspaces = m.ExitWorkspaces
 	out.Tags, out.Reach, out.sortKey = []string{}, &reach, m.sortKey
 	return out
 }

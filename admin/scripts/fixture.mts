@@ -1268,6 +1268,7 @@ function read(w: World, url: URL, session: string): unknown {
         disks: [],
         certificates: [],
         problems: 0,
+        open_problems: [],
       })
       return {
         machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")],
@@ -1602,31 +1603,86 @@ function read(w: World, url: URL, session: string): unknown {
         ["paperboat-server", "http_files", "storage_unavailable"],
         ["cli", "install", "download_failed"],
       ]
-      const shown = Array.from(
-        { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
-        (_, i): S["OperatorSupportReference"] & { request: string } => {
-          const [component, operation, code] = pick(kinds, i)
-          return {
-            support_reference: i ? reference(`err${i}`) : reference("err"),
-            owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4),
-            last_seen: ago(20 * minute + i * 47 * minute),
-            reports: i ? 1 : 3,
-            component,
-            operation,
-            code,
-            release: pick(versions, i),
-            request: `request_${reference(`req${i % 7}`).slice(8)}`,
-          }
-        },
-      )
+      const shown = [
+        ...Array.from(
+          { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
+          (_, i): S["OperatorSupportReference"] & { request: string } => {
+            const [component, operation, code] = pick(kinds, i)
+            return {
+              support_reference: i ? reference(`err${i}`) : reference("err"),
+              owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 3),
+              last_seen: ago(20 * minute + i * 47 * minute),
+              reports: i ? 1 : 3,
+              component,
+              operation,
+              code,
+              release: pick(versions, i),
+              request: `request_${reference(`req${i % 7}`).slice(8)}`,
+            }
+          },
+        ),
+        ...(w.size === "none" || w.size === "one"
+          ? []
+          : Array.from({ length: 18 }, (_, k): S["OperatorSupportReference"] & { request: string } => {
+              const [component, operation, code] = kinds[0]
+              return {
+                support_reference: reference(`rel${k}`),
+                owner: person(k % 2),
+                last_seen: ago(20 * minute + (9 + k) * 47 * minute),
+                reports: 1,
+                component,
+                operation,
+                code,
+                release: pick(versions, k),
+                request: `request_${reference(`rel${k}`).slice(8)}`,
+              }
+            })),
+      ]
       if (!id) {
+        if (!q("account") && !q("q") && !q("related")) {
+          const grouped = new Map<string, { row: S["OperatorSupportReference"]; owners: Set<string> }>()
+          for (const r of shown) {
+            const key = `${r.component}/${r.operation}/${r.code}`
+            const existing = grouped.get(key)
+            if (!existing) {
+              grouped.set(key, {
+                row: {
+                  support_reference: r.support_reference,
+                  owner: r.owner,
+                  last_seen: r.last_seen,
+                  reports: r.reports,
+                  component: r.component,
+                  operation: r.operation,
+                  code: r.code,
+                  release: r.release,
+                },
+                owners: new Set(r.owner.id ? [r.owner.id] : []),
+              })
+            } else {
+              existing.row.reports += r.reports
+              if (r.owner.id) {
+                existing.owners.add(r.owner.id)
+                if (!existing.row.owner.id) existing.row.owner = r.owner
+              }
+            }
+          }
+          const rows = [...grouped.values()].map(({ row, owners }) => ({
+            ...row,
+            people: owners.size,
+            owner: owners.size === 1 ? row.owner : { id: "", name: "", email: "" },
+          }))
+          return paged(rows, url, (r) => r.support_reference)
+        }
+        const base = q("related") ? shown.find((x) => x.support_reference === q("related")) : undefined
         const rows = shown.filter(
           (r) =>
             (!q("account") || r.owner.id === q("account")) &&
             (!q("q") || r.support_reference === q("q") || r.request === q("q")) &&
             (!q("related") ||
-              (r.support_reference !== q("related") &&
-                r.request === shown.find((x) => x.support_reference === q("related"))?.request)),
+              (base &&
+                r.support_reference !== q("related") &&
+                (r.request === base.request ||
+                  (r.component === base.component && r.operation === base.operation && r.code === base.code)))),
         )
         return paged(
           rows.map((r) => ({ ...r, request: undefined })),

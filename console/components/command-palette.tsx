@@ -50,7 +50,7 @@ import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
 import { useFeatures } from "@/lib/features"
 import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
-import { exitId, servicesQuery } from "@/lib/services"
+import { exitId, exitOffered, servicesQuery } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
@@ -516,7 +516,7 @@ function Palette({
                 onSelect={() => {
                   if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host", scan: true })
                   if (mode === "exit")
-                    return machine.exit_node_offered
+                    return exitOffered(machine, ws || "personal")
                       ? go(exitHref(machine.id))
                       : start("publish", { machineId: machine.id, kind: "exit" })
                   onClose()

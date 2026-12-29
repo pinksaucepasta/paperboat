@@ -1991,7 +1991,6 @@ type LiveUserMachine struct {
 	ReporterCapabilityVersion      sql.NullInt32
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
-	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
 	OwnedSince                     sql.NullTime
 }
@@ -2029,6 +2028,12 @@ type MachineEdgePlacement struct {
 	SecondaryNodeID        sql.NullString
 	SecondaryProcessEpoch  sql.NullString
 	ObservedAt             time.Time
+}
+
+type MachineExitOffer struct {
+	MachineID string
+	TeamID    sql.NullString
+	OfferedAt time.Time
 }
 
 type MachineFrontDesk struct {
@@ -4003,7 +4008,6 @@ type UserMachine struct {
 	ReporterCapabilityVersion      sql.NullInt32
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
-	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
 	OwnedSince                     sql.NullTime
 }

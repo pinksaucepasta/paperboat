@@ -5,7 +5,6 @@
 package operatoractions
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -58,16 +57,20 @@ func (s *Service) publicationAction(ctx context.Context, tx *db.Tx, actorID, tar
 	var targets []audit.Target
 	if block {
 		state = "blocked"
-		// The open abuse report about this hostname that the block names is answered by it.
-		marked, err := tx.Exec(ctx, `UPDATE abuse_reports SET status='actioned', triaged_by=$3, triaged_at=now(), triage_note='Hostname blocked.'
+		reference := host
+		if !s.ownAccounts && input.ReportID != "" {
+			reference = input.ReportID
+			// The open abuse report about this hostname that the block names is answered by it.
+			marked, err := tx.Exec(ctx, `UPDATE abuse_reports SET status='actioned', triaged_by=$3, triaged_at=now(), triage_note='Hostname blocked.'
  WHERE id=$1 AND hostname=$2 AND status='open'`, input.ReportID, host, actorID)
-		if err != nil {
-			return err
+			if err != nil {
+				return err
+			}
+			if marked.RowsAffected() == 1 {
+				targets = append(targets, audit.Target{Type: "abuse_report", ID: input.ReportID})
+			}
 		}
-		if marked.RowsAffected() == 1 {
-			targets = append(targets, audit.Target{Type: "abuse_report", ID: input.ReportID})
-		}
-		if err = s.noticeBlockedTx(ctx, tx, host, reason, cmp.Or(input.ReportID, host), version); err != nil {
+		if err = s.noticeBlockedTx(ctx, tx, host, reason, reference, version); err != nil {
 			return err
 		}
 	}

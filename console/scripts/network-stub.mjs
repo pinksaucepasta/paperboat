@@ -191,6 +191,7 @@ export async function startNetworkStub() {
       can_manage: true,
       assigned_ip: "127.100.1.9",
       exit_node_offered: state.exit,
+      exit_workspaces: state.exit ? ["personal"] : [],
       last_seen_at: iso(5_000),
       runtime_versions: { paperboatd: "1.4.0" },
       platform: "linux",

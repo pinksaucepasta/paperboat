@@ -9538,7 +9538,7 @@
           },
           "approve_new_machines": {
             "type": "boolean",
-            "description": "Machines that members add wait for an owner or admin to accept them."
+            "description": "Machines that members add wait for an owner or admin to accept them, except those of the people the policy file excepts."
           },
           "allow_private_access": {
             "type": "boolean",
@@ -11203,6 +11203,13 @@
           "exit_node": {
             "type": "boolean",
             "description": "The machine is offered as an exit node and the viewer may use it."
+          },
+          "exit_workspaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The workspaces where it is and may be: personal or a team slug. Left out when there are none."
           }
         },
         "required": [
@@ -14256,7 +14263,7 @@
           },
           "approve_new_machines": {
             "type": "boolean",
-            "description": "Team only: machines members add wait for an owner or admin."
+            "description": "Team only: the machines this account adds wait for an owner or admin."
           },
           "sso_required": {
             "type": "boolean",
@@ -15961,7 +15968,14 @@
           },
           "exit_node_offered": {
             "type": "boolean",
-            "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
+            "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node) in the selected workspace; with none selected, in one of exit_workspaces."
+          },
+          "exit_workspaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Without a selected workspace: the workspaces the machine is offered in, personal or a team slug, as far as the viewer manages it or may use it there. Left out when there are none."
           },
           "app": {
             "type": "object",
@@ -16789,6 +16803,206 @@
           "confirmation": {
             "type": "string",
             "description": "The machine id, for transfer_to_team, transfer_to_personal and remove."
+          }
+        }
+      },
+      "TeamMachineAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "machine_id",
+          "items"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "granted",
+                "policy",
+                "blocked"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string",
+                  "description": "Empty for everybody in the team."
+                },
+                "granted": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Given on this machine by hand; POST /v1/teams/{team_id}/machine-access changes it."
+                },
+                "policy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Given by other rules of the access policy."
+                },
+                "blocked": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Taken away by a deny, given or not."
+                }
+              }
+            }
+          }
+        }
+      },
+      "TeamMachineAccessChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "expected_generation",
+          "machine_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          },
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Change what everybody in the team may do."
+          },
+          "account_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Change what each of these members may do."
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "Actions to give."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "Actions to take away."
+          }
+        }
+      },
+      "TeamMachineAccessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/TeamMachineAccessRow"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every machine the caller may ask about."
+          }
+        }
+      },
+      "TeamMachineAccessRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "machine_id",
+          "team",
+          "people"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "team": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "managed_ssh",
+                "files",
+                "tunnel_manage",
+                "private_access"
+              ]
+            },
+            "description": "What every member may do."
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many members may do more than that."
           }
         }
       },
@@ -23277,6 +23491,10 @@
           "owner": {
             "$ref": "#/components/schemas/OperatorPerson"
           },
+          "people": {
+            "type": "integer",
+            "minimum": 0
+          },
           "last_seen": {
             "type": "string",
             "format": "date-time"
@@ -24380,7 +24598,8 @@
           "silent",
           "disks",
           "certificates",
-          "problems"
+          "problems",
+          "open_problems"
         ],
         "properties": {
           "machine_id": {
@@ -24510,6 +24729,14 @@
           "problems": {
             "type": "integer",
             "minimum": 0
+          },
+          "open_problems": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Open problems reported for this machine, worst first.",
+            "items": {
+              "$ref": "#/components/schemas/InstallationProblem"
+            }
           }
         }
       },
@@ -28430,6 +28657,10 @@
                   },
                   "route_id": {
                     "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "description": "Required for an exit node: the workspace whose offer is used, personal or a team."
                   },
                   "protocol": {
                     "type": "string",
@@ -51481,7 +51712,7 @@
     "/v1/admin/support": {
       "get": {
         "operationId": "get_v1_admin_support",
-        "summary": "The errors customers were shown, newest first",
+        "summary": "The errors customers were shown, newest first; grouped by program, operation and code when listing all errors",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -51603,7 +51834,7 @@
               "type": "string",
               "maxLength": 128
             },
-            "description": "The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes"
+            "description": "The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes"
           }
         ],
         "security": [
@@ -60070,6 +60301,257 @@
         ]
       }
     },
+    "/v1/teams/{team_id}/machine-access": {
+      "get": {
+        "operationId": "team_machine_access",
+        "summary": "List who has access to a team's machines",
+        "description": "Keyset page ordered by machine id, for whoever reads the access policy; a member sees the machines they shared. It counts access given on the machine and access given by the policy's other rules.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor returned by the preceding page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded page with the total.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamMachineAccessPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "team_machine_access_change",
+        "summary": "Change access to a team machine",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "responses": {
+          "200": {
+            "description": "Authenticated current state or exact committed operation result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamTeam"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Owners and admins, and the machine's owner, give and take actions on a team machine for everybody in the team and for up to 100 members, all or nothing. Actions not named stay as each of them has them.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamMachineAccessChange"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/machine-access/{machine_id}": {
+      "get": {
+        "operationId": "team_machine_access_detail",
+        "summary": "Read access to a team machine",
+        "description": "What everybody in the team (the first item) and each named member may do on the machine: given there by hand, and given by the policy's other rules.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "description": "A member to answer for; repeat it for up to 100.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string"
+              }
+            },
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everybody first, then the members in the order asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamMachineAccess"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/machine-grants": {
       "post": {
         "operationId": "team_machine_grant",
@@ -63776,6 +64258,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search text: matches the member's name or email.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "description": "true leaves out members who left the team.",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -70680,7 +71181,7 @@
           }
         ],
         "summary": "Read a machine's exit node offer",
-        "description": "Machine managers.",
+        "description": "Machine managers. For the selected workspace; with none selected, the one the machine lives in (Personal, or the team that owns it).",
         "security": [
           {
             "bearerAccess": []
@@ -70737,7 +71238,7 @@
           }
         ],
         "summary": "Offer a machine as an exit node",
-        "description": "Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
+        "description": "Machine managers. The offer is for the selected workspace alone (with none selected, the one the machine lives in) and ends when the machine leaves that workspace or moves. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
         "security": [
           {
             "bearerAccess": []

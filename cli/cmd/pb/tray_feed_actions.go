@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -155,7 +156,17 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		defer cancel()
 		args := []string{"exit", "off"}
 		if target != "" {
-			args = []string{"exit", "use", "--", target}
+			f.mu.Lock()
+			active := slices.IndexFunc(f.state.Workspace, func(w tray.Workspace) bool { return w.Active })
+			workspace := ""
+			if active >= 0 {
+				workspace = f.state.Workspace[active].ID
+			}
+			f.mu.Unlock()
+			if workspace == "" {
+				return errors.New("the active workspace isn't known yet; try again in a moment")
+			}
+			args = []string{"exit", "use", "--workspace", workspace, "--", target}
 		}
 		if _, err := f.deps.pb(runCtx, args...); err != nil {
 			return err

@@ -187,3 +187,38 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicationBlockWithOwnAccountsIgnoresReportID(t *testing.T) {
+	store := testDB(t)
+	ctx := context.Background()
+	x := fmt.Sprint(time.Now().UnixNano())
+	actor, host := "operator_"+uuid.NewString(), "own-block-"+x+".example.test"
+	report := "abuse_00000000-0000-4000-8000-" + fmt.Sprintf("%012d", time.Now().UnixNano()%1e12)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@test.invalid','unused test login','active','operations')`, actor)
+	exec(`INSERT INTO paperboat.abuse_reports(id,hostname,url,reason) VALUES($1,$2,'https://'||$2,'phishing')`, report, host)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.abuse_reports WHERE id=$1`, report)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.publication_blocks WHERE hostname=$1`, host)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.operator_actions WHERE actor_user_id=$1`, actor)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.operator_accounts WHERE id=$1`, actor)
+	})
+	s := NewService(store)
+	s.UseOwnAccounts(nil)
+	if _, err := s.Execute(ctx, actor, "own-block-"+x, "publication_block", host, "Manual block", Input{Revision: 1, ReportID: report}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT status FROM paperboat.abuse_reports WHERE id=$1`, report).Scan(&status); err != nil || status != "open" {
+		t.Fatalf("report status=%q err=%v, want open", status, err)
+	}
+	var targets string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(targets::text,'') FROM paperboat.audit_events WHERE event_type='hostname.blocked' AND resource_id=$1 AND actor_user_id=$2`, host, actor).Scan(&targets); err != nil || strings.Contains(targets, report) {
+		t.Fatalf("audit targets=%q err=%v, must not reference %s", targets, err, report)
+	}
+}

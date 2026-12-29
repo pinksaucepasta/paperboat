@@ -48,9 +48,18 @@ type Machine struct {
 	Alias string
 	// PersonalOwner is the account that owns a personal machine; empty for a team-owned one.
 	PersonalOwner string
+	// AddedBy is the account that added the machine, also of a team-owned one.
+	AddedBy string
 	// Off lists the actions the machine's own personal policy turns off there for everyone, read in a
 	// team workspace (the server's machine_policy_denies); a personal workspace sees its own denies.
 	Off []string
+	// OwnerOff lists those it turns off for PersonalOwner, whom it can also name by role, group or account.
+	OwnerOff []string
+}
+
+// off is whether the machine's own personal policy turns action off for account.
+func (m Machine) off(account, action string) bool {
+	return slices.Contains(m.Off, action) || m.PersonalOwner != "" && account == m.PersonalOwner && slices.Contains(m.OwnerOff, action)
 }
 
 // Resource is a tunnel, the target of inspect and replay.

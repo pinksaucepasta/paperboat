@@ -1064,6 +1064,16 @@ function asRole(role, path, data) {
 }
 
 function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = false) {
+  if (path.startsWith("teams/acme/machine-access/"))
+    return {
+      machine_id: path.split("/").at(-1),
+      items: ["", ...url.searchParams.getAll("account_id")].map((account_id) => ({
+        account_id,
+        granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
+        policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
+        blocked: [],
+      })),
+    }
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1445,8 +1455,20 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       const rows = empty || url.searchParams.get("state") === "ended" ? [] : apiTokens
       return { items: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
     }
-    case "teams/acme/members":
-      return { items: members, next_cursor: "", total: members.length }
+    case "teams/acme/members": {
+      const found = members.filter((m) => `${m.display_name} ${m.email}`.toLowerCase().includes(q))
+      return { items: found, next_cursor: "", total: found.length }
+    }
+    case "teams/acme/machine-access": {
+      const rows = teamEmpty
+        ? []
+        : sharedInto("acme").map((m, i) => ({
+            machine_id: m.machine_id,
+            team: i === 0 ? ["terminal", "exec", "files"] : [],
+            people: i === 0 ? 1 : i === 1 ? 3 : 0,
+          }))
+      return { items: rows, next_cursor: "", total: rows.length }
+    }
     case "teams/acme/machines": {
       // pb-stub=teamnomachines: Acme has no machine yet (the team page's reads arrive from the server, so no browser route can empty this list).
       const rows = teamEmpty ? [] : sharedInto("acme")
@@ -2043,6 +2065,7 @@ function change(method, path, body) {
       state.shares.push({ team: m[1], machine: body.machine_id, pending: m[1] === "platform" })
     return m[1] === "acme" ? team : otherTeam(m[1])
   }
+  if (method === "POST" && path === "teams/acme/machine-access") return team
   if (method === "POST" && path === "teams/acme/actions") {
     const { action, name } = body
     if (action === "rename") team.display_name = team.name = name
