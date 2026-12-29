@@ -131,10 +131,18 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
                     children: [
                       if (noMachineTakesFiles(models.machines))
                         _NoMachineCard(machines: models.machines.machines),
-                      if (files.requests.isNotEmpty) ...[
+                      if (files.requests.isNotEmpty ||
+                          files.configRequests.isNotEmpty) ...[
                         const SectionHeader('Waiting for you'),
                         for (final r in files.requests)
                           RequestRow(key: ValueKey(r.id), request: r),
+                        for (final r in files.configRequests)
+                          ConfigRequestRow(
+                            key: ValueKey(
+                              'config:${r.machineId}:${r.repositoryId}',
+                            ),
+                            request: r,
+                          ),
                       ],
                       if (files.transfers.isNotEmpty ||
                           files.serverTransfers.isNotEmpty) ...[

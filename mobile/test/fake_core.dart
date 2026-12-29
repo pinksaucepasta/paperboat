@@ -1059,6 +1059,59 @@ class FakeCore implements Core {
     ];
   }
 
+  List<ConfigTeamSyncRequest> configRequests = const [];
+  Object? configRequestsError;
+  Object? configAnswerError;
+  Map<String, ({bool syncing, int version})> configStatuses = {};
+  Object? configStatusError;
+  Object? configStopError;
+
+  @override
+  Future<List<ConfigTeamSyncRequest>> configTeamRequests() async {
+    calls.add('configSync.teamRequests');
+    final error = configRequestsError;
+    if (error != null) throw error;
+    return configRequests;
+  }
+
+  @override
+  Future<void> answerConfigTeamRequest(
+    String machineId,
+    String repositoryId, {
+    required bool accept,
+  }) async {
+    calls.add(
+      'configSync.answerTeamRequest $machineId $repositoryId ${accept ? 'accept' : 'decline'}',
+    );
+    final error = configAnswerError;
+    if (error != null) {
+      configAnswerError = null;
+      throw error;
+    }
+    configRequests = [
+      for (final r in configRequests)
+        if (r.machineId != machineId || r.repositoryId != repositoryId) r,
+    ];
+  }
+
+  @override
+  Future<({bool syncing, int version})> configSyncStatus(
+    String machineId,
+  ) async {
+    calls.add('configSync.status $machineId');
+    final error = configStatusError;
+    if (error != null) throw error;
+    return configStatuses[machineId] ?? (syncing: false, version: 0);
+  }
+
+  @override
+  Future<void> stopConfigSync(String machineId, int expectedVersion) async {
+    calls.add('configSync.stop $machineId $expectedVersion');
+    final error = configStopError;
+    if (error != null) throw error;
+    configStatuses[machineId] = (syncing: false, version: expectedVersion);
+  }
+
   @override
   Future<void> teamCancel(String requestId, {String? phoneId}) async {
     calls.add('teamInbox.cancel $requestId $phoneId');

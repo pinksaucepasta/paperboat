@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
@@ -201,7 +204,76 @@ List<Widget> _details(
         onTap: () => showMachineIconSheet(context, m),
       ),
     ],
+    if (m.phone == null && !m.teamOwned && !m.sharedWithYou(accountId))
+      _StopSyncRow(key: ValueKey('stop-sync:${m.id}'), machine: m),
   ];
+}
+
+class _StopSyncRow extends StatefulWidget {
+  const _StopSyncRow({super.key, required this.machine});
+
+  final Machine machine;
+
+  @override
+  State<_StopSyncRow> createState() => _StopSyncRowState();
+}
+
+class _StopSyncRowState extends State<_StopSyncRow> {
+  ({bool syncing, int version})? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final core = AppScope.read(context).core;
+    try {
+      final status = await core.configSyncStatus(widget.machine.id);
+      if (mounted) setState(() => _status = status);
+    } catch (_) {
+      if (mounted) setState(() => _status = null);
+    }
+  }
+
+  Future<void> _stop() async {
+    final status = _status;
+    final m = widget.machine;
+    if (status == null || !status.syncing || _busy) return;
+    final sure = await confirm(
+      context,
+      title: 'Stop syncing ${m.alias}?',
+      body: 'Files already on it stay.',
+      action: 'Stop syncing',
+    );
+    if (!sure || !mounted) return;
+    final core = AppScope.read(context).core;
+    setState(() => _busy = true);
+    try {
+      await core.stopConfigSync(m.id, status.version);
+      if (mounted) {
+        setState(() => _status = (syncing: false, version: status.version));
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (status == null || !status.syncing) return const SizedBox.shrink();
+    return NavRow(
+      icon: Icons.sync_disabled_outlined,
+      title: 'Stop syncing',
+      opens: false,
+      onTap: _busy ? null : _stop,
+    );
+  }
 }
 
 class DetailField extends StatelessWidget {

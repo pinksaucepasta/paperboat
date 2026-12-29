@@ -121,6 +121,107 @@ class _RequestRowState extends State<RequestRow> {
   }
 }
 
+/// A team's request to sync its config to one of the person's own machines: Decline or Accept.
+class ConfigRequestRow extends StatefulWidget {
+  const ConfigRequestRow({super.key, required this.request});
+
+  final ConfigTeamSyncRequest request;
+
+  @override
+  State<ConfigRequestRow> createState() => _ConfigRequestRowState();
+}
+
+class _ConfigRequestRowState extends State<ConfigRequestRow> {
+  bool _busy = false;
+
+  Future<void> _answer(bool accept) async {
+    final r = widget.request;
+    final files = AppScope.of(context).files;
+    setState(() => _busy = true);
+    try {
+      await files.answerConfigRequest(r, accept: accept);
+      if (mounted) {
+        showMessage(context, accept ? 'Accepted' : 'Declined');
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final r = widget.request;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.x4,
+        Space.x2,
+        Space.x4,
+        Space.x2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ExcludeSemantics(
+                child: CircleAvatar(
+                  backgroundColor: cs.secondaryContainer,
+                  foregroundColor: cs.onSecondaryContainer,
+                  child: const Icon(Icons.sync),
+                ),
+              ),
+              const SizedBox(width: Space.x3),
+              Expanded(
+                child: MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your team wants to sync its config here',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium,
+                      ),
+                      Text(
+                        r.details,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: Space.x2,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : () => _answer(false),
+                  child: const Text('Decline'),
+                ),
+                FilledButton(
+                  onPressed: _busy ? null : () => _answer(true),
+                  child: const Text('Accept'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 String _pauseText(ServerTransfer t) {
   // A removed machine has no name (console lib/files.ts waitingText).
   final holder = t.holderName.isEmpty ? 'a machine' : t.holderName;

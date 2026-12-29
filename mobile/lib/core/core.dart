@@ -264,6 +264,22 @@ abstract class Core {
   /// [approve] false declines. Throws `conflict` when the request changed meanwhile.
   Future<void> teamDecide(String requestId, bool approve, int generation);
 
+  /// Teams asking to sync their config to the person's own machines, whichever workspace is selected.
+  Future<List<ConfigTeamSyncRequest>> configTeamRequests();
+
+  /// Answers a team's config sync request. Throws `conflict` when the request changed meanwhile.
+  Future<void> answerConfigTeamRequest(
+    String machineId,
+    String repositoryId, {
+    required bool accept,
+  });
+
+  /// Whether config sync is on for the person's own machine and its assignment version.
+  Future<({bool syncing, int version})> configSyncStatus(String machineId);
+
+  /// Stops config sync on the person's own machine using its assignment [expectedVersion].
+  Future<void> stopConfigSync(String machineId, int expectedVersion);
+
   /// Takes back a send that waits, for a phone with [phoneId].
   Future<void> teamCancel(String requestId, {String? phoneId});
   Future<List<ServerTransfer>> teamTransfers();

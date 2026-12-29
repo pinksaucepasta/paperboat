@@ -185,6 +185,24 @@ func (c *Client) AcceptConfigConsent(ctx context.Context, machineID, warningRevi
 	return out, err
 }
 
+func (c *Client) RemoveConfigConsent(ctx context.Context, machineID string, expectedVersion int64) error {
+	path := fmt.Sprintf("/v1/machines/%s/config-assignment/consent?expected_version=%d", url.PathEscape(machineID), expectedVersion)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+// ConfigTeamRequests lists what teams ask to sync to the account's own machines, whatever the workspace.
+func (c *Client) ConfigTeamRequests(ctx context.Context) ([]ConfigTeamRequest, error) {
+	var out struct {
+		Items []ConfigTeamRequest `json:"items"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/config-sync/team-requests", nil, &out)
+	return out.Items, err
+}
+
+func (c *Client) AnswerConfigTeamRequest(ctx context.Context, machineID, repositoryID string, accept bool) error {
+	return c.do(ctx, http.MethodPut, "/v1/machines/"+url.PathEscape(machineID)+"/config-assignment/team-request", map[string]any{"repository_id": repositoryID, "accept": accept}, nil)
+}
+
 // ConfigSyncStatus is the account-wide status response. The CLI selects the
 // entry matching the attached machine and intentionally ignores path/error
 // details when rendering its local status line.
@@ -218,8 +236,14 @@ type ConfigSyncEnvironmentState struct {
 
 // ConfigTeamRequest is a team that wants to sync its config to its member's own machine.
 type ConfigTeamRequest struct {
+	MachineID      string `json:"machine_id"`
+	MachineName    string `json:"machine_name"`
+	TeamID         string `json:"team_id"`
 	TeamName       string `json:"team_name"`
+	RepositoryID   string `json:"repository_id"`
 	RepositoryName string `json:"repository_name"`
+	Branch         string `json:"branch"`
+	Changed        bool   `json:"changed"`
 }
 
 type ConfigSyncPathSummary struct {
