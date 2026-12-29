@@ -634,14 +634,19 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 }
 
 func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, userID, machineID string) (string, error) {
-	machine, err := s.store.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+	var environmentID string
+	var ownerTeam sql.NullString
+	err := s.store.SQL().QueryRowContext(ctx, `SELECT m.environment_id, m.owner_team_id FROM paperboat.user_machines m
+		WHERE m.id=$1 AND m.user_id=$2 AND m.deleted_at IS NULL
+		  AND (m.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members tm USING (team_id)
+		    WHERE t.team_id=m.owner_team_id AND t.deleted_at IS NULL AND tm.account_id=$2 AND tm.active))`, machineID, userID).Scan(&environmentID, &ownerTeam)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrAssignmentForbidden
 	}
 	if err != nil {
 		return "", err
 	}
-	environment, err := s.store.Queries().GetControlEnvironment(ctx, machine.EnvironmentID)
+	environment, err := s.store.Queries().GetControlEnvironment(ctx, environmentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrAssignmentForbidden
 	}
@@ -658,7 +663,13 @@ func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, u
 			}
 			return "", err
 		}
-		assignment, assignmentErr := s.store.Queries().GetControlConfigAssignment(ctx, machine.EnvironmentID)
+		if ownerTeam.Valid {
+			if scope.TeamID != ownerTeam.String {
+				return "", ErrAssignmentForbidden
+			}
+			return environmentID, nil
+		}
+		assignment, assignmentErr := s.store.Queries().GetControlConfigAssignment(ctx, environmentID)
 		if assignmentErr != nil && !errors.Is(assignmentErr, sql.ErrNoRows) {
 			return "", assignmentErr
 		}
@@ -669,5 +680,5 @@ func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, u
 			return "", ErrAssignmentForbidden
 		}
 	}
-	return machine.EnvironmentID, nil
+	return environmentID, nil
 }
