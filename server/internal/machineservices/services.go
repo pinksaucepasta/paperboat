@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -994,8 +994,13 @@ const viewerWorkspaces = `t AS MATERIALIZED (SELECT member.team_id FROM paperboa
  w AS MATERIALIZED (SELECT m.id,NULL::text AS team FROM paperboat.user_machines m WHERE m.id=ANY($1::text[]) AND m.owner_team_id IS NULL AND m.user_id=$2
   UNION ALL SELECT b.resource_id,b.team_id FROM t JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=ANY($1::text[]))`
 
+// reachedIn: the viewer ($2) reaches the port in the row's own workspace. The owner of a personal machine reaches it in each.
+const reachedIn = `(EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=%[1]s.id AND m.owner_team_id IS NULL AND m.user_id=$2)
+ OR EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($2,%[1]s.id,%[2]s) g WHERE g.team_id IS NOT DISTINCT FROM %[1]s.team))`
+
 // attachPortNames adds each listed machine's port names and front desks in every workspace the viewer has it in, keeping
-// only names of listed ports: a name grants no access. A machine name beats an all-machines name of the same label.
+// only names of ports the viewer reaches in that workspace: a name grants no access. A machine name beats an all-machines
+// name of the same label.
 func attachPortNames(ctx context.Context, tx *sql.Tx, actor string, items []wire.Item) (resultErr error) {
 	if len(items) == 0 {
 		return nil
@@ -1006,11 +1011,11 @@ func attachPortNames(ctx context.Context, tx *sql.Tx, actor string, items []wire
 		ids[i], index[items[i].MachineID] = items[i].MachineID, i
 		items[i].PortNames, items[i].TopLevelNames, items[i].FrontDesks = []wire.PortName{}, []wire.PortName{}, []wire.WorkspaceFrontDesk{}
 	}
-	rows, e := tx.QueryContext(ctx, `WITH `+viewerWorkspaces+`
-SELECT w.id,coalesce(w.team,'personal'),n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.machine_id=w.id AND n.kind='port' AND n.owner_team_id IS NOT DISTINCT FROM w.team
-UNION ALL SELECT w.id,coalesce(w.team,'personal'),n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.scope='all_machines'
- AND CASE WHEN w.team IS NULL THEN n.owner_account_id=$2 ELSE n.owner_team_id=w.team END
-ORDER BY 1,2,3 DESC,4`, ids, actor)
+	rows, e := tx.QueryContext(ctx, `WITH `+viewerWorkspaces+`, named(id,team,scope,name,port) AS (
+SELECT w.id,w.team,n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.machine_id=w.id AND n.kind='port' AND n.owner_team_id IS NOT DISTINCT FROM w.team
+UNION ALL SELECT w.id,w.team,n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.scope='all_machines'
+ AND CASE WHEN w.team IS NULL THEN n.owner_account_id=$2 ELSE n.owner_team_id=w.team END)
+SELECT id,coalesce(team,'personal'),scope,name,port FROM named WHERE `+fmt.Sprintf(reachedIn, "named", "named.port")+` ORDER BY 1,2,3 DESC,4`, ids, actor)
 	if e != nil {
 		return e
 	}
@@ -1038,14 +1043,16 @@ ORDER BY 1,2,3 DESC,4`, ids, actor)
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	withPorts := []string{} // a front desk is one of the machine's ports: a viewer who reaches none is not told of it
+	// A front desk is one of the machine's ports: a viewer who reaches none in its workspace is not told of it.
+	withPorts, ports := []string{}, []int32{}
 	for _, item := range items {
-		if len(item.Services) > 0 {
-			withPorts = append(withPorts, item.MachineID)
+		for _, p := range item.Services {
+			withPorts, ports = append(withPorts, item.MachineID), append(ports, int32(p.Port))
 		}
 	}
 	desks, e := tx.QueryContext(ctx, `WITH `+viewerWorkspaces+`
-SELECT d.machine_id,d.workspace,d.port,d.scheme FROM w JOIN paperboat.machine_front_desks d ON d.machine_id=w.id AND d.workspace=coalesce(w.team,'personal') ORDER BY 1,2`, withPorts, actor)
+SELECT d.machine_id,d.workspace,d.port,d.scheme FROM w JOIN paperboat.machine_front_desks d ON d.machine_id=w.id AND d.workspace=coalesce(w.team,'personal')
+ WHERE EXISTS(SELECT 1 FROM unnest($1::text[],$3::int[]) p(machine,port) WHERE p.machine=w.id AND `+fmt.Sprintf(reachedIn, "w", "p.port")+`) ORDER BY 1,2`, withPorts, actor, ports)
 	if e != nil {
 		return e
 	}

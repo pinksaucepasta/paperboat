@@ -28,9 +28,9 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r re
 		}
 		var name string
 		err := tx.QueryRow(ctx, `SELECT m.alias FROM user_machines m WHERE m.id = $1
- AND ($2 = $3 || m.user_id OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = $2 AND t.deleted_at IS NULL AND team_paid_entitled(t.team_id) AND `+recordsForTeam+`))
- AND ($5 <> 'terminal' OR $6 /* adopted later, in any workspace */ OR NOT EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = $4 AND s.user_machine_id = m.id
-  AND coalesce(s.owner_team_id, $3 || m.user_id) <> $2))`, machineID, r.TeamID, personalPrefix, r.SessionID, kind, sessionname.IsOfflineID(r.SessionID)).Scan(&name)
+ AND (m.owner_team_id IS NULL AND $2 = $3 || m.user_id OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = $2 AND t.deleted_at IS NULL AND team_paid_entitled(t.team_id) AND `+recordsForTeam+`))
+ AND ($5 <> 'terminal' OR NOT EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = $4 AND s.user_machine_id = m.id
+  AND coalesce(s.owner_team_id, $3 || m.user_id) <> $2 AND NOT ($6 AND s.owner_team_id IS NULL) /* registered later, when nobody said in which workspace */))`, machineID, r.TeamID, personalPrefix, r.SessionID, kind, sessionname.IsOfflineID(r.SessionID)).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

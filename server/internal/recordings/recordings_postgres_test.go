@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
@@ -493,13 +494,13 @@ func TestPostgresRecordingsStayInTheirWorkspace(t *testing.T) {
 		}
 		policies[p.TeamID] = p
 	}
-	if len(policies) != 3 || !slices.Contains(policies[f.team].RecordAccounts, f.member) || !slices.Contains(policies[f.team].SessionAccounts, f.bo) ||
-		len(policies[personal].RecordAccounts) != 0 || len(policies[personal].SessionAccounts) != 0 || len(policies[other].RecordAccounts) != 0 {
+	if len(policies) != 3 || !slices.Contains(policies[f.team].RecordAccounts, f.member) || !slices.Contains(policies[f.team].TerminalAccounts, f.bo) ||
+		len(policies[personal].RecordAccounts) != 0 || len(policies[personal].TerminalAccounts)+len(policies[personal].ExecAccounts) != 0 || len(policies[other].RecordAccounts) != 0 {
 		t.Fatalf("one workspace's rules reached another: %+v", policies)
 	}
 
 	// The server's own record of these terminals: one opened in Personal, one in f.team.
-	for id, team := range map[string]any{"umts_p" + f.team: nil, "umts_t" + f.team: f.team} {
+	for id, team := range map[string]any{"umts_p" + f.team: nil, "umts_t" + f.team: f.team, sessionname.OfflinePrefix + f.team: nil, sessionname.OfflinePrefix + "t" + f.team: f.team} {
 		f.exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name) VALUES($1,$2,$3,$4,$1)`, id, shared, f.member, team)
 	}
 	now := time.Now().UTC()
@@ -514,13 +515,15 @@ func TestPostgresRecordingsStayInTheirWorkspace(t *testing.T) {
 		return id
 	}
 	mine := []string{record(personal, "umts_p"+f.team, recording.KindTerminal), record(personal, "op_mine", recording.KindExec)}
-	theirs := []string{record(f.team, "umts_t"+f.team, recording.KindTerminal), record(f.team, "op_team", recording.KindExec)}
+	theirs := []string{record(f.team, "umts_t"+f.team, recording.KindTerminal), record(f.team, "op_team", recording.KindExec),
+		record(f.team, sessionname.OfflinePrefix+f.team, recording.KindTerminal)} // registered later, without its workspace
 	others := []string{record(other, "op_other", recording.KindExec)}
 	refused := []string{
 		record(f.team, "umts_p"+f.team, recording.KindTerminal), // opened in Personal
 		record(personal, "umts_t"+f.team, recording.KindTerminal),
-		record(personalScope(f.bo), "op_x", recording.KindExec), // not the machine's owner
-		record("zz-"+f.team, "op_y", recording.KindExec),        // no such team
+		record(personal, sessionname.OfflinePrefix+"t"+f.team, recording.KindTerminal), // registered in f.team
+		record(personalScope(f.bo), "op_x", recording.KindExec),                        // not the machine's owner
+		record("zz-"+f.team, "op_y", recording.KindExec),                               // no such team
 	}
 	listed := func(account, workspace string) []string {
 		t.Helper()
@@ -603,7 +606,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	report := recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_p", Trigger: recording.TriggerManual, KeyGeneration: 1, ActorAccountID: f.member, Accounts: []string{f.member}, StartedAt: now}
+	report := recording.Report{RecordingID: recID, TeamID: scope, SessionID: "sess_p", Trigger: recording.TriggerManual, KeyGeneration: 1, ActorAccountID: f.member, Accounts: []string{f.member}, StartedAt: now}
 	if err := report.Validate(recording.KindStarted, now); err != nil {
 		t.Fatal(err)
 	}

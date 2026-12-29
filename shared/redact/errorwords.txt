@@ -2460,6 +2460,7 @@ exchange
 exclusive
 exe
 exec
+exec_accounts
 exec_already_running
 exec_cancel_failed
 exec_canceled
@@ -7247,7 +7248,6 @@ serving
 serving_spki_sha256
 serving_state
 session
-session_accounts
 session_change
 session_close
 session_closed
@@ -7961,6 +7961,7 @@ terminal-capable
 terminal-title
 terminal_access_policy_changed
 terminal_access_required
+terminal_accounts
 terminal_browser_access_policies
 terminal_cleanup_failed
 terminal_closed

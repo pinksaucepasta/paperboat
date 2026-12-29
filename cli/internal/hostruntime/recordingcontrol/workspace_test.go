@@ -20,7 +20,7 @@ func sharedMachine(t *testing.T) (wire.Policies, map[string]wire.Key) {
 	keys := map[string]wire.Key{}
 	policy := func(scope string, sessions, recorded, admins []string) wire.Policy {
 		keys[scope] = newKey(t, scope, 1, nil).key
-		return wire.Policy{Version: 1, Enabled: true, TeamID: scope, Keys: []wire.Key{keys[scope]}, SessionAccounts: sessions, RecordAccounts: recorded,
+		return wire.Policy{Version: 1, Enabled: true, TeamID: scope, Keys: []wire.Key{keys[scope]}, TerminalAccounts: sessions, ExecAccounts: sessions, RecordAccounts: recorded,
 			AdminAccounts: admins, ManualStart: wire.ManualStartAdmins, RetentionDays: 30, DiskQuotaMB: 64}
 	}
 	return policies(
@@ -37,7 +37,7 @@ func TestARunIsRecordedInTheWorkspaceItWasOpenedInAlone(t *testing.T) {
 		return Caller{AccountID: account, Workspace: workspace, Signed: true}
 	}
 	asked := func(account, workspace string) Caller {
-		return Caller{AccountID: account, Workspace: workspace}
+		return Caller{AccountID: account, Workspace: workspace, Exec: true}
 	}
 	for name, c := range map[string]struct {
 		caller Caller
@@ -55,16 +55,16 @@ func TestARunIsRecordedInTheWorkspaceItWasOpenedInAlone(t *testing.T) {
 		"the owner, naming nothing":                   {caller: asked("owner", "")},
 		"the owner, naming nothing, by hand":          {caller: asked("owner", ""), manual: true, want: wire.PersonalScope("owner")},
 		"the owner, asking for a team":                {caller: asked("owner", "team-b"), want: "team-b"},
-		"the owner, asking for an unknown team":       {caller: asked("owner", "team-c")},
+		"the owner, asking for an unknown team":       {caller: asked("owner", "team-c"), err: ErrWorkspaceUnknown},
 		"the same by hand":                            {caller: asked("owner", "team-c"), manual: true, err: ErrWorkspaceUnknown},
 		"a member of one team, naming nothing":        {caller: asked("dev", ""), manual: true, err: ErrForbidden},
-		"a member claiming the owner's Personal":      {caller: asked("dev", "personal"), manual: true, err: ErrForbidden},
-		"a member claiming a team that is not theirs": {caller: asked("dev", "team-b"), manual: true, err: ErrForbidden},
+		"a member claiming the owner's Personal":      {caller: asked("dev", "personal"), err: ErrWorkspaceUnknown},
+		"a member claiming a team that is not theirs": {caller: asked("dev", "team-b"), err: ErrWorkspaceUnknown},
 		"a member of both, recorded in the one named": {caller: asked("both", "team-b"), want: "team-b"},
 		"the same in the other":                       {caller: asked("both", "team-a")},
 		"a recorded member who hides the team":        {caller: asked("both", ""), err: ErrWorkspaceUnknown},
 		"a recorded member who invents one":           {caller: asked("both", "team-c"), err: ErrWorkspaceUnknown},
-		"a stranger":                                  {caller: asked("stranger", "team-a")},
+		"a stranger":                                  {caller: asked("stranger", "team-a"), err: ErrWorkspaceUnknown},
 	} {
 		request, err := controller.ExecRecording(c.caller, c.manual)
 		if !errors.Is(err, c.err) || (request == nil) != (c.want == "") {
@@ -80,10 +80,31 @@ func TestARunIsRecordedInTheWorkspaceItWasOpenedInAlone(t *testing.T) {
 	}
 }
 
+// A team that gives someone only a terminal does not take their command, and the other way round.
+func TestAWorkspaceIsAskedForTheActionItGives(t *testing.T) {
+	held, _ := sharedMachine(t)
+	held.Workspaces[1].TerminalAccounts, held.Workspaces[2].ExecAccounts = nil, nil // team-a: commands alone, team-b: terminals alone
+	current := Policies{}
+	for _, policy := range held.Workspaces {
+		current = append(current, Policy{Policy: policy})
+	}
+	for _, c := range []struct {
+		asked string
+		exec  bool
+		want  string
+		err   error
+	}{{"team-a", true, "team-a", nil}, {"team-b", true, "", ErrWorkspaceUnknown}, {"team-a", false, "", ErrWorkspaceUnknown}, {"team-b", false, "team-b", nil},
+		{"", true, "team-a", nil}, {"", false, "team-b", nil}} {
+		if got, err := current.workspace(Caller{AccountID: "both", Workspace: c.asked, Exec: c.exec}); got != c.want || !errors.Is(err, c.err) {
+			t.Errorf("asked for %q, exec %v: %q %v, want %q %v", c.asked, c.exec, got, err, c.want, c.err)
+		}
+	}
+}
+
 func TestATeamsMachineHasOnlyThatTeam(t *testing.T) {
 	controller, _ := testController(t, policyWith(1, newKey(t, "team_1", 1, nil).key), &fakeSessions{snapshots: map[string]session.Snapshot{}})
-	for _, workspace := range []string{"", "personal", "team-x"} { // nothing the client says changes it
-		if request, err := controller.ExecRecording(Caller{AccountID: "watched", Workspace: workspace}, false); err != nil || request == nil || request.TeamID != "team_1" {
+	for workspace, want := range map[string]error{"": nil, "team_1": nil, "personal": ErrWorkspaceUnknown, "team-x": ErrWorkspaceUnknown} {
+		if request, err := controller.ExecRecording(Caller{AccountID: "watched", Workspace: workspace}, false); !errors.Is(err, want) || (want == nil) != (request != nil && request.TeamID == "team_1") {
 			t.Errorf("%q: %+v, %v", workspace, request, err)
 		}
 	}

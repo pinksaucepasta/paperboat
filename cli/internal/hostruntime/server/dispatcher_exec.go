@@ -54,7 +54,9 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 		if accountID == "" {
 			accountID = authorization.UserID
 		}
-		ctx, refusal := d.execRecording(ctx, recordingCaller(authorization, accountID), request.Record)
+		caller := recordingCaller(authorization, accountID)
+		caller.Exec = true
+		ctx, refusal := d.execRecording(ctx, caller, request.Record)
 		if refusal != "" {
 			// A retried start of a run that already started replays it: the policy may have changed in between.
 			if _, err := d.config.Exec.Get(request.OperationID); err != nil {

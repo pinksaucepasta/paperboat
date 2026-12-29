@@ -373,5 +373,59 @@ CREATE FUNCTION paperboat.machine_publish_service_denied(actor text, team text, 
 $$;
 -- +goose StatementEnd
 
+-- 614's and 702's, with the workspace of a service.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.api_token_scope_sees_item(token text, kind text, id text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ SELECT CASE api_token_scope_sees_item.kind
+  WHEN 'machine' THEN api_token_scope_sees(token, api_token_scope_sees_item.id, NULL)
+  WHEN 'terminal' THEN EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = api_token_scope_sees_item.id
+   AND api_token_scope_sees(token, s.user_machine_id, ARRAY['terminal']))
+  WHEN 'service' THEN EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = api_token_scope_sees_item.id
+   AND (api_token_scope_allows_service(token, n.id, NULL) OR n.kind = 'port' AND n.machine_id IS NOT NULL
+    AND EXISTS(SELECT 1 FROM api_tokens t WHERE t.id = token AND n.owner_team_id IS NOT DISTINCT FROM t.team_id AND coalesce(n.owner_account_id, t.account_id) = t.account_id)
+    AND api_token_scope_allows(token, n.machine_id, 'private_access', n.port)))
+  WHEN 'preview' THEN EXISTS(SELECT 1 FROM preview_leases p WHERE p.id = api_token_scope_sees_item.id
+   AND (api_token_scope_sees(token, p.owner_machine_id, ARRAY['preview_manage', 'inspect', 'replay']) OR EXISTS(SELECT 1 FROM api_token_scope_rules r JOIN api_tokens t ON t.id = r.token_id
+    WHERE r.token_id = token AND t.revoked_at IS NULL AND t.expires_at > now() AND r.target_kind = 'preview' AND r.target_id = p.id)))
+  WHEN 'tunnel' THEN EXISTS(SELECT 1 FROM tunnels u WHERE u.id = api_token_scope_sees_item.id
+   AND (api_token_scope_sees(token, u.created_by_host_id, ARRAY['tunnel_manage', 'inspect', 'replay']) OR EXISTS(SELECT 1 FROM api_token_scope_rules r JOIN api_tokens t ON t.id = r.token_id
+    WHERE r.token_id = token AND t.revoked_at IS NULL AND t.expires_at > now() AND r.target_kind = 'tunnel' AND r.target_id = u.id)))
+  WHEN 'env' THEN EXISTS(SELECT 1 FROM api_token_scope_rules r JOIN api_tokens t ON t.id = r.token_id
+   WHERE r.token_id = token AND t.revoked_at IS NULL AND t.expires_at > now() AND r.target_kind = 'env')
+  ELSE false END;
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.workspace_sees_item(actor text, team text, kind text, id text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ SELECT CASE workspace_sees_item.kind
+  WHEN 'machine' THEN EXISTS(SELECT 1 FROM user_machines m WHERE m.id = workspace_sees_item.id
+   AND CASE WHEN team IS NULL THEN m.user_id = actor AND m.owner_team_id IS NULL
+    ELSE m.owner_team_id = team OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = team AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active) END)
+   OR team IS NULL AND EXISTS(SELECT 1 FROM phones p WHERE p.id = workspace_sees_item.id AND p.user_id = actor)
+  WHEN 'terminal' THEN EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = workspace_sees_item.id
+   AND CASE WHEN team IS NULL THEN s.owner_account = actor AND s.owner_team_id IS NULL
+    ELSE s.owner_team_id = team OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = team AND b.resource_kind = 'terminal_session' AND b.resource_id = s.id AND b.active)
+     OR EXISTS(SELECT 1 FROM terminal_browser_access_policies p WHERE p.terminal_session_id = s.id AND p.audience = 'team' AND p.team_id = team) END)
+  WHEN 'preview' THEN EXISTS(SELECT 1 FROM preview_leases p WHERE p.id = workspace_sees_item.id
+   AND CASE WHEN team IS NULL THEN p.account_id = actor AND p.owner_team_id IS NULL
+    ELSE p.owner_team_id = team OR p.owner_team_id IS NULL AND preview_bound_to_team(team, p.id, p.account_id) END)
+  WHEN 'tunnel' THEN EXISTS(SELECT 1 FROM tunnels t WHERE t.id = workspace_sees_item.id
+   AND CASE WHEN team IS NULL THEN t.account_id = actor AND t.owner_team_id IS NULL
+    ELSE t.owner_team_id = team OR t.owner_team_id IS NULL AND EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = team AND b.resource_kind = 'tunnel' AND b.resource_id = t.id AND b.owner_account = t.account_id AND b.active) END)
+  WHEN 'service' THEN EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = workspace_sees_item.id
+   AND CASE WHEN team IS NULL THEN n.owner_account_id = actor ELSE n.owner_team_id = team END)
+  WHEN 'recording' THEN EXISTS(SELECT 1 FROM session_recordings r WHERE r.id = workspace_sees_item.id AND r.team_id = coalesce(team, 'personal:' || actor))
+  WHEN 'inbox_request' THEN EXISTS(SELECT 1 FROM team_inbox_requests r WHERE r.request_id = workspace_sees_item.id AND r.team_id = team)
+  ELSE true END;
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
 -- Forward only.

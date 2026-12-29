@@ -127,10 +127,11 @@ type Policy struct {
 	Enabled  bool   `json:"enabled"`
 	Disabled string `json:"disabled,omitempty"`
 	TeamID   string `json:"team_id"` // a team id, or PersonalScope of the machine's owner
-	// SessionAccounts are the members who may open a terminal or run a command on the machine in this team (empty for a
-	// personal workspace: its owner alone). A session no server credential names a workspace for belongs to this team only
-	// when its account is one of them.
-	SessionAccounts []string `json:"session_accounts"`
+	// TerminalAccounts and ExecAccounts are the members who may open a terminal, or run a command, on the machine in this
+	// team (empty for a personal workspace: its owner alone). One no server credential names a workspace for belongs to this
+	// team only when its account is listed for it.
+	TerminalAccounts []string `json:"terminal_accounts"`
+	ExecAccounts     []string `json:"exec_accounts"`
 	// Keys are every generation of the team recording key, oldest first; the last is current. A host that
 	// pinned generation g verifies g+1..last in order (VerifyRotation), so it catches up after missing
 	// rotations while offline. Empty until an admin sets the key up.
@@ -152,7 +153,7 @@ func ValidSealed(b []byte) bool { return len(b) == SealedBytes }
 // valid, consecutive generations from 1 (each rotation's signature is checked against the pinned key with
 // VerifyRotation).
 func (p Policy) Valid() bool {
-	if !ValidManualStart(p.ManualStart) || p.RetentionDays < 1 || p.DiskQuotaMB < 1 || len(p.RecordAccounts) > maxPolicyAccounts || len(p.SessionAccounts) > maxPolicyAccounts || len(p.AdminAccounts) > maxPolicyAccounts {
+	if !ValidManualStart(p.ManualStart) || p.RetentionDays < 1 || p.DiskQuotaMB < 1 || len(p.RecordAccounts) > maxPolicyAccounts || len(p.TerminalAccounts) > maxPolicyAccounts || len(p.ExecAccounts) > maxPolicyAccounts || len(p.AdminAccounts) > maxPolicyAccounts {
 		return false
 	}
 	for i, k := range p.Keys {
@@ -447,7 +448,8 @@ const (
 	ErrorOff           = "recording_off"            // the machine's team is suspended or deleted
 	ErrorKeyUnverified = "recording_key_unverified" // the key does not follow the one the machine pinned
 	ErrorOwnerOnly     = "recording_owner_only"     // a personal machine, and the caller is not its owner
-	// ErrorWorkspaceUnknown: the machine cannot tell which team the session is opened in, and one of them records it.
+	// ErrorWorkspaceUnknown: the machine cannot tell which team the session is opened in, and one of them records it; or the
+	// team asked for does not allow it.
 	ErrorWorkspaceUnknown = "recording_workspace_unknown"
 	ErrorActive           = "recording_active"   // start while already recording
 	ErrorInactive         = "recording_inactive" // stop while not recording

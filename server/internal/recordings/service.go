@@ -11,7 +11,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -129,7 +128,7 @@ func (s *Service) MachinePolicies(ctx context.Context, machineID string) (record
 }
 
 func (s *Service) emptyPolicy(scope string) recording.Policy {
-	return recording.Policy{TeamID: scope, Keys: []recording.Key{}, SessionAccounts: []string{}, RecordAccounts: []string{}, AdminAccounts: []string{}, ManualStart: recording.ManualStartAnyone,
+	return recording.Policy{TeamID: scope, Keys: []recording.Key{}, TerminalAccounts: []string{}, ExecAccounts: []string{}, RecordAccounts: []string{}, AdminAccounts: []string{}, ManualStart: recording.ManualStartAnyone,
 		RetentionDays: s.cfg.MachineRetentionDays, DiskQuotaMB: s.cfg.DiskQuotaMB}
 }
 
@@ -142,15 +141,12 @@ func (s *Service) teamPolicyTx(ctx context.Context, tx *db.Tx, team, machineID s
 		return out, err
 	}
 	// Who may open a session here in this team is said also when it may not record: the session is still this team's.
-	for _, action := range []string{"terminal", "exec"} {
-		accounts, err := textColumn(ctx, tx, ruledSQL, team, machineID, action)
-		if err != nil {
-			return out, err
-		}
-		out.SessionAccounts = append(out.SessionAccounts, accounts...)
+	if out.TerminalAccounts, err = textColumn(ctx, tx, ruledSQL, team, machineID, "terminal"); err != nil {
+		return out, err
 	}
-	slices.Sort(out.SessionAccounts)
-	out.SessionAccounts = slices.Compact(out.SessionAccounts)
+	if out.ExecAccounts, err = textColumn(ctx, tx, ruledSQL, team, machineID, "exec"); err != nil {
+		return out, err
+	}
 	switch {
 	case suspended:
 		out.Disabled = recording.ErrorOff

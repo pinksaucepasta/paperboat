@@ -32,7 +32,8 @@ var (
 	ErrPolicyPending = errors.New("this machine has not received its recording policy")
 	ErrPlanRequired  = errors.New("the team's plan does not include recordings")
 	ErrOff           = errors.New("the machine's team may not record")
-	// ErrWorkspaceUnknown: nothing the server said tells which workspace this session is opened in.
+	// ErrWorkspaceUnknown: nothing the server said tells which workspace this session is opened in, or that the one asked for
+	// allows it.
 	ErrWorkspaceUnknown = errors.New("this machine cannot tell which team the session is opened in")
 	ErrNoKey            = errors.New("there is no recording key yet")
 )

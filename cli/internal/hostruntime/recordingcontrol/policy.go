@@ -211,13 +211,15 @@ type Caller struct {
 	// the client asked for, or empty.
 	Workspace string
 	Signed    bool
+	Exec      bool // a command, else a terminal
 	// Resumed: the stream moves an existing attachment and names no workspace; the session's own stands.
 	Resumed bool
 }
 
-// workspace is the recording scope of a session caller opens: what the server signed, else only what the server's own
-// policies confirm (Policy.SessionAccounts). It is "" when that cannot be told: such a session is in nobody's recordings.
-// ErrWorkspaceUnknown: nor may it start unnoticed, because a team that may be meant records caller.
+// workspace is the recording scope of a session caller opens: what the server signed, else the one caller asked for if the
+// server's own policies say it gives them this action here (Policy.TerminalAccounts, ExecAccounts), and without a wish the
+// only one it can be. It is "" when that cannot be told: such a session is in nobody's recordings. ErrWorkspaceUnknown: nor
+// may it start, because the workspace asked for does not give it, or a team that may be meant records caller.
 func (p Policies) workspace(caller Caller) (string, error) {
 	owner := p.personal()
 	switch {
@@ -225,25 +227,23 @@ func (p Policies) workspace(caller Caller) (string, error) {
 		return owner, nil
 	case caller.Signed:
 		return caller.Workspace, nil
-	case caller.Resumed || caller.AccountID == "":
+	case caller.Resumed || caller.AccountID == "" || len(p) == 0:
 		return "", nil
-	case owner == "" && len(p) == 1: // a team's machine has only that team
+	case owner == "" && len(p) == 1 && (caller.Workspace == "" || caller.Workspace == p[0].TeamID): // a team's machine has only that team
 		return p[0].TeamID, nil
+	case owner == wire.PersonalScope(caller.AccountID) && (caller.Workspace == "" || caller.Workspace == wire.PersonalWorkspace):
+		return owner, nil
+	case caller.Workspace != "":
+		if p.of(caller.Workspace).opens(caller) {
+			return caller.Workspace, nil
+		}
+		return "", ErrWorkspaceUnknown
 	}
 	var teams Policies
 	for _, policy := range p {
-		if contains(policy.SessionAccounts, caller.AccountID) {
-			if policy.TeamID == caller.Workspace {
-				return policy.TeamID, nil
-			}
+		if policy.opens(caller) {
 			teams = append(teams, policy)
 		}
-	}
-	if owner == wire.PersonalScope(caller.AccountID) {
-		if caller.Workspace == "" || caller.Workspace == wire.PersonalWorkspace {
-			return owner, nil
-		}
-		return "", nil
 	}
 	if len(teams) == 1 { // the only way caller reaches this machine
 		return teams[0].TeamID, nil
@@ -254,6 +254,14 @@ func (p Policies) workspace(caller Caller) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// opens reports whether this team gives caller the terminal, or the command, they ask for.
+func (p Policy) opens(caller Caller) bool {
+	if caller.Exec {
+		return contains(p.ExecAccounts, caller.AccountID)
+	}
+	return contains(p.TerminalAccounts, caller.AccountID)
 }
 
 func contains(values []string, value string) bool {

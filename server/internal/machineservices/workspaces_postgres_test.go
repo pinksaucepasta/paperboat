@@ -103,6 +103,22 @@ func TestAMachineServesEachWorkspaceItsOwnOnPostgres(t *testing.T) {
 	if e := f.s.SetFrontDesk(f.ctx, f.member, f.personal, f.machine, desks[f.team]); !errors.Is(e, machineservices.ErrDenied) {
 		t.Errorf("a member sets the owner's front desk: %v", e)
 	}
+	// Who is in both teams but reaches a port through one alone is told nothing of the other's names and front desk.
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team2, f.member)
+	f.exec(`UPDATE paperboat.workspace_policies SET allow_private_access=false WHERE team_id=$1`, team2)
+	sees("private access off in the other team", f.member, f.team)
+	f.exec(`UPDATE paperboat.workspace_policies SET allow_private_access=true WHERE team_id=$1`, team2)
+	// An API token of one workspace does not see another's app, though its machine and port are the same.
+	token := "tok_ws_" + f.machine
+	f.exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,$3,'ci',sha256(convert_to($1::text,'UTF8')),'[{"dst":["machine:*"],"allow":["private_access"]}]',now()+interval '1 day')`, token, f.owner, team2)
+	f.exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'machine',$2,'private_access','[1,65535]')`, token, f.machine)
+	for _, ws := range all {
+		var byToken, here bool
+		if e := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.api_token_scope_sees_item($1,'service',n.id),paperboat.workspace_sees_item($2,$3,'service',n.id) FROM paperboat.machine_port_names n
+ WHERE n.machine_id=$4 AND n.name='app' AND coalesce(n.owner_team_id,'personal')=$5`, token, f.owner, team2, f.machine, ws).Scan(&byToken, &here); e != nil || byToken != (ws == team2) || here != (ws == team2) {
+			t.Errorf("a token of %s and the app of %s: token %v, workspace %v (%v)", team2, ws, byToken, here, e)
+		}
+	}
 	// The machine is asked about each workspace's device.
 	if requests, e := f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Probes) != 3 {
 		t.Errorf("probes %+v %v, want one for each workspace", requests.Probes, e)

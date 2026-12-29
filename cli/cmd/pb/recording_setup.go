@@ -38,7 +38,7 @@ var recordingRefusals = map[string]string{
 	wire.ErrorUnavailable:      "Paperboat on the machine cannot record right now. Run `pb doctor` there.",
 	wire.ErrorActive:           "This session is already being recorded.",
 	wire.ErrorInactive:         "This session is not being recorded.",
-	wire.ErrorWorkspaceUnknown: "You reach this machine through more than one team, and one of them records what you open. Name the team with --workspace.",
+	wire.ErrorWorkspaceUnknown: "This machine cannot tell which team this is for, or the team you named does not allow it here. Name a team that does with --workspace.",
 	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
 	recordingNeedsVault:        "Recordings are end-to-end encrypted and need an environment password. Run `pb env init` in a terminal, then try again.",
 	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
