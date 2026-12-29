@@ -53,7 +53,7 @@ func TestRouteOfAService(t *testing.T) {
 				var data any
 				switch r.Method + " " + r.URL.Path {
 				case "GET /v1/services":
-					data = map[string]any{"services": []api.Service{{ID: "pn_home", Name: "home", MachineID: "mch_1", Kind: machineservices.KindHost, Target: "192.168.31.144", Ports: "80,443"}}}
+					data = map[string]any{"items": []api.Service{{ID: "pn_home", Name: "home", MachineID: "mch_1", Kind: machineservices.KindHost, Target: "192.168.31.144", Ports: "80,443"}}}
 				case "GET /v1/tunnels/tun_1":
 					tunnel := validCommandTunnel()
 					w.Header().Set("ETag", tunnel.ETag)
