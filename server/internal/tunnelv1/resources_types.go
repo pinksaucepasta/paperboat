@@ -102,6 +102,8 @@ type RouteOriginRequest struct {
 	PreserveHost bool
 	HostOverride *string
 	TLS          *RouteTLSRequest
+	// Service is the published service the route leads to; the server then fills in Address.
+	Service *ServiceTarget
 	// AcknowledgeAbuseRisk confirms a target tunnelrouterules.AbusedService warns about.
 	AcknowledgeAbuseRisk bool
 }
@@ -119,6 +121,8 @@ type RouteHostMatch = tunnelv1.RouteHostMatch
 type RouteTLS = tunnelv1.RouteTLS
 
 type RouteOrigin = tunnelv1.RouteOrigin
+
+type RouteService = tunnelv1.RouteService
 
 type RouteView = tunnelv1.Route
 
@@ -166,6 +170,7 @@ type ResourceRepository interface {
 	ListResourceRoutes(context.Context, string, string, *ListPosition, int) ([]dbsqlc.TunnelRoute, error)
 	GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error)
 	EntryRegion(context.Context, string) (EntryRegion, error)
+	ServiceNames(context.Context, []string) (map[string]string, error)
 	CreateResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	PatchResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	DeleteResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)

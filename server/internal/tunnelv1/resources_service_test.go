@@ -60,6 +60,10 @@ type fakeResourceRepository struct {
 	lastLogLimit   int
 }
 
+func (f *fakeResourceRepository) ServiceNames(context.Context, []string) (map[string]string, error) {
+	return map[string]string{"pn_home": "home"}, nil
+}
+
 func (f *fakeResourceRepository) VerifyHost(context.Context, string, string) error {
 	return f.verifyErr
 }

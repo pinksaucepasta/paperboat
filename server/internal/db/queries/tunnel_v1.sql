@@ -11,6 +11,7 @@ WITH seen AS MATERIALIZED (
    sqlc.arg(q)::text, CASE WHEN sqlc.arg(state)::text IN ('current','live','paused') THEN '' ELSE sqlc.arg(state)::text END, sqlc.arg(lifetime)::text,
    sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
   AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
+  AND (sqlc.arg(service_id)::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=sqlc.arg(service_id)::text AND r.deleted_at IS NULL))
 ), wanted AS MATERIALIZED (
  SELECT s.id, s.account_id, s.created_at, sqlc.arg(state)::text='current' AND s.paused AS later FROM seen AS s
  WHERE CASE sqlc.arg(state)::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
@@ -33,7 +34,8 @@ SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL
        count(*) FILTER (WHERE c.desired_state='paused') AS paused
 FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
   sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, '', sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
- AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
+ AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
+  AND (sqlc.arg(service_id)::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=sqlc.arg(service_id)::text AND r.deleted_at IS NULL));
 
 -- name: UpdateTunnelFieldsV1 :one
 UPDATE tunnels

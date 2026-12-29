@@ -82,7 +82,7 @@ type Region struct {
 	Online bool   `json:"online"`
 }
 
-// Target is a service on a machine: "http" and "127.0.0.1:3000".
+// Target is a service on a machine: "http" and "127.0.0.1:3000", or "home:80" for a published one.
 type Target struct {
 	Scheme  string `json:"scheme"`
 	Address string `json:"address"`
@@ -183,12 +183,22 @@ type RouteTLS struct {
 	Pin                       *string `json:"pin,omitempty"`
 }
 
+// RouteService is the published service a route leads to: an app, or a port of a device. Name is in responses only.
+type RouteService struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Port int    `json:"port"`
+}
+
+// RouteOrigin with a Service has the service's name and port as its Address ("home:80"): the server knows where that is now and
+// does not read what a request says there.
 type RouteOrigin struct {
-	Scheme       string    `json:"scheme"`
-	Address      string    `json:"address"`
-	PreserveHost bool      `json:"preserve_host"`
-	HostOverride *string   `json:"host_override,omitempty"`
-	TLS          *RouteTLS `json:"tls,omitempty"`
+	Scheme       string        `json:"scheme"`
+	Address      string        `json:"address"`
+	Service      *RouteService `json:"service,omitempty"`
+	PreserveHost bool          `json:"preserve_host"`
+	HostOverride *string       `json:"host_override,omitempty"`
+	TLS          *RouteTLS     `json:"tls,omitempty"`
 	// AcknowledgeAbuseRisk is sent only: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
 	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }

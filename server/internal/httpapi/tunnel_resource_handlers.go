@@ -43,6 +43,8 @@ type tunnelResourceRouteOriginDocument struct {
 	HostOverride *string                         `json:"host_override"`
 	TLS          *tunnelResourceRouteTLSDocument `json:"tls"`
 	Acknowledge  bool                            `json:"acknowledge_abuse_risk"`
+	// Service names the published service it leads to; Address is then not read.
+	Service *tunnelServiceDocument `json:"service"`
 }
 
 type tunnelResourceRouteCreateDocument struct {
@@ -103,6 +105,9 @@ func tunnelResourceRouteOrigin(document tunnelResourceRouteOriginDocument) (tunn
 		return tunnelv1.RouteOriginRequest{}, fmt.Errorf("%w: origin.preserve_host is required", tunnelv1.ErrInvalidInput)
 	}
 	origin := tunnelv1.RouteOriginRequest{Scheme: document.Scheme, Address: document.Address, PreserveHost: *document.PreserveHost, HostOverride: document.HostOverride, AcknowledgeAbuseRisk: document.Acknowledge}
+	if document.Service != nil {
+		origin.Service = &tunnelv1.ServiceTarget{ID: document.Service.ID, Port: document.Service.Port}
+	}
 	if document.TLS != nil {
 		origin.TLS = &tunnelv1.RouteTLSRequest{Verification: document.TLS.Verification, ServerName: document.TLS.ServerName, CA: document.TLS.CA, ClientCredentialReference: document.TLS.ClientCredentialReference, Pin: document.TLS.Pin}
 	}
@@ -583,6 +588,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceUnavailable):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceTCPOnly):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):

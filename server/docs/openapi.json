@@ -3926,8 +3926,33 @@
           },
           "address": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "host:port on the machine itself, or a socket path. With service, a response says the service's name and port (home:80), and what a request sends here is not read."
+          },
+          "service": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The published app or device it leads to. It must be published by the tunnel's machine and reached by the tunnel's owner on this port; the server knows its address and follows it.",
+            "required": [
+              "id",
+              "port"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": "string",
+                "description": "Responses only. Absent once the service is no longer published."
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
           },
           "preserve_host": {
             "type": "boolean"
@@ -31411,6 +31436,16 @@
               "maxLength": 128
             },
             "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          },
+          {
+            "name": "service_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only tunnels that lead to this published app or device (exact service id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
           }
         ],
         "responses": {

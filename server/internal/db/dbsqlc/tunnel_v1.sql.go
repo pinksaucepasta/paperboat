@@ -17,6 +17,7 @@ SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL
 FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
   $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
  AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
+  AND ($9::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$9::text AND r.deleted_at IS NULL))
 `
 
 type CountRunningTunnelsV1Params struct {
@@ -28,6 +29,7 @@ type CountRunningTunnelsV1Params struct {
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
+	ServiceID       string
 }
 
 type CountRunningTunnelsV1Row struct {
@@ -46,6 +48,7 @@ func (q *Queries) CountRunningTunnelsV1(ctx context.Context, arg CountRunningTun
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
+		arg.ServiceID,
 	)
 	var i CountRunningTunnelsV1Row
 	err := row.Scan(&i.Live, &i.Paused)
@@ -185,14 +188,15 @@ WITH seen AS MATERIALIZED (
    $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
    $7::text, $8::text, NULL, NULL, NULL))
   AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
+  AND ($10::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$10::text AND r.deleted_at IS NULL))
 ), wanted AS MATERIALIZED (
  SELECT s.id, s.account_id, s.created_at, $5::text='current' AND s.paused AS later FROM seen AS s
  WHERE CASE $5::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
 ), page AS MATERIALIZED (
  SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
- WHERE $10::text IS NULL OR w.later>$11::boolean
-  OR (w.later=$11::boolean AND (w.created_at, w.id)<($12::timestamptz, $10::text))
- ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $13
+ WHERE $11::text IS NULL OR w.later>$12::boolean
+  OR (w.later=$12::boolean AND (w.created_at, w.id)<($13::timestamptz, $11::text))
+ ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $14
 )
 SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
  (SELECT count(*) FROM wanted)::bigint AS total,
@@ -209,6 +213,7 @@ type ListTunnelPageV1Params struct {
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
+	ServiceID       string
 	AfterID         sql.NullString
 	AfterPaused     bool
 	AfterCreatedAt  sql.NullTime
@@ -238,6 +243,7 @@ func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Para
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
+		arg.ServiceID,
 		arg.AfterID,
 		arg.AfterPaused,
 		arg.AfterCreatedAt,

@@ -381,6 +381,8 @@ type tunnelCreateDocument struct {
 type tunnelServiceDocument struct {
 	ID   string `json:"id"`
 	Port int    `json:"port"`
+	// Name is what a read of a route says; a request that sends it back is not refused for it.
+	Name string `json:"name,omitempty"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {

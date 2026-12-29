@@ -2,6 +2,7 @@ package tunnelv1
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -92,13 +93,9 @@ func (s *ResourceService) ListRoutes(ctx context.Context, request tunnelapi.Requ
 	if hasMore {
 		rows = rows[:limit]
 	}
-	page := RoutePage{Items: make([]RouteView, 0, len(rows))}
-	for _, row := range rows {
-		view, err := s.routeView(ctx, row)
-		if err != nil {
-			return RoutePage{}, err
-		}
-		page.Items = append(page.Items, view)
+	var page RoutePage
+	if page.Items, err = s.routeViews(ctx, rows); err != nil {
+		return RoutePage{}, err
 	}
 	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1]
@@ -502,16 +499,48 @@ func (s *ResourceService) mutationIDs() (string, string, error) {
 	return op, audit, err
 }
 
-// routeView is the wire view of a route. The stored hostname is the tunnel's identity; visitors of a public TCP or UDP port use
-// the name in the tunnel's entry region.
 func (s *ResourceService) routeView(ctx context.Context, row dbsqlc.TunnelRoute) (RouteView, error) {
-	view := routeView(row)
-	if !publicPortProtocol(row.Protocol) {
-		return view, nil
+	views, err := s.routeViews(ctx, []dbsqlc.TunnelRoute{row})
+	if err != nil {
+		return RouteView{}, err
 	}
-	region, err := s.repository.EntryRegion(ctx, row.TunnelID)
-	view.HostMatch.Hostname = region.host // no region, no address
-	return view, err
+	return views[0], nil
+}
+
+// routeViews are the wire views of routes. The stored hostname is the tunnel's identity; visitors of a public TCP or UDP port
+// use the name in the tunnel's entry region. A service is named, never shown at the address it has now.
+func (s *ResourceService) routeViews(ctx context.Context, rows []dbsqlc.TunnelRoute) ([]RouteView, error) {
+	views := make([]RouteView, 0, len(rows))
+	var services []string
+	for _, row := range rows {
+		if row.ServiceID.Valid {
+			services = append(services, row.ServiceID.String)
+		}
+	}
+	var names map[string]string
+	if len(services) > 0 {
+		var err error
+		if names, err = s.repository.ServiceNames(ctx, services); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range rows {
+		view := routeView(row)
+		if row.ServiceID.Valid {
+			port := originPort(row.OriginAddress)
+			view.Origin.Service = &RouteService{ID: row.ServiceID.String, Name: names[row.ServiceID.String], Port: port}
+			view.Origin.Address = cmp.Or(view.Origin.Service.Name, removedService) + ":" + strconv.Itoa(port)
+		}
+		if publicPortProtocol(row.Protocol) {
+			region, err := s.repository.EntryRegion(ctx, row.TunnelID)
+			if err != nil {
+				return nil, err
+			}
+			view.HostMatch.Hostname = region.host // no region, no address
+		}
+		views = append(views, view)
+	}
+	return views, nil
 }
 
 func routeView(row dbsqlc.TunnelRoute) RouteView {
@@ -1022,6 +1051,15 @@ func normalizePathPrefix(value *string) (sql.NullString, error) {
 func normalizeRouteOrigin(input RouteOriginRequest) (RouteOriginRequest, error) {
 	input.Scheme = strings.ToLower(strings.TrimSpace(input.Scheme))
 	input.Address = strings.TrimSpace(input.Address)
+	if input.Service != nil {
+		if err := input.Service.valid(); err != nil {
+			return RouteOriginRequest{}, err
+		}
+		if input.Scheme == "unix" {
+			return RouteOriginRequest{}, fmt.Errorf("%w: a service is reached by http, https, h2c, tcp or udp", ErrInvalidInput)
+		}
+		input.Address = input.Service.here()
+	}
 	if input.HostOverride != nil {
 		value := strings.ToLower(strings.TrimSpace(*input.HostOverride))
 		input.HostOverride = &value

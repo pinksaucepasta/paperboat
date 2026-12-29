@@ -466,7 +466,8 @@ UNION ALL
 SELECT t.id,'region',e.host,to_jsonb(e)::text,NULL::timestamptz,0 FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
 WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[])
 UNION ALL
-SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
+SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',CASE WHEN r.service_id IS NULL THEN r.origin_address
+   ELSE coalesce((SELECT n.name FROM paperboat.machine_port_names n WHERE n.id=r.service_id),'`+removedService+`')||substring(r.origin_address FROM ':[0-9]+$') END,r.origin_scheme,NULL::timestamptz,
   (count(*) OVER (PARTITION BY r.tunnel_id))::int
  FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
  WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND (r.deleted_at IS NULL OR t.desired_state='deleted')

@@ -119,6 +119,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
 			return err
 		}
+		if err := routeServiceTx(ctx, tx, tunnel, dbsqlc.TunnelRoute{}, &input.Origin); err != nil {
+			return err
+		}
 		candidate := routeCandidate(input)
 		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
 			return err
@@ -249,12 +252,15 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := openRules(tx, &current); err != nil {
 			return err
 		}
-		if temporary != nil && !pinsCertificate(current, input) {
-			return temporary
-		}
 		if replayed {
 			result = ResourceMutationRecord{Route: current, Operation: op, Replayed: true, Changed: op.Outcome == "changed"}
 			return nil
+		}
+		if err := routeServiceTx(ctx, tx, tunnel, current, &input.Origin); err != nil {
+			return err
+		}
+		if temporary != nil && !pinsCertificate(current, input) {
+			return temporary
 		}
 		if current.DeletedAt.Valid {
 			return ErrTerminalState
@@ -493,7 +499,7 @@ func createRouteParams(input RouteRecord) dbsqlc.CreateTunnelRouteV1Params {
 		MtlsCredentialReference: nullableStringPtr(clientRef), TlsPin: routeTLSPin(input.Origin), ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS,
 		MaxConcurrentStreams: input.MaxConcurrentStreams, DesiredState: "active", CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: input.Now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
-		ProxyProtocol: cmp.Or(input.ProxyProtocol, "off"),
+		ProxyProtocol: cmp.Or(input.ProxyProtocol, "off"), ServiceID: input.Origin.serviceID(),
 	}
 }
 
@@ -506,7 +512,7 @@ func updateRouteParams(input RouteRecord) dbsqlc.UpdateTunnelRouteV1Params {
 		MatchTypeSet: input.MatchTypeSet, MatchType: input.MatchType, MatchHostnameSet: input.HostnameSet, MatchHostname: input.Hostname,
 		WildcardSuffixSet: input.WildcardSuffixSet, WildcardSuffix: input.WildcardSuffix, PathPrefixSet: input.PathPrefixSet, PathPrefix: input.PathPrefix,
 		PrioritySet: input.PrioritySet, Priority: input.Priority, OriginSchemeSet: input.OriginSet, OriginScheme: input.Origin.Scheme,
-		OriginAddressSet: input.OriginSet, OriginAddress: input.Origin.Address, PreserveHostSet: input.OriginSet, PreserveHost: input.Origin.PreserveHost,
+		OriginAddressSet: input.OriginSet, OriginAddress: input.Origin.Address, ServiceID: input.Origin.serviceID(), PreserveHostSet: input.OriginSet, PreserveHost: input.Origin.PreserveHost,
 		HostOverrideSet: input.OriginSet, HostOverride: nullableStringPtr(input.Origin.HostOverride), TlsVerificationSet: input.OriginSet, TlsVerification: tlsVerification,
 		TlsServerNameSet: input.OriginSet, TlsServerName: nullableStringPtr(serverName), CaReferenceSet: input.OriginSet, CaReference: sql.NullString{}, TlsCaSet: input.OriginSet, TlsCa: nullableStringPtr(ca),
 		MtlsCredentialReferenceSet: input.OriginSet, MtlsCredentialReference: nullableStringPtr(clientRef), TlsPinSet: input.OriginSet, TlsPin: routeTLSPin(input.Origin), DesiredStateSet: input.DesiredStateSet,
@@ -586,7 +592,7 @@ func routeCandidate(input RouteRecord) dbsqlc.TunnelRoute {
 	tlsVerification, serverName, caReference, clientReference := routeTLSNullValues(input.Origin)
 	return dbsqlc.TunnelRoute{ID: input.RouteID, TunnelID: input.TunnelID, Name: input.Name, Protocol: input.Protocol, MatchType: input.MatchType,
 		MatchHostname: input.Hostname, WildcardSuffix: input.WildcardSuffix, PathPrefix: input.PathPrefix, Priority: input.Priority,
-		OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address, PreserveHost: input.Origin.PreserveHost,
+		OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address, ServiceID: input.Origin.serviceID(), PreserveHost: input.Origin.PreserveHost,
 		TlsVerification: tlsVerification, TlsServerName: serverName, TlsCa: caReference, MtlsCredentialReference: clientReference, TlsPin: routeTLSPin(input.Origin),
 		ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS, MaxConcurrentStreams: input.MaxConcurrentStreams,
 		DesiredState: input.DesiredState, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off")}
@@ -614,10 +620,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	}
 	if input.OriginSet {
 		candidate.OriginScheme = input.Origin.Scheme
-		if input.Origin.Address != current.OriginAddress {
-			candidate.ServiceID = sql.NullString{} // an address somebody typed, no longer the service's
-		}
-		candidate.OriginAddress = input.Origin.Address
+		candidate.OriginAddress, candidate.ServiceID = input.Origin.Address, input.Origin.serviceID()
 		candidate.PreserveHost = input.Origin.PreserveHost
 		candidate.HostOverride = nullableStringPtr(input.Origin.HostOverride)
 		candidate.TlsVerification, candidate.TlsServerName, candidate.TlsCa, candidate.MtlsCredentialReference = routeTLSNullValues(input.Origin)
@@ -785,7 +788,7 @@ func routeRecordChanges(current dbsqlc.TunnelRoute, input RouteRecord) bool {
 	candidate := routeCandidateFromRecord(current, input)
 	return current.Name != candidate.Name || current.Protocol != candidate.Protocol || current.MatchType != candidate.MatchType ||
 		current.MatchHostname != candidate.MatchHostname || current.WildcardSuffix != candidate.WildcardSuffix || current.PathPrefix != candidate.PathPrefix ||
-		current.Priority != candidate.Priority || current.OriginScheme != candidate.OriginScheme || current.OriginAddress != candidate.OriginAddress ||
+		current.Priority != candidate.Priority || current.OriginScheme != candidate.OriginScheme || current.OriginAddress != candidate.OriginAddress || current.ServiceID != candidate.ServiceID ||
 		current.PreserveHost != candidate.PreserveHost || current.HostOverride != candidate.HostOverride || current.TlsVerification != candidate.TlsVerification ||
 		current.TlsServerName != candidate.TlsServerName || current.TlsCa != candidate.TlsCa || current.MtlsCredentialReference != candidate.MtlsCredentialReference || current.TlsPin != candidate.TlsPin ||
 		!sameRewriteRules(current.RewriteRules, candidate.RewriteRules) || current.ProxyProtocol != candidate.ProxyProtocol ||

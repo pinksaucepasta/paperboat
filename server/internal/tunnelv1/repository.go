@@ -305,7 +305,7 @@ func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListP
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	params := dbsqlc.ListTunnelPageV1Params{
-		AccountID: accountID, RowLimit: int32(limit + 1), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, RowLimit: int32(limit + 1), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ServiceID: filters.ServiceID, ScopedToken: auth.ScopedToken(ctx),
 	}
 	if after != nil {
 		if after.ID == "" || after.CreatedAt.IsZero() {
@@ -350,7 +350,7 @@ func (r *SQLRepository) CountRunning(ctx context.Context, accountID string) (*Tu
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	counts, err := r.db.Queries().CountRunningTunnelsV1(ctx, dbsqlc.CountRunningTunnelsV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ServiceID: filters.ServiceID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return &TunnelCounts{Live: int(counts.Live), Paused: int(counts.Paused)}, translate(err)
 }
