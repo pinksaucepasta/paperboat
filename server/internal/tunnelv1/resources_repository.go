@@ -1209,7 +1209,7 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		q := tx.Queries()
-		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
+		_, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
