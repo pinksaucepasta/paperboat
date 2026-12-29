@@ -150,7 +150,7 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err != nil {
 			return err
 		}
-		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
+		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input, dbsqlc.TunnelRoute{}); err != nil {
 			return err
 		}
 		if err := routeServiceTx(ctx, tx, tunnel, dbsqlc.TunnelRoute{}, &input.Origin); err != nil {
@@ -314,7 +314,7 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			if input.ProtocolSet {
 				protocol = input.Protocol
 			}
-			if err := nameRouteTx(ctx, tx, tunnel, protocol, &input); err != nil {
+			if err := nameRouteTx(ctx, tx, tunnel, protocol, &input, current); err != nil {
 				return err
 			}
 		}
@@ -706,7 +706,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 // nameRouteTx settles which name the written route answers at. A managed route is at the tunnel's own address, which the
 // server fills in when the client names none, or at another name under the same domain, which the tunnel then holds. An exact or wildcard name must be under a verified domain of the tunnel's workspace;
 // it is served once it is bound to this tunnel (paperboat.tunnel_has_name).
-func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol string, input *RouteRecord) error {
+func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol string, input *RouteRecord, replacing dbsqlc.TunnelRoute) error {
 	switch input.MatchType {
 	case "managed":
 		endpoint, err := url.Parse(tunnel.StableEndpoint)
@@ -721,7 +721,7 @@ func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol 
 				return err
 			}
 			if !incoming {
-				return addNameTx(ctx, tx, tunnel, own, wanted, input.ReservedSubdomains)
+				return addNameTx(ctx, tx, tunnel, own, wanted, input.ReservedSubdomains, replacing)
 			}
 			var held bool // another name of the tunnel, not the one an address change is moving it to
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2 AND resource_kind='tunnel' AND resource_id=$1)`, tunnel.ID, wanted).Scan(&held); err != nil || held {
@@ -739,8 +739,9 @@ func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol 
 	return nil
 }
 
-// addNameTx gives the tunnel one more name under the global tunnel domain; it counts toward the names the workspace holds.
-func addNameTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, own, wanted string, reserved map[string]struct{}) error {
+// addNameTx gives the tunnel one more name under the global tunnel domain; it counts toward the names the workspace holds
+// unless replacing is the only route holding another added name of this tunnel, which this change gives up.
+func addNameTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, own, wanted string, reserved map[string]struct{}, replacing dbsqlc.TunnelRoute) error {
 	label, domain, _ := strings.Cut(wanted, ".")
 	if _, base, _ := strings.Cut(own, "."); domain != base {
 		return ErrForeignHostname
@@ -748,8 +749,18 @@ func addNameTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, own, wanted
 	if err := validateSubdomain(label, reserved); err != nil {
 		return err
 	}
-	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: tunnel.AccountID, Team: tunnel.OwnerTeamID.String}, planlimits.Names); err != nil {
-		return err
+	var sole bool
+	if replacing.ID != "" && replacing.MatchType == "managed" && replacing.MatchHostname.Valid && replacing.MatchHostname.String != own {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.managed_hostnames m WHERE m.hostname=$3 AND m.resource_kind='tunnel' AND m.resource_id=$1)
+  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=$1 AND r.id<>$2 AND r.deleted_at IS NULL AND r.match_hostname=$3)`,
+			tunnel.ID, replacing.ID, replacing.MatchHostname.String).Scan(&sole); err != nil {
+			return translate(err)
+		}
+	}
+	if !sole {
+		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: tunnel.AccountID, Team: tunnel.OwnerTeamID.String}, planlimits.Names); err != nil {
+			return err
+		}
 	}
 	// The lock of every tunnel route write, as for an address change.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {

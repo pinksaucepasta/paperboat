@@ -325,6 +325,37 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	refused("resuming all three", err, planlimits.Publications, 3, 3)
 	f.state("d", account, DesiredPaused)
 	refused("a seventh name", f.create("e", f.name("eee"), account, host), planlimits.Names, 6, 6)
+	patchRoute := func(id, route, hostname, state string) error {
+		t.Helper()
+		f.calls++
+		key := fmt.Sprintf("rpatch_%d_%s", f.calls, f.suffix)
+		var gen int64
+		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT generation FROM paperboat.tunnel_routes WHERE id=$1`, "rte_"+route+"_"+f.suffix).Scan(&gen); err != nil {
+			t.Fatal(err)
+		}
+		in := trk07RouteInput(f.trk07PostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, "")
+		in.OperationID, in.AuditEventID, in.IdempotencyKey, in.CorrelationID = "op_"+key, "aud_"+key, key, key
+		in.RequestHash, in.ExpectedGeneration = sha256.Sum256([]byte(key)), gen
+		in.ReservedSubdomains = map[string]struct{}{"admin": {}}
+		if hostname != "" {
+			in.MatchType, in.MatchTypeSet = "managed", true
+			in.Hostname, in.HostnameSet = nullableString(hostname), true
+		}
+		if state != "" {
+			in.DesiredState, in.DesiredStateSet = state, true
+		}
+		_, err := f.repository.PatchResourceRoute(t.Context(), in)
+		return err
+	}
+	// At the names cap, replacing a shared name still needs a new slot; replacing the sole route's name does not.
+	refused("replacing a shared name at the cap", patchRoute("a", "two", f.name("swap2"), ""), planlimits.Names, 6, 6)
+	if err := patchRoute("a", "three", f.name("swap3"), ""); err != nil {
+		t.Fatalf("replacing a sole-holder name at the cap: %v", err)
+	}
+	var names int
+	if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.managed_hostnames WHERE resource_kind='tunnel' AND resource_id=$1`, "a_"+f.suffix).Scan(&names); err != nil || names != 3 {
+		t.Fatalf("tunnel a holds %d names after swap, %v; want 3", names, err)
+	}
 	f.expire("d")
 	if err := f.create("e", f.name("eee"), account, host); err != nil {
 		t.Fatalf("an expired tunnel's name counted: %v", err)
