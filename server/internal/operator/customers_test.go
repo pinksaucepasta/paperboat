@@ -337,10 +337,10 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 				t.Fatalf("total=%d want 4", p.Count())
 			}
 			all = append(all, p.Items...)
-			if p.NextCursor == "" {
+			after = p.NextCursor
+			if after == "" {
 				break
 			}
-			after = p.NextCursor
 		}
 		if after != "" || len(all) != 4 {
 			t.Fatalf("paged %d rows, remaining cursor %q: %+v", len(all), after, all)
@@ -375,10 +375,10 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 			for _, item := range p.Items {
 				rel = append(rel, item.Reference)
 			}
-			if p.NextCursor == "" {
+			after = p.NextCursor
+			if after == "" {
 				break
 			}
-			after = p.NextCursor
 		}
 		if got, want := strings.Join(rel, ","), strings.Join([]string{ref("004"), ref("006"), ref("005")}, ","); got != want {
 			t.Fatalf("related=%s want %s", got, want)
