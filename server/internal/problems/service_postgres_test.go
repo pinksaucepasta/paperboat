@@ -189,8 +189,14 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == machine })
-	if i < 0 || servers.Machines[i].Problems != 1 || servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30.1" || len(servers.Machines[i].Disks) != 1 {
+	if i < 0 || servers.Machines[i].Problems != 1 || len(servers.Machines[i].OpenProblems) != 1 ||
+		servers.Machines[i].OpenProblems[0].Title != open[0].Title || servers.Machines[i].OpenProblems[0].Detail != open[0].Detail ||
+		servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30.1" || len(servers.Machines[i].Disks) != 1 {
 		t.Fatalf("main servers: %+v", servers.Machines)
+	}
+	wIdx := slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == watcher })
+	if wIdx < 0 || servers.Machines[wIdx].OpenProblems == nil || len(servers.Machines[wIdx].OpenProblems) != 0 {
+		t.Fatalf("watcher open problems: %+v", servers.Machines)
 	}
 	if len(servers.Elsewhere) != 0 {
 		t.Fatalf("the database is one of the installation's machines: %+v", servers.Elsewhere)

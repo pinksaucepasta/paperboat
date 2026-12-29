@@ -18106,6 +18106,8 @@ export interface components {
                 message?: string;
             };
             problems: number;
+            /** @description Open problems reported for this machine, worst first. */
+            open_problems: components["schemas"]["InstallationProblem"][];
         };
         MainServers: {
             machines: components["schemas"]["MainServer"][];

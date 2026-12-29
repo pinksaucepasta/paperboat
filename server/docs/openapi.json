@@ -24380,7 +24380,8 @@
           "silent",
           "disks",
           "certificates",
-          "problems"
+          "problems",
+          "open_problems"
         ],
         "properties": {
           "machine_id": {
@@ -24510,6 +24511,14 @@
           "problems": {
             "type": "integer",
             "minimum": 0
+          },
+          "open_problems": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Open problems reported for this machine, worst first.",
+            "items": {
+              "$ref": "#/components/schemas/InstallationProblem"
+            }
           }
         }
       },

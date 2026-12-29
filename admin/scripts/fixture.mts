@@ -1268,6 +1268,7 @@ function read(w: World, url: URL, session: string): unknown {
         disks: [],
         certificates: [],
         problems: 0,
+        open_problems: [],
       })
       return {
         machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")],
