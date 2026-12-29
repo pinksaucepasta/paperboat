@@ -436,7 +436,8 @@ func machineRow(m api.UserMachine, domain string, me string) map[string]any {
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
 		"canReceiveFiles": receivesNow(m) && !m.PolicyOff("files"),
 		// A link's files are sent there and served by a tunnel of the person who makes it (console share-dialog.tsx destinationsOf).
-		"canShare": receivesNow(m) && !m.PolicyOff("files") && !sharedWithYou(m, me) && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
+		// On a team's machine that takes managing it: only then does the server share its Inbox.
+		"canShare": receivesNow(m) && !m.PolicyOff("files") && !sharedWithYou(m, me) && (m.OwnerTeamID == "" || m.CanManage && !m.PolicyOff("tunnel_manage")) && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
 		// Offline or starting, but files can wait for it, as the console decides (components/files/file-dialogs.tsx usable).
 		"canReceiveLater": !receivesNow(m) && m.State != "revoked" && m.State != "disconnected" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),

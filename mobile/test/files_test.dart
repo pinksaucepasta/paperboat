@@ -356,6 +356,45 @@ void main() {
     },
   );
 
+  for (final manages in [true, false]) {
+    testWidgets(
+      manages
+          ? 'a team’s machine I manage carries files for an offline one'
+          : 'a team’s machine I do not manage carries nothing',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = (() async => MachineList([
+            Machine(
+              id: 'm9',
+              alias: 'team-host',
+              online: true,
+              canReceiveFiles: true,
+              teamOwned: true,
+              canManage: manages,
+            ),
+            const Machine(
+              id: 'm8',
+              alias: 'team-away',
+              teamOwned: true,
+              canReceiveLater: true,
+            ),
+          ]));
+        await pumpApp(tester, core);
+        await openFiles(tester);
+        await tester.tap(find.text('Send files'));
+        await settle(tester);
+        await tester.tap(find.text('Choose files'));
+        await settle(tester);
+        await tester.tap(find.text('team-away'));
+        await settle(tester);
+        expect(
+          find.text('Send to team-away'),
+          manages ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets('a folder waits for more, then all of it goes to one machine', (
     tester,
   ) async {

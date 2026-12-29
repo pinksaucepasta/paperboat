@@ -657,16 +657,18 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 		shared   bool
 		canShare bool
 		canHold  bool
+		carries  bool
 	}{
-		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true},
-		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true},
-		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true},
-		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", Shared: true}, true, false, false},
-		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false},
-		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", Shared: true}, false, true, false},
+		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true, true},
+		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
+		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
+		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", Shared: true}, true, false, false, false},
+		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false, false},
+		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", Shared: true}, false, false, false, false},
+		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", Shared: true, CanManage: true}, false, true, false, true},
 	} {
 		m := base
-		m.OwnerAccount, m.OwnerTeamID, m.Shared = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.Shared
+		m.OwnerAccount, m.OwnerTeamID, m.Shared, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.Shared, tc.machine.CanManage
 		if got := sharedWithYou(m, "acct_me"); got != tc.shared {
 			t.Errorf("%s: sharedWithYou = %v, want %v", tc.name, got, tc.shared)
 		}
@@ -682,6 +684,17 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 		}
 		if got := canHold(m, "acct_me"); got != tc.canHold {
 			t.Errorf("%s: canHold = %v, want %v", tc.name, got, tc.canHold)
+		}
+		own := base
+		own.ID, own.OwnerAccount = "mch_own", "acct_me"
+		if got := carrierFor([]api.UserMachine{m}, "acct_me", "") == 0; got != tc.carries {
+			t.Errorf("%s: carries = %v, want %v", tc.name, got, tc.carries)
+		}
+		if tc.machine.OwnerTeamID != "" && carrierFor([]api.UserMachine{m, own}, "acct_me", "") != 1 {
+			t.Errorf("%s: chosen although one of the account's own is on", tc.name)
+		}
+		if carrierFor([]api.UserMachine{m, own}, "acct_me", "mch_gone") != -1 {
+			t.Errorf("%s: another machine took the place of the one that has the files", tc.name)
 		}
 	}
 }
