@@ -336,9 +336,9 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if err != nil {
 			return translate(err)
 		}
-		// A new temporary tunnel past the plan's active tunnels-and-tunnels limit is refused; a replay
-		// of an existing one (above) never is.
-		if err := planlimits.CheckNewTunnelTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, 1+len(input.Domains)); err != nil {
+		// A new temporary tunnel past the plan's active tunnels limit is refused; a replay
+		// of an existing one (above) never is. Its own domains do not count.
+		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
 		if input.OwnerSessionKind != "lazy_runtime" { // whose name is its machine's

@@ -169,11 +169,6 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	return checkTx(ctx, tx, scope, kind, 1, 0)
 }
 
-// CheckNewTunnelTx is CheckTx for a new tunnel with that many addresses.
-func CheckNewTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, addresses int) error {
-	return checkTx(ctx, tx, scope, Publications, addresses, 0)
-}
-
 // CheckNamesTx admits that many more names on the global tunnel domain.
 func CheckNamesTx(ctx context.Context, tx *db.Tx, scope Scope, names int) error {
 	return checkTx(ctx, tx, scope, Names, names, 0)
