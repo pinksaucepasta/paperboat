@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
@@ -7907,6 +7908,7 @@ team_name_taken
 team_not_entitled
 team_not_found
 team_only
+team_owned
 team_plan_required
 team_private_access_off
 team_receipt_smtp
