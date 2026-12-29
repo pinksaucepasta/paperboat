@@ -599,7 +599,7 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainReserved):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "subdomain_taken", subdomainTaken(err), "unchanged", false, "choose_another_subdomain"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):
