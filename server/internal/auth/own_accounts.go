@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -104,7 +105,8 @@ func browserName(agent string) string {
 	return browser + " on " + system
 }
 
-// SignIn is one place where a person is signed in: a browser, pb or the phone app.
+// SignIn is one row where a person is signed in: the current browser on its own, or all other active sessions sharing
+// the same client label (a browser and system, pb, or the phone app), showing the newest one's details and their count.
 type SignIn struct {
 	ID        string     `json:"session_id"`
 	Current   bool       `json:"current"`
@@ -113,23 +115,48 @@ type SignIn struct {
 	CreatedAt time.Time  `json:"created_at"`
 	LastSeen  *time.Time `json:"last_seen_at,omitempty"`
 	ExpiresAt time.Time  `json:"expires_at"`
+	Count     int        `json:"count"`
 }
 
-// signInRows is where the person $1 is signed in. A computer's own login belongs to the computer and ends with it, so
-// it is not here.
-const signInRows = ` FROM (
- SELECT id,client,address,created_at,last_seen_at,expires_at FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()
- UNION ALL SELECT c.id,c.client_label,'',c.created_at,c.last_used_at,max(t.expires_at) FROM paperboat.cli_client_sessions c JOIN paperboat.cli_refresh_tokens t ON t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now()
-  WHERE c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL GROUP BY c.id
-) s`
+// signInBase is where the person $1 is signed in, with the current session $2 in its own group and every other session
+// grouped by client label. $3 is the own-accounts creation cutoff (nil when unused). A computer's own login belongs to
+// the computer and ends with it, so it is not here.
+const signInBase = `WITH raw AS (
+ SELECT id,client,address,created_at,last_seen_at,expires_at,
+  (id=$2) AS current,
+  coalesce(last_seen_at,created_at) AS used_at,
+  CASE WHEN id=$2 THEN '0:'||id ELSE '1:'||client END AS grp
+ FROM (
+  SELECT id,client,address,created_at,last_seen_at,expires_at FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()
+  UNION ALL SELECT c.id,c.client_label,'',c.created_at,c.last_used_at,max(t.expires_at) FROM paperboat.cli_client_sessions c JOIN paperboat.cli_refresh_tokens t ON t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now()
+   WHERE c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL
+    AND ($3::timestamptz IS NULL OR c.created_at>$3) GROUP BY c.id
+ ) s
+)`
 
-// SignIns is a page of where the person is signed in, the newest first, and how many places there are.
+// SignIns is a page of where the person is signed in, grouped by client label with current first and newest use first,
+// and how many grouped rows there are.
 func (s *Service) SignIns(ctx context.Context, userID, current string, limit, offset int) ([]SignIn, int, error) {
+	var cutoff *time.Time
+	if s.ownAccounts {
+		rules, err := signinrules.Read(ctx, s.db.Pool())
+		if err != nil {
+			return nil, 0, err
+		}
+		t := s.now().Add(-rules.Lifetime())
+		cutoff = &t
+	}
 	var total int
-	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*)`+signInRows, userID).Scan(&total); err != nil {
+	if err := s.db.Pool().QueryRow(ctx, signInBase+` SELECT count(DISTINCT grp) FROM raw`, userID, current, cutoff).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at`+signInRows+` ORDER BY created_at DESC,id LIMIT $2 OFFSET $3`, userID, limit, offset)
+	rows, err := s.db.Pool().Query(ctx, signInBase+`, grouped AS (
+ SELECT id,current,client,address,created_at,last_seen_at,expires_at,used_at,
+  row_number() OVER (PARTITION BY grp ORDER BY used_at DESC,id DESC) AS rn,
+  count(*) OVER (PARTITION BY grp)::int AS cnt
+ FROM raw
+)
+SELECT id,current,client,address,created_at,last_seen_at,expires_at,cnt FROM grouped WHERE rn=1 ORDER BY current DESC,used_at DESC,id DESC LIMIT $4 OFFSET $5`, userID, current, cutoff, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -137,13 +164,62 @@ func (s *Service) SignIns(ctx context.Context, userID, current string, limit, of
 	out := []SignIn{}
 	for rows.Next() {
 		var i SignIn
-		if err = rows.Scan(&i.ID, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt); err != nil {
+		if err = rows.Scan(&i.ID, &i.Current, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt, &i.Count); err != nil {
 			return nil, 0, err
 		}
-		i.Current = i.ID == current
 		out = append(out, i)
 	}
 	return out, total, rows.Err()
+}
+
+// EndSignInGroupTx ends every active sign-in of userID except keep that shares the client label of id; false: id is not
+// an active non-current sign-in of userID.
+func (s *DeviceService) EndSignInGroupTx(ctx context.Context, tx *db.Tx, userID, keep, id string) (bool, error) {
+	if id == keep {
+		return false, nil
+	}
+	var client string
+	err := tx.QueryRow(ctx, `SELECT client FROM paperboat.sessions WHERE id=$2 AND user_id=$1 AND revoked_at IS NULL AND expires_at>now()
+ UNION ALL SELECT c.client_label FROM paperboat.cli_client_sessions c WHERE c.id=$2 AND c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL
+ LIMIT 1`, userID, id).Scan(&client)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	browsers, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND client=$3 AND revoked_at IS NULL AND expires_at>now()`, userID, keep, client)
+	if err != nil {
+		return false, err
+	}
+	if browsers.RowsAffected() > 0 {
+		if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_out", ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"count": browsers.RowsAffected()}}); err != nil {
+			return false, err
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT id FROM cli_client_sessions WHERE user_id=$1 AND state='active' AND user_machine_id IS NULL AND api_token_id IS NULL AND recipe_id IS NULL AND id<>$2 AND client_label=$3 ORDER BY id`, userID, keep, client)
+	if err != nil {
+		return false, err
+	}
+	var ids []string
+	for rows.Next() {
+		var cid string
+		if err = rows.Scan(&cid); err != nil {
+			rows.Close()
+			return false, err
+		}
+		ids = append(ids, cid)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+	for _, cid := range ids {
+		if err = s.revokeTx(ctx, tx, cid, "user_revoked"); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // EndSignInTx ends one of the person's sign-ins; false: there is no such one.

@@ -640,12 +640,17 @@ export type Team = Data<"/v1/teams/{team_id}">
 export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
 /** One page of a list with page numbers, or its last page when rows left and `page` is past the end. */
-export async function offsetPage<T>(path: string, page: number, signal?: AbortSignal): Promise<OffsetPage<T>> {
+export async function offsetPage<T>(
+  path: string,
+  page: number,
+  signal?: AbortSignal,
+  size = listPageSize,
+): Promise<OffsetPage<T>> {
   for (;;) {
-    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page), { signal })
+    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page, size), { signal })
     const { total } = answer.pagination
     if (answer.items.length || page === 1 || !total) return { items: answer.items, total, page }
-    page = Math.min(page - 1, Math.ceil(total / listPageSize))
+    page = Math.min(page - 1, Math.ceil(total / size))
   }
 }
 

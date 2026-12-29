@@ -23924,7 +23924,8 @@
           "current",
           "client",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "count"
         ],
         "properties": {
           "session_id": {
@@ -23954,6 +23955,11 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of active sign-ins represented by this row (1 for the current browser)."
           }
         }
       },
@@ -72205,6 +72211,18 @@
             "schema": {
               "type": "string",
               "maxLength": 128
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "When 1, ends every active non-current sign-in sharing this session's client label.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],

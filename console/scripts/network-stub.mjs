@@ -187,6 +187,71 @@ export async function startNetworkStub() {
     noRegions: false,
     // The workspace's own domain for private access, once added (check-private-domain.mjs).
     own: null,
+    // Seeded sessions for check-sessions.mjs (own-accounts via pb-stub-sessions=own, cloud otherwise).
+    ownSessions: [
+      {
+        session_id: "s_cur",
+        current: true,
+        client: "Chrome on Linux",
+        address: "203.0.113.1",
+        created_at: iso(10 * 86_400_000),
+        last_seen_at: iso(5 * 86_400_000),
+        expires_at: iso(-20 * 86_400_000),
+        count: 1,
+      },
+      {
+        session_id: "s_chrome_9",
+        current: false,
+        client: "Chrome on Linux",
+        address: "198.51.100.9",
+        created_at: iso(3_600_000),
+        last_seen_at: iso(1_800_000),
+        expires_at: iso(-29 * 86_400_000),
+        count: 9,
+      },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        session_id: `s_ff_${i + 1}`,
+        current: false,
+        client: `Firefox ${i + 1} on macOS`,
+        address: `203.0.113.${10 + i}`,
+        created_at: iso((i + 2) * 86_400_000),
+        last_seen_at: iso((i + 2) * 3_600_000),
+        expires_at: iso(-25 * 86_400_000),
+        count: 1,
+      })),
+    ],
+    cliSessions: [
+      ...[1, 2, 3].map((n) => ({
+        cli_client_session_id: `cli_px_${n}`,
+        client_id: "paperboat",
+        client_label: "Pixel 9",
+        device_type: "app",
+        os: "android",
+        scopes: "machines:connect",
+        state: "active",
+        created_at: iso(n * 86_400_000),
+        last_used_at: iso(n * 3_600_000),
+        approved_at: iso(n * 86_400_000),
+        revoked_at: null,
+        revocation_reason: null,
+        machine_id: null,
+      })),
+      {
+        cli_client_session_id: "cli_m1",
+        client_id: "paperboat",
+        client_label: "homelab",
+        device_type: "desktop",
+        os: "linux",
+        scopes: "machines:connect",
+        state: "active",
+        created_at: iso(4 * 86_400_000),
+        last_used_at: iso(6 * 3_600_000),
+        approved_at: iso(4 * 86_400_000),
+        revoked_at: null,
+        revocation_reason: null,
+        machine_id: "m1",
+      },
+    ],
   }
   const machine = () =>
     filled("machines/x", {
@@ -331,6 +396,7 @@ export async function startNetworkStub() {
     const path = url.pathname.replace(/^\/v1\//, "")
     const method = request.method
     const workspace = url.searchParams.get("workspace") ?? "personal"
+    const ownSessions = request.headers.cookie?.includes("pb-stub-sessions=own") ?? false
     state.requests.push(`${method} ${path}${url.search}`)
     if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
     if (method === "GET") {
@@ -361,12 +427,21 @@ export async function startNetworkStub() {
       if (path === "client-configuration")
         return ok(response, {
           ...answerFor(path),
+          features: ownSessions ? ["own_accounts"] : [],
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
           ssh_endings: ["ssh.example.test", domain],
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
+      if (path === "auth/sessions" || path === "auth/cli-client-sessions") {
+        const all = path === "auth/sessions" ? state.ownSessions : state.cliSessions
+        const limit = Math.max(1, Number(url.searchParams.get("limit") ?? 50))
+        const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0))
+        const items = all.slice(offset, offset + limit)
+        const next_offset = offset + limit < all.length ? offset + limit : null
+        return ok(response, { items, total: all.length, pagination: { limit, offset, total: all.length, next_offset } })
+      }
       if (path === "tunnels/subdomain-availability")
         return ok(response, { ...answerFor(path), available: true, domain: "tunnel.example.test" })
       if (path.startsWith("billing/workspaces/")) {
@@ -526,6 +601,23 @@ export async function startNetworkStub() {
     if (method === "DELETE" && path === "domains/d2") {
       state.own = null
       return ok(response, {})
+    }
+    if (method === "DELETE" && path.startsWith("auth/sessions/")) {
+      const id = decodeURIComponent(path.slice("auth/sessions/".length))
+      const target = state.ownSessions.find((s) => s.session_id === id && !s.current)
+      if (!target) return refuse(response, 404, "not_found", "Not found.")
+      state.ownSessions =
+        url.searchParams.get("group") === "1"
+          ? state.ownSessions.filter((s) => s.current || s.client !== target.client)
+          : state.ownSessions.filter((s) => s.session_id !== id)
+      response.writeHead(204)
+      return response.end()
+    }
+    if (method === "DELETE" && path.startsWith("auth/cli-client-sessions/")) {
+      const id = decodeURIComponent(path.slice("auth/cli-client-sessions/".length))
+      state.cliSessions = state.cliSessions.filter((s) => s.cli_client_session_id !== id)
+      response.writeHead(204)
+      return response.end()
     }
     if (method === "POST" && path === "services") {
       const body = await read(request)

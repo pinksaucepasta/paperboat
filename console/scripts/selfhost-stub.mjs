@@ -105,15 +105,17 @@ export function selfhost(method, path, body, mail = true, me = "") {
         created_at: ago(2 * day),
         last_seen_at: ago(0),
         expires_at: ahead(28 * day),
+        count: 1,
       },
       {
         session_id: "s2",
         current: false,
-        client: "pb on box-1",
+        client: "Chrome on Linux",
         address: "198.51.100.7",
         created_at: ago(9 * day),
         last_seen_at: ago(3 * hour),
         expires_at: ahead(21 * day),
+        count: 9,
       },
       {
         session_id: "s3",
@@ -122,6 +124,7 @@ export function selfhost(method, path, body, mail = true, me = "") {
         created_at: ago(12 * day),
         last_seen_at: ago(2 * day),
         expires_at: ahead(18 * day),
+        count: 1,
       },
     ],
     "me/bucket": {
