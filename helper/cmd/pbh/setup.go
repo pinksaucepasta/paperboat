@@ -328,7 +328,6 @@ var questions = []question{
 	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
 	{"backups", "Backups", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
-	{"support", "Support address", serverIn, nil, shownSupport, asker.support},
 }
 
 func serverIn(file *settings.File) bool {
@@ -900,24 +899,4 @@ func (a asker) clients(_ context.Context, file *settings.File) error {
 		return err
 	}
 	return file.Set(installation.DatabaseClients, strings.TrimSpace(answer))
-}
-
-func (a asker) support(_ context.Context, file *settings.File) error {
-	answer, err := a.text("Which email address should people write to for help?", "The console shows it to everyone, also before they sign in. Leave it empty to show none.", file.Get(installation.SupportEmail), func(v string) error {
-		if v = strings.TrimSpace(v); v != "" && !containers.ValidEmail(v) {
-			return errors.New("write an address such as help@example.com, or leave it empty")
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return file.Set(installation.SupportEmail, strings.TrimSpace(answer))
-}
-
-func shownSupport(file *settings.File) string {
-	if address := file.Get(installation.SupportEmail); address != "" {
-		return address
-	}
-	return "none"
 }

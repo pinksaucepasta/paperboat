@@ -24,16 +24,13 @@ func consoleHost(file *settings.File) string {
 // pageSettingNames is what each page reads and the setting it comes from.
 var pageSettingNames = []struct{ page, name, setting string }{
 	{"console", "WORKOS_CLIENT_ID", "PAPERBOAT_WORKOS_CLIENT_ID"},
-	{"admin", "STATUS_API_URL", installation.StatusURL},
+	{"admin", "STATUS_API_URL", installation.StatusAdminURL},
 	{"admin", "STATUS_ADMIN_TOKEN", installation.StatusAdminToken},
 	{"admin", "PAPERBOAT_STRIPE_DASHBOARD_URL", installation.StripeDashboard},
 	{"", "PAPERBOAT_SITE_URL", "PAPERBOAT_MAIL_SITE_URL"},
 	{"", "PAPERBOAT_POSTHOG_KEY", "PAPERBOAT_POSTHOG_CAPTURE_KEY"},
 	{"", "PAPERBOAT_POSTHOG_HOST", "PAPERBOAT_POSTHOG_CAPTURE_HOST"},
 	{"", "PAPERBOAT_SENTRY_DSN", installation.PagesSentryDSN},
-	{"", "PAPERBOAT_DOCS_URL", installation.DocsURL},
-	{"", "PAPERBOAT_SUPPORT_EMAIL", installation.SupportEmail},
-	{"", "PAPERBOAT_STATUS_URL", installation.StatusURL},
 }
 
 // pagesFile is what the pages of a machine without the server read: the server's settings and, from this machine's own file, the one
@@ -55,19 +52,18 @@ func pagesFile(own *settings.File, server map[string]string) (*settings.File, er
 
 // pageSettings are the settings of the console and the admin panel, as NAME=value lines.
 func pageSettings(file *settings.File) (map[string][]byte, error) {
-	pages := map[string][]byte{"console": {}, "admin": {}}
+	every := ""
 	if file.Get(installation.StripeDashboard) == "" { // only our own cloud sells; the pages of any other server look different
-		for page := range pages {
-			pages[page] = []byte("PAPERBOAT_SELF_HOSTED=true\n")
-		}
+		every = "PAPERBOAT_SELF_HOSTED=true\n"
 	}
+	if defaultDocsURL != "" {
+		every += "PAPERBOAT_DOCS_URL=" + defaultDocsURL + "\n"
+	}
+	pages := map[string][]byte{"console": []byte(every), "admin": []byte(every)}
 	for _, s := range pageSettingNames {
 		value, err := file.Value(s.setting)
 		if err != nil {
 			return nil, err
-		}
-		if value == "" && s.setting == installation.DocsURL {
-			value = defaultDocsURL
 		}
 		if value == "" {
 			continue

@@ -72,6 +72,7 @@ export const selfhostReads = {
     username: "boat@example.test",
     sender: "Paperboat <boat@example.test>",
   },
+  "/v1/admin/settings/links": { support_email: "help@example.test", privacy_url: "", status_url: "" },
   "/v1/admin/settings/logs": { audit_days: 365, network_days: 90 },
   "/v1/admin/settings/file": {
     settings: [
@@ -83,7 +84,6 @@ export const selfhostReads = {
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
       { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
       { name: "PAPERBOAT_BACKUP_S3_BUCKET", value: "acme-backups", secret: false },
-      { name: "PAPERBOAT_SUPPORT_EMAIL", value: "", secret: false },
       { name: "PAPERBOAT_TELEMETRY", value: "on", secret: false },
     ],
   },

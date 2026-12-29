@@ -251,13 +251,14 @@ answered if it fails. The password is stored encrypted and never shown again.
 The watcher gets the mail server from the server with its next report and keeps it in a file only root can read, so that it can
 mail you when the server is down.
 
-`PAPERBOAT_SUPPORT_EMAIL` in the settings file is the address people write to for help. Setup asks for it.
+## Links
+
+The support email, the privacy policy and the status page are in the admin panel under **Settings**, **Server**. The console's
+menu, the app's About page and mails show them. One you leave empty is not shown.
 
 ## Optional
 
 Add the settings to the file, then run `pbh apply`.
-
-Set `PAPERBOAT_PRIVACY_URL=https://example.com/privacy` to link a privacy policy from the mobile app's About page.
 
 ### GitHub
 

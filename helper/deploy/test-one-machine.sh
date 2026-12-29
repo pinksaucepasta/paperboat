@@ -582,7 +582,6 @@ PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://app.$other
 PAPERBOAT_TUNNEL_BASE_DOMAIN=tunnel.$other
 PAPERBOAT_MAIL_SITE_URL=https://$other
-PAPERBOAT_PRIVACY_URL=https://$other/legal/privacy/
 PAPERBOAT_ADDRESS=$here
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_DNS_PROVIDER=rfc2136
@@ -604,8 +603,7 @@ PAPERBOAT_GITHUB_CLIENT_SECRET=github-secret-0123456789
 PAPERBOAT_POSTHOG_CAPTURE_HOST=https://events.example.test
 PAPERBOAT_POSTHOG_CAPTURE_KEY=phc_test
 PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/2
-PAPERBOAT_DOCS_URL=https://docs.example.test
-PAPERBOAT_STATUS_URL=https://status.example.test
+PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=status-token-0123456789
 SETTINGS
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
@@ -633,7 +631,7 @@ grep -q STATUS_ADMIN_TOKEN "$work/console" && fail "the console holds the admin 
 grep -qx STATUS_ADMIN_TOKEN=status-token-0123456789 "$work/admin" || fail "the admin panel does not get the status page's token"
 pbh admin link >"$work/link" && grep -q "setup token" "$work/link" && [ "$(wc -l <"$work/link")" = 2 ] || fail "there is no way into the admin panel"
 console=$(docker ps -qf name=console-)
-sudo sed -i 's|^PAPERBOAT_DOCS_URL=.*|PAPERBOAT_DOCS_URL=https://help.example.test|' "$settings"
+sudo sed -i 's|^PAPERBOAT_PAGES_SENTRY_DSN=.*|PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/3|' "$settings"
 pbh apply >/dev/null
 [ "$(docker ps -qf name=console-)" != "$console" ] || fail "a changed setting does not reach the console"
 pbh uninstall --remove-data --yes

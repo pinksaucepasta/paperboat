@@ -514,6 +514,7 @@ audience_kind
 audience_value
 audit
 audit_chunks
+audit_days
 audit_event_id
 audit_export_max_rows
 audit_log
@@ -652,7 +653,6 @@ bandwidthgate
 banned
 banner
 bar
-bare
 base
 base64url
 base_bindings_invalid
@@ -1813,6 +1813,7 @@ delete
 delete_ack_invalid
 delete_history
 delete_modify
+delete_older
 delete_or_pause_tunnels
 deleted
 deleted_teams
@@ -3952,8 +3953,10 @@ locks
 log
 log_budget
 log_days
+log_days_deletes
 log_entry
 log_level
+logdays
 logged
 logged-in
 logged_out
@@ -4580,6 +4583,7 @@ network
 network_approved
 network_change_pending
 network_cost
+network_days
 network_down
 network_generation
 network_monitor
@@ -5223,7 +5227,6 @@ paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_operator_email
-paperboat_privacy_url
 paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
@@ -5729,6 +5732,7 @@ printed
 prior
 priority
 privacy
+privacy_missing
 privacy_url
 private
 private-key
@@ -7297,6 +7301,7 @@ setconsolectrlhandler
 sets
 setsockopt
 setting
+setting_unavailable
 settings
 settle
 setup
@@ -7756,7 +7761,6 @@ supervisor_maintenance_required
 supplied
 support
 support_cleanup_failed
-support_email
 support_ref
 support_reference
 support_references

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
@@ -27,8 +28,10 @@ type clientConfigurationResponse struct {
 	MachinesURL        string   `json:"machines_url"`
 	// SupportEmail is the one address people write to; the site and the panels show it.
 	SupportEmail string `json:"support_email,omitempty"`
-	// PrivacyURL is the privacy policy page (mail.privacy_url); the mobile app's About page links it.
+	// PrivacyURL is the privacy policy page; the mobile app's About page links it.
 	PrivacyURL string `json:"privacy_url,omitempty"`
+	// StatusURL is the status page; the console's menu links it.
+	StatusURL string `json:"status_url,omitempty"`
 	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
 	Features []string `json:"features"`
 	// SharedFileMaxBytes is the most one share link takes (tunnel.shared_file_max_bytes), so a client refuses before it copies.
@@ -100,8 +103,6 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
-		SupportEmail:          cfg.Mail.SupportEmail,
-		PrivacyURL:            cfg.Mail.PrivacyURL,
 		Features:              opts.Features,
 		SharedFileMaxBytes:    cfg.Tunnel.SharedFileMaxBytes,
 		PushPublicKey:         opts.PushPublicKey,
@@ -121,6 +122,14 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		}
 		answer := response
 		answer.Features = features
+		if opts.SettingsStore != nil {
+			to, err := links.Read(r.Context(), opts.SettingsStore.Pool())
+			if err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "client_configuration_unavailable", "The server's links could not be read. Try again.", err)
+				return
+			}
+			answer.SupportEmail, answer.PrivacyURL, answer.StatusURL = to.SupportEmail, to.PrivacyURL, to.StatusURL
+		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: answer})
 	}
 }

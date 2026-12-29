@@ -27,7 +27,7 @@ type ClientConfiguration struct {
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// PushPublicKey is what the phone app registers with to be woken when files wait for it.
 	PushPublicKey string `json:"push_public_key"`
-	// PrivacyURL is the privacy policy page (PAPERBOAT_PRIVACY_URL); empty when the server sets none.
+	// PrivacyURL is the privacy policy page; empty when the server sets none.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.
 	PurchaseConsent struct {

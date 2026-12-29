@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 )
 
@@ -55,6 +56,37 @@ func registerOperatorLogDays(mux *http.ServeMux, opts Options) {
 			return logdays.Invalid("Enter both times as whole numbers of days.")
 		}
 		out, err := logdays.Save(r.Context(), opts.SettingsStore, business, p.User.ID, in)
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+}
+
+// registerOperatorLinks is the support email and the addresses this server shows to everybody.
+func registerOperatorLinks(mux *http.ServeMux, opts Options) {
+	admin := operatorSetting(mux, opts, func(w http.ResponseWriter, r *http.Request, err error) {
+		noStore(w)
+		var invalid links.Invalid
+		if errors.As(err, &invalid) {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
+			return
+		}
+		writeSettingUnavailable(w, r, err)
+	})
+	admin("GET /v1/admin/settings/links", func(w http.ResponseWriter, r *http.Request, _ principal) error {
+		out, err := links.Read(r.Context(), opts.SettingsStore.Pool())
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+	admin("PUT /v1/admin/settings/links", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		var in links.Links
+		if !operatorSecretBody(w, r, 8192, &in) {
+			return links.Invalid("Enter the support email, the privacy policy and the status page, each as text.")
+		}
+		out, err := links.Save(r.Context(), opts.SettingsStore, !opts.Config.Billing.Limits.NoPlans, p.User.ID, in)
 		if err != nil {
 			return err
 		}

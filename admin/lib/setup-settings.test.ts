@@ -16,7 +16,7 @@ test("a setting has a plain name", () => {
 test("empty and default settings are left out, secrets are not", () => {
   const shown = (name: string, value?: string, secret = false) => isTelling({ name, value, secret })
   expect(shown("PAPERBOAT_DOMAIN", "boat.example.test")).toBe(true)
-  expect(shown("PAPERBOAT_SUPPORT_EMAIL", "")).toBe(false)
+  expect(shown("PAPERBOAT_REGION_NAME", "")).toBe(false)
   expect(shown("PAPERBOAT_TELEMETRY", "on")).toBe(false)
   expect(shown("PAPERBOAT_TELEMETRY", "off")).toBe(true)
   expect(shown("PAPERBOAT_DNS_CLOUDFLARE_TOKEN", undefined, true)).toBe(true)

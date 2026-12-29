@@ -49,6 +49,8 @@ type Service struct {
 	StorageEndpoint string
 	// DatabaseDSN is only read for the database's address, never shown.
 	DatabaseDSN string
+	// Plans: this server sells plans, so it must have a privacy policy.
+	Plans bool
 	// Version is the release this server runs, compared with pbh's latest available release when automatic updates are off.
 	Version string
 	HTTP    *http.Client

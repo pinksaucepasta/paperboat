@@ -63,11 +63,9 @@ const (
 	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors
 
 	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
-	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
-	DocsURL          = "PAPERBOAT_DOCS_URL"
-	SupportEmail     = "PAPERBOAT_SUPPORT_EMAIL"
-	StatusURL        = "PAPERBOAT_STATUS_URL"         // the status page
-	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // with which the admin panel writes on it
+	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN"   // reports from the browser; everybody can read it
+	StatusAdminURL   = "PAPERBOAT_STATUS_ADMIN_URL"   // the status page the admin panel writes on
+	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // goes to that address only
 	StripeDashboard  = "PAPERBOAT_STRIPE_DASHBOARD_URL"
 )
 
@@ -86,7 +84,7 @@ var settings = map[string]bool{
 	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
-	PagesSentryDSN: true, DocsURL: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
+	PagesSentryDSN: true, StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
 
 // PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.
@@ -109,7 +107,7 @@ const ShownSettingsFile = "settings-file.json"
 // PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
 // that runs a page without it.
 var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL", "PAPERBOAT_POSTHOG_CAPTURE_KEY",
-	"PAPERBOAT_POSTHOG_CAPTURE_HOST", PagesSentryDSN, DocsURL, SupportEmail, StatusURL, StripeDashboard}
+	"PAPERBOAT_POSTHOG_CAPTURE_HOST", PagesSentryDSN, StatusAdminURL, StripeDashboard}
 
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
 type ShownSetting struct {

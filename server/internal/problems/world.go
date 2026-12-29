@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -303,6 +304,13 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 	}
 	if w.AvailableUpdate, err = s.availableUpdate(ctx); err != nil {
 		return w, nil, err
+	}
+	if s.Plans {
+		to, err := links.Read(ctx, s.Store.Pool())
+		if err != nil {
+			return w, nil, err
+		}
+		w.NoPrivacy = to.PrivacyURL == ""
 	}
 	if s.Counts != nil {
 		if w.Counts, err = s.Counts(ctx); err != nil {

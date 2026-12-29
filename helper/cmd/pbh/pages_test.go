@@ -13,13 +13,16 @@ import (
 )
 
 func TestEachPageGetsItsOwnSettings(t *testing.T) {
+	before := defaultDocsURL
+	defaultDocsURL = "https://docs.example.test" // the build's own: no setting changes it
+	t.Cleanup(func() { defaultDocsURL = before })
 	client := filepath.Join(t.TempDir(), "client")
 	if err := os.WriteFile(client, []byte("client_1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	file, err := settings.Parse("PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + client + `
 PAPERBOAT_MAIL_SITE_URL=https://example.test
-PAPERBOAT_STATUS_URL=https://status.example.test
+PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=token-1
 PAPERBOAT_SENTRY_DSN=https://server@tracker.example.test/1
 PAPERBOAT_PAGES_SENTRY_DSN=https://pages@tracker.example.test/2
@@ -32,11 +35,11 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	if err != nil {
 		t.Fatal(err)
 	}
-	both := "PAPERBOAT_SITE_URL=https://example.test\nPAPERBOAT_SENTRY_DSN=https://pages@tracker.example.test/2\nPAPERBOAT_STATUS_URL=https://status.example.test\n"
-	if got, want := string(pages["console"]), "PAPERBOAT_SELF_HOSTED=true\nWORKOS_CLIENT_ID=client_1\n"+both; got != want {
+	both := "PAPERBOAT_SITE_URL=https://example.test\nPAPERBOAT_SENTRY_DSN=https://pages@tracker.example.test/2\n"
+	if got, want := string(pages["console"]), "PAPERBOAT_SELF_HOSTED=true\nPAPERBOAT_DOCS_URL=https://docs.example.test\nWORKOS_CLIENT_ID=client_1\n"+both; got != want {
 		t.Errorf("console:\n%s", got)
 	}
-	if got, want := string(pages["admin"]), "PAPERBOAT_SELF_HOSTED=true\nSTATUS_API_URL=https://status.example.test\nSTATUS_ADMIN_TOKEN=token-1\n"+both; got != want {
+	if got, want := string(pages["admin"]), "PAPERBOAT_SELF_HOSTED=true\nPAPERBOAT_DOCS_URL=https://docs.example.test\nSTATUS_API_URL=https://status.example.test\nSTATUS_ADMIN_TOKEN=token-1\n"+both; got != want {
 		t.Errorf("admin:\n%s", got)
 	}
 	if got := consoleHost(file); got != "console.example.test" {

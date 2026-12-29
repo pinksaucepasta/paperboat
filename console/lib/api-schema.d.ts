@@ -10029,6 +10029,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The support email and the links
+         * @description What this server publishes to everybody in /v1/client-configuration.
+         */
+        get: operations["get_v1_admin_settings_links"];
+        /**
+         * Change the support email and the links
+         * @description Holds at once on every server process. A server with plans refuses an empty privacy_url.
+         */
+        put: operations["put_v1_admin_settings_links"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/logs": {
         parameters: {
             query?: never;
@@ -12355,9 +12379,14 @@ export interface components {
             support_email?: string;
             /**
              * Format: uri
-             * @description The privacy policy page (PAPERBOAT_PRIVACY_URL); absent when the server sets none.
+             * @description The privacy policy page; absent when the server sets none.
              */
             privacy_url?: string;
+            /**
+             * Format: uri
+             * @description The status page; absent when the server sets none.
+             */
+            status_url?: string;
             /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */
             usage_statistics?: {
                 /** Format: uri */
@@ -18518,6 +18547,14 @@ export interface components {
             port?: 465 | 587;
             username?: string;
             sender?: string;
+        };
+        Links: {
+            /** @description The one address people write to for help; empty: none is shown. */
+            support_email: string;
+            /** @description The privacy policy page, an https address. Never empty on a server with plans once it was set. */
+            privacy_url: string;
+            /** @description The status page, an https address; empty: no Status link. */
+            status_url: string;
         };
         LogDays: {
             /** @description Days the audit log is kept. */
@@ -42898,6 +42935,78 @@ export interface operations {
                         data: {
                             sent_to: string;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Links"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_links: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one address people write to for help; empty: none is shown. */
+                    support_email: string;
+                    /** @description The privacy policy page, an https address. Never empty on a server with plans once it was set. */
+                    privacy_url: string;
+                    /** @description The status page, an https address; empty: no Status link. */
+                    status_url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Links"];
                     };
                 };
             };

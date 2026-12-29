@@ -41,8 +41,11 @@ type List struct {
 
 func (p Problem) entry(now time.Time) Entry {
 	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
-	if p.Key == "update:available" {
+	switch p.Key {
+	case "update:available":
 		out.Link = "/settings?tab=updates"
+	case "links:privacy":
+		out.Link = "/settings?tab=server"
 	}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil

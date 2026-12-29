@@ -147,7 +147,6 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"What should run", "some"}, {"Which parts", "console,admin"},
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
-		{"Which email address should", "help@example.com"},
 		{"Ready to install", "parts"}, {"What should run", "all"}, {"What is this region called", "Mumbai"}, {"What is the region's ID", "ENTER"}, {"What is this node's ID", "ENTER"}, // database and node join, so backups and region/node are asked
 		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
 		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
@@ -160,7 +159,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	if len(a.given) != 0 || a.tested != 2 || a.company != "cloudflare example.com boat.example.com" {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
-	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_REGION_NAME": "Mumbai", "PAPERBOAT_REGION_ID": "mumbai", "PAPERBOAT_NODE_ID": "mumbai-1", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com", "PAPERBOAT_SUPPORT_EMAIL": "help@example.com",
+	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_REGION_NAME": "Mumbai", "PAPERBOAT_REGION_ID": "mumbai", "PAPERBOAT_NODE_ID": "mumbai-1", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
 		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "",
 		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {

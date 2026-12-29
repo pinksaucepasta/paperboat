@@ -1177,6 +1177,8 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return {
         ...answerFor(path),
         issuer: "https://api.example.test",
+        support_email: "help@example.test",
+        status_url: "https://status.example.test",
         installer_base_url: "https://get.example.test",
         shared_file_max_bytes: 2 ** 31,
         features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "github", "mail"],

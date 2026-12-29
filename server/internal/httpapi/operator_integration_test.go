@@ -349,6 +349,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 
 	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
+	testOperatorLinks(t, store, request, operatorID)
 	testOperatorLogDays(t, store, request, operatorID)
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")

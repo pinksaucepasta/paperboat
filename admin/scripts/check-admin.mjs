@@ -1508,6 +1508,38 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("the links are changed together, and only to https addresses", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("help@example.test").waitFor()
+        await main()
+          .getByRole("heading", { name: "Links" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Status page").fill("http://status.example.test")
+        expect(await save.isDisabled(), "a link without https is saved")
+        await dialog().getByLabel("Status page").fill("https://status.example.test")
+        await shot(`links-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/links")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(
+          body.support_email === "help@example.test" && body.status_url === "https://status.example.test",
+          JSON.stringify(body),
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a shorter time for the logs is saved only with the word that older entries go", async () => {
     try {
       for (const width of [1280, 360]) {

@@ -3202,7 +3202,12 @@
           "privacy_url": {
             "type": "string",
             "format": "uri",
-            "description": "The privacy policy page (PAPERBOAT_PRIVACY_URL); absent when the server sets none."
+            "description": "The privacy policy page; absent when the server sets none."
+          },
+          "status_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The status page; absent when the server sets none."
           },
           "usage_statistics": {
             "type": "object",
@@ -25584,6 +25589,32 @@
           },
           "sender": {
             "type": "string"
+          }
+        }
+      },
+      "Links": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "support_email",
+          "privacy_url",
+          "status_url"
+        ],
+        "properties": {
+          "support_email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "The one address people write to for help; empty: none is shown."
+          },
+          "privacy_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The privacy policy page, an https address. Never empty on a server with plans once it was set."
+          },
+          "status_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The status page, an https address; empty: no Status link."
           }
         }
       },
@@ -73479,6 +73510,166 @@
                           "type": "string"
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/links": {
+      "get": {
+        "operationId": "get_v1_admin_settings_links",
+        "summary": "The support email and the links",
+        "description": "What this server publishes to everybody in /v1/client-configuration.",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Links"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_v1_admin_settings_links",
+        "summary": "Change the support email and the links",
+        "description": "Holds at once on every server process. A server with plans refuses an empty privacy_url.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "support_email",
+                  "privacy_url",
+                  "status_url"
+                ],
+                "properties": {
+                  "support_email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "description": "The one address people write to for help; empty: none is shown."
+                  },
+                  "privacy_url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "The privacy policy page, an https address. Never empty on a server with plans once it was set."
+                  },
+                  "status_url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "The status page, an https address; empty: no Status link."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Links"
                     }
                   }
                 }

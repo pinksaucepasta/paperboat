@@ -266,3 +266,9 @@ func TestCertificateStorageAndUpdateFindings(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+func TestAServerWithPlansSaysThatItsPrivacyPolicyIsMissing(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoPrivacy: true}); len(out) != 1 || out[0].Key != "links:privacy" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+}
