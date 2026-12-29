@@ -26,7 +26,8 @@ func TestListServicesKindFilterPastFirstPagePostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	// A host in the team workspace must never appear in Personal's kind=host results.
+	// Share the machine into the team; a host there must never appear in Personal's kind=host results.
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
 	if _, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindHost, Name: "team-nas", Target: "10.0.0.20", Ports: "22", MachineID: f.machine}); e != nil {
 		t.Fatal(e)
 	}
