@@ -224,8 +224,8 @@ export async function startNetworkStub() {
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
-  const sharedDevice = (path) => ({
-    ...answerFor(path),
+  const sharedDevice = () => ({
+    ...answerFor("tunnels/tun1"),
     id: "tun1",
     created_by_host_id: "m1",
     name: state.tunnel.sent.name,
@@ -483,7 +483,7 @@ export async function startNetworkStub() {
       }
       if (path === "machines/m1") return ok(response, machine())
       if (path === "tunnels" && url.searchParams.has("service_id")) {
-        const items = state.tunnel?.sent.service?.id === url.searchParams.get("service_id") ? [sharedDevice(path)] : []
+        const items = state.tunnel?.sent.service?.id === url.searchParams.get("service_id") ? [sharedDevice()] : []
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
       if (path === "tunnels/tun1/subdomain-availability") {
@@ -492,7 +492,7 @@ export async function startNetworkStub() {
         return ok(response, { subdomain, available, ...(!available && { message: "This name is already taken." }) })
       }
       if (state.tunnel && path === "tunnels/tun1/domains") return ok(response, { items: [] })
-      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
+      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice())
       if (state.tunnel && path === "tunnels/tun1/routes")
         return ok(response, { ...answerFor(path), items: [deviceRoute(), ...(state.tunnel.routes ?? [])] })
       if (state.tunnel && path === "tunnels/tun1/status")
@@ -515,15 +515,23 @@ export async function startNetworkStub() {
     // A device shared over HTTPS: its own certificate keeps the tunnel closed until exactly that one is pinned.
     if (method === "POST" && path === "machines/m1/tunnels") {
       state.tunnel = { sent: await read(request), pin: "" }
-      return ok(response, sharedDevice("tunnels/tun1"), 201)
+      return ok(response, sharedDevice(), 201)
     }
     if (method === "POST" && path === "tunnels/tun1/routes") {
       const sent = await read(request)
-      state.tunnel.routes = [...(state.tunnel.routes ?? []), { ...deviceRoute(), ...sent, id: `rte${++state.counter}` }]
+      const { service } = sent.origin
+      const origin = {
+        preserve_host: false,
+        ...sent.origin,
+        address: `nas:${service.port}`,
+        service: { ...service, name: "nas" },
+      }
+      const made = { ...deviceRoute(), ...sent, origin, id: `rte${++state.counter}` }
+      state.tunnel.routes = [...(state.tunnel.routes ?? []), made]
       return ok(response, state.tunnel.routes.at(-1), 201)
     }
     if (method === "POST" && path === "tunnels/tun1/domains")
-      return ok(response, { ...answerFor("tunnels/tun1/domains"), ...(await read(request)) }, 201)
+      return ok(response, { ...sample(spec.components.schemas.TunnelDomain), ...(await read(request)) }, 201)
     if (method === "PATCH" && path === "tunnels/tun1/routes/rte1") {
       const { origin } = await read(request)
       if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")
