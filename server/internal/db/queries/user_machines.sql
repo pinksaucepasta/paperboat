@@ -994,28 +994,27 @@ INSERT INTO user_machine_access_sessions (
   nullif(sqlc.arg(terminal_session_id),''),nullif(sqlc.arg(terminal_role),''),sqlc.narg(terminal_grant_generation),sqlc.narg(terminal_binding_generation),sqlc.narg(terminal_membership_generation),sqlc.narg(terminal_team_generation)
 );
 
+-- A team's own machine is chosen by whoever the team lets send files to it; a machine of one's own as before.
 -- name: GetUserTransferDestinationDefault :one
 SELECT m.* FROM user_transfer_destination_defaults d
 JOIN user_machines m ON m.id = d.machine_id
 WHERE d.user_id = sqlc.arg(user_id)
   AND d.workspace_team_id = sqlc.arg(workspace_team_id)
-  AND m.user_id = d.user_id
   AND m.deleted_at IS NULL
-  AND ((d.workspace_team_id = '' AND m.owner_team_id IS NULL)
-    OR (d.workspace_team_id <> '' AND (m.owner_team_id = d.workspace_team_id
+  AND ((m.owner_team_id = d.workspace_team_id AND team_machine_capability_allowed(d.user_id, d.workspace_team_id, m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = d.user_id AND (d.workspace_team_id = ''
       OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = d.workspace_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))));
 
 -- name: SetUserTransferDestinationDefault :one
 INSERT INTO user_transfer_destination_defaults (user_id, workspace_team_id, machine_id)
 SELECT sqlc.arg(user_id), sqlc.arg(workspace_team_id), m.id FROM user_machines m
 WHERE m.id = sqlc.arg(machine_id)
-  AND m.user_id = sqlc.arg(user_id)
   AND m.deleted_at IS NULL
   AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
   AND m.seat_state = 'occupied'
   AND m.online
-  AND ((sqlc.arg(workspace_team_id)::text = '' AND m.owner_team_id IS NULL)
-    OR (sqlc.arg(workspace_team_id)::text <> '' AND (m.owner_team_id = sqlc.arg(workspace_team_id)::text
+  AND ((m.owner_team_id = sqlc.arg(workspace_team_id)::text AND team_machine_capability_allowed(sqlc.arg(user_id), sqlc.arg(workspace_team_id), m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = sqlc.arg(user_id) AND (sqlc.arg(workspace_team_id)::text = ''
       OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = sqlc.arg(workspace_team_id)::text AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
 ON CONFLICT (user_id, workspace_team_id) DO UPDATE
 SET machine_id = EXCLUDED.machine_id,

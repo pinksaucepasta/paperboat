@@ -649,7 +649,7 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 		} else if err != nil {
 			return err
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+		row, err := tx.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil {
 			return err
 		}

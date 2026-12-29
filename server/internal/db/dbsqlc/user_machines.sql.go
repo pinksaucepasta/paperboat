@@ -3853,10 +3853,9 @@ SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspac
 JOIN user_machines m ON m.id = d.machine_id
 WHERE d.user_id = $1
   AND d.workspace_team_id = $2
-  AND m.user_id = d.user_id
   AND m.deleted_at IS NULL
-  AND ((d.workspace_team_id = '' AND m.owner_team_id IS NULL)
-    OR (d.workspace_team_id <> '' AND (m.owner_team_id = d.workspace_team_id
+  AND ((m.owner_team_id = d.workspace_team_id AND team_machine_capability_allowed(d.user_id, d.workspace_team_id, m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = d.user_id AND (d.workspace_team_id = ''
       OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = d.workspace_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
 `
 
@@ -3865,6 +3864,7 @@ type GetUserTransferDestinationDefaultParams struct {
 	WorkspaceTeamID string
 }
 
+// A team's own machine is chosen by whoever the team lets send files to it; a machine of one's own as before.
 func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, arg GetUserTransferDestinationDefaultParams) (UserMachine, error) {
 	row := q.db.QueryRow(ctx, getUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID)
 	var i UserMachine
@@ -6619,13 +6619,12 @@ const setUserTransferDestinationDefault = `-- name: SetUserTransferDestinationDe
 INSERT INTO user_transfer_destination_defaults (user_id, workspace_team_id, machine_id)
 SELECT $1, $2, m.id FROM user_machines m
 WHERE m.id = $3
-  AND m.user_id = $1
   AND m.deleted_at IS NULL
   AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
   AND m.seat_state = 'occupied'
   AND m.online
-  AND (($2::text = '' AND m.owner_team_id IS NULL)
-    OR ($2::text <> '' AND (m.owner_team_id = $2::text
+  AND ((m.owner_team_id = $2::text AND team_machine_capability_allowed($1, $2, m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = $1 AND ($2::text = ''
       OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = $2::text AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
 ON CONFLICT (user_id, workspace_team_id) DO UPDATE
 SET machine_id = EXCLUDED.machine_id,
