@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -123,6 +124,37 @@ func TestAMachineServesEachWorkspaceItsOwnOnPostgres(t *testing.T) {
 	if requests, e := f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Probes) != 3 {
 		t.Errorf("probes %+v %v, want one for each workspace", requests.Probes, e)
 	}
+	// A scan labels only the selected workspace's published hosts.
+	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	scanRequests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || scanRequests.Discovery == nil {
+		t.Fatalf("discovery requests %+v %v", scanRequests, e)
+	}
+	now := time.Now().UTC()
+	var neighbors []wire.Neighbor
+	for _, ws := range all {
+		neighbors = append(neighbors, wire.Neighbor{IP: targets[ws], Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now})
+	}
+	if e := f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: scanRequests.Discovery.RequestedAt, Items: neighbors}); e != nil {
+		t.Fatal(e)
+	}
+	for _, ws := range all {
+		d, e := f.s.Discovered(f.ctx, f.owner, scopes[ws], f.machine)
+		if e != nil || len(d.Items) != 3 {
+			t.Fatalf("discovered in %s: %+v %v", ws, d, e)
+		}
+		for _, item := range d.Items {
+			wantID := ""
+			if item.IP == targets[ws] {
+				wantID = nas[ws].ID
+			}
+			if item.PublishedServiceID != wantID {
+				t.Errorf("discovered %s in %s: published %q, want %q", item.IP, ws, item.PublishedServiceID, wantID)
+			}
+		}
+	}
 	// A change in one workspace changes nothing in the others.
 	desks[f.team] = wire.FrontDesk{Port: 8443, Scheme: "https"}
 	if e := f.s.SetFrontDesk(f.ctx, f.owner, f.teamScope, f.machine, desks[f.team]); e != nil {
@@ -134,6 +166,11 @@ func TestAMachineServesEachWorkspaceItsOwnOnPostgres(t *testing.T) {
 		f.exec(`UPDATE paperboat.team_resource_bindings SET active=$3 WHERE team_id=$1 AND resource_id=$2`, team2, f.machine, shared)
 		sees("unshared from the other team", f.owner, "personal", f.team)
 		sees("unshared from the other team", other)
+		if !shared {
+			if _, e := f.s.Discovered(f.ctx, f.owner, scopes[team2], f.machine); !errors.Is(e, machineservices.ErrDenied) {
+				t.Errorf("discovered in %s after unsharing: %v", team2, e)
+			}
+		}
 	}
 	// Moved into the team, the machine takes its Personal services along: the team's nas keeps its name, the other gets one
 	// of its own, and the team's front desk stays.
@@ -154,5 +191,8 @@ func TestAMachineServesEachWorkspaceItsOwnOnPostgres(t *testing.T) {
 	}
 	if page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 50}); e != nil || page.Total != 0 {
 		t.Errorf("left in Personal: %+v %v", page.Items, e)
+	}
+	if _, e := f.s.Discovered(f.ctx, f.owner, f.personal, f.machine); !errors.Is(e, machineservices.ErrDenied) {
+		t.Errorf("discovered in Personal after moving to %s: %v", f.team, e)
 	}
 }

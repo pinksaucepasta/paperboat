@@ -165,11 +165,13 @@ export const addSubnetHost = (workspace: string, id: string, ip: string) =>
   })
 
 /** Re-read every two seconds while a scan is running; a finished scan stays as it is. */
-export const discoveredQuery = (machineId: string) =>
+export const discoveredQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: queryKeys.discovered(machineId),
-    queryFn: ({ signal }) => api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered`, { signal }),
+    queryKey: queryKeys.discovered(workspace, machineId),
+    queryFn: ({ signal }) =>
+      api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered${at(workspace)}`, { signal }),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? 2_000 : false),
+    enabled: Boolean(workspace),
   })
 
 /** `warm`: the machine greets every address of its network first, so quiet hosts answer too. */

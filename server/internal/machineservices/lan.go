@@ -93,17 +93,16 @@ func (s *Service) RequestDiscovery(ctx context.Context, actor, machine string, w
 // neighbour a host service of the selected workspace on the machine targets carries that service's id and name.
 func (s *Service) Discovered(ctx context.Context, actor string, scope workspace.Scope, machine string) (out wire.Discovery, resultErr error) {
 	out = wire.Discovery{State: wire.DiscoveryIdle, Items: []wire.Neighbor{}}
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return out, e
+	}
 	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true})
 	if e != nil {
 		return out, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	var allowed bool
-	if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND paperboat.machine_management_allowed($2,id))`, machine, actor).Scan(&allowed); e != nil {
+	if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
 		return out, e
-	}
-	if !allowed {
-		return out, ErrDenied
 	}
 	var requested time.Time
 	var finished sql.NullTime

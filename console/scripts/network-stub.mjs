@@ -275,7 +275,7 @@ export async function startNetworkStub() {
     })
   }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
-  const discovery = () => {
+  const discovery = (workspace) => {
     if (state.scan.state === "pending" && Date.now() > state.scan.until)
       state.scan = { state: "done", finished_at: iso() }
     const found = state.scan.finished_at ? state.neighbors : []
@@ -284,7 +284,9 @@ export async function startNetworkStub() {
       warm: true,
       ...(state.scan.finished_at && { finished_at: state.scan.finished_at }),
       items: found.map((n) => {
-        const published = state.services.find((s) => s.kind === "host" && s.target === n.ip)
+        const published = state.services.find(
+          (s) => s.workspace === workspace && s.kind === "host" && s.target === n.ip,
+        )
         return { ...n, ...(published && { published_service_id: published.id }) }
       }),
     }
@@ -451,7 +453,7 @@ export async function startNetworkStub() {
         }
         return ok(response, { items: state.online ? [item] : [] })
       }
-      if (path === "machines/m1/discovered") return ok(response, discovery())
+      if (path === "machines/m1/discovered") return ok(response, discovery(workspace))
       if (/^workspaces\/[^/]+\/policy$/.test(path))
         return ok(response, {
           ...answerFor(path),
