@@ -166,7 +166,7 @@ try {
       (await seen(shows("<name>.box.victus.boats.example.test"))),
     "picking a device on another machine sets its machine and address",
   )
-  await chooseRunsOn("box", /homelab/)
+  await chooseRunsOn("box", /^homelab/)
   const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
