@@ -189,12 +189,19 @@ func routeAddCommand() *cobra.Command {
 			// The server names the tunnel's managed hostname; a self-hosted-only account has no customer URL to copy it from.
 			hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
 		}
-		if protocol == "http" && host == "" {
+		if protocol == "http" {
 			tunnel, getErr := c.GetTunnelV1(ctx, tunnelID)
 			if getErr != nil {
 				return getErr
 			}
-			if tunnel.AccessMode == "public" {
+			if host != "" {
+				if hostMatch, e = nameOfTunnel(tunnel.StableEndpoint, hostMatch); e != nil {
+					return e
+				}
+				if hostMatch.Type == "managed_exact" {
+					domain = ""
+				}
+			} else if tunnel.AccessMode == "public" {
 				if tunnel.StableEndpoint == "" {
 					return fmt.Errorf("public HTTP routes require a verified customer domain; list routes with `pb tunnel route list %s`, add a domain with `pb tunnel domain add %s HOSTNAME --route ROUTE_ID`, then retry", tunnelID, tunnelID)
 				}
@@ -215,6 +222,9 @@ func routeAddCommand() *cobra.Command {
 		port := publicRoutePort(out.Route)
 		if port != "" && out.Route.HostMatch.Hostname != "" {
 			text += "\nAddress: " + net.JoinHostPort(out.Route.HostMatch.Hostname, port)
+		}
+		if host != "" && domain == "" {
+			text += "\nAt: https://" + hostMatch.Hostname
 		}
 		if domain != "" {
 			bound, e := bindRouteDomain(ctx, command, c, tunnelID, out.Route.ID, domain)
@@ -382,6 +392,17 @@ func routeUpdateCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
+		if patch.HostMatch != nil && patch.HostMatch.Hostname != "" {
+			tunnel, getErr := c.GetTunnelV1(ctx, tunnelID)
+			if getErr != nil {
+				return getErr
+			}
+			match, matchErr := nameOfTunnel(tunnel.StableEndpoint, *patch.HostMatch)
+			if matchErr != nil {
+				return matchErr
+			}
+			patch.HostMatch = &match
+		}
 		if originTargetChanged || tunnelRouteOriginFlagsChanged(command) {
 			origin := current.Origin
 			if originTargetChanged {
@@ -468,7 +489,9 @@ func routeUpdateCommand() *cobra.Command {
 			}
 		}
 		text := fmt.Sprintf("Updated route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation))
-		if patch.HostMatch != nil && patch.HostMatch.Hostname != "" {
+		if patch.HostMatch != nil && patch.HostMatch.Type == "managed_exact" {
+			text += "\nAt: https://" + patch.HostMatch.Hostname
+		} else if patch.HostMatch != nil && patch.HostMatch.Hostname != "" {
 			bound, e := bindRouteDomain(ctx, command, c, tunnelID, current.ID, patch.HostMatch.Hostname)
 			if e != nil {
 				return e
@@ -576,6 +599,21 @@ func tunnelHostMatch(raw string) (api.TunnelRouteHostMatch, error) {
 		return api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: host, WildcardLabels: &one}, nil
 	}
 	return api.TunnelRouteHostMatch{Type: "exact", Hostname: host}, nil
+}
+
+// nameOfTunnel tells a name under the domain of the tunnel's own address, which the server gives the tunnel, from one on a domain
+// of the workspace, which is bound to it.
+func nameOfTunnel(stableEndpoint string, match api.TunnelRouteHostMatch) (api.TunnelRouteHostMatch, error) {
+	host, web := strings.CutPrefix(stableEndpoint, "https://")
+	_, base, _ := strings.Cut(host, ".")
+	label, domain, _ := strings.Cut(match.Hostname, ".")
+	if !web || base == "" || domain != base {
+		return match, nil
+	}
+	if label == "*" {
+		return match, errors.New("wildcards work on your own domains only")
+	}
+	return api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: match.Hostname}, nil
 }
 
 func resolveTunnelRoute(ctx context.Context, client *api.Client, tunnel, value string) (api.TunnelRoute, error) {
