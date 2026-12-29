@@ -15,6 +15,8 @@ export function SyncTerms(props: {
   repository?: string
   /** The machine's currently assigned repository name, if it already syncs. */
   currentRepository?: string
+  /** The direction chosen in the form: accepting writes it into this machine's config file. */
+  mode?: string
   action: string
   pending: string
   accept: (warningRevision: string) => Promise<unknown>
@@ -44,6 +46,7 @@ export function SyncTerms(props: {
           ) : (
             <p>{warningText(warning.data.text, repository, currentRepository)}</p>
           )}
+          {props.mode && <p>The direction you chose is written into {alias}’s config file.</p>}
         </div>
         {accept.isError && (
           <p className="text-sm text-destructive">

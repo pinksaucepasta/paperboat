@@ -22,7 +22,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton"
 
 const directions = ["bidirectional", "pull_only", "push_only"]
-// Select items use a non-empty value for the default ("policy rule" / "As the config files say") choice.
+// Select items use a non-empty value for the default ("policy rule" / "From the config file") choice.
 const defaultChoice = "__default__"
 
 /** The command that applies config sync, run on the machine itself. */
@@ -134,7 +134,7 @@ export function StartSync({
             disabled={!machine.online || readOnly}
             onValueChange={(value) => setDirection(value === defaultChoice ? "" : value)}
             options={[
-              ...(!syncing || !direction ? [{ value: defaultChoice, label: "As the config files say" }] : []),
+              ...(!syncing || !direction ? [{ value: defaultChoice, label: "From the config file" }] : []),
               ...directions.map((mode) => ({ value: mode, label: directionLabels[mode] })),
             ]}
           />
@@ -168,6 +168,7 @@ export function StartSync({
             selected ? selected.display_name || selected.external_ref : matched ? rule.data.repository : undefined
           }
           currentRepository={environment?.repository_name}
+          mode={readOnly ? undefined : direction || undefined}
           action={syncing ? "Accept and change" : "Accept and start"}
           pending={syncing ? "Changing…" : "Starting…"}
           accept={(warningRevision) =>
