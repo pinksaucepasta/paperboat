@@ -13,7 +13,7 @@ import (
 
 const countRunningTunnelsV1 = `-- name: CountRunningTunnelsV1 :one
 SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
-       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+       count(*) FILTER (WHERE c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now())) AS paused
 FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
   $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
  AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
@@ -182,7 +182,7 @@ func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunne
 const listTunnelPageV1 = `-- name: ListTunnelPageV1 :one
 
 WITH seen AS MATERIALIZED (
- SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now()) AS paused,
   c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
  FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
    $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
@@ -406,20 +406,6 @@ SET name = CASE
     expires_at = CASE
       WHEN $5::boolean THEN $6::timestamptz
       ELSE expires_at
-    END,
-    summary_code = CASE
-      WHEN $5::boolean
-        AND summary_code = 'expired'
-        AND ($6::timestamptz IS NULL OR $6::timestamptz > $7::timestamptz)
-        THEN 'pending'
-      ELSE summary_code
-    END,
-    summary_transitioned_at = CASE
-      WHEN $5::boolean
-        AND summary_code = 'expired'
-        AND ($6::timestamptz IS NULL OR $6::timestamptz > $7::timestamptz)
-        THEN $7::timestamptz
-      ELSE summary_transitioned_at
     END,
     generation = generation + 1,
     updated_at = $7

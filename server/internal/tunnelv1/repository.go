@@ -31,15 +31,17 @@ import (
 )
 
 var (
-	ErrEndpointConflict     = tunnelstore.ErrEndpointConflict
-	ErrConflict             = tunnelstore.ErrConflict
-	ErrNameConflict         = errors.New("tunnel name is already in use")
-	ErrGenerationConflict   = tunnelstore.ErrGenerationConflict
-	ErrIdempotencyConflict  = tunnelstore.ErrIdempotencyConflict
-	ErrInvalidInput         = tunnelstore.ErrInvalidInput
-	ErrNotFound             = tunnelstore.ErrNotFound
-	ErrHostNotFound         = errors.New("host is not owned by this account")
-	ErrTerminalState        = errors.New("tunnel is already deleted")
+	ErrEndpointConflict    = tunnelstore.ErrEndpointConflict
+	ErrConflict            = tunnelstore.ErrConflict
+	ErrNameConflict        = errors.New("tunnel name is already in use")
+	ErrGenerationConflict  = tunnelstore.ErrGenerationConflict
+	ErrIdempotencyConflict = tunnelstore.ErrIdempotencyConflict
+	ErrInvalidInput        = tunnelstore.ErrInvalidInput
+	ErrNotFound            = tunnelstore.ErrNotFound
+	ErrHostNotFound        = errors.New("host is not owned by this account")
+	ErrTerminalState       = errors.New("tunnel is already deleted")
+	// ErrEnded: the tunnel is over (endpoints.EndedTunnel), whichever way it ended.
+	ErrEnded                = fmt.Errorf("%w: it has ended", ErrTerminalState)
 	ErrOperationInProgress  = tunnelstore.ErrTunnelLeaseOperationInProgress
 	ErrHostnameModeConflict = tunnelstore.ErrHostnameModeConflict
 	ErrRouteConflict        = errors.New("route conflicts with an existing route")
@@ -557,6 +559,9 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 			return nil
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		if input.Name != nil || input.Subdomain != nil || input.ExpirySet { // these go with its lease
 			if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 				return err
@@ -571,25 +576,8 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		if err != nil {
 			return translate(err)
 		}
-		if current.DesiredState == DesiredDeleted {
-			return ErrTerminalState
-		}
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
-		}
-		// An expired tunnel is not counted, so a new end brings it back like a resume.
-		expired := current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now())
-		if input.ExpirySet && expired {
-			if current.DesiredState == DesiredActive {
-				if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
-					return err
-				}
-			}
-			if err := takeBackNamesTx(ctx, tx, current); err != nil {
-				return err
-			}
-		} else if input.Subdomain != nil && expired {
-			return fmt.Errorf("%w: extend an expired tunnel before changing its address", ErrInvalidInput)
 		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).
@@ -790,6 +778,11 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 		return result, nil
 	}
+	if input.DesiredState != DesiredDeleted {
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return result, err
+		}
+	}
 	temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
 	if temporary != nil && !errors.Is(temporary, ErrTemporary) {
 		return result, temporary
@@ -804,9 +797,6 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	}
 	if current.DesiredState != DesiredDeleted && current.Generation != input.ExpectedGeneration {
 		return result, ErrGenerationConflict
-	}
-	if input.DesiredState != DesiredDeleted && current.DesiredState == DesiredDeleted {
-		return result, ErrTerminalState
 	}
 	// Read the address before releasing domains or deleting routes.
 	var hostname string
@@ -1184,6 +1174,24 @@ func (r *SQLRepository) tunnelMachine(ctx context.Context, tunnelID string) (str
 		return "", nil
 	}
 	return machine, err
+}
+
+// refuseEndedTx fails for a tunnel that is over: it can only be looked at and deleted.
+func refuseEndedTx(ctx context.Context, tx *db.Tx, tunnelID string) error {
+	var deleted, ended bool
+	err := tx.QueryRow(ctx, `SELECT t.desired_state='deleted' AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id),`+endpoints.EndedTunnel+`
+ FROM paperboat.tunnels t WHERE t.id=$1`, tunnelID).Scan(&deleted, &ended)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows): // the caller says it is not there
+		return nil
+	case err != nil:
+		return translate(err)
+	case deleted:
+		return ErrTerminalState
+	case ended:
+		return ErrEnded
+	}
+	return nil
 }
 
 // addressMachine is tunnelMachine for the tunnel an incoming address hold of hostname moves.

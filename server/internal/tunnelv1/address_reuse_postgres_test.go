@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type nameFixture struct {
@@ -50,12 +51,18 @@ func (f *nameFixture) tunnel(id string) (generation int64) {
 
 func (f *nameFixture) state(id, account, state string) {
 	f.t.Helper()
-	f.calls++
-	key := fmt.Sprintf("state_%d_%s", f.calls, f.suffix)
-	if _, err := f.repository.Transition(f.t.Context(), StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account, DesiredState: state,
-		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key}); err != nil {
+	if err := f.turn(id, account, state); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func (f *nameFixture) turn(id, account, state string) error {
+	f.t.Helper()
+	f.calls++
+	key := fmt.Sprintf("state_%d_%s", f.calls, f.suffix)
+	_, err := f.repository.Transition(f.t.Context(), StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account, DesiredState: state,
+		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key})
+	return err
 }
 
 func (f *nameFixture) expire(id string) {
@@ -68,9 +75,15 @@ func (f *nameFixture) expire(id string) {
 }
 
 func (f *nameFixture) extend(id, account string) error {
+	until := time.Now().UTC().Add(time.Hour)
+	return f.patch(id, account, PatchRecord{ExpiresAt: &until, ExpirySet: true})
+}
+
+func (f *nameFixture) patch(id, account string, change PatchRecord) error {
 	f.calls++
-	key, until := fmt.Sprintf("extend_%d_%s", f.calls, f.suffix), time.Now().UTC().Add(time.Hour)
-	_, err := f.repository.Patch(f.t.Context(), PatchRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account, ExpiresAt: &until, ExpirySet: true,
+	key := fmt.Sprintf("patch_%d_%s", f.calls, f.suffix)
+	_, err := f.repository.Patch(f.t.Context(), PatchRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account,
+		Name: change.Name, AccessMode: change.AccessMode, Subdomain: change.Subdomain, ExpiresAt: change.ExpiresAt, ExpirySet: change.ExpirySet,
 		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key, Now: time.Now().UTC()})
 	return err
 }
@@ -135,7 +148,7 @@ func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 		}
 	}
 
-	// The expired tunnel is still listed. It shows, reaches and is extended to nothing of the new owner.
+	// The expired tunnel is still listed. It shows and reaches nothing of the new owner.
 	expired, err := f.repository.Get(t.Context(), account, "expired_"+f.suffix)
 	if err != nil || expired.StableEndpoint != "" {
 		t.Fatalf("the expired tunnel shows %q, %v", expired.StableEndpoint, err)
@@ -144,27 +157,6 @@ func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 	if err != nil || len(routes) != 1 || routes[0].MatchHostname.Valid {
 		t.Fatalf("its routes show %+v, %v", routes, err)
 	}
-	var gone NameGoneError
-	if err := f.extend("expired", account); !errors.As(err, &gone) || gone.Error() != "Someone else uses this name now. Create a new tunnel." {
-		t.Fatalf("extending it = %v", err)
-	}
-
-	// Extending while somebody else takes the name: one of the two has it, never both.
-	for _, id := range []string{"race1", "race2", "race3"} {
-		name := f.name(id)
-		if err := f.create(id, name, account, host); err != nil {
-			t.Fatal(err)
-		}
-		f.expire(id)
-		f.settle(name)
-		taken := make(chan error, 1)
-		go func() { taken <- f.create("take-"+id, name, other, otherHost) }()
-		extended, took := f.extend(id, account), <-taken
-		if (extended == nil) == (took == nil) {
-			t.Fatalf("extending %s = %v while taking its name = %v", id, extended, took)
-		}
-	}
-
 	// The workspace itself need not wait, and of two at once one gets it.
 	name := f.name("mine")
 	if err := f.create("mine", name, account, host); err != nil {
@@ -212,24 +204,14 @@ func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
 	has("many", extra, true)
 	has("theirs", extra, false)
 
-	// Expired: all its names are free, and it is extended only with all of them.
+	// Expired: all its names are free.
 	f.expire("many")
 	has("many", own, false)
 	has("many", extra, false)
-	if err := f.extend("many", account); err != nil {
-		t.Fatalf("extending while the names are free: %v", err)
-	}
-	has("many", extra, true)
-	f.expire("many")
 	f.settle(extra)
 	if _, err := f.add("theirs", "taken", extra, other, otherHost); err != nil {
 		t.Fatal(err)
 	}
-	var gone NameGoneError
-	if err := f.extend("many", account); !errors.As(err, &gone) || gone.Host != extra {
-		t.Fatalf("extending without %s = %v", extra, err)
-	}
-	has("many", own, false) // all or none
 	has("theirs", extra, true)
 
 	// The last route at a name gives it up; the tunnel's own address stays.
@@ -314,5 +296,57 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	if err := f.create("e", f.name("eee"), account, host); err != nil {
 		t.Fatalf("an expired tunnel's name counted: %v", err)
 	}
-	refused("extending into the cap", f.extend("d", account), planlimits.Names, 6, 6)
+}
+
+// Ended means done, however the tunnel ended and whether it ran or was paused: every change is refused, and deleting it is all
+// that is left. Its end can be moved until then.
+func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	revoke := func(at string) { f.exec(`UPDATE paperboat.user_machines SET revoked_at=`+at+` WHERE id=$1`, host) }
+	for id, end := range map[string]func(id string){
+		"ran":     f.expire,
+		"stopped": func(id string) { f.state(id, account, DesiredPaused); f.expire(id) },
+		"unswept": func(id string) { // past its end, before the worker has seen it
+			f.exec(`UPDATE paperboat.tunnels SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' WHERE id=$1`, id+"_"+f.suffix)
+		},
+		"removed": func(string) { revoke("now()") },
+	} {
+		if err := f.create(id, f.name(id), account, host); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.extend(id, account); err != nil {
+			t.Fatalf("%s: moving the end of a tunnel that runs: %v", id, err)
+		}
+		end(id)
+		name, public, label := "new-"+id, AccessPrivate, "label"+id
+		_, added := f.add(id, "more"+id, f.name("more"+id), account, host)
+		route := trk07RouteInput(f.trk07PostgresFixture, account, host, id+"_"+f.suffix, DefaultRouteID(id+"_"+f.suffix), "drop"+id, "")
+		route.ExpectedGeneration = 1
+		_, dropped := f.repository.DeleteResourceRoute(t.Context(), route)
+		for what, err := range map[string]error{
+			"extend": f.extend(id, account), "make permanent": f.patch(id, account, PatchRecord{ExpirySet: true}), "rename": f.patch(id, account, PatchRecord{Name: &name}),
+			"access": f.patch(id, account, PatchRecord{AccessMode: &public}), "address": f.patch(id, account, PatchRecord{Subdomain: &label}),
+			"pause": f.turn(id, account, DesiredPaused), "resume": f.turn(id, account, DesiredActive), "add a name": added, "remove a route": dropped,
+		} {
+			if !errors.Is(err, ErrEnded) || !errors.Is(err, ErrTerminalState) {
+				t.Errorf("%s: %s = %v, want ErrEnded", id, what, err)
+			}
+		}
+		if id != "removed" {
+			listed, err := f.repository.List(workspace.WithInventoryFilters(t.Context(), workspace.InventoryFilters{State: "ended", Q: id + "_" + f.suffix}), account, nil, 10)
+			if err != nil || len(listed.Rows) != 1 {
+				t.Errorf("%s: %d ended tunnels listed, %v", id, len(listed.Rows), err)
+			}
+			listed, err = f.repository.List(workspace.WithInventoryFilters(t.Context(), workspace.InventoryFilters{State: StateCurrent, Q: id + "_" + f.suffix}), account, nil, 10)
+			if err != nil || len(listed.Rows) != 0 || listed.Counts.Paused+listed.Counts.Live != 0 {
+				t.Errorf("%s: %d listed as current, %+v, %v", id, len(listed.Rows), listed.Counts, err)
+			}
+		}
+		revoke("NULL")
+		f.state(id, account, DesiredDeleted)
+		if err := f.turn(id, account, DesiredActive); !errors.Is(err, ErrTerminalState) || errors.Is(err, ErrEnded) {
+			t.Errorf("%s: resuming it deleted = %v", id, err)
+		}
+	}
 }

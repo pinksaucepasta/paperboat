@@ -270,8 +270,7 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 	return CheckTx(ctx, tx, scope, RawTunnels)
 }
 
-// CheckTunnelBackTx admits a tunnel that runs again: a paused one resumed, or an expired one given a new end. Neither is counted
-// until then. A refusal for its TCP or UDP ports goes first, since stopping another tunnel would not help it.
+// CheckTunnelBackTx admits a paused tunnel that runs again: it is not counted until then. A refusal for its TCP or UDP ports goes first, since stopping another tunnel would not help it.
 func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
 	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before the lock of RawTunnels, as when a tunnel is made
 		return err
@@ -286,7 +285,7 @@ func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID str
 	return checkTx(ctx, tx, scope, Publications, weight, 0)
 }
 
-// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
+// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused tunnel runs again, or (resumes false) one
 // of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
 // for more than the plan has.
 func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {

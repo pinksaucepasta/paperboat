@@ -572,6 +572,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", "The domain binding conflicts with an existing binding.", "unchanged", false, "inspect_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "resource_conflict", "The resource conflicts with current state.", "unchanged", false, "refresh_and_retry"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrEnded):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "resource_deleted", "The resource is terminal and cannot be changed.", "unchanged", false, "create_new_resource"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrOperationInProgress):

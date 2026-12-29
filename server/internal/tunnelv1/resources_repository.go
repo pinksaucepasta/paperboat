@@ -109,6 +109,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 			return err
 		}
@@ -119,9 +122,6 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		}
 		if err != nil {
 			return translate(err)
-		}
-		if tunnel.DesiredState == DesiredDeleted {
-			return ErrTerminalState
 		}
 		op, replayed, err := beginResourceOperation(ctx, q, resourceOperationInput{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
@@ -256,6 +256,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
 		if temporary != nil && !errors.Is(temporary, ErrTemporary) {
 			return temporary
@@ -267,9 +270,6 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		}
 		if err != nil {
 			return translate(err)
-		}
-		if tunnel.DesiredState == DesiredDeleted {
-			return ErrTerminalState
 		}
 		op, replayed, err := beginResourceOperation(ctx, q, resourceOperationInput{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
@@ -446,6 +446,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
 			return err
 		}
 		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
@@ -745,9 +748,6 @@ func addNameTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, own, wanted
 	if err := validateSubdomain(label, reserved); err != nil {
 		return err
 	}
-	if tunnel.ExpiresAt.Valid && !tunnel.ExpiresAt.Time.After(time.Now()) {
-		return fmt.Errorf("%w: extend an expired tunnel before adding a name to it", ErrInvalidInput)
-	}
 	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: tunnel.AccountID, Team: tunnel.OwnerTeamID.String}, planlimits.Names); err != nil {
 		return err
 	}
@@ -1045,6 +1045,9 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1052,9 +1055,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		}
 		if err != nil {
 			return translate(err)
-		}
-		if tunnel.DesiredState == DesiredDeleted {
-			return ErrTerminalState
 		}
 		route, err := q.GetTunnelRouteV1(ctx, dbsqlc.GetTunnelRouteV1Params{RouteID: input.RouteID, TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1205,6 +1205,9 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1212,9 +1215,6 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		}
 		if err != nil {
 			return translate(err)
-		}
-		if tunnel.DesiredState == DesiredDeleted {
-			return ErrTerminalState
 		}
 		op, replayed, err := beginResourceOperation(ctx, q, resourceOperationInput{ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, OperationType: "domain.delete", ResourceKind: "domain_binding", ResourceID: input.DomainID, CorrelationID: input.CorrelationID})
 		if err != nil {

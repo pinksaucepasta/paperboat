@@ -23,6 +23,11 @@ AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tun
 const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id
  AND tl.end_reason IS NULL AND tl.lease_deadline<=now())`
 
+// EndedTunnel is the SQL predicate (over tunnels t) for one that is over for good: deleted, past its end, its temporary lease
+// run out, or its machine removed. Nothing about it changes any more, and nothing brings it back.
+const EndedTunnel = `(t.desired_state='deleted' OR t.summary_code='expired' OR coalesce(t.expires_at<=now(),false) OR NOT ` + UnlapsedTunnel + `
+ OR EXISTS(SELECT 1 FROM paperboat.user_machines gone WHERE gone.id=t.created_by_host_id AND (gone.revoked_at IS NOT NULL OR gone.deleted_at IS NOT NULL)))`
+
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
 // the agent re-checks), public TCP or TLS passthrough, or private TCP (opened only for an accessor

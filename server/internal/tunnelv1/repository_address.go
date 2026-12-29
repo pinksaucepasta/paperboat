@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -49,56 +48,6 @@ func takeBackNameTx(ctx context.Context, tx *db.Tx, account string, team sql.Nul
 func releaseUnusedNamesTx(ctx context.Context, tx *db.Tx, tunnelID string) error {
 	_, err := tx.Exec(ctx, `SELECT paperboat.release_tunnel_names($1)`, tunnelID)
 	return translate(err)
-}
-
-// NameGoneError refuses to extend an expired tunnel when somebody else has one of its names by now. Host is empty for the tunnel's
-// own address.
-type NameGoneError struct{ Host string }
-
-func (e NameGoneError) Error() string {
-	name := "this name"
-	if e.Host != "" {
-		name = e.Host
-	}
-	return "Someone else uses " + name + " now. Create a new tunnel."
-}
-func (NameGoneError) Unwrap() error { return ErrSubdomainTaken }
-
-// takeBackNamesTx gives an expired tunnel that is extended its names again, all of them or none; they count toward the names cap
-// like new ones. The claim is the primary key of managed_hostnames, so of two at once one wins.
-func takeBackNamesTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel) error {
-	own := strings.TrimPrefix(tunnel.StableEndpoint, "https://")
-	rows, err := tx.Query(ctx, `SELECT $2::text UNION SELECT match_hostname FROM paperboat.tunnel_routes
- WHERE tunnel_id=$1 AND deleted_at IS NULL AND match_type='managed' AND match_hostname IS NOT NULL ORDER BY 1`, tunnel.ID, own)
-	if err != nil {
-		return translate(err)
-	}
-	hosts, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return translate(err)
-	}
-	if err := planlimits.CheckNamesTx(ctx, tx, planlimits.Scope{Account: tunnel.AccountID, Team: tunnel.OwnerTeamID.String}, len(hosts)); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
-		return translate(err)
-	}
-	for _, host := range hosts {
-		if err := takeBackNameTx(ctx, tx, tunnel.AccountID, tunnel.OwnerTeamID, host); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `SELECT paperboat.claim_managed_hostname($1,'tunnel',$2)`, host, tunnel.ID)
-		if err = translate(err); errors.Is(err, ErrEndpointConflict) {
-			if host == own {
-				host = ""
-			}
-			return NameGoneError{Host: host}
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostnames are reserved in managed_hostnames until

@@ -600,7 +600,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary):
 		writeTemporaryTunnel(w, r, err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrEnded, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrLastingOwnerOnly):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can make it permanent.", "unchanged", false, "ask_tunnel_owner", err)
@@ -617,7 +617,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainReserved):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
-		writeTunnelAPIError(w, r, http.StatusConflict, "subdomain_taken", subdomainTaken(err), "unchanged", false, "choose_another_subdomain", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressChangePending):
@@ -651,15 +651,6 @@ const publicationNotGranted = "You manage this through sharing, so you cannot op
 // writeTemporaryTunnel refuses what a temporary tunnel does not take: its settings and its one route are its command's.
 func writeTemporaryTunnel(w http.ResponseWriter, r *http.Request, err error) {
 	writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_temporary", "This tunnel is temporary, so its settings and route cannot be changed. Make it permanent first.", "unchanged", false, "make_permanent", err)
-}
-
-// subdomainTaken names the name when an expired tunnel lost it.
-func subdomainTaken(err error) string {
-	var gone tunnelv1.NameGoneError
-	if errors.As(err, &gone) {
-		return gone.Error()
-	}
-	return "This name is already taken. Choose another."
 }
 
 // subdomainRule is the validation message after "subdomain is invalid: ".
