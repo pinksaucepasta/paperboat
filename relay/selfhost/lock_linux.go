@@ -1,12 +1,83 @@
 package selfhost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 )
+
+// lockPoll is how often a waiting reader tries the lock again: its owners hold it for one state change.
+const lockPoll = 100 * time.Millisecond
+
+// BusyError is an installation whose lock another process kept for the whole wait.
+type BusyError struct {
+	Holder string // the process, such as "pbh (process 812)"; empty when the system does not name it
+	err    error
+}
+
+func (e *BusyError) Error() string {
+	holder := e.Holder
+	if holder == "" {
+		holder = "another process"
+	}
+	return holder + " is still changing this installation: " + e.err.Error()
+}
+
+func (e *BusyError) Unwrap() error { return e.err }
+
+// waitLockState takes the state lock, waiting at most wait for the process that holds it.
+func waitLockState(ctx context.Context, dir string, wait time.Duration) (*os.File, error) {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	retry := time.NewTicker(lockPoll)
+	defer retry.Stop()
+	for {
+		lock, err := lockState(dir)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return lock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			return nil, &BusyError{Holder: lockHolder(dir), err: err}
+		case <-retry.C:
+		}
+	}
+}
+
+// lockHolder names the process /proc/locks lists for the state lock.
+func lockHolder(dir string) string {
+	info, err := os.Stat(filepath.Join(dir, ".selfhost.lock"))
+	if err != nil {
+		return ""
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ""
+	}
+	locks, err := os.ReadFile("/proc/locks")
+	if err != nil {
+		return ""
+	}
+	inode := ":" + strconv.FormatUint(stat.Ino, 10)
+	for line := range strings.Lines(string(locks)) {
+		f := strings.Fields(line) // 1: FLOCK ADVISORY WRITE 812 08:01:4711 0 EOF
+		if len(f) < 6 || f[1] != "FLOCK" || !strings.HasSuffix(f[5], inode) {
+			continue
+		}
+		if name, err := os.ReadFile(filepath.Join("/proc", f[4], "comm")); err == nil {
+			return fmt.Sprintf("%s (process %s)", strings.TrimSpace(string(name)), f[4])
+		}
+	}
+	return ""
+}
 
 func lockState(dir string) (*os.File, error) {
 	if !filepath.IsAbs(dir) {
