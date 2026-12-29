@@ -60,7 +60,7 @@ export function PolicyEditor({
   const note = readOnlyNote(policy)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-unsaved={dirty || undefined}>
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />

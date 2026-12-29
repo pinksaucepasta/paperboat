@@ -1432,6 +1432,80 @@ try {
     await main().getByText("What is watched").first().waitFor()
     expect(!gone, "the page was not loaded again")
   })
+  await step(
+    "a new build reloads on navigation and idle return, never in a circle or with an open unsaved dialog",
+    async () => {
+      const tab = await signedIn("admin")
+      let overrideBuild = null
+      let initialBuild = ""
+      let docNavs = []
+      await tab.route("**/api/v1/**", async (route) => {
+        const response = await route.fetch()
+        const headers = { ...response.headers() }
+        if (!overrideBuild) {
+          if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
+          return route.fulfill({ response })
+        }
+        headers["x-paperboat-build"] = overrideBuild
+        return route.fulfill({ response, headers })
+      })
+      tab.on("request", (request) => {
+        if (request.isNavigationRequest()) docNavs.push(new URL(request.url()).pathname)
+      })
+      try {
+        await tab.goto(`${ORIGIN}/users`)
+        await tab.locator("main main").waitFor()
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        expect(Boolean(initialBuild), "x-paperboat-build header missing on /api/v1/*")
+
+        // Receive a newer build on an ordinary API response, then click a sidebar link: full page load.
+        overrideBuild = "new-build-check"
+        const sawNew = tab.waitForResponse(
+          (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "new-build-check",
+        )
+        await tab.getByPlaceholder("Search by name or email").fill("ada")
+        await sawNew
+        await tab.waitForTimeout(100)
+        docNavs = []
+        await Promise.all([tab.waitForURL(/\/teams/), tab.getByRole("link", { name: "Teams", exact: true }).click()])
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        expect(docNavs.includes("/teams"), `expected full load for /teams, got: ${docNavs.join(", ") || "none"}`)
+
+        // Same target build still returned: coming back to the tab must not reload in a circle.
+        docNavs = []
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await tab.waitForTimeout(500)
+        expect(docNavs.length === 0, `unexpected repeat reload: ${docNavs.join(", ")}`)
+
+        // A newer build while a dialog has unsaved input waits until the dialog closes.
+        overrideBuild = "newer-build-check"
+        const sawNewer = tab.waitForResponse(
+          (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "newer-build-check",
+        )
+        await tab.goto(`${ORIGIN}/users`)
+        await tab.locator("main main").waitFor()
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        await sawNewer
+        await tab.getByRole("button", { name: "Invite person", exact: true }).first().click()
+        const invite = tab.getByRole("dialog").last()
+        await invite.waitFor()
+        await invite.locator("input").first().fill("unsaved@example.test")
+        await tab.waitForTimeout(100)
+        docNavs = []
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await tab.waitForTimeout(500)
+        expect(docNavs.length === 0, `reloaded with unsaved dialog input: ${docNavs.join(", ")}`)
+
+        await tab.keyboard.press("Escape")
+        await invite.waitFor({ state: "detached" })
+        const reloaded = tab.waitForRequest((request) => request.isNavigationRequest())
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await reloaded
+      } finally {
+        await tab.context().close()
+      }
+    },
+  )
   await step("no page threw, and none asked another origin", async () =>
     expect(noise.length === 0, noise.slice(0, 3).join(" | ")),
   )
