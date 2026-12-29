@@ -63,7 +63,7 @@ ORDER BY n.user_id,n.endpoint_id FOR NO KEY UPDATE OF n`,
 	}
 	for _, query := range []string{
 		`UPDATE cli_client_sessions s SET state='revoked',revoked_at=coalesce(s.revoked_at,$2),revocation_reason=coalesce(s.revocation_reason,'machine_removed'),version=s.version+1
-FROM user_machines m WHERE m.id=ANY($1) AND s.user_machine_id=m.id AND s.user_id=m.user_id AND s.state='active'`,
+FROM user_machines m WHERE m.id=ANY($1) AND s.user_machine_id=m.id AND s.state='active'`,
 		endpoints + `, requests AS (UPDATE peer_endpoint_enrollment_requests r SET state='revoked'
  FROM endpoints e WHERE r.user_id=e.user_id AND r.endpoint_id=e.id AND r.state='pending')
 UPDATE peer_endpoint_certificates c SET revoked_at=$2,revocation_reason='endpoint_removed'
@@ -89,17 +89,17 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 		return err
 	}
 	if _, err := queries.RevokeCLIClientSessionsForUserMachine(ctx, dbsqlc.RevokeCLIClientSessionsForUserMachineParams{
-		RevocationTime: revocationTime, RevocationCause: sql.NullString{String: "machine_removed", Valid: true}, TargetMachineID: machineID, TargetUserID: userID,
+		RevocationTime: revocationTime, RevocationCause: sql.NullString{String: "machine_removed", Valid: true}, TargetMachineID: machineID,
 	}); err != nil {
 		return err
 	}
 	if _, err := queries.RevokeCLIClientAccessTokensForUserMachine(ctx, dbsqlc.RevokeCLIClientAccessTokensForUserMachineParams{
-		RevocationTime: revocationTime, TargetMachineID: machineID, TargetUserID: userID,
+		RevocationTime: revocationTime, TargetMachineID: machineID,
 	}); err != nil {
 		return err
 	}
 	if _, err := queries.RevokeCLIClientRefreshTokensForUserMachine(ctx, dbsqlc.RevokeCLIClientRefreshTokensForUserMachineParams{
-		RevocationTime: revocationTime, TargetMachineID: machineID, TargetUserID: userID,
+		RevocationTime: revocationTime, TargetMachineID: machineID,
 	}); err != nil {
 		return err
 	}

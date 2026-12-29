@@ -305,7 +305,7 @@ SET availability_mode = 'keep_awake',
     availability_desired_version = availability_desired_version + 1,
     availability_status = 'pending', availability_error_code = NULL,
     updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
   AND availability_mode <> 'keep_awake'
 RETURNING *;
 
@@ -331,8 +331,9 @@ WHERE id = sqlc.arg(id) AND deleted_at IS NULL AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: GetOwnedActiveUserMachineForControl :one
+-- A team's machine is also its owner's and admins' to sign in again, with the machine's own key as for everybody.
 SELECT * FROM user_machines
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
+WHERE id = sqlc.arg(id) AND (user_id = sqlc.arg(user_id) OR owner_team_id IS NOT NULL AND machine_management_allowed(sqlc.arg(user_id),id))
   AND deleted_at IS NULL AND revoked_at IS NULL AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: CreateMachineControlRenewal :one
@@ -457,7 +458,7 @@ SET alias = sqlc.arg(alias), workspace_root = sqlc.arg(workspace_root),
  runtime_versions = sqlc.arg(runtime_versions),
  updated_at = CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR workspace_root IS DISTINCT FROM sqlc.arg(workspace_root) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN now() ELSE updated_at END,
  version = version + CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR workspace_root IS DISTINCT FROM sqlc.arg(workspace_root) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN 1 ELSE 0 END
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: UpdateUserMachineMetadata :one
@@ -465,13 +466,13 @@ UPDATE user_machines
 SET alias = sqlc.arg(alias), runtime_versions = sqlc.arg(runtime_versions),
  updated_at = CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN now() ELSE updated_at END,
  version = version + CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN 1 ELSE 0 END
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: OccupyUserMachineSeat :execrows
 UPDATE user_machines
 SET seat_state = 'occupied', updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id)
   AND seat_state = 'released' AND deleted_at IS NULL
   AND state IN ('pending','offline','online');
 
@@ -533,6 +534,11 @@ WHERE (
 -- name: GetUserMachineForUser :one
 SELECT * FROM user_machines
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND owner_team_id IS NULL AND deleted_at IS NULL;
+
+-- name: GetManagedUserMachine :one
+-- GetUserMachineForUpdate without the lock: a machine to set up again, one's own or a team's whose owner or admin one is.
+SELECT * FROM user_machines
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
 
 -- name: GetUserMachineForUpdate :one
 SELECT * FROM user_machines
