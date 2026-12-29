@@ -260,7 +260,7 @@ var publicAPIMessages = map[string]string{
 	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
 	"tunnel_names_limit_reached":      "This workspace has too many names reserved. Delete a tunnel you no longer need to add another.",
 	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Pause or stop one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb tunnel 3000` (your app's port).",
+	"tunnel_ended":                    "This tunnel has ended. Create a new one instead.",
 	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file or folder always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
 	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb tunnel make-permanent <tunnel>`, then change it.",
 	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",

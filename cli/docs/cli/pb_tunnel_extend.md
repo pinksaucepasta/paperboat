@@ -4,8 +4,8 @@ Move a tunnel's time limit to now plus --ttl
 
 ### Synopsis
 
-Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
-pb tunnel status says the tunnel expired; it serves again once the change applies.
+Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel

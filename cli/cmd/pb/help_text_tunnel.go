@@ -49,7 +49,7 @@ one, and --yes answers it.
 The tunnel is public unless the workspace policy sets another default (default_access); on the
 Free plan a public tunnel is open only to you and the people you add, who sign in.
 --ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
-pb tunnel extend moves the end later.
+pb tunnel extend moves the end later while the tunnel has not ended.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
@@ -109,8 +109,8 @@ uses it. Routes, connectors and access rules stay with the tunnel. Address chang
   pb tunnel address web helloworld
   pb tunnel address tunnel_abc123 helloworld --wait`},
 	"pb tunnel extend": {
-		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
-pb tunnel status says the tunnel expired; it serves again once the change applies.
+		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
 
 ` + waitNote,
 		Example: `
