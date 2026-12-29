@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
@@ -238,5 +242,102 @@ func TestRecordingSetUpUsesTheWorkspaceOpenedIn(t *testing.T) {
 		if err := ensureRecordingKey(command, keys, "m1", workspace, wire.ErrorKeyUnavailable); err != nil || !slices.Equal(keys.asked, []string{workspace}) {
 			t.Errorf("%s: asked %v, %v", workspace, keys.asked, err)
 		}
+	}
+}
+
+func TestRecordingWorkspaceClientUsesTheTerminalsWorkspace(t *testing.T) {
+	var requested []string
+	failOffline := false
+	writeError := func(w http.ResponseWriter, status int, code string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"test error"}}`))
+	}
+	offlineID := resolver.OfflineTerminalPrefix + "ab_12"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = append(requested, r.URL.RequestURI())
+		switch r.URL.Path {
+		case "/v1/terminal-sessions/ses_team/sharing":
+			writeAPIData(t, w, api.SharedTerminalSession{ID: "ses_team", OwnerTeamID: "team-b"})
+		case "/v1/terminal-sessions/ses_personal/sharing":
+			writeAPIData(t, w, api.SharedTerminalSession{ID: "ses_personal"})
+		case "/v1/terminal-sessions/" + offlineID + "/sharing":
+			if failOffline {
+				writeError(w, http.StatusInternalServerError, "internal_error")
+				return
+			}
+			writeError(w, http.StatusNotFound, "terminal_session_not_found")
+		case "/v1/terminal-sessions/ses_missing/sharing":
+			writeError(w, http.StatusNotFound, "terminal_session_not_found")
+		case "/v1/teams/team-b/recording-key":
+			writeAPIData(t, w, wire.KeyState{})
+		default:
+			t.Errorf("unexpected request %s", r.URL.RequestURI())
+			writeError(w, http.StatusNotFound, "not_found")
+		}
+	}))
+	defer srv.Close()
+	newClient := func(ws string) *api.Client {
+		c := api.New(srv.URL, config.Credential{}, srv.Client())
+		if err := c.SetWorkspace(ws); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// recordings start: lookup is unscoped and the returned client is bound to the terminal's own workspace.
+	bound, ws, err := recordingWorkspaceClient(t.Context(), newClient(wire.PersonalWorkspace), "ses_team", false)
+	if err != nil || ws != "team-b" || bound.Workspace() != "team-b" {
+		t.Fatalf("team session: ws=%q client=%q err=%v", ws, bound.Workspace(), err)
+	}
+	if _, err := bound.RecordingKeyState(t.Context(), ws); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(requested, []string{"/v1/terminal-sessions/ses_team/sharing", "/v1/teams/team-b/recording-key?workspace=team-b"}) {
+		t.Fatalf("requested %v", requested)
+	}
+	bound, ws, err = recordingWorkspaceClient(t.Context(), newClient("team-b"), "ses_personal", false)
+	if err != nil || ws != wire.PersonalWorkspace || bound.Workspace() != wire.PersonalWorkspace {
+		t.Fatalf("personal session: ws=%q client=%q err=%v", ws, bound.Workspace(), err)
+	}
+	if _, _, err := recordingWorkspaceClient(t.Context(), newClient("team-a"), offlineID, false); apiErrorCode(err) != "terminal_session_not_found" {
+		t.Fatalf("disallowed offline missing: %v", err)
+	}
+
+	// connect --record: created sessions and non-setup failures skip the lookup; existing sessions use their own
+	// workspace; an offline session the server does not know yet keeps the selected workspace.
+	setupRefusal := &localapi.RemoteError{StatusCode: http.StatusConflict, Code: wire.ErrorKeyUnavailable}
+	requested = nil
+	for _, c := range []struct {
+		name              string
+		created, existing string
+		err               error
+	}{
+		{"created", "ses_new", "ses_new", setupRefusal},
+		{"empty", "", "", setupRefusal},
+		{"not a setup refusal", "", "ses_team", errors.New("no route")},
+	} {
+		gotClient, gotWS, err := connectRecordingWorkspace(t.Context(), newClient("team-a"), c.created, c.existing, c.err)
+		if err != nil || gotWS != "team-a" || gotClient.Workspace() != "team-a" {
+			t.Errorf("%s: ws=%q client=%q err=%v", c.name, gotWS, gotClient.Workspace(), err)
+		}
+	}
+	if len(requested) != 0 {
+		t.Fatalf("unexpected lookup requests: %v", requested)
+	}
+	gotClient, gotWS, err := connectRecordingWorkspace(t.Context(), newClient("team-a"), "", "ses_team", setupRefusal)
+	if err != nil || gotWS != "team-b" || gotClient.Workspace() != "team-b" {
+		t.Fatalf("connect existing team session: ws=%q client=%q err=%v", gotWS, gotClient.Workspace(), err)
+	}
+	gotClient, gotWS, err = connectRecordingWorkspace(t.Context(), newClient("team-a"), "", offlineID, setupRefusal)
+	if err != nil || gotWS != "team-a" || gotClient.Workspace() != "team-a" {
+		t.Fatalf("connect unknown offline session: ws=%q client=%q err=%v", gotWS, gotClient.Workspace(), err)
+	}
+	if _, _, err := connectRecordingWorkspace(t.Context(), newClient("team-a"), "", "ses_missing", setupRefusal); apiErrorCode(err) != "terminal_session_not_found" {
+		t.Fatalf("connect missing non-offline session: %v", err)
+	}
+	failOffline = true
+	if _, _, err := connectRecordingWorkspace(t.Context(), newClient("team-a"), "", offlineID, setupRefusal); apiErrorCode(err) != "internal_error" {
+		t.Fatalf("connect failing offline lookup: %v", err)
 	}
 }

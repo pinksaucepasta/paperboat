@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
 )
@@ -68,6 +69,37 @@ type recordingKeyClient interface {
 	GetUserMachine(context.Context, string) (api.UserMachine, error)
 	RecordingKeyState(context.Context, string) (wire.KeyState, error)
 	ReplaceRecordingKey(context.Context, string, wire.KeyCreate) (wire.Key, error)
+}
+
+// recordingWorkspaceClient resolves sessionID's own workspace through an unscoped lookup and returns a client bound to
+// it. With allowOfflineMissing, an offline session the server does not know yet keeps client and its workspace.
+func recordingWorkspaceClient(ctx context.Context, client *api.Client, sessionID string, allowOfflineMissing bool) (*api.Client, string, error) {
+	unscoped, err := client.ForWorkspace("")
+	if err != nil {
+		return nil, "", err
+	}
+	opened, err := unscoped.TerminalSharing(ctx, sessionID)
+	if allowOfflineMissing && resolver.IsOfflineTerminalSessionID(sessionID) && apiErrorCode(err) == "terminal_session_not_found" {
+		return client, client.Workspace(), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	workspace := firstNonEmpty(opened.OwnerTeamID, wire.PersonalWorkspace)
+	bound, err := client.ForWorkspace(workspace)
+	if err != nil {
+		return nil, "", err
+	}
+	return bound, workspace, nil
+}
+
+// connectRecordingWorkspace returns the client and workspace openRecorded uses: for an existing terminal (not created
+// by this command), its own workspace; for a created one, or an offline one the server does not know yet, client's.
+func connectRecordingWorkspace(ctx context.Context, client *api.Client, createdSessionID, existingSessionID string, err error) (*api.Client, string, error) {
+	if createdSessionID != "" || existingSessionID == "" || !wire.SetupRefusal(execRecordingRefusal(err)) {
+		return client, client.Workspace(), nil
+	}
+	return recordingWorkspaceClient(ctx, client, existingSessionID, true)
 }
 
 // setUpRecording follows a start in workspace (personal or a team id) the machine refused with a wire.SetupRefusal: it makes the workspace's first recording
