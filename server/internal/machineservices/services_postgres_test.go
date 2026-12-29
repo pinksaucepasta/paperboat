@@ -1339,13 +1339,13 @@ func TestPrivateAccessSwitchOfATeamsMachineIsRefusedPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	put := func(actor string, generation uint64) error {
+	put := func(actor string, generation int64) error {
 		_, e := f.s.UpdatePolicy(f.ctx, actor, f.machine, wire.PolicyUpdate{ExpectedGeneration: generation})
 		return e
 	}
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
 	// The enroller, and somebody who read an older generation: both hear the same.
-	for _, generation := range []uint64{policy.Generation, policy.Generation + 7} {
+	for _, generation := range []int64{policy.Generation, policy.Generation + 7} {
 		if e = put(f.owner, generation); !errors.Is(e, machineservices.ErrTeamOwned) {
 			t.Fatalf("enroller at generation %d: %v", generation, e)
 		}

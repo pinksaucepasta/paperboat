@@ -517,7 +517,7 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 		t.Fatalf("the team's records on its machine: %d %v", len(page.Records), err)
 	}
 	for _, suspended := range []bool{true, false} {
-		exec(`UPDATE teams SET suspended=$2 WHERE team_id=$1`, team, suspended)
+		exec(`UPDATE teams SET suspended=$2,suspended_at=CASE WHEN $2 THEN now() END,suspended_by=CASE WHEN $2 THEN owner_account END WHERE team_id=$1`, team, suspended)
 		err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			return requireVaultTeamMachineTx(ctx, tx, member, memberHost, team)
 		})
