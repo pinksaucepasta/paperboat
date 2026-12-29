@@ -174,8 +174,10 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 				t.Errorf("%s, pair (install command %v): %v", when, token, err)
 			}
 		}
-		if _, err := enrollments.Issue(ctx, account, "refused-"+uuid.NewString(), machine.EnvironmentID, time.Minute); account != enroller && !errors.Is(err, controlplane.ErrEnrollmentInvalid) {
-			t.Errorf("%s, a new identity: %v", when, err)
+		if account != enroller { // the machine itself renews in the enroller's name, with its own key
+			if _, err := enrollments.Issue(ctx, account, "refused-"+uuid.NewString(), machine.EnvironmentID, time.Minute); !errors.Is(err, controlplane.ErrEnrollmentInvalid) {
+				t.Errorf("%s, a new identity: %v", when, err)
+			}
 		}
 		stays(when)
 	}
