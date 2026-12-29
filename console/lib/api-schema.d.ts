@@ -1940,6 +1940,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/config-sync/team-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the teams that want to sync their config to your own machines */
+        get: operations["get_v1_config_sync_team_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/config-assignment/team-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept or decline a team's request to sync its config to your own machine
+         * @description Declining also takes an earlier acceptance back. Agents and API tokens cannot answer.
+         */
+        put: operations["put_v1_machines_machine_id_config_assignment_team_request"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config-sync/status": {
         parameters: {
             query?: never;
@@ -13121,6 +13158,9 @@ export interface components {
                 manifest_health?: "healthy" | "empty" | "missing" | "invalid";
                 manifest_revision?: string;
                 managed_path_count: number;
+                team_request?: components["schemas"]["ConfigTeamSyncRequest"];
+                /** @description Why config sync the team's policy starts did not start. */
+                team_failure?: string;
                 pending_clean_path_count: number;
                 skipped: components["schemas"]["ConfigSyncPathSummary"][];
                 conflicts: components["schemas"]["ConfigSyncPathSummary"][];
@@ -16673,6 +16713,17 @@ export interface components {
                 }[];
             };
         };
+        ConfigTeamSyncRequest: {
+            machine_id: string;
+            machine_name: string;
+            team_id: string;
+            team_name: string;
+            repository_id: string;
+            repository_name: string;
+            branch: string;
+            /** @description Accepted before, and the paths it writes changed since. */
+            changed: boolean;
+        };
         ConfigMachineRule: {
             matched: boolean;
             /** @description Team whose policy has the rule; empty for the personal policy. */
@@ -16689,6 +16740,11 @@ export interface components {
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply";
+            /**
+             * @description The team's policy starts config sync by itself; absent when the owner starts it.
+             * @enum {string}
+             */
+            sync?: "pull_only";
             /** @description False: the server refuses another repository for this machine. */
             allow_other_repository: boolean;
             /** @description The team's GitHub connection reads the repository; nothing is written to it. */
@@ -23332,6 +23388,68 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_config_sync_team_requests: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["ConfigTeamSyncRequest"][];
+                        };
+                    };
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_machines_machine_id_config_assignment_team_request: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository_id of the request that was shown. */
+                    repository_id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Answer saved. An accepted sync starts when the machine is online. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_config_sync_status: {
