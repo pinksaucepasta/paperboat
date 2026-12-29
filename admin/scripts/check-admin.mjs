@@ -1435,7 +1435,7 @@ try {
   await step(
     "a new build reloads on navigation and idle return, never in a circle or with an open unsaved dialog",
     async () => {
-      const tab = await signedIn("admin")
+      const tab = await signedIn("admin-selfhost")
       let overrideBuild = null
       let initialBuild = ""
       let docNavs = []

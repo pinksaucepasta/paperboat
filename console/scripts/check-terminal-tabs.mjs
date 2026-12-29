@@ -276,6 +276,9 @@ async function checkReloadOnUpdate() {
   try {
     await page.goto(`${origin}/terminals`)
     await page.getByRole("tab", { name: /^Closed/ }).waitFor()
+    const sawInitial = page.waitForResponse((r) => r.url().includes("/api/v1/"))
+    await page.getByRole("tab", { name: /^Closed/ }).click()
+    await sawInitial
     pass("update / API responses carry x-paperboat-build", Boolean(initialBuild), initialBuild || "missing")
 
     // Receive a newer build on a normal API answer, then click a sidebar link: it must load the full page anew.
@@ -283,7 +286,7 @@ async function checkReloadOnUpdate() {
     const sawNew = page.waitForResponse(
       (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "new-build-check",
     )
-    await page.getByRole("tab", { name: /^Closed/ }).click()
+    await page.getByPlaceholder("Search terminals").fill("a")
     await sawNew
     await page.waitForTimeout(100)
     docNavs = []

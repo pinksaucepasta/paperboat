@@ -10,7 +10,12 @@ function memoryStorage() {
   }
 }
 
-function makeHarness(initial: { current: string; busy?: boolean; online?: boolean; storage?: Storage }) {
+function makeHarness(initial: {
+  current: string
+  busy?: boolean
+  online?: boolean
+  storage?: Pick<Storage, "getItem" | "setItem">
+}) {
   let current = initial.current
   let busy = initial.busy ?? false
   let online = initial.online ?? true
