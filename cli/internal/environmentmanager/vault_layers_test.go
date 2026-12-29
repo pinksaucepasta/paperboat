@@ -355,9 +355,10 @@ func TestVaultLayerRefreshSealsTeamKeysOnlyToActiveReaders(t *testing.T) {
 	c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, recipients: []api.VaultLayerRecipient{
 		{RecipientAccount: v.AccountID, MachineID: "machine_member", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1},
 		{RecipientAccount: "account_stranger", MachineID: "machine_stranger", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1},
+		{RecipientAccount: "account_left", MachineID: "machine_of_team", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1, TeamOwned: true},
 	}}
 	v.Client = c
-	if n, err := v.RefreshSource(ctx, "team", "team_sync", ""); err != nil || n != 1 || c.deliveries["machine_stranger"].Envelope != "" {
+	if n, err := v.RefreshSource(ctx, "team", "team_sync", ""); err != nil || n != 2 || c.deliveries["machine_of_team"].Envelope == "" || c.deliveries["machine_stranger"].Envelope != "" {
 		t.Fatalf("Team key reached a non-member device: n=%d err=%v", n, err)
 	}
 }

@@ -168,7 +168,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		key := sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}
 		row, err := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, key)
 		if err == nil {
-			if row.UserID != userID {
+			if !row.OwnerTeamID.Valid && row.UserID != userID {
 				return ErrMachineIdentityConflict
 			}
 			if row.OwnerTeamID.Valid {
@@ -650,7 +650,7 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 		} else if err != nil {
 			return err
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+		row, err := tx.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil {
 			return err
 		}

@@ -158,8 +158,8 @@ class _PickerState extends State<_Picker> {
   bool _ready(Machine m) => widget.files ? m.filesReady : m.terminalReady;
 
   /// [m] can be chosen: it is ready, or its files can wait for it.
-  bool _can(Machine m, bool canHold) =>
-      _ready(m) || (widget.onSend != null && m.canReceiveLater && canHold);
+  bool _can(Machine m, bool canCarry) =>
+      _ready(m) || (widget.onSend != null && m.canReceiveLater && canCarry);
 
   /// What keeps files for the chosen computers that take none now, by id; [_asked] are those it was asked for.
   final _keepers = <String, Keeper>{};
@@ -228,8 +228,9 @@ class _PickerState extends State<_Picker> {
             _tags.every(p.tags.contains))
           p,
     ];
-    // What is sent to a phone or an offline computer goes to one of the person's own machines first.
+    // What is sent to a phone or an offline computer goes to a machine that is on first.
     final canHold = widget.from != null || model.canHold;
+    final canCarry = widget.from != null || model.canCarry;
     final note = shown.isNotEmpty || shownPhones.isNotEmpty
         ? null
         : needle.isNotEmpty
@@ -252,7 +253,7 @@ class _PickerState extends State<_Picker> {
         ? const <String>[]
         : [
             for (final m in shown)
-              if (_can(m, canHold) && !_chosen.contains(m.id)) m.id,
+              if (_can(m, canCarry) && !_chosen.contains(m.id)) m.id,
             for (final p in shownPhones)
               if (canHold && !_chosen.contains(p.id)) p.id,
           ];
@@ -328,7 +329,7 @@ class _PickerState extends State<_Picker> {
                     ],
                   ),
                 ),
-              for (final m in shown) _row(context, m, canHold),
+              for (final m in shown) _row(context, m, canCarry),
               for (final p in shownPhones) _phoneRow(context, p, canHold),
               for (final line in [?note, ?phonesError])
                 Padding(
@@ -522,9 +523,9 @@ class _PickerState extends State<_Picker> {
     );
   }
 
-  Widget _row(BuildContext context, Machine m, bool canHold) {
+  Widget _row(BuildContext context, Machine m, bool canCarry) {
     final cs = Theme.of(context).colorScheme;
-    final can = _can(m, canHold);
+    final can = _can(m, canCarry);
     final why = widget.files ? m.filesWhy : m.terminalWhy;
     final note = _ready(m)
         ? null
