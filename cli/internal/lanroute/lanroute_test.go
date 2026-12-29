@@ -18,7 +18,7 @@ import (
 
 type testExit struct{}
 
-func (testExit) MachineID() string { return "machine_exit" }
+func (testExit) Selected() (string, string) { return "machine_exit", "team-a" }
 func (testExit) Routes(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	return err != nil || !addr.IsPrivate()
@@ -60,13 +60,13 @@ func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
 		want Target
 		err  error
 	}{
-		{"nas.home.example.test", 8080, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:8080"}, nil},
-		{"NAS.home.example.test.", 61000, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:61000"}, nil}, // any port
-		{"new.home.example.test", 80, Target{KindLANService, "machine_home", "svc_new", "printer.lan.example.test:80"}, nil},
-		{"192.168.3.4.home.example.test", 22, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"}, nil},
-		{"192.168.7.9.home.example.test", 554, Target{KindLANService, "machine_home", "svc_cams", "192.168.7.9:554"}, nil}, // most specific
-		{"192.168.3.4.office.example.test", 22, Target{KindLANService, "machine_office", "svc_office", "192.168.3.4:22"}, nil},
-		{"fd00-0001-0000-0000-0000-0000-0000-0005.home.example.test", 22, Target{KindLANService, "machine_home", "svc_v6", "[fd00:1::5]:22"}, nil},
+		{"nas.home.example.test", 8080, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_nas", Address: "192.168.1.5:8080"}, nil},
+		{"NAS.home.example.test.", 61000, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_nas", Address: "192.168.1.5:61000"}, nil}, // any port
+		{"new.home.example.test", 80, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_new", Address: "printer.lan.example.test:80"}, nil},
+		{"192.168.3.4.home.example.test", 22, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_lan", Address: "192.168.3.4:22"}, nil},
+		{"192.168.7.9.home.example.test", 554, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_cams", Address: "192.168.7.9:554"}, nil}, // most specific
+		{"192.168.3.4.office.example.test", 22, Target{Kind: KindLANService, MachineID: "machine_office", ServiceID: "svc_office", Address: "192.168.3.4:22"}, nil},
+		{"fd00-0001-0000-0000-0000-0000-0000-0005.home.example.test", 22, Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_v6", Address: "[fd00:1::5]:22"}, nil},
 		{"192.168.3.4", 443, Target{}, ErrNotRouted}, // the same address can exist on this computer's own network
 		{"fd00:1::5", 22, Target{}, ErrNotRouted},
 		{"10.9.0.4.home.example.test", 22, Target{}, ErrNotRouted}, // another machine's range
@@ -128,7 +128,7 @@ func TestResolveFallsThroughToExitOnlyWhereTheRuleSays(t *testing.T) {
 	}
 	r.SetExit(testExit{})
 	got, err := r.Resolve("Example.org", 443)
-	if err != nil || got != (Target{Kind: KindExit, MachineID: "machine_exit", Address: "example.org:443"}) {
+	if err != nil || got != (Target{Kind: KindExit, MachineID: "machine_exit", Workspace: "team-a", Address: "example.org:443"}) {
 		t.Fatalf("exit = %+v, %v", got, err)
 	}
 	if _, err := r.Resolve("172.16.0.1", 80); !errors.Is(err, ErrNotRouted) {
@@ -185,7 +185,7 @@ func TestOpenLANDialsTheResolvedTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = conn.Close()
-	if got != (Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:80"}) {
+	if got != (Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_lan", Address: "192.168.3.4:80"}) {
 		t.Fatalf("target = %+v", got)
 	}
 	got = Target{}
@@ -206,7 +206,7 @@ func TestOpenPacketsTakesTheTargetOfATCPDial(t *testing.T) {
 		got = target
 		return nil, refused
 	})
-	want := Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:53"}
+	want := Target{Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_nas", Address: "192.168.1.5:53"}
 	var refusal *Refusal
 	if _, err := r.OpenLANPackets(context.Background(), "nas.home.example.test", 53, nil); got != want || !errors.As(err, &refusal) || !errors.Is(err, ErrNoAccess) {
 		t.Fatalf("by name: %+v %v", got, err)

@@ -507,7 +507,30 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The workspace the exit node was chosen in decides, not another one that offers it too.
+	in := func(workspace string) (session, by string) {
+		t.Helper()
+		target, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "exit-in-" + workspace, ResourceKind: "machine_exit", ResourceID: machine, RouteID: "tcp:443", Protocol: "tcp", TargetAddress: "93.184.216.34:443", Workspace: workspace})
+		if errors.Is(err, ErrDenied) {
+			return "", "refused"
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(team_id,'personal') FROM paperboat.user_machine_access_sessions WHERE id=$1`, target.AccessSessionID).Scan(&by); err != nil {
+			t.Fatal(err)
+		}
+		return target.AccessSessionID, by
+	}
+	for workspace, want := range map[string]string{"personal": "personal", team: team, "another-team": "refused"} {
+		if _, by := in(workspace); by != want {
+			t.Fatalf("chosen in %s it goes out by %s", workspace, by)
+		}
+	}
 	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1 AND team_id IS NULL`, machine)
+	if _, by := in("personal"); by != "refused" {
+		t.Fatalf("with the Personal offer ended it goes out by %s", by)
+	}
 	if !revoked(own.AccessSessionID) || revoked(teamExit.AccessSessionID) || current(teamExit) != nil {
 		t.Fatal("ending the Personal offer must end the owner's session and no session of the team")
 	}

@@ -17,7 +17,19 @@ import (
 )
 
 func exitSnapshot(exitNode bool) []api.MachineServicesMachine {
-	return []api.MachineServicesMachine{{MachineID: "mch_exit1", Alias: "exit-box", ExitNode: exitNode}}
+	if !exitNode {
+		return offeredIn()
+	}
+	return offeredIn("personal")
+}
+
+func offeredIn(workspaces ...string) []api.MachineServicesMachine {
+	return []api.MachineServicesMachine{{MachineID: "mch_exit1", Alias: "exit-box", ExitNode: len(workspaces) > 0, ExitWorkspaces: workspaces}}
+}
+
+func selectedMachine(r *Rule) string {
+	machine, _ := r.Selected()
+	return machine
 }
 
 func exitMachines(online bool) []api.UserMachine {
@@ -35,7 +47,7 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	dialed := 0
 	router := lanroute.NewRouter(func(_ context.Context, target lanroute.Target) (net.Conn, error) {
 		dialed++
-		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Address != "example.com:443" {
+		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Workspace != "personal" || target.Address != "example.com:443" {
 			t.Errorf("target %+v", target)
 		}
 		near, far := net.Pipe()
@@ -69,13 +81,13 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	direct := func(step string) {
 		t.Helper()
 		routes, _ := router.LANRoutes(t.Context())
-		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || rule.MachineID() != "" {
+		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || selectedMachine(rule) != "" {
 			t.Fatalf("%s: still routed: %v exit=%q", step, err, routes.Exit)
 		}
 	}
 
 	direct("nothing selected")
-	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
 		t.Fatal(err)
 	}
 	routed("before the first list: the server decides", nil)
@@ -90,6 +102,8 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	routed("back online", nil)
 	rule.Observe(exitMachines(true), exitSnapshot(false), "example.test")
 	routed("offer withdrawn", lanroute.ErrNoAccess)
+	rule.Observe(exitMachines(true), offeredIn("team-b"), "example.test")
+	routed("offered only in another workspace", lanroute.ErrNoAccess)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
 	routed("offered again", nil)
 
@@ -122,17 +136,17 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 func TestUnreadableSelectionNeverGoesDirect(t *testing.T) {
 	path := Path(t.TempDir())
 	none := func() ([]netip.Prefix, bool) { return nil, true }
-	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now()}); err != nil {
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	rule := NewRule(path, none, nil)
-	if rule.MachineID() != "mch_exit1" {
+	if selectedMachine(rule) != "mch_exit1" {
 		t.Fatal("not selected")
 	}
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rule.MachineID() != "mch_exit1" || rule.PAC() == "" {
+	if selectedMachine(rule) != "mch_exit1" || rule.PAC() == "" {
 		t.Fatal("a damaged file dropped the exit node")
 	}
 	fresh := NewRule(path, none, nil)

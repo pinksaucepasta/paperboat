@@ -2029,18 +2029,18 @@ type MachineEdgePlacement struct {
 	ObservedAt             time.Time
 }
 
+type MachineExitOffer struct {
+	MachineID string
+	TeamID    sql.NullString
+	OfferedAt time.Time
+}
+
 type MachineFrontDesk struct {
 	MachineID string
 	Port      int32
 	Scheme    string
 	UpdatedBy string
 	UpdatedAt time.Time
-}
-
-type MachineExitOffer struct {
-	MachineID string
-	TeamID    sql.NullString
-	OfferedAt time.Time
 }
 
 type MachineLanDiscovery struct {

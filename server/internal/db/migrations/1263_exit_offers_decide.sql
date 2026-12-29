@@ -86,8 +86,18 @@ CREATE TRIGGER user_machines_end_exit_offers AFTER UPDATE OF owner_team_id, user
     FOR EACH ROW WHEN ((OLD.owner_team_id, OLD.user_id) IS DISTINCT FROM (NEW.owner_team_id, NEW.user_id)) EXECUTE FUNCTION paperboat.end_exit_offers();
 CREATE TRIGGER team_binding_end_ends_exit_offer AFTER UPDATE OF active ON paperboat.team_resource_bindings
     FOR EACH ROW WHEN (OLD.resource_kind = 'machine' AND OLD.active AND NOT NEW.active) EXECUTE FUNCTION paperboat.end_exit_offers();
+-- Once for the statement: a deleted team takes thousands of bindings with it.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.end_exit_offers_of_deleted_bindings() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ DELETE FROM paperboat.machine_exit_offers o USING deleted d WHERE d.resource_kind = 'machine' AND o.machine_id = d.resource_id AND o.team_id = d.team_id;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
 CREATE TRIGGER team_binding_delete_ends_exit_offer AFTER DELETE ON paperboat.team_resource_bindings
-    FOR EACH ROW WHEN (OLD.resource_kind = 'machine') EXECUTE FUNCTION paperboat.end_exit_offers();
+    REFERENCING OLD TABLE AS deleted FOR EACH STATEMENT EXECUTE FUNCTION paperboat.end_exit_offers_of_deleted_bindings();
 
 -- +goose Down
 -- Forward only.

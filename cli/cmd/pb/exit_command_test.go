@@ -50,7 +50,11 @@ func newExitFake(t *testing.T) (*exitFake, string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
 			items := []map[string]any{}
 			if fake.listed && fake.online { // as the server: only online machines are listed
-				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode, "exit_workspaces": []string{"personal"}})
+				where := []string{}
+				if fake.exitNode {
+					where = append(where, "personal")
+				}
+				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode, "exit_workspaces": where})
 			}
 			writeAPIData(t, w, map[string]any{"items": items})
 		default:
@@ -120,7 +124,7 @@ func TestExitUseRefusesAMachineTheSnapshotDoesNotOffer(t *testing.T) {
 
 func TestAnExitNodeIsUsedInTheWorkspaceThatOffersIt(t *testing.T) {
 	items := []api.MachineServicesMachine{{MachineID: "m", ExitNode: true, ExitWorkspaces: []string{"personal", "team-a"}}}
-	for workspace, want := range map[string]bool{"": true, "personal": true, "team-a": true, "team-b": false} {
+	for workspace, want := range map[string]bool{"personal": true, "team-a": true, "team-b": false} {
 		if got, err := exitNodeAllowed(items, nil, "m", workspace); err != nil || got != want {
 			t.Errorf("in %q: %v %v, want %v", workspace, got, err, want)
 		}
@@ -216,7 +220,7 @@ func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 	if got := line(node(false)); got != "" {
 		t.Fatalf("no exit node selected: %q", got)
 	}
-	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now().UTC()}); err != nil {
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {

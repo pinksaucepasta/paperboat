@@ -1333,7 +1333,7 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	snapshot := accountSnapshot(0, map[string]string{})
 	nodes := func(online bool) localapi.Snapshot {
 		account := *snapshot.Account
-		account.ExitNodes = []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}
+		account.ExitNodes = []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online, Workspaces: []string{"personal"}}}
 		next := snapshot
 		next.Account = &account
 		return next
@@ -1400,15 +1400,15 @@ func TestTrayFeedExitNodeOfflineFromTheStartIsNoNews(t *testing.T) {
 	for _, browser := range []string{"paperboat", "other"} {
 		f, fake, out := readyFeed(t)
 		fake.exitNode = func(context.Context) tray.Exit {
-			return tray.Exit{Selection: exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box"}, Selected: true, Browser: browser}
+			return tray.Exit{Selection: exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal"}, Selected: true, Browser: browser}
 		}
 		snapshot := accountSnapshot(0, map[string]string{})
-		node := localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: browser != "paperboat"}
+		node := localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: browser != "paperboat", Workspaces: []string{"personal"}}
 		snapshot.Account.ExitNodes = []localapi.ExitNode{node}
 		f.observeSnapshot(snapshot)
 		f.readLocal(t.Context())
 		account := *snapshot.Account
-		account.ExitNodes = []localapi.ExitNode{{ID: node.ID, Name: node.Name}}
+		account.ExitNodes = []localapi.ExitNode{{ID: node.ID, Name: node.Name, Workspaces: node.Workspaces}}
 		snapshot.Account = &account
 		f.observeSnapshot(snapshot)
 		if notes := out.notifications(t); len(notes) != 0 {

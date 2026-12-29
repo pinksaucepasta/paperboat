@@ -73,6 +73,8 @@ type Target struct {
 type Request struct {
 	AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string
 	ServiceID, TargetAddress                                                                        string
+	// Workspace is whose offer of the exit node is used, "personal" or a team; "" leaves it to pickAuthority.
+	Workspace string
 }
 
 // validRequest checks a request's shape: a machine service names neither a service nor a target, a LAN service both,

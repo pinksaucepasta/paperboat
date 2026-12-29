@@ -41,10 +41,10 @@ func DemoStates() map[string]State {
 		Update:  &Update{Version: "2026.12.17.0", Automatic: true, Supported: true},
 		Version: "2026.12.17.0", Now: demoNow,
 		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test", SSHEndings: []string{"ssh.example.test"},
-			Account: &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_win", Name: "win-box"}, {ID: "m_studio", Name: "studio", Online: true}, {ID: "m_hermes", Name: "hermes", Online: true}}}},
+			Account: &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_win", Name: "win-box", Workspaces: []string{"personal"}}, {ID: "m_studio", Name: "studio", Online: true, Workspaces: []string{"personal"}}, {ID: "m_hermes", Name: "hermes", Online: true, Workspaces: []string{"personal"}}}}},
 	}
 	exit := func(id, name, browser string) Exit {
-		return Exit{Selection: exitnode.Selection{MachineID: id, Alias: name}, Selected: true, Browser: browser}
+		return Exit{Selection: exitnode.Selection{MachineID: id, Alias: name, Workspace: "personal"}, Selected: true, Browser: browser}
 	}
 	with := func(change func(*State)) State {
 		s := connected

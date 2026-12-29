@@ -166,7 +166,7 @@ func TestExitNodeMenuEdges(t *testing.T) {
 	account := *s.Snapshot.Account
 	account.ExitNodes = nil
 	for i := range 40 {
-		account.ExitNodes = append(account.ExitNodes, localapi.ExitNode{ID: fmt.Sprintf("m_%02d", i), Name: fmt.Sprintf("%02d-", i) + strings.Repeat("x", 200), Online: true})
+		account.ExitNodes = append(account.ExitNodes, localapi.ExitNode{ID: fmt.Sprintf("m_%02d", i), Name: fmt.Sprintf("%02d-", i) + strings.Repeat("x", 200), Online: true, Workspaces: []string{"personal"}})
 	}
 	s.Snapshot.Account = &account
 	s.Exit.Selection.MachineID = "m_39"
@@ -177,6 +177,10 @@ func TestExitNodeMenuEdges(t *testing.T) {
 	account.ExitNodes[39].Online = false
 	if tooltip := Build(s).Tooltip; len([]rune(tooltip)) > 127 {
 		t.Errorf("tooltip of %d characters", len([]rune(tooltip)))
+	}
+	account.ExitNodes = []localapi.ExitNode{{ID: "m_39", Name: "away", Online: true, Workspaces: []string{"acme"}}}
+	if text := Build(s).Text(); !strings.Contains(text, "no longer available") {
+		t.Errorf("Personal's exit node is used through another workspace's offer:\n%s", text)
 	}
 	s.Snapshot.Account, s.Exit = &localapi.AccountStatus{}, Exit{}
 	if text := Build(s).Text(); !strings.Contains(text, "No machine you may use is offered as an exit node") {

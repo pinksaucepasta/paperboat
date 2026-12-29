@@ -84,7 +84,7 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if configurationErr != nil {
 				return friendlyCommandError(configurationErr)
 			}
-			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, SelectedAt: time.Now().UTC(),
+			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, Workspace: client.Workspace(), SelectedAt: time.Now().UTC(),
 				Direct: hostNames(client.ServerURL(), configuration.ConsoleURL, configuration.MachinesURL)}
 			if err := exitnode.Save(path, selection); err != nil {
 				return err
@@ -177,7 +177,7 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 		return exitnode.Status{}, err
 	}
 	services, err := client.MachineServices(command.Context())
-	allowed, err := exitNodeAllowed(services, err, selection.MachineID, "")
+	allowed, err := exitNodeAllowed(services, err, selection.MachineID, selection.Workspace)
 	if err != nil || allowed {
 		return exitnode.Evaluate(selection, true, allowed, true), err
 	}
@@ -191,15 +191,15 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	return exitnode.Evaluate(selection, true, offline, false), nil
 }
 
-// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node:
-// in workspace, or in any with "".
+// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node,
+// in workspace.
 func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID, workspace string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read which exit nodes you may use: %w", err)
 	}
 	for _, item := range items {
 		if item.MachineID == machineID {
-			return item.ExitNode && (workspace == "" || slices.Contains(item.ExitWorkspaces, workspace)), nil
+			return slices.Contains(item.ExitWorkspaces, workspace), nil
 		}
 	}
 	return false, nil
@@ -256,7 +256,7 @@ func writeExitNodeLine(ctx context.Context, w io.Writer, account *localapi.Accou
 	}
 	allowed, online := false, false
 	for _, node := range account.ExitNodes {
-		if node.ID == selection.MachineID {
+		if node.ID == selection.MachineID && slices.Contains(node.Workspaces, selection.Workspace) {
 			allowed, online = true, node.Online
 		}
 	}

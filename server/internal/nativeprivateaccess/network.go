@@ -168,7 +168,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
-		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID)
+		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) WHERE $3='' OR coalesce(team_id,'personal')=$3 ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.Workspace)
 	}
 	if e != nil {
 		return Target{}, e

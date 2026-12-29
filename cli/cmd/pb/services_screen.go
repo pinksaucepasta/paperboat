@@ -485,7 +485,7 @@ func actionHomeExit(command *cobra.Command) error {
 			})
 			machines, err := client.MachineServices(ctx)
 			group.Wait()
-			rows.machines = slices.DeleteFunc(machines, func(m api.MachineServicesMachine) bool { return !m.ExitNode })
+			rows.machines = slices.DeleteFunc(machines, func(m api.MachineServicesMachine) bool { return !slices.Contains(m.ExitWorkspaces, client.Workspace()) })
 			return rows, cmp.Or(statusErr, err)
 		},
 		menu: func(rows exitRows) selector.Options {
@@ -506,7 +506,7 @@ func actionHomeExit(command *cobra.Command) error {
 
 type exitRows struct {
 	status   exitnode.Status
-	machines []api.MachineServicesMachine // offered to this account
+	machines []api.MachineServicesMachine // offered in the active workspace
 }
 
 // exitItems lists the machines offered as an exit node and the way back to none. The machine in use stays listed when
