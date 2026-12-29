@@ -234,6 +234,10 @@ WHERE paperboat.tunnel_address_holds.tunnel_id=EXCLUDED.tunnel_id OR paperboat.t
 	if retired.RowsAffected() != 1 {
 		return tunnel, ErrConflict // another tunnel holds the old name: moving off it without its cooldown would hand it over
 	}
+	// What the edges refused at the name before belongs to whoever had it then (forget_name_refusals, for a claimed name).
+	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.edge_refusals WHERE hostname=$1`, newHost); err != nil {
+		return tunnel, translate(err)
+	}
 	tunnel.StableEndpoint = "https://" + newHost
 	return tunnel, nil
 }
