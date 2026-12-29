@@ -304,7 +304,7 @@ const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e
  SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.request_id=e.request_id AND r.request_id<>'' AND r.expires_at>now()
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.correlation_id=e.correlation_id AND r.correlation_id<>'' AND r.expires_at>now()
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes'
- UNION SELECT r.support_reference FROM e JOIN support_report_groups gr ON gr.component=e.component AND gr.operation=e.operation AND gr.code=e.code AND gr.expires_at>now() JOIN support_report_occurrences r ON r.owner_id=gr.owner_id AND r.fingerprint=gr.fingerprint AND r.expires_at>now())`
+ UNION SELECT r.support_reference FROM (SELECT DISTINCT component,operation,code FROM e) k JOIN support_report_groups gr ON gr.component=k.component AND gr.operation=k.operation AND gr.code=k.code AND gr.expires_at>now() JOIN support_report_occurrences r ON r.owner_id=gr.owner_id AND r.fingerprint=gr.fingerprint AND r.expires_at>now())`
 
 // readSupportReferences lists the errors customers were shown (kept for seven days): everyone's grouped by program,
 // operation and code, or ungrouped by account, by q (a whole reference or request id) or those related to one
@@ -346,7 +346,7 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 // Each row opens its newest live occurrence; reports reuses support_report_groups.occurrences when the group started
 // within seven days and otherwise counts live occurrences through their index.
 func readSupportErrorGroups(ctx context.Context, tx *db.Tx, failuresOnly bool, after string, limit int) (p SupportReferencePage, err error) {
-	where := `g.expires_at>now()`
+	where := `g.expires_at>now() AND EXISTS(SELECT 1 FROM support_report_occurrences lo WHERE lo.owner_id=g.owner_id AND lo.fingerprint=g.fingerprint AND lo.expires_at>now())`
 	if failuresOnly {
 		where += ` AND g.outcome='failed'`
 	}

@@ -288,9 +288,9 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 	customerTest(t, func(ctx context.Context, tx *db.Tx, s *Service, exec func(string, ...any), read func(auth.Role, string, string, string, int) any) {
 		x := fmt.Sprint(time.Now().UnixNano())
 		tail := x[len(x)-12:]
-		ann, bob := "usr_g_ann_"+x, "usr_g_bob_"+x
+		ann, bob, cal := "usr_g_ann_"+x, "usr_g_bob_"+x, "usr_g_cal_"+x
 		ref := func(n string) string { return "support_00000000-0000-4000-8" + n + "-" + tail }
-		exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Ann','active'),($2,$2,$2||'@example.test','Bob','active')`, ann, bob)
+		exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Ann','active'),($2,$2,$2||'@example.test','Bob','active'),($3,$3,$3||'@example.test','Cal','active')`, ann, bob, cal)
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		addGroup := func(owner, fp, comp, op, code, outcome, severity string, first, last, expires time.Time, occurrences int64) {
 			exec(`INSERT INTO support_report_groups(owner_id,fingerprint,component,operation,stage,code,cause,error_type,http_status,outcome,source_file,source_function,source_line,severity,errno,first_seen,last_seen,occurrences,expires_at)
@@ -333,26 +333,36 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 		retryable := supportreport.ProjectFault(ctx, "paperboat-server", "http_tunnels", "http_handler", "carrier_unavailable", supportreport.WithExpectedRetryableStatus(503, syscall.ETIMEDOUT))
 		addGroup(ann, "fr"+x, retryable.Component, retryable.Operation, retryable.Code, retryable.Outcome, retryable.Severity, now.Add(-40*time.Minute), now.Add(-40*time.Minute), live, 1)
 		addOcc("occ_r1_"+x, ann, ref("013"), "fr"+x, "r-ret", now.Add(-40*time.Minute), live)
+		// Live groups without occurrences (left behind by support_reports_per_account) must not count or break paging.
+		addGroup(cal, "fo_same_"+x, "paperboat-server", "http_edge", "control_unavailable", "failed", "error", now.Add(-30*time.Second), now.Add(-30*time.Second), live, 99)
+		addGroup(ann, "fo_mid_"+x, "paperboat-server", "http_auth", "orphaned_code", "failed", "error", now.Add(-5*time.Minute), now.Add(-5*time.Minute), live, 5)
 		// A fully expired error is neither shown nor counted.
 		addGroup(ann, "fx"+x, "paperboat-server", "http_auth", "expired_code", "failed", "error", now.Add(-8*24*time.Hour), now.Add(-8*24*time.Hour), expired, 9)
 		addOcc("occ_x1_"+x, ann, ref("011"), "fx"+x, "r-exp", now.Add(-8*24*time.Hour), expired)
 
-		// All errors grouped: 6 rows; page through them 1 at a time to prove tie-breaking and cursor paging.
+		// All errors grouped: 6 rows; page through them with limit 2 (orphan sits in the middle) and limit 1 (ties).
 		var all []SupportReference
 		after := ""
-		for range 7 {
-			p := read("support", "support_references", "", after, 1).(SupportReferencePage)
-			if p.Count() != 6 {
-				t.Fatalf("total=%d want 6", p.Count())
+		for _, limit := range []int{2, 1} {
+			var paged []SupportReference
+			after = ""
+			for range 8 {
+				p := read("support", "support_references", "", after, limit).(SupportReferencePage)
+				if p.Count() != 6 {
+					t.Fatalf("limit=%d total=%d want 6", limit, p.Count())
+				}
+				paged = append(paged, p.Items...)
+				after = p.NextCursor
+				if after == "" {
+					break
+				}
 			}
-			all = append(all, p.Items...)
-			after = p.NextCursor
-			if after == "" {
-				break
+			if after != "" || len(paged) != 6 {
+				t.Fatalf("limit=%d paged %d rows, remaining cursor %q: %+v", limit, len(paged), after, paged)
 			}
-		}
-		if after != "" || len(all) != 6 {
-			t.Fatalf("paged %d rows, remaining cursor %q: %+v", len(all), after, all)
+			if limit == 1 {
+				all = paged
+			}
 		}
 		if g := all[0]; g.Component != "paperboat-server" || g.Code != "control_unavailable" || g.Reference != ref("001") || g.Release != "r-bob" || g.People != 2 || g.Owner.ID != "" || g.Reports != 9 {
 			t.Fatalf("row 0 (2 people + unauth, 3+2+4=9, expired excluded): %+v", g)
@@ -412,10 +422,10 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 
 func TestSupportErrorGroupsAtScaleOnPostgres(t *testing.T) {
 	if testing.Short() {
-		t.Skip("seeds 100,000 support occurrences")
+		t.Skip("seeds 100,000 live support groups")
 	}
 	customerTest(t, func(ctx context.Context, tx *db.Tx, s *Service, exec func(string, ...any), read func(auth.Role, string, string, string, int) any) {
-		const groups, occPerGroup = 2000, 50
+		const groups, occPerGroup = 100_000, 1
 		exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) SELECT 'usr_se_'||g,'usr_se_'||g,'se'||g||'@example.test','Person '||g,'active' FROM generate_series(1,500) g`)
 		exec(`INSERT INTO support_report_groups(owner_id,fingerprint,component,operation,stage,code,cause,error_type,http_status,outcome,source_file,source_function,source_line,severity,errno,first_seen,last_seen,occurrences,expires_at)
  SELECT 'usr_se_'||(g%500+1),'fp_'||g,

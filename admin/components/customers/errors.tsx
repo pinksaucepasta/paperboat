@@ -55,7 +55,7 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
         },
       ]),
   { header: "Version", className: "hidden w-32 lg:table-cell", cell: (r) => r.release },
-  { header: "Times", className: "hidden w-16 sm:table-cell", cell: (r) => r.reports },
+  { header: "Times", className: "hidden w-20 sm:table-cell sm:w-24 xl:w-[10%]", cell: (r) => formatCount(r.reports) },
   { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (r) => <Time iso={r.last_seen} relative /> },
 ]
 
@@ -86,7 +86,7 @@ export function ErrorsList({
       what="the errors"
       list={list}
       rows={(d) => d.items}
-      rowKey={(r) => r.support_reference}
+      rowKey={(r) => `${r.component}/${r.operation}/${r.code}/${r.support_reference}`}
       empty={
         q
           ? "Nothing is recorded under it. Errors are kept for seven days."
