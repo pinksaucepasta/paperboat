@@ -47,7 +47,7 @@ func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunne
 	return rows, r.hideTakenNames(ctx, rows)
 }
 
-// hideTakenNames leaves out the name of an ended tunnel's route that another tunnel has by now.
+// hideTakenNames leaves out the name of an ended tunnel's route that another resource has by now.
 func (r *SQLRepository) hideTakenNames(ctx context.Context, routes []dbsqlc.TunnelRoute) error {
 	var names []string
 	for _, route := range routes {
@@ -58,7 +58,8 @@ func (r *SQLRepository) hideTakenNames(ctx context.Context, routes []dbsqlc.Tunn
 	if len(names) == 0 {
 		return nil
 	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT hostname FROM paperboat.managed_hostnames WHERE hostname=ANY($1::text[]) AND resource_kind='tunnel' AND resource_id<>$2`, names, routes[0].TunnelID)
+	rows, err := r.db.Pool().Query(ctx, `SELECT m.hostname FROM paperboat.managed_hostnames m JOIN paperboat.tunnels t ON t.id=$2
+WHERE m.hostname=ANY($1::text[]) AND `+endpoints.EndedTunnel+` AND NOT (m.resource_kind='tunnel' AND m.resource_id=t.id)`, names, routes[0].TunnelID)
 	if err != nil {
 		return translate(err)
 	}

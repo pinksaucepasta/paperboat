@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 // Querier matches both a pool and a transaction for read-only endpoint lookups.
@@ -38,7 +39,7 @@ func PublicEndpoints(ctx context.Context, q Querier, ids []string) (map[string]P
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `SELECT t.id,mode.own,coalesce(port.number,0),coalesce(entry.id,''),coalesce(entry.host,''),coalesce(entry.online,false),coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes route ON route.id=d.route_id WHERE d.tunnel_id=t.id AND d.account_id=t.account_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at) AND route.protocol='http' AND route.desired_state='active' AND route.deleted_at IS NULL ORDER BY d.hostname LIMIT 1),''),EXISTS(SELECT 1 FROM paperboat.tunnel_routes needed WHERE needed.tunnel_id=t.id AND needed.protocol IN('http','tls') AND needed.desired_state='active' AND needed.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.route_id=needed.id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact')),taken.taken FROM paperboat.tunnels t
-CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM paperboat.managed_hostnames m WHERE m.hostname=substring(t.stable_endpoint from 9) AND m.resource_kind='tunnel' AND m.resource_id<>t.id) AS taken) taken
+CROSS JOIN LATERAL (SELECT `+endpoints.EndedTunnel+` AND EXISTS(SELECT 1 FROM paperboat.managed_hostnames m WHERE m.hostname=substring(t.stable_endpoint from 9) AND NOT (m.resource_kind='tunnel' AND m.resource_id=t.id)) AS taken) taken
 CROSS JOIN LATERAL (SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' AS own) mode
 LEFT JOIN LATERAL (SELECT p.public_tcp_port AS number FROM paperboat.tunnel_routes p WHERE p.tunnel_id=t.id AND p.protocol IN('tcp','udp') AND (p.deleted_at IS NULL OR t.desired_state='deleted')
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes web WHERE web.tunnel_id=t.id AND web.protocol IN('http','tls') AND (web.deleted_at IS NULL OR t.desired_state='deleted'))

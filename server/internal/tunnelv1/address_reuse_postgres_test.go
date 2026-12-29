@@ -172,6 +172,37 @@ func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 	if a, b := <-errs, <-errs; (a == nil) == (b == nil) {
 		t.Fatalf("both or neither got the name: %v, %v", a, b)
 	}
+
+	// A name freed and claimed by another resource kind (a preview) is hidden on the ended tunnel;
+	// a live tunnel sharing its machine's name keeps showing it.
+	previewName := f.name("prev")
+	if err := f.create("prev", previewName, account, host); err != nil {
+		t.Fatal(err)
+	}
+	f.expire("prev")
+	f.settle(previewName)
+	f.exec(`SELECT paperboat.claim_managed_hostname($1,'preview',$2)`, previewName, "prv_other_"+f.suffix)
+	prev, err := f.repository.Get(t.Context(), account, "prev_"+f.suffix)
+	if err != nil || prev.StableEndpoint != "" {
+		t.Fatalf("the ended tunnel whose name a preview took shows %q, %v", prev.StableEndpoint, err)
+	}
+	prevRoutes, err := f.repository.ListResourceRoutes(t.Context(), account, "prev_"+f.suffix, nil, 10)
+	if err != nil || len(prevRoutes) != 1 || prevRoutes[0].MatchHostname.Valid {
+		t.Fatalf("its routes show %+v, %v", prevRoutes, err)
+	}
+	machineName := f.name("mown")
+	if err := f.create("mown", machineName, account, host); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE paperboat.managed_hostnames SET resource_kind='machine',resource_id=$2,machine_id=$2,port=3000 WHERE hostname=$1`, machineName, host)
+	mown, err := f.repository.Get(t.Context(), account, "mown_"+f.suffix)
+	if err != nil || mown.StableEndpoint != "https://"+machineName {
+		t.Fatalf("a live tunnel using its machine's name shows %q, %v", mown.StableEndpoint, err)
+	}
+	mownRoutes, err := f.repository.ListResourceRoutes(t.Context(), account, "mown_"+f.suffix, nil, 10)
+	if err != nil || len(mownRoutes) != 1 || mownRoutes[0].MatchHostname.String != machineName {
+		t.Fatalf("its routes show %+v, %v", mownRoutes, err)
+	}
 }
 
 // A tunnel may have more names under the global domain; they come and go with its routes and with the tunnel.
