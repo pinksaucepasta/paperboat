@@ -5248,7 +5248,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "New end time, or null for none. Works only while the tunnel has not ended."
           },
           "subdomain": {
             "type": "string",
@@ -31718,7 +31719,7 @@
       },
       "patch": {
         "summary": "Change a tunnel",
-        "description": "Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.",
+        "description": "Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). An ended tunnel cannot be changed (tunnel_ended). Pending reconciliation returns the operation in data.",
         "security": [
           {
             "cookieSession": [],

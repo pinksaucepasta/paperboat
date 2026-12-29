@@ -1427,7 +1427,7 @@ export interface paths {
         head?: never;
         /**
          * Change a tunnel
-         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.
+         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). An ended tunnel cannot be changed (tunnel_ended). Pending reconciliation returns the operation in data.
          */
         patch: operations["patch_v1_tunnels_tunnel_id"];
         trace?: never;
@@ -12730,6 +12730,7 @@ export interface components {
              * @enum {string}
              */
             access_mode?: "public" | "private";
+            /** @description New end time, or null for none. Works only while the tunnel has not ended. */
             expires_at?: string | null;
             /** @description Moves the tunnel's public address to <subdomain> under its current base domain. 3-63 lowercase letters, digits or hyphens, not only digits, not a reserved name, unique across all accounts. Make before break: the new address is published next to the old one and the old one stops once every live edge serves the new one (the operation stays running until then; if the edges do not confirm within the move timeout the change is undone and the operation fails with tunnel_address_not_ready). The old address then stays reserved to the tunnel for a cooldown. Applies to managed HTTP addresses; a tunnel nothing serves moves at once. Rate limited per account. Errors: address_not_available (a self-hosted workspace's tunnel has no Paperboat address; attach a custom domain), invalid_subdomain, subdomain_reserved (400), subdomain_taken, address_change_pending (409), address_blocked (403), rate_limited (429). */
             subdomain?: string;

@@ -2544,7 +2544,6 @@ export
 export_http_failures
 exposed
 exposes
-extend
 extended
 extension
 external_id
@@ -8395,6 +8394,7 @@ tunnelrouterules
 tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
+tunnels_expired
 tunnels_last
 tunnels_running
 tunnels_standing_stable_endpoint
