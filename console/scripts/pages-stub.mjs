@@ -1249,7 +1249,12 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
     case "tunnels": {
       // One app has a tunnel; no other service has.
       const service = url.searchParams.get("service_id")
-      if (service) return paged(service === "svc1" ? tunnels.slice(0, 1) : [], url)
+      if (service) {
+        const mine = tunnels.filter((row) =>
+          routes.some((r) => r.tunnel_id === row.id && r.origin?.service?.id === service),
+        )
+        return paged(service === "svc1" ? tunnels.slice(0, 1) : mine, url)
+      }
       const lifetime = url.searchParams.get("lifetime")
       const machineOf = (row) => row.created_by_host_id
       if (lifetime === "lasting") return paged(pick(tunnels, big?.tunnels ?? manyTunnels, machineOf).map(gate), url)
