@@ -149,6 +149,22 @@ func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 		t.Fatalf("extending it = %v", err)
 	}
 
+	// Extending while somebody else takes the name: one of the two has it, never both.
+	for _, id := range []string{"race1", "race2", "race3"} {
+		name := f.name(id)
+		if err := f.create(id, name, account, host); err != nil {
+			t.Fatal(err)
+		}
+		f.expire(id)
+		f.settle(name)
+		taken := make(chan error, 1)
+		go func() { taken <- f.create("take-"+id, name, other, otherHost) }()
+		extended, took := f.extend(id, account), <-taken
+		if (extended == nil) == (took == nil) {
+			t.Fatalf("extending %s = %v while taking its name = %v", id, extended, took)
+		}
+	}
+
 	// The workspace itself need not wait, and of two at once one gets it.
 	name := f.name("mine")
 	if err := f.create("mine", name, account, host); err != nil {

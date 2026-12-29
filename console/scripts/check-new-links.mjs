@@ -323,7 +323,7 @@ for (const { name: view, ...device } of views)
       await change.click()
       pass(
         `${at}: changing where it leads asks for the service alone`,
-        (await dialog.locator("[data-slot=field-label]").allInnerTexts()).join() === "Service" &&
+        (await dialog.locator("[data-slot=field-label]").allInnerTexts()).join() === "Service,Port" &&
           (await dialog.getByRole("heading").innerText()) === "Edit port",
       )
       await shot("port-edit")
@@ -357,7 +357,7 @@ for (const { name: view, ...device } of views)
       const adding = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).join()
       pass(
         `${at}: a port is added without a hostname`,
-        adding === "Service,Protocol" && (await dialog.getByRole("heading").innerText()) === "Add a port",
+        adding === "Service,Port,Protocol" && (await dialog.getByRole("heading").innerText()) === "Add a port",
         adding,
       )
       await shot("port-add")
