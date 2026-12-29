@@ -951,11 +951,12 @@ function paged(rows, url) {
   }
 }
 
+const policyGroups = `  // People who carry the pager.
+  "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
+`
 const policyFile = (rules) => `{
   "version": 1,
-  // People who carry the pager.
-  "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
-  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
+${policyGroups}  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
   "default_access": { "tunnels": "public" },
   "allow_private_access": true,
   "approve_new_machines": true,
@@ -992,7 +993,11 @@ const policyView = (workspace, policy = defaultPolicy) =>
   named("PolicyView", {
     workspace,
     version: 3,
-    policy,
+    // Personal has no groups.
+    policy:
+      workspace === "personal"
+        ? policy.replace(policyGroups, "").replaceAll("group:platform", "user:sam@example.test")
+        : policy,
     digest: "x",
     updated_at: ago(day),
     updated_by: `user:${emails[1]}`,
@@ -1002,7 +1007,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
       user_names: Object.fromEntries(
         members.filter((row) => row.display_name).map((row) => [row.email, row.display_name]),
       ),
-      groups: ["group:platform"],
+      groups: workspace === "personal" ? [] : ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => row.alias),
       tunnels: ["grafana"],

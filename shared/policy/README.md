@@ -20,6 +20,7 @@ to the file. Design: PLAN.md F18.
   "recording_sharing": "emails",
   // Team workspaces only: who may start recording a terminal by hand, anyone in it (the default) or admins.
   "recording_start": "admins",
+  // Team workspaces only: names for sets of members.
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -83,7 +84,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
-| `groups` | `group:<name>` → list of `user:<email>`. |
+| `groups` | Team only. `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
 | `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
@@ -91,7 +92,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
-**Subjects (`src`):** `user:<email>`, `group:<name>`, `role:owner`, `role:admin` (owners and
+**Subjects (`src`):** `user:<email>`, `group:<name>` (only in a team), `role:owner`, `role:admin` (owners and
 admins), `role:billing` and `role:auditor` (exactly that role), `role:member` (every member),
 `*` (every member). Roles are admin rights only; machine use comes from rules.
 
@@ -180,7 +181,7 @@ are sorted by path, so the same file always gives the same list.
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `env:team`, an `added-by:` target, `record` or `recording_view` in a personal workspace |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
 | `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |

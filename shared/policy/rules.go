@@ -80,11 +80,7 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 				add(a)
 			}
 		case kind == "group":
-			members, ok := groups[e]
-			if !ok {
-				c.add(ep, "unknown_group", "group %q is not defined in \"groups\"", e)
-			}
-			for _, a := range members {
+			for _, a := range groupMembers(c, x, groups, ep, e) {
 				add(a)
 			}
 		case kind == "role":
@@ -107,14 +103,21 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 // addedBy starts a target that covers the machines a member, or the members of a group, added to the team.
 const addedBy = "added-by:"
 
+// groupMembers are the accounts of group:<name>, which only a team has.
+func groupMembers(c *collector, x *index, groups map[string][]string, p, name string) []string {
+	members, ok := groups[name]
+	if !x.inv.Team {
+		c.add(p, "team_only", "groups are a team setting; in a personal workspace there is only you")
+	} else if !ok {
+		c.add(p, "unknown_group", "group %q is not defined in \"groups\"", name)
+	}
+	return members
+}
+
 // people are the accounts of user:<email> or group:<name>.
 func people(c *collector, x *index, groups map[string][]string, p, who string) []string {
 	if strings.HasPrefix(who, "group:") {
-		members, ok := groups[who]
-		if !ok {
-			c.add(p, "unknown_group", "group %q is not defined in \"groups\"", who)
-		}
-		return members
+		return groupMembers(c, x, groups, p, who)
 	}
 	if a, ok := resolveUser(c, p, x, who, "name user:<email> or group:<name>"); ok {
 		return []string{a}
