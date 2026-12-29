@@ -11203,6 +11203,13 @@
           "exit_node": {
             "type": "boolean",
             "description": "The machine is offered as an exit node and the viewer may use it."
+          },
+          "exit_workspaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The workspaces where it is and may be: personal or a team slug. Left out when there are none."
           }
         },
         "required": [
@@ -15961,7 +15968,14 @@
           },
           "exit_node_offered": {
             "type": "boolean",
-            "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
+            "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node) in the selected workspace; with none selected, in one of exit_workspaces."
+          },
+          "exit_workspaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Without a selected workspace: the workspaces the machine is offered in, personal or a team slug, as far as the viewer manages it or may use it there. Left out when there are none."
           },
           "app": {
             "type": "object",
@@ -70639,7 +70653,7 @@
           }
         ],
         "summary": "Read a machine's exit node offer",
-        "description": "Machine managers.",
+        "description": "Machine managers. For the selected workspace; with none selected, the one the machine lives in (Personal, or the team that owns it).",
         "security": [
           {
             "bearerAccess": []
@@ -70696,7 +70710,7 @@
           }
         ],
         "summary": "Offer a machine as an exit node",
-        "description": "Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
+        "description": "Machine managers. The offer is for the selected workspace alone (with none selected, the one the machine lives in) and ends when the machine leaves that workspace or moves. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
         "security": [
           {
             "bearerAccess": []

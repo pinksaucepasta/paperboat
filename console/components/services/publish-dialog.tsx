@@ -11,6 +11,8 @@ import {
   defaultName,
   deviceExample,
   exitNodeChanged,
+  exitOffered,
+  mayOfferExit,
   neighborPorts,
   publishService,
   serviceAddress,
@@ -78,6 +80,7 @@ export function PublishDialog({
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
   // Owners and admins (everyone in a personal workspace) publish names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const [domain] = useMachineDomains()
@@ -133,8 +136,9 @@ export function PublishDialog({
   const typed = nameText?.trim()
   const name = typed || suggested
   const nameIssue = typed && !serviceNamePattern.test(typed) ? nameRule : undefined
-  const denied = machine && !everywhere && !machine.can_manage ? `You can’t manage ${machine.alias}.` : undefined
-  const offered = kind === "exit" && machine?.exit_node_offered
+  const may = machine && (kind === "exit" ? mayOfferExit(machine, me) : machine.can_manage)
+  const denied = machine && !everywhere && !may ? `You can’t manage ${machine.alias}.` : undefined
+  const offered = kind === "exit" && machine && exitOffered(machine, workspace?.id ?? "")
   const ready =
     machineId &&
     !denied &&
@@ -147,7 +151,7 @@ export function PublishDialog({
 
   const publish = useMutation({
     mutationFn: async () => {
-      if (kind === "exit") return setExitNode(machineId ?? "", true)
+      if (kind === "exit") return setExitNode(workspace?.id ?? "", machineId ?? "", true)
       return publishService(workspace?.id ?? "", {
         name,
         kind: app && place ? "host_port" : (kind as "port" | "host" | "subnet"),
@@ -159,7 +163,7 @@ export function PublishDialog({
     },
     onSuccess: async (made) => {
       if ("offered" in made) {
-        exitNodeChanged(queryClient, machineId ?? "", made.offered)
+        exitNodeChanged(queryClient, workspace?.id ?? "", machineId ?? "", made.offered)
         return onOffered(machineId ?? "")
       }
       await Promise.all(

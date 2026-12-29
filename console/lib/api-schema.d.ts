@@ -9428,12 +9428,12 @@ export interface paths {
         };
         /**
          * Read a machine's exit node offer
-         * @description Machine managers.
+         * @description Machine managers. For the selected workspace; with none selected, the one the machine lives in (Personal, or the team that owns it).
          */
         get: operations["get_v1_machines_machine_id_exit_node"];
         /**
          * Offer a machine as an exit node
-         * @description Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
+         * @description Machine managers. The offer is for the selected workspace alone (with none selected, the one the machine lives in) and ends when the machine leaves that workspace or moves. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
          */
         put: operations["put_v1_machines_machine_id_exit_node"];
         post?: never;
@@ -14276,6 +14276,8 @@ export interface components {
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
             exit_node: boolean;
+            /** @description The workspaces where it is and may be: personal or a team slug. Left out when there are none. */
+            exit_workspaces?: string[];
         };
         MachineServiceNativeBinding: {
             /** @constant */
@@ -15624,8 +15626,10 @@ export interface components {
             tags?: string[];
             /** @description The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine. */
             recipe?: string;
-            /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
+            /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node) in the selected workspace; with none selected, in one of exit_workspaces. */
             exit_node_offered: boolean;
+            /** @description Without a selected workspace: the workspaces the machine is offered in, personal or a team slug, as far as the viewer manages it or may use it there. Left out when there are none. */
+            exit_workspaces?: string[];
             /** @description Present only on a machine running the Paperboat app: the app receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_an_app for an app machine of the caller's account. */
             app?: {
                 model?: string;

@@ -69,7 +69,7 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if machineErr != nil {
 				return friendlyCommandError(machineErr)
 			}
-			allowed, err := exitNodeAllowed(services, servicesErr, machine.ID)
+			allowed, err := exitNodeAllowed(services, servicesErr, machine.ID, client.Workspace())
 			if err != nil {
 				return err
 			}
@@ -100,9 +100,10 @@ func exitOfferCommand(offer bool) *cobra.Command {
 	if offer {
 		use, short, done = "offer <machine>", "Offer a machine as an exit node", "is offered as an exit node"
 	}
-	long := `Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
+	long := `Machine managers only. The offer is for the active workspace, or the one --workspace names, and for no other the
+machine is in. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
 	if !offer {
-		long = `Machine managers only. Withdraw the machine's offer as an exit node: what the people using it as
+		long = `Machine managers only. Withdraw the machine's offer as an exit node in the active workspace, or the one --workspace names: what the people using it as
 their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.`
 	}
 	command := &cobra.Command{Use: use, Short: short, Long: long, Example: "  pb exit " + strings.Fields(use)[0] + " homelab",
@@ -176,7 +177,7 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 		return exitnode.Status{}, err
 	}
 	services, err := client.MachineServices(command.Context())
-	allowed, err := exitNodeAllowed(services, err, selection.MachineID)
+	allowed, err := exitNodeAllowed(services, err, selection.MachineID, "")
 	if err != nil || allowed {
 		return exitnode.Evaluate(selection, true, allowed, true), err
 	}
@@ -190,14 +191,15 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	return exitnode.Evaluate(selection, true, offline, false), nil
 }
 
-// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node.
-func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID string) (bool, error) {
+// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node:
+// in workspace, or in any with "".
+func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID, workspace string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read which exit nodes you may use: %w", err)
 	}
 	for _, item := range items {
 		if item.MachineID == machineID {
-			return item.ExitNode, nil
+			return item.ExitNode && (workspace == "" || slices.Contains(item.ExitWorkspaces, workspace)), nil
 		}
 	}
 	return false, nil

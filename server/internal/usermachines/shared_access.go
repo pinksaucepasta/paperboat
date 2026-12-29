@@ -70,7 +70,10 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
         ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
  coalesce(l.address_slot, 0),
  CASE WHEN m.owner_team_id IS NULL AND m.user_id=$1 THEN paperboat.recording_team(m.id) END, EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
- m.exit_node_offered, m.exit_node_offered AND EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
+ coalesce((SELECT json_agg(coalesce(o.team_id,'personal') ORDER BY o.team_id NULLS FIRST) FROM machine_exit_offers o WHERE o.machine_id=m.id
+  AND CASE WHEN $3::boolean THEN o.team_id IS NOT DISTINCT FROM $4 ELSE machine_management_allowed($1,m.id)
+   OR EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE a.team_id IS NOT DISTINCT FROM o.team_id) END),'[]'::json),
+ EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
@@ -86,12 +89,20 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 			var slot int
 			var recordingTeam sql.NullString
 			var machineApproved bool
-			var exitNode, mayExit bool
-			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
+			var exitOffers []byte
+			var mayExit bool
+			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitOffers, &mayExit); err != nil {
 				return err
 			}
 			machine := byID[id]
-			machine.ExitNodeOffered = exitNode
+			var offeredIn []string
+			if err := json.Unmarshal(exitOffers, &offeredIn); err != nil {
+				return err
+			}
+			machine.ExitNodeOffered, machine.ExitWorkspaces = len(offeredIn) > 0, nil
+			if !scoped {
+				machine.ExitWorkspaces = offeredIn
+			}
 			machine.CanManage, machine.Shared = manage, shared
 			machine.RecordingTeamID = recordingTeam.String
 			machine.NetworkApproved = machineApproved

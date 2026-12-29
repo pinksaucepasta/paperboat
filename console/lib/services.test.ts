@@ -11,6 +11,7 @@ import {
   defaultName,
   deviceExample,
   exitNodeChanged,
+  exitOffered,
   foundSubnets,
   firstInRange,
   hostName,
@@ -180,7 +181,7 @@ test("the address is written out for each choice before it is published", () => 
   )
 })
 
-test("an exit node offered or stopped shows in every machine list at once", () => {
+test("an exit node offered or stopped shows in every list of its workspace at once, and in no other", () => {
   const client = new QueryClient()
   const machines = [
     { id: "m1", exit_node_offered: false },
@@ -189,9 +190,10 @@ test("an exit node offered or stopped shows in every machine list at once", () =
   client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
   client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
   client.setQueryData(["machines", "personal", "summary"], { total: 2 })
-  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "team-a"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "one", "m1"], { ...machines[0], exit_workspaces: ["team-a"] })
   client.setQueryData(["machines", "events"], "7")
-  exitNodeChanged(client, "m1", true)
+  exitNodeChanged(client, "personal", "m1", true)
   const lists = [
     ["machines", "personal"],
     ["machines", "personal", "list", ""],
@@ -200,7 +202,15 @@ test("an exit node offered or stopped shows in every machine list at once", () =
     expect(
       client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered),
     ).toEqual([true, false])
-  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect(client.getQueryData<unknown>(["machines", "team-a"])).toEqual({ items: machines, total: 2 })
+  const one = () => client.getQueryData<Parameters<typeof exitOffered>[0]>(["machines", "one", "m1"])!
+  expect(["personal", "team-a", "team-b"].map((workspace) => exitOffered(one(), workspace))).toEqual([
+    true,
+    true,
+    false,
+  ])
+  exitNodeChanged(client, "team-a", "m1", false)
+  expect(["personal", "team-a"].map((workspace) => exitOffered(one(), workspace))).toEqual([true, false])
   expect([
     client.getQueryData<unknown>(["machines", "personal", "summary"]),
     client.getQueryData<unknown>(["machines", "events"]),

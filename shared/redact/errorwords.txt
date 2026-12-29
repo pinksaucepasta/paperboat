@@ -2495,6 +2495,7 @@ exit_node
 exit_node_offered
 exit_node_use
 exit_status
+exit_workspaces
 exited
 exited_at
 exitnode

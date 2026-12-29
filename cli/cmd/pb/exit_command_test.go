@@ -50,7 +50,7 @@ func newExitFake(t *testing.T) (*exitFake, string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
 			items := []map[string]any{}
 			if fake.listed && fake.online { // as the server: only online machines are listed
-				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode})
+				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode, "exit_workspaces": []string{"personal"}})
 			}
 			writeAPIData(t, w, map[string]any{"items": items})
 		default:
@@ -114,6 +114,15 @@ func TestExitUseRefusesAMachineTheSnapshotDoesNotOffer(t *testing.T) {
 		}
 		if _, err := os.Stat(exitnode.Path(state)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("listed=%v: a refused machine was saved as the exit node: %v", listed, err)
+		}
+	}
+}
+
+func TestAnExitNodeIsUsedInTheWorkspaceThatOffersIt(t *testing.T) {
+	items := []api.MachineServicesMachine{{MachineID: "m", ExitNode: true, ExitWorkspaces: []string{"personal", "team-a"}}}
+	for workspace, want := range map[string]bool{"": true, "personal": true, "team-a": true, "team-b": false} {
+		if got, err := exitNodeAllowed(items, nil, "m", workspace); err != nil || got != want {
+			t.Errorf("in %q: %v %v, want %v", workspace, got, err, want)
 		}
 	}
 }

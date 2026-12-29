@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions, type QueryClient } from "@tanstack/react-query"
-import { allPages, api, apiAction, type Data, type Machine, type Schemas } from "@/lib/api"
+import { allPages, api, apiAction, machineOwner, type Data, type Machine, type Me, type Schemas } from "@/lib/api"
 import { cursorPage } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -180,23 +180,42 @@ export const scanMachine = (machineId: string) =>
     body: JSON.stringify({ warm: true }),
   })
 
-export const setExitNode = (machineId: string, offered: boolean) =>
-  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node`, {
+/** An offer is one workspace's: another the machine is in does not see it. */
+export const setExitNode = (workspace: string, machineId: string, offered: boolean) =>
+  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node${at(workspace)}`, {
     method: "PUT",
     headers: json,
     body: JSON.stringify({ offered }),
   })
 
+/** Whether the machine, from a workspace's list or read alone, is an exit node of the workspace. */
+export const exitOffered = (machine: Machine, workspace: string) =>
+  machine.exit_workspaces ? machine.exit_workspaces.includes(workspace) : machine.exit_node_offered
+
+/** Who may offer it in the selected workspace: who manages it there, and the owner of a machine shared into a team. */
+export const mayOfferExit = (machine: Machine, me: Me | undefined) =>
+  machine.can_manage || machineOwner(machine, me) === "you"
+
 /** `?service=` of an exit node's row, beside the services' own ids. */
 export const exitId = (machineId: string) => `exit:${machineId}`
 
-/** Every machine list in this browser says it at once, so the Services table and its count need no new read. */
-export const exitNodeChanged = (client: QueryClient, id: string, offered: boolean) => {
-  const changed = (machine: Machine) => (machine.id === id ? { ...machine, exit_node_offered: offered } : machine)
-  client.setQueriesData<Machine | { items: Machine[] }>({ queryKey: ["machines"] }, (data) => {
-    if (!data || typeof data !== "object") return data
-    if ("items" in data && Array.isArray(data.items)) return { ...data, items: data.items.map(changed) }
-    return "id" in data ? changed(data) : data
+/** Every list of the workspace's machines in this browser says it at once, so the Services table and its count need no new read. */
+export const exitNodeChanged = (client: QueryClient, workspace: string, id: string, offered: boolean) => {
+  client.setQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", workspace] }, (data) =>
+    Array.isArray(data?.items)
+      ? {
+          ...data,
+          items: data.items.map((machine) =>
+            machine.id === id ? { ...machine, exit_node_offered: offered } : machine,
+          ),
+        }
+      : data,
+  )
+  client.setQueryData<Machine>(queryKeys.machine(id), (machine) => {
+    if (!machine) return machine
+    const others = (machine.exit_workspaces ?? []).filter((each) => each !== workspace)
+    const exit_workspaces = offered ? [...others, workspace] : others
+    return { ...machine, exit_node_offered: exit_workspaces.length > 0, exit_workspaces }
   })
 }
 

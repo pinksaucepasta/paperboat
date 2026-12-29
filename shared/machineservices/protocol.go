@@ -143,6 +143,8 @@ type Item struct {
 	BlockedServices []string `json:"blocked_services,omitempty"`
 	// ExitNode: the machine is offered as an exit node and the viewer may use it.
 	ExitNode bool `json:"exit_node"`
+	// ExitWorkspaces are the workspaces where it is, "personal" or a team.
+	ExitWorkspaces []string `json:"exit_workspaces,omitempty"`
 }
 
 // Service name scopes (all_machines is for ports, and a subnet is always machine scope).

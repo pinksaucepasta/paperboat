@@ -30,12 +30,13 @@ func TestARuleMakesItsMachineVisibleOnPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest(ARRAY[$1,$2]) u`, owner, member)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machine, owner)
-	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,exit_node_offered,last_seen_at,runtime_versions,configured_capabilities)
- VALUES($1,$2,$1,'office','linux','amd64','/secret/root','online','occupied',true,1,true,now(),'{"pb":"9.9.9"}','{terminal_host}')`, machine, owner)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,last_seen_at,runtime_versions,configured_capabilities)
+ VALUES($1,$2,$1,'office','linux','amd64','/secret/root','online','occupied',true,1,now(),'{"pb":"9.9.9"}','{terminal_host}')`, machine, owner)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, team)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, team, machine, owner)
+	exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,$2)`, machine, team)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	exec(`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT id,'tag:secret',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, team, machine)
 	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES('rv_nas_'||$3,'machine','nas',$1,$2,'host','192.168.1.10','22','127.100.128.1'),
@@ -141,7 +142,18 @@ func TestARuleMakesItsMachineVisibleOnPostgres(t *testing.T) {
 	}
 	// An exit rule on a machine that offers none gives nothing to use.
 	rule("machine", machine, "exit_node", all)
-	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
+	exec(`UPDATE paperboat.machine_exit_offers SET team_id=NULL WHERE machine_id=$1`, machine)
+	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	for name, c := range map[string]struct {
+		scope   context.Context
+		offered bool
+		where   []string
+	}{"the team": {inTeam, false, nil}, "Personal": {personal, true, nil}, "no workspace": {ctx, true, []string{"personal"}}} {
+		got := list(c.scope, owner, InventoryOptions{})
+		if len(got) != 1 || got[0].ExitNodeOffered != c.offered || !slices.Equal(got[0].ExitWorkspaces, c.where) || slices.Contains(got[0].Permissions, "exit_node") != c.offered {
+			t.Errorf("offered in Personal, read in %s: %+v", name, got)
+		}
+	}
 	if items := list(inTeam, member, InventoryOptions{}); len(items) != 0 {
 		t.Errorf("a rule for an exit node nobody offers shows the machine: %+v", items)
 	}

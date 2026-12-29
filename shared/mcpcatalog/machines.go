@@ -38,7 +38,7 @@ type machineUpdateInput struct {
 	machineInput
 	Name          string `json:"name,omitempty" jsonschema:"new name"`
 	KeepAwake     *bool  `json:"keep_awake,omitempty" jsonschema:"true keeps the machine from sleeping, false lets it sleep"`
-	OfferExitNode *bool  `json:"offer_exit_node,omitempty" jsonschema:"offer the machine as an exit node, for browser traffic of the people the policy allows"`
+	OfferExitNode *bool  `json:"offer_exit_node,omitempty" jsonschema:"offer the machine as an exit node of this workspace, for browser traffic of the people the policy allows"`
 }
 
 func machineTools() []Tool {

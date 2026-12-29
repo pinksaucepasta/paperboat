@@ -516,7 +516,7 @@ function Palette({
                 onSelect={() => {
                   if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host", scan: true })
                   if (mode === "exit")
-                    return machine.exit_node_offered
+                    return exitOffered(machine, ws || "personal")
                       ? go(exitHref(machine.id))
                       : start("publish", { machineId: machine.id, kind: "exit" })
                   onClose()

@@ -299,7 +299,7 @@ const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOI
  AND NOT EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($1,$2) WHERE $3::int=0)
  AND NOT EXISTS(SELECT 1 FROM paperboat.machine_lan_service_authorities($1,$2,$4,$3::int,nullif($5::text,'')) WHERE $4<>'')
  AND (b.resource_kind='machine' AND b.resource_id=$2 AND CASE WHEN $3::int=0
-   THEN (SELECT m.exit_node_offered FROM paperboat.user_machines m WHERE m.id=$2) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
+   THEN EXISTS(SELECT 1 FROM paperboat.machine_exit_offers o WHERE o.machine_id=$2 AND o.team_id=t.team_id) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
    ELSE $4='' AND w.allow_private_access AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
     OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
      AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true,nullif($5,'')) @> $3::int
@@ -716,7 +716,8 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 				allowed = append(allowed, p)
 			}
 		}
-		i.LANServices, i.ExitNode, i.BlockedServices = lan[i.MachineID], exits[i.MachineID], blocked[i.MachineID]
+		i.LANServices, i.ExitWorkspaces, i.BlockedServices = lan[i.MachineID], exits[i.MachineID], blocked[i.MachineID]
+		i.ExitNode = len(i.ExitWorkspaces) > 0
 		if i.LANServices == nil {
 			i.LANServices = []wire.LANService{}
 		}
