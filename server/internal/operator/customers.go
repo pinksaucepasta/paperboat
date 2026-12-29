@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -282,9 +283,11 @@ func readAccountSessions(ctx context.Context, tx *db.Tx, account, after string, 
 
 // SupportReference is an error a customer was shown, with the reference they can quote.
 type SupportReference struct {
-	id        string    // of its newest occurrence
-	Reference string    `json:"support_reference"`
-	Owner     Person    `json:"owner"` // empty when nobody was signed in
+	id        string // of its newest occurrence
+	Reference string `json:"support_reference"`
+	Owner     Person `json:"owner"` // empty when nobody was signed in, or when several people got it
+	// People is how many signed-in people got this error in a grouped row (more than one leaves Owner empty).
+	People    int64     `json:"people,omitempty"`
 	LastSeen  time.Time `json:"last_seen"`
 	Reports   int64     `json:"reports"`
 	Component string    `json:"component"`
@@ -295,20 +298,25 @@ type SupportReference struct {
 
 type SupportReferencePage = paging.Page[SupportReference]
 
-// relatedErrors are the references of what belongs to the occurrences of reference ?: of the same request or operation, or
-// shown to the same person within ten minutes.
-const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e AS (SELECT owner_id,request_id,correlation_id,created_at FROM support_report_occurrences WHERE support_reference=? AND expires_at>now())
+// relatedErrors are the references of what belongs to the occurrences of reference ?: of the same request, operation or
+// error (program, operation and code), or shown to the same person within ten minutes.
+const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e AS (SELECT o2.owner_id,o2.request_id,o2.correlation_id,o2.created_at,g2.component,g2.operation,g2.code FROM support_report_occurrences o2 JOIN support_report_groups g2 ON g2.owner_id=o2.owner_id AND g2.fingerprint=o2.fingerprint WHERE o2.support_reference=? AND o2.expires_at>now())
  SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.request_id=e.request_id AND r.request_id<>'' AND r.expires_at>now()
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.correlation_id=e.correlation_id AND r.correlation_id<>'' AND r.expires_at>now()
- UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
+ UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes'
+ UNION SELECT r.support_reference FROM e JOIN support_report_groups gr ON gr.component=e.component AND gr.operation=e.operation AND gr.code=e.code AND gr.expires_at>now() JOIN support_report_occurrences r ON r.owner_id=gr.owner_id AND r.fingerprint=gr.fingerprint AND r.expires_at>now())`
 
-// readSupportReferences lists the errors customers were shown (kept for seven days): everyone's, or by account, by q (a
-// whole reference or request id) or those related to one reference; failures=1 leaves out what was refused as it should be. A row is the newest occurrence of its reference, so
-// the index on the time ends a page early.
+// readSupportReferences lists the errors customers were shown (kept for seven days): everyone's grouped by program,
+// operation and code, or ungrouped by account, by q (a whole reference or request id) or those related to one
+// reference; failures=1 leaves out what was refused as it should be. A row opens the newest occurrence, so the index on
+// the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
 	f, err := parseFilter(target, "account", "q", "related", "failures")
 	if err != nil || (f["failures"] != "" && f["failures"] != "1") {
 		return p, ErrInvalid
+	}
+	if f["account"] == "" && f["q"] == "" && f["related"] == "" {
+		return readSupportErrorGroups(ctx, tx, f["failures"] == "1", after, limit)
 	}
 	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
 	if f["account"] != "" {
@@ -334,7 +342,88 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	return p, err
 }
 
-// Tunnel is one address a customer serves.
+// readSupportErrorGroups lists live errors across all accounts grouped by program, operation and code, newest first.
+// Each row opens its newest live occurrence; reports reuses support_report_groups.occurrences when the group started
+// within seven days and otherwise counts live occurrences through their index.
+func readSupportErrorGroups(ctx context.Context, tx *db.Tx, failuresOnly bool, after string, limit int) (p SupportReferencePage, err error) {
+	where := `g.expires_at>now()`
+	if failuresOnly {
+		where += ` AND g.outcome='failed'`
+	}
+	total, capped, err := countRows(ctx, tx, `support_report_groups g WHERE `+where+` GROUP BY g.component,g.operation,g.code`)
+	if err != nil {
+		return p, err
+	}
+	list := paging.List{Name: "admin-support-groups"}
+	position, err := list.Position(after, 4)
+	if err != nil {
+		return p, ErrInvalid
+	}
+	var args []any
+	having := ""
+	if position != nil {
+		micros, err := strconv.ParseInt(position[0], 10, 64)
+		if err != nil || position[1] == "" || position[2] == "" || position[3] == "" {
+			return p, ErrInvalid
+		}
+		args = []any{time.UnixMicro(micros).UTC(), position[1], position[2], position[3]}
+		having = ` HAVING (max(g.last_seen),g.component,g.operation,g.code)<($1,$2,$3,$4)`
+	}
+	query := `WITH p AS MATERIALIZED (
+ SELECT g.component,g.operation,g.code,max(g.last_seen) AS last_seen
+ FROM support_report_groups g WHERE ` + where + `
+ GROUP BY g.component,g.operation,g.code` + having + `
+ ORDER BY max(g.last_seen) DESC,g.component DESC,g.operation DESC,g.code DESC
+ LIMIT ` + strconv.Itoa(limit+1) + `)
+SELECT p.last_seen,p.component,p.operation,p.code,newest.support_reference,newest.release,
+ stats.reports,stats.people,CASE WHEN stats.people=1 THEN stats.owner_id ELSE '' END,coalesce(u.display_name,''),coalesce(u.primary_email,'')
+FROM p
+JOIN LATERAL (
+ SELECT o.support_reference,o.release
+ FROM support_report_groups g
+ JOIN LATERAL (
+  SELECT o.support_reference,o.release
+  FROM support_report_occurrences o
+  WHERE o.owner_id=g.owner_id AND o.fingerprint=g.fingerprint AND o.expires_at>now()
+  ORDER BY o.created_at DESC,o.id DESC LIMIT 1
+ ) o ON true
+ WHERE g.component=p.component AND g.operation=p.operation AND g.code=p.code AND ` + where + `
+ ORDER BY g.last_seen DESC LIMIT 1
+) newest ON true
+CROSS JOIN LATERAL (
+ SELECT sum(CASE WHEN g.first_seen>now()-interval '7 days' THEN g.occurrences
+  ELSE (SELECT count(*) FROM support_report_occurrences o WHERE o.owner_id=g.owner_id AND o.fingerprint=g.fingerprint AND o.expires_at>now())
+ END)::bigint AS reports,
+ count(DISTINCT g.owner_id) FILTER (WHERE g.owner_id<>'')::bigint AS people,
+ coalesce(min(g.owner_id) FILTER (WHERE g.owner_id<>''),'') AS owner_id
+ FROM support_report_groups g
+ WHERE g.component=p.component AND g.operation=p.operation AND g.code=p.code AND ` + where + `
+) stats
+LEFT JOIN users u ON u.id=CASE WHEN stats.people=1 THEN stats.owner_id ELSE '' END
+ORDER BY p.last_seen DESC,p.component DESC,p.operation DESC,p.code DESC`
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return p, err
+	}
+	defer func() { err = closeRowsError(rows, err) }()
+	p = paging.New(make([]SupportReference, 0, limit))
+	p.Total, p.TotalCapped = &total, capped
+	var last []string
+	for rows.Next() {
+		var v SupportReference
+		if err = rows.Scan(&v.LastSeen, &v.Component, &v.Operation, &v.Code, &v.Reference, &v.Release, &v.Reports, &v.People, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email); err != nil {
+			return p, err
+		}
+		if len(p.Items) == limit {
+			p.NextCursor = list.Cursor(last...)
+			return p, nil
+		}
+		p.Items = append(p.Items, v)
+		last = []string{strconv.FormatInt(v.LastSeen.UnixMicro(), 10), v.Component, v.Operation, v.Code}
+	}
+	return p, nil
+}
+
 type Tunnel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

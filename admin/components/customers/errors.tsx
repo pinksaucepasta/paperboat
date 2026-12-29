@@ -6,6 +6,7 @@ import { errorHref, Owner } from "@/components/links"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import type { Data, Schemas } from "@/lib/api"
+import { formatCount } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
 
 type Shown = Schemas["OperatorSupportReference"]
@@ -26,6 +27,16 @@ const programs: Record<string, string> = {
 export const errorWhile = (r: { operation: string; component: string }) =>
   `${errorWords(r.operation)}, in ${programs[r.component] ?? r.component}`
 
+/** Who was shown an error: a person, several people, or nobody signed in. */
+export const errorWho = (r: Shown) =>
+  r.people && r.people > 1 ? (
+    `${formatCount(r.people)} people`
+  ) : r.owner.id ? (
+    <Owner person={r.owner} />
+  ) : (
+    "Nobody signed in"
+  )
+
 /** The columns of a list of errors; `owned` leaves out who was shown them, on their own page. */
 export const errorColumns = (owned?: boolean): Column<Shown>[] => [
   { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} /> },
@@ -40,7 +51,7 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
         {
           header: "User",
           className: "hidden w-40 md:table-cell",
-          cell: (r: Shown) => (r.owner.id ? <Owner person={r.owner} /> : "Nobody signed in"),
+          cell: errorWho,
         },
       ]),
   { header: "Version", className: "hidden w-32 lg:table-cell", cell: (r) => r.release },

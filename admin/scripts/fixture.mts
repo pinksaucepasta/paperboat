@@ -1606,7 +1606,7 @@ function read(w: World, url: URL, session: string): unknown {
           const [component, operation, code] = pick(kinds, i)
           return {
             support_reference: i ? reference(`err${i}`) : reference("err"),
-            owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4),
+            owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 3),
             last_seen: ago(20 * minute + i * 47 * minute),
             reports: i ? 1 : 3,
             component,
@@ -1618,13 +1618,50 @@ function read(w: World, url: URL, session: string): unknown {
         },
       )
       if (!id) {
+        if (!q("account") && !q("q") && !q("related")) {
+          const grouped = new Map<string, { row: S["OperatorSupportReference"]; owners: Set<string> }>()
+          for (const r of shown) {
+            const key = `${r.component}/${r.operation}/${r.code}`
+            const existing = grouped.get(key)
+            if (!existing) {
+              grouped.set(key, {
+                row: {
+                  support_reference: r.support_reference,
+                  owner: r.owner,
+                  last_seen: r.last_seen,
+                  reports: r.reports,
+                  component: r.component,
+                  operation: r.operation,
+                  code: r.code,
+                  release: r.release,
+                },
+                owners: new Set(r.owner.id ? [r.owner.id] : []),
+              })
+            } else {
+              existing.row.reports += r.reports
+              if (r.owner.id) {
+                existing.owners.add(r.owner.id)
+                if (!existing.row.owner.id) existing.row.owner = r.owner
+              }
+            }
+          }
+          const rows = [...grouped.values()].map(({ row, owners }) => ({
+            ...row,
+            people: owners.size,
+            owner: owners.size === 1 ? row.owner : { id: "", name: "", email: "" },
+          }))
+          return paged(rows, url, (r) => r.support_reference)
+        }
+        const base = q("related") ? shown.find((x) => x.support_reference === q("related")) : undefined
         const rows = shown.filter(
           (r) =>
             (!q("account") || r.owner.id === q("account")) &&
             (!q("q") || r.support_reference === q("q") || r.request === q("q")) &&
             (!q("related") ||
-              (r.support_reference !== q("related") &&
-                r.request === shown.find((x) => x.support_reference === q("related"))?.request)),
+              (base &&
+                r.support_reference !== q("related") &&
+                (r.request === base.request ||
+                  (r.component === base.component && r.operation === base.operation && r.code === base.code)))),
         )
         return paged(
           rows.map((r) => ({ ...r, request: undefined })),

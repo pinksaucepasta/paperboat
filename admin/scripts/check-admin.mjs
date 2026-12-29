@@ -309,6 +309,21 @@ try {
     async () => {
       await open("/errors")
       const all = await rows()
+      expect(all === 4, `expected 4 grouped errors, got ${all}`)
+      await row("Machine unreachable").getByText("2 people").waitFor()
+      await row("Machine unreachable").getByText("5", { exact: true }).waitFor()
+      for (const path of ["/errors", `/errors/${reference("err")}`]) {
+        await open(path)
+        await p.setViewportSize({ width: 360, height: 844 })
+        const tall = await p.evaluate(() =>
+          [...document.querySelectorAll("main main tbody tr")]
+            .filter((tr) => tr.getBoundingClientRect().height > 64)
+            .map((tr) => tr.textContent?.slice(0, 60)),
+        )
+        expect(tall.length === 0, `${path}: row wrapped at 360px: ${JSON.stringify(tall)}`)
+        await p.setViewportSize({ width: 1440, height: 1000 })
+      }
+      await open("/errors")
       const field = main().getByPlaceholder(/Paste a reference/)
       const request = `request_${reference("req0").slice(8)}`
       await field.fill(request)
@@ -324,7 +339,10 @@ try {
       for (const said of ["net.OpError: i/o timeout", "2026.12.20.1", "Mira Okonkwo", "mira-macbook"]) await has(said)
       await button("Technical details")
       await has(request)
-      await main().locator("section").filter({ hasText: "Related errors" }).locator("tbody tr").first().waitFor()
+      const related = main().locator("section").filter({ hasText: "Related errors" })
+      await related.locator("tbody tr").first().waitFor()
+      await related.getByText(reference("err4")).waitFor()
+      await related.getByText(reference("err8")).waitFor()
       await open(`/errors/${reference("bundle")}`)
       await has("They sent a diagnostic bundle")
       await has("Jonas Lindqvist")
