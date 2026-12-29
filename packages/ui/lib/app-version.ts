@@ -2,24 +2,40 @@ import { hasHeldWork } from "@/lib/keep-page"
 
 export const BUILD_HEADER = "x-paperboat-build"
 export const STORAGE_KEY = "pb-app-version"
+export const RETRY_AFTER_MS = 10 * 60 * 1000
 const MAX_REMEMBERED = 20
 
 /** Per-tab record kept across reloads so a/b deploys never loop or revert to an older build this tab already left. */
 export type VersionState = {
   older: string[]
-  tried: string[]
+  /** Target build -> timestamp (ms) of the last reload attempt for it; retried after RETRY_AFTER_MS. */
+  tried: Record<string, number>
   from?: string
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">
 
-const emptyState = (): VersionState => ({ older: [], tried: [] })
+const emptyState = (): VersionState => ({ older: [], tried: {} })
 
 const listOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : []
 
+const mapOf = (value: unknown): Record<string, number> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const entries = Object.entries(value).filter(
+    ([key, at]) => key.length > 0 && typeof at === "number" && Number.isFinite(at),
+  ) as [string, number][]
+  return Object.fromEntries(entries.slice(-MAX_REMEMBERED))
+}
+
 const appendBounded = (list: string[], value: string): string[] =>
   [...list.filter((item) => item !== value), value].slice(-MAX_REMEMBERED)
+
+const recordTried = (tried: Record<string, number>, build: string, now: number): Record<string, number> => {
+  const entries = Object.entries(tried).filter(([key]) => key !== build)
+  entries.push([build, now])
+  return Object.fromEntries(entries.slice(-MAX_REMEMBERED))
+}
 
 /** Reads the tab's reload record, or null when storage is unavailable (never reload without loop protection). */
 export function readVersionState(storage: StorageLike | undefined): VersionState | null {
@@ -31,7 +47,7 @@ export function readVersionState(storage: StorageLike | undefined): VersionState
     if (!parsed || typeof parsed !== "object") return emptyState()
     return {
       older: listOf(parsed.older),
-      tried: listOf(parsed.tried),
+      tried: mapOf(parsed.tried),
       ...(typeof parsed.from === "string" && parsed.from.length > 0 ? { from: parsed.from } : {}),
     }
   } catch {
@@ -51,7 +67,7 @@ function writeVersionState(storage: StorageLike | undefined, state: VersionState
 
 /**
  * After a reload we triggered, records the build we left as older only if this load actually landed on a different
- * build; landing on the same build (a/b overlap) clears `from` and leaves the target in `tried`.
+ * build; landing on the same build (a/b overlap) clears `from` and keeps the target's retry timestamp in `tried`.
  */
 export function reconcileBuild(current: string, storage: StorageLike | undefined): void {
   if (!current) return
@@ -61,9 +77,18 @@ export function reconcileBuild(current: string, storage: StorageLike | undefined
   writeVersionState(storage, { older, tried: state.tried })
 }
 
-/** True when `seen` is a different build this tab neither left behind nor already reloaded for. */
-export function shouldQueueBuild(current: string, seen: string | null | undefined, state: VersionState): boolean {
-  return Boolean(current && seen && seen !== current && !state.older.includes(seen) && !state.tried.includes(seen))
+/** True when `seen` is a different build not left behind and not already reloaded for within RETRY_AFTER_MS. */
+export function shouldQueueBuild(
+  current: string,
+  seen: string | null | undefined,
+  state: VersionState,
+  now: number,
+): boolean {
+  if (!current || !seen || seen === current) return false
+  if (state.older.includes(seen)) return false
+  const triedAt = state.tried[seen]
+  if (typeof triedAt === "number" && now - triedAt < RETRY_AFTER_MS) return false
+  return true
 }
 
 export type VersionTrackerOptions = {
@@ -72,21 +97,30 @@ export type VersionTrackerOptions = {
   online: () => boolean
   busy: () => boolean
   reload: () => void
+  now?: () => number
 }
 
 /** Tracks a newer server build heard on normal responses and reloads once when the tab is idle and moves or returns. */
 export function createVersionTracker(options: VersionTrackerOptions) {
   let pending: string | undefined
+  const now = options.now ?? Date.now
+  const safeStorage = () => {
+    try {
+      return options.storage()
+    } catch {
+      return undefined
+    }
+  }
 
   const init = () => {
-    reconcileBuild(options.current(), options.storage())
+    reconcileBuild(options.current(), safeStorage())
   }
 
   const note = (seen: string | null | undefined) => {
     const current = options.current()
-    const state = readVersionState(options.storage())
+    const state = readVersionState(safeStorage())
     if (!state) return
-    if (shouldQueueBuild(current, seen, state)) pending = seen!
+    if (shouldQueueBuild(current, seen, state, now())) pending = seen!
   }
 
   const apply = (navigate?: () => void): boolean => {
@@ -94,13 +128,14 @@ export function createVersionTracker(options: VersionTrackerOptions) {
     const target = pending
     if (!current || !target || target === current) return false
     if (!options.online() || options.busy()) return false
-    const storage = options.storage()
+    const storage = safeStorage()
     const state = readVersionState(storage)
-    if (!state || !shouldQueueBuild(current, target, state)) {
+    const at = now()
+    if (!state || !shouldQueueBuild(current, target, state, at)) {
       pending = undefined
       return false
     }
-    if (!writeVersionState(storage, { older: state.older, tried: appendBounded(state.tried, target), from: current }))
+    if (!writeVersionState(storage, { older: state.older, tried: recordTried(state.tried, target, at), from: current }))
       return false
     pending = undefined
     if (navigate) navigate()
@@ -158,7 +193,10 @@ const hasVisible = (doc: Document, selector: string) => {
   return false
 }
 
-/** True when reloading would interrupt an open terminal, unsaved form/dialog input, an upload/download, or a recording. */
+/**
+ * True when reloading would interrupt an open terminal, any open dialog/alertdialog/sheet, a one-time secret or
+ * recovery code, unsaved form/editor input, or an upload/download.
+ */
 export function isPageBusy(
   doc: Document | undefined = typeof document === "undefined" ? undefined : document,
 ): boolean {
@@ -172,6 +210,7 @@ export function isPageBusy(
   )
     return true
   if (hasVisible(doc, "[data-recording-player][data-playing]")) return true
+  if (hasVisible(doc, '[role="dialog"], [role="alertdialog"], [data-secret], [data-recovery-codes]')) return true
   if (hasVisible(doc, "[data-unsaved]")) return true
   for (const el of dirtyFields) {
     if (!el.isConnected) {
@@ -183,9 +222,18 @@ export function isPageBusy(
   return false
 }
 
+const getSessionStorage = (): StorageLike | undefined => {
+  if (typeof window === "undefined") return undefined
+  try {
+    return window.sessionStorage
+  } catch {
+    return undefined
+  }
+}
+
 const browserTracker = createVersionTracker({
   current: () => process.env.NEXT_PUBLIC_SENTRY_RELEASE ?? "",
-  storage: () => (typeof window === "undefined" ? undefined : window.sessionStorage),
+  storage: getSessionStorage,
   online: () => typeof navigator === "undefined" || navigator.onLine !== false,
   busy: () => isPageBusy(),
   reload: () => window.location.reload(),

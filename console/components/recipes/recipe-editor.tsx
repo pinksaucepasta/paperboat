@@ -108,6 +108,8 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
   if (created)
     return <TokenOnce token={created} onDone={() => router.push(`${listPath}/${encodeURIComponent(name)}`)} />
 
+  const dirty = recipe ? source !== recipe.source : Boolean(name || source)
+
   function read(file: File) {
     if (file.size > maxBytes) return setProblem("This file is over 64 KB. A recipe is a small file.")
     void file.text().then((text) => {
@@ -127,7 +129,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-unsaved={dirty || undefined}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
