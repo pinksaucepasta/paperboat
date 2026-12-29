@@ -5,7 +5,7 @@ test("a setting has a plain name", () => {
   for (const [name, plain] of [
     ["PAPERBOAT_DOMAIN", "Domain"],
     ["PAPERBOAT_DNS_PROVIDER", "DNS provider"],
-    ["PAPERBOAT_DNS_CLOUDFLARE_TOKEN", "DNS cloudflare token"],
+    ["PAPERBOAT_DNS_CLOUDFLARE_TOKEN", "DNS Cloudflare token"],
     ["PAPERBOAT_DATABASE_DSN_FILE", "Database"],
     ["PAPERBOAT_BACKUP_SCHEDULE", "Backup schedule"],
     ["PAPERBOAT_GITHUB_APP_ID", "GitHub app ID"],
