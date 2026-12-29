@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -165,10 +166,15 @@ func (c *accessorDiscoveryClient) fetchSnapshot(ctx context.Context) ([]accessor
 	if d.Decode(&out) != nil || d.Decode(&struct{}{}) != io.EOF || out.ValidateEnvelope() != nil {
 		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 	}
+	now := serverclock.Now().UTC()
 	seen := make(map[string]struct{}, len(out.Admissions))
+	admissions := make([]accessorAdmission, 0, len(out.Admissions))
 	for _, admission := range out.Admissions {
-		if validateAccessorAdmission(admission, serverclock.Now().UTC()) != nil {
-			return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
+		if validateAccessorAdmission(admission, now) != nil {
+			if admission.ExpiresAt.After(now) { // one that just ended is no error
+				slog.Error("a private tunnel is left out: its admission is invalid", "tunnel", admission.ResourceID, "route", admission.RouteID)
+			}
+			continue
 		}
 		// A route is admitted once per edge of the account's pair (primary and fallback).
 		key := admission.MachineID + "\x00" + admission.ResourceID + "\x00" + admission.RouteID + "\x00" + admission.AssignmentID + "\x00" + admission.EdgeNodeID
@@ -176,6 +182,10 @@ func (c *accessorDiscoveryClient) fetchSnapshot(ctx context.Context) ([]accessor
 			return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 		}
 		seen[key] = struct{}{}
+		admissions = append(admissions, admission)
 	}
-	return out.Admissions, nil
+	if len(admissions) == 0 && len(out.Admissions) != 0 {
+		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable // not one bad entry: this machine's clock, or the server
+	}
+	return admissions, nil
 }
