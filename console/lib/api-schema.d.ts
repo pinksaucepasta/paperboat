@@ -12382,6 +12382,7 @@ export interface components {
         TunnelRouteHostMatch: {
             /** @enum {unknown} */
             type: "managed_exact" | "exact" | "one_label_wildcard" | "catch_all";
+            /** @description For managed_exact: another name under the tunnel's own domain, which the tunnel then holds and which counts toward the names its workspace keeps. Left out, it is the tunnel's own address. Responses always name it. */
             hostname?: string;
             /** @constant */
             wildcard_labels?: 1;
@@ -12404,7 +12405,15 @@ export interface components {
         TunnelRouteOrigin: {
             /** @enum {unknown} */
             scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
+            /** @description host:port on the machine itself, or a socket path. With service, a response says the service's name and port (home:80), and what a request sends here is not read. */
             address: string;
+            /** @description The published app or device it leads to. It must be published by the tunnel's machine and reached by the tunnel's owner on this port; the server knows its address and follows it. */
+            service?: {
+                id: string;
+                /** @description Responses only. Absent once the service is no longer published. */
+                name?: string;
+                port: number;
+            };
             preserve_host: boolean;
             /** @description Origin HTTP Host override; independent of TLS server_name/SNI. */
             host_override?: string | null;
@@ -21601,6 +21610,8 @@ export interface operations {
                 owner?: string;
                 /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
                 machine_id?: string;
+                /** @description Only tunnels that lead to this published app or device (exact service id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                service_id?: string;
             };
             header?: never;
             path?: never;

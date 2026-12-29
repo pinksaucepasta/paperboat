@@ -2544,6 +2544,7 @@ export
 export_http_failures
 exposed
 exposes
+extend
 extended
 extension
 external_id
@@ -5215,6 +5216,7 @@ paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_network_log_days
 paperboat_operator_email
+paperboat_privacy_url
 paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
@@ -8339,6 +8341,8 @@ tunnel_match
 tunnel_name
 tunnel_name_conflict
 tunnel_name_exists
+tunnel_names
+tunnel_names_limit_reached
 tunnel_not_found
 tunnel_not_permanent
 tunnel_observation
@@ -8392,8 +8396,8 @@ tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
 tunnels_last
-tunnels_live_stable_endpoint
 tunnels_running
+tunnels_standing_stable_endpoint
 tunnelstore
 tunnelv1
 turn

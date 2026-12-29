@@ -3709,7 +3709,8 @@
           "hostname": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 253
+            "maxLength": 253,
+            "description": "For managed_exact: another name under the tunnel's own domain, which the tunnel then holds and which counts toward the names its workspace keeps. Left out, it is the tunnel's own address. Responses always name it."
           },
           "wildcard_labels": {
             "const": 1
@@ -3721,7 +3722,6 @@
               "properties": {
                 "type": {
                   "enum": [
-                    "managed_exact",
                     "exact",
                     "one_label_wildcard"
                   ]
