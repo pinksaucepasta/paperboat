@@ -71,7 +71,8 @@ export const navigationFor = (role: Role, features?: string[]) => {
       items: group.items
         .filter(
           (page) =>
-            page.roles.includes(role) && (!features || !connected[page.href] || features.includes(connected[page.href])),
+            page.roles.includes(role) &&
+            (!features || !connected[page.href] || features.includes(connected[page.href])),
         )
         .map((page) => (page.href === "/abuse" && own ? { ...page, title: "Blocked addresses" } : page)),
     }))

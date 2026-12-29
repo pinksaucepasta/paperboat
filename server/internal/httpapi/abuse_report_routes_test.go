@@ -32,8 +32,8 @@ func TestAbuseReportRoutesOnlyOnHostedServer(t *testing.T) {
 		wantPresent        int
 	}{
 		{method: http.MethodPost, path: "/v1/abuse-reports", body: "{invalid", wantPresent: http.StatusBadRequest},
-		{method: http.MethodGet, path: "/v1/admin/abuse-reports", wantPresent: http.StatusUnauthorized},
-		{method: http.MethodPost, path: "/v1/admin/abuse-reports/abuse_1/triage", body: `{"status":"dismissed"}`, wantPresent: http.StatusUnauthorized},
+		{method: http.MethodGet, path: "/v1/admin/abuse-reports", wantPresent: http.StatusForbidden},
+		{method: http.MethodPost, path: "/v1/admin/abuse-reports/abuse_1/triage", body: `{"status":"dismissed"}`, wantPresent: http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
