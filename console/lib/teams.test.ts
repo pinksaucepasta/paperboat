@@ -35,6 +35,8 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
     add: ["files"],
     remove: ["terminal"],
   })
+  // A box the policy fixes cannot be cleared.
+  expect(accessChange([{ granted: ["exec"], policy: ["exec"] }], { exec: false })).toEqual({ add: [], remove: [] })
   // Everybody chosen has it already, or nobody has it by hand: nothing to change.
   expect(accessChange([ana], { terminal: true, files: false })).toEqual({ add: [], remove: [] })
 })

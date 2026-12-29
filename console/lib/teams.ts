@@ -119,7 +119,7 @@ export const memberSearchQuery = (team: string, q: string) =>
     queryKey: [...queryKeys.team(team), "members", q],
     queryFn: ({ signal }) =>
       api<Data<"/v1/teams/{team_id}/members">>(
-        `${teamPath(team)}/members?${new URLSearchParams({ limit: "20", ...(q && { q }) })}`,
+        `${teamPath(team)}/members?${new URLSearchParams({ limit: "20", active: "true", ...(q && { q }) })}`,
         { signal },
       ),
     staleTime: 30_000,
@@ -353,7 +353,12 @@ export function accessChange(entries: MachineAccessEntry[], touched: Partial<Rec
     add: ids.filter(
       (id) => touched[id] === true && entries.some((e) => !e.policy.includes(id) && !e.granted.includes(id)),
     ),
-    remove: ids.filter((id) => touched[id] === false && entries.some((e) => e.granted.includes(id))),
+    remove: ids.filter(
+      (id) =>
+        touched[id] === false &&
+        entries.some((e) => e.granted.includes(id)) &&
+        !entries.every((e) => e.policy.includes(id)),
+    ),
   }
 }
 

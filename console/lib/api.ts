@@ -627,10 +627,13 @@ export function loadedMachines(client: QueryClient, workspace?: string): Machine
 /** One machine, shown at once when any list in this browser already has it. */
 export function useMachine(id: string | null | undefined) {
   const client = useQueryClient()
+  const workspace = useWorkspaceId()
   return useApiQuery({
     ...machineQuery(id ?? ""),
     enabled: Boolean(id),
-    placeholderData: () => loadedMachines(client).find((machine) => machine.id === id),
+    // The active workspace's row first: another one's says whether it is an exit node there.
+    placeholderData: () =>
+      [...loadedMachines(client, workspace), ...loadedMachines(client)].find((machine) => machine.id === id),
   })
 }
 

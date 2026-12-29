@@ -187,7 +187,10 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		case MachineAccessChange:
 			metadata["machine_id"] = r.MachineID
 			metadata["active"] = len(r.Add) > 0
-			metadata["capabilities"] = slices.Concat(r.Add, r.Remove)
+			metadata["capabilities"] = r.Add
+			if len(r.Add) == 0 {
+				metadata["capabilities"] = r.Remove // policy.updated beside it has every changed line
+			}
 			switch {
 			case r.Everyone && len(r.AccountIDs) == 0:
 				metadata["audience"] = "all_members"

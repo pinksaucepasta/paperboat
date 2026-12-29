@@ -28600,6 +28600,10 @@
                   "route_id": {
                     "type": "string"
                   },
+                  "workspace": {
+                    "type": "string",
+                    "description": "For an exit node: the workspace whose offer is used, personal or a team."
+                  },
                   "protocol": {
                     "type": "string",
                     "enum": [
@@ -64194,6 +64198,15 @@
             "schema": {
               "type": "string",
               "maxLength": 160
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "description": "true leaves out members who left the team.",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

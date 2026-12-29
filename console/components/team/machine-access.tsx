@@ -179,7 +179,7 @@ function AccessForm({
     placeholderData: keepPreviousData,
   })
   const nobody = !everyone && people.length === 0
-  const entries = access.data?.items.filter((entry) => nobody || Boolean(entry.account_id) !== everyone) ?? []
+  const entries = nobody ? [] : (access.data?.items.filter((entry) => Boolean(entry.account_id) !== everyone) ?? [])
   const change = accessChange(entries, touched)
   const waiting = access.isPlaceholderData || nobody
 
@@ -220,13 +220,20 @@ function AccessForm({
           onPick={({ account_id }) => {
             const now = everyone ? [] : people
             setEveryone(false)
+            setTouched({})
             setPeople(
               now.includes(account_id)
                 ? now.filter((id) => id !== account_id)
                 : [...now, account_id].slice(0, maximumAccessPeople),
             )
           }}
-          everyone={{ chosen: everyone, onPick: () => setEveryone(true) }}
+          everyone={{
+            chosen: everyone,
+            onPick: () => {
+              setEveryone(true)
+              setTouched({})
+            },
+          }}
         />
         {!everyone && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>

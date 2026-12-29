@@ -193,6 +193,12 @@ func checkLimits(c *collector, d Document, l Limits) {
 	over("/groups", len(d.Groups), l.MaxGroups, "groups")
 	over("/tests", len(d.Tests), l.MaxTests, "tests")
 	over("/config_sync", len(d.ConfigSync), l.MaxRules, "config_sync rules")
+	if d.ApproveNewMachines != nil {
+		over("/approve_new_machines/except", len(d.ApproveNewMachines.Except), l.MaxEntriesPerList, "entries")
+	}
+	for i, r := range d.ConfigSync {
+		over(pointer("/config_sync", i, "dst"), len(r.Dst), l.MaxEntriesPerList, "entries")
+	}
 	for name, entries := range d.Groups {
 		over(pointer("/groups", name), len(entries), l.MaxEntriesPerList, "entries")
 	}

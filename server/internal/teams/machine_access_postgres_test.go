@@ -29,7 +29,7 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 		out, cursor := map[string]MachineAccess{}, ""
 		for {
 			page, err := f.service.MachineAccessList(f.ctx, f.owner, f.team, cursor, 3)
-			if err != nil || page.Total != 4 {
+			if err != nil || *page.Total != 4 {
 				t.Fatalf("%d machines, %v", page.Total, err)
 			}
 			for _, row := range page.Items {
@@ -114,7 +114,7 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	if err := change(f.member, MachineAccessChange{MachineID: f.web1, Everyone: true, Add: []string{"exec"}}); err != nil {
 		t.Errorf("the owner of a shared machine: %v", err)
 	}
-	if page, err := f.service.MachineAccessList(f.ctx, f.member, f.team, "", 0); err != nil || page.Total != 1 || page.Items[0].MachineID != f.web1 || !slices.Equal(page.Items[0].Team, []string{"exec"}) {
+	if page, err := f.service.MachineAccessList(f.ctx, f.member, f.team, "", 0); err != nil || *page.Total != 1 || page.Items[0].MachineID != f.web1 || !slices.Equal(page.Items[0].Team, []string{"exec"}) {
 		t.Errorf("a member's own machines: %+v %v", page, err)
 	}
 	for name, r := range map[string]MachineAccessChange{"nobody named": {MachineID: f.db1, Add: []string{"exec"}}, "nothing named": {MachineID: f.db1, Everyone: true},

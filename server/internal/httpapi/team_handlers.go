@@ -19,7 +19,7 @@ type teamAPI interface {
 	MachineAccessList(context.Context, string, string, string, int) (paging.Page[teams.MachineAccess], error)
 	List(context.Context, string) ([]teams.Team, error)
 	Get(context.Context, string, string) (teams.Team, error)
-	Members(context.Context, string, string, string, string, int) (paging.Page[teams.Member], error)
+	Members(context.Context, string, string, string, bool, string, int) (paging.Page[teams.Member], error)
 	Grants(context.Context, string, string, string, int) (paging.Page[teams.Grant], error)
 	Machines(context.Context, string, string, string, int) (paging.Page[teams.MachineBinding], error)
 	Mutate(context.Context, string, string, teams.MutationRequest) (teams.Team, error)
@@ -58,7 +58,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				cursor := r.URL.Query().Get("cursor")
 				switch action {
 				case "members":
-					out, err = service.Members(r.Context(), account, team, r.URL.Query().Get("q"), cursor, limit)
+					out, err = service.Members(r.Context(), account, team, r.URL.Query().Get("q"), r.URL.Query().Get("active") == "true", cursor, limit)
 				case "machine_access":
 					out, err = service.MachineAccessList(r.Context(), account, team, cursor, limit)
 				case "grants":

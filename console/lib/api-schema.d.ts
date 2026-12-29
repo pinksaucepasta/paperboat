@@ -20026,6 +20026,8 @@ export interface operations {
                     resource_kind: "machine_service";
                     resource_id: string;
                     route_id: string;
+                    /** @description For an exit node: the workspace whose offer is used, personal or a team. */
+                    workspace?: string;
                     /** @enum {string} */
                     protocol: "tcp" | "udp";
                 };
@@ -37894,6 +37896,8 @@ export interface operations {
             query?: {
                 /** @description Search text: matches the member's name or email. */
                 q?: string;
+                /** @description true leaves out members who left the team. */
+                active?: boolean;
                 /** @description Opaque cursor returned by the preceding page. */
                 cursor?: string;
                 /** @description Defaults to 50. */

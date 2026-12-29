@@ -212,6 +212,7 @@ func (s *Service) MachineAccessList(ctx context.Context, account, team, cursor s
 		after = key[0]
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
+		total := 0
 		out = paging.New[MachineAccess](nil) // a replay starts over
 		reader, err := ReadsPolicyTx(ctx, tx, account, team)
 		if err != nil {
@@ -222,7 +223,7 @@ func (s *Service) MachineAccessList(ctx context.Context, account, team, cursor s
 			if !reader && m.PersonalOwner != account {
 				return false
 			}
-			out.Total++
+			total++
 			if m.ID <= after {
 				return false
 			}
@@ -236,6 +237,7 @@ func (s *Service) MachineAccessList(ctx context.Context, account, team, cursor s
 		if err != nil {
 			return err
 		}
+		out.Total = &total
 		c, errs := policy.Compile(d, inv, policy.Limits{})
 		if len(errs) > 0 {
 			return errs

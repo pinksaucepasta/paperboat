@@ -113,12 +113,13 @@ type membersTeamHTTPStub struct {
 	calls               int
 	actor, team, cursor string
 	q                   string
+	active              bool
 	limit               int
 	err                 error
 }
 
-func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, q, cursor string, limit int) (paging.Page[teams.Member], error) {
-	s.q = q
+func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, q string, active bool, cursor string, limit int) (paging.Page[teams.Member], error) {
+	s.q, s.active = q, active
 	s.calls++
 	s.actor = actor
 	s.team = team
@@ -138,7 +139,7 @@ func TestTeamMembersHTTP(t *testing.T) {
 		status        int
 	}{
 		{"", false, nil, 401}, {"?limit=201", true, nil, 400}, {"?limit=-1", true, nil, 400}, {"?limit=no", true, nil, 400},
-		{"?limit=0", true, nil, 400}, {"?limit=2&cursor=bound&q=ana", true, nil, 200}, {"", true, teams.ErrInvalid, 400},
+		{"?limit=0", true, nil, 400}, {"?limit=2&cursor=bound&q=ana&active=true", true, nil, 200}, {"", true, teams.ErrInvalid, 400},
 		{"", true, teams.ErrForbidden, 403}, {"", true, teams.ErrNotFound, 404}, {"", true, teams.ErrConflict, 409},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/v1/teams/team_a/members"+tc.query, nil)
@@ -157,7 +158,7 @@ func TestTeamMembersHTTP(t *testing.T) {
 				t.Fatal("invalid request reached service")
 			}
 		}
-		if tc.status == 200 && (s.actor != "current_actor" || s.team != "team_a" || s.limit != 2 || s.cursor != "bound" || s.q != "ana") {
+		if tc.status == 200 && (s.actor != "current_actor" || s.team != "team_a" || s.limit != 2 || s.cursor != "bound" || s.q != "ana" || !s.active) {
 			t.Fatal("lost principal or pagination")
 		}
 	}
