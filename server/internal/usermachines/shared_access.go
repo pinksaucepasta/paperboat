@@ -238,7 +238,7 @@ func (s *Service) describeTags(ctx context.Context, account string, teamID any, 
 		m.Tags = []string{}
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT t.machine_id,t.tag FROM workspace_policy_tags t JOIN workspace_policies p ON p.id=t.policy_id
-	 WHERE CASE WHEN $2::text IS NULL THEN p.owner_account=$1 ELSE p.team_id=$2 END AND t.machine_id=ANY($3::text[]) ORDER BY t.machine_id,t.tag`, account, teamID, ids)
+	 WHERE CASE WHEN $2::text IS NULL THEN p.owner_account=$1 ELSE p.team_id=$2 END AND t.machine_id=ANY($3::text[]) AND NOT starts_with(t.tag,'added-by:') ORDER BY t.machine_id,t.tag`, account, teamID, ids)
 	if err != nil {
 		return err
 	}

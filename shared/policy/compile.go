@@ -34,6 +34,10 @@ type Compiled struct {
 	AllowPrivateAccess bool
 	// ApproveNewMachines and RecordingAdminsOnly are the team's approve_new_machines and recording_start.
 	ApproveNewMachines, RecordingAdminsOnly bool
+	// addedBy are the machines of each added-by: target the file names, by the target's stored form (addedByKey);
+	// approveExcept are the accounts whose machines do not wait.
+	addedBy       map[string][]string
+	approveExcept []string
 	// Scopes holds each scoped API token's scope, keyed by token ID, with Account empty.
 	// A scope entry whose names no longer resolve matches nothing.
 	Scopes map[string][]Grant
@@ -88,11 +92,17 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
 		}
 	}
+	var except []string
+	if d.ApproveNewMachines != nil {
+		for i, e := range d.ApproveNewMachines.Except {
+			except = append(except, people(c, x, groups, pointer("/approve_new_machines/except", i), e)...)
+		}
+	}
 	allow, deny := newBuilder(), newBuilder()
 	for i, r := range d.Rules {
 		compileRule(c, allow, deny, x, groups, tags, pointer("/rules", i), i, r)
 	}
-	compileConfigSync(c, d, tags)
+	compileConfigSync(c, d, x, groups, tags)
 	if len(c.errs) > 0 {
 		return Compiled{x: x}, c.errs.sorted()
 	}
@@ -103,7 +113,8 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	sortRows(rows)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
 		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
-		ApproveNewMachines: d.ApproveNewMachines == nil || *d.ApproveNewMachines, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins}
+		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins,
+		addedBy: addedByTargets(d, x, groups), approveExcept: except}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
 	for _, t := range inv.Tokens {
@@ -149,7 +160,7 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		if reach {
 			tags = reachTags(c.tags, s.Dst)
 		}
-		family, targets := ruleTargets(e, c.x, tags, pointer(p, "dst"), s.Dst, false)
+		family, targets := ruleTargets(e, c.x, nil, tags, pointer(p, "dst"), s.Dst, false)
 		actions := ruleActions(e, c.x.inv.Team, family, pointer(p, "allow"), s.Allow, false)
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {
@@ -415,17 +426,19 @@ func reachTags(tags map[string][]string, dst []string) map[string][]string {
 
 var configSyncBranch = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 
-// compileConfigSync checks config_sync targets (machine:* or a defined tag) and the repository
+// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and the repository
 // shape. The URL is matched against connected repositories when a machine applies config sync.
-func compileConfigSync(c *collector, d Document, tags map[string][]string) {
+func compileConfigSync(c *collector, d Document, x *index, groups, tags map[string][]string) {
 	for i, r := range d.ConfigSync {
 		p := pointer("/config_sync", i)
 		if len(r.Dst) == 0 {
 			c.add(pointer(p, "dst"), "required", "a config_sync rule needs at least one target")
 		}
 		for j, t := range r.Dst {
-			if _, ok := tags[t]; t != "machine:*" && !ok {
-				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:* or a tag defined in \"tags\", not %q", t)
+			if who, ok := strings.CutPrefix(t, addedBy); ok {
+				machinesAddedBy(c, x, groups, pointer(p, "dst", j), who)
+			} else if _, ok := tags[t]; t != "machine:*" && !ok {
+				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:*, a tag defined in \"tags\", added-by:user:<email> or added-by:group:<name>, not %q", t)
 			}
 		}
 		u := r.Repository

@@ -206,7 +206,11 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if owner != account || ownerTeam != "" {
 				return ErrForbidden
 			}
-			if (admissionFor(t, actor) == AdmissionPending) != (kind == "machine_request") {
+			admission, err := admissionFor(ctx, tx, t, actor)
+			if err != nil {
+				return err
+			}
+			if (admission == AdmissionPending) != (kind == "machine_request") {
 				return ErrConflict
 			}
 			if kind == "machine_request" {
@@ -403,7 +407,11 @@ func ShareEnrolledMachineTx(ctx context.Context, tx *db.Tx, account, team, machi
 	if !ok {
 		return "", ErrForbidden
 	}
-	admission, kind := admissionFor(t, actor), "machine_share"
+	admission, err := admissionFor(ctx, tx, t, actor)
+	if err != nil {
+		return "", err
+	}
+	kind := "machine_share"
 	if admission == AdmissionPending {
 		kind = "machine_request"
 		err = requestMachineTx(ctx, tx, team, machine, account)

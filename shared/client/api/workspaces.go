@@ -19,7 +19,7 @@ type Workspace struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Role string `json:"role"`
-	// ApproveNewMachines is set for a team that holds members' new machines until an owner or admin accepts them.
+	// ApproveNewMachines is set for a team that holds this member's new machines until an owner or admin accepts them.
 	ApproveNewMachines bool `json:"approve_new_machines,omitempty"`
 	// SSORequired: the team requires SSO; SSOSignedIn says whether this account's SSO sign-in for it is current.
 	SSORequired bool  `json:"sso_required,omitempty"`

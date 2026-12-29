@@ -13791,7 +13791,7 @@ export interface components {
             deleted: boolean;
             display_name: string;
             suspended: boolean;
-            /** @description Machines that members add wait for an owner or admin to accept them. */
+            /** @description Machines that members add wait for an owner or admin to accept them, except those of the people the policy file excepts. */
             approve_new_machines?: boolean;
             /** @description Members may reach the ports of machines shared into the team when their grant includes private_access. Off by default; an owner or admin changes it with action private_access. */
             allow_private_access?: boolean;
@@ -15174,7 +15174,7 @@ export interface components {
             kind: "personal" | "team";
             /** @enum {string} */
             role: "owner" | "admin" | "billing" | "auditor" | "member";
-            /** @description Team only: machines members add wait for an owner or admin. */
+            /** @description Team only: the machines this account adds wait for an owner or admin. */
             approve_new_machines?: boolean;
             /** @description Present (true) for a team whose members need a recent SSO sign-in. */
             sso_required?: boolean;

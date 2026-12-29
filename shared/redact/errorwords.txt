@@ -5215,6 +5215,7 @@ paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_network_log_days
 paperboat_operator_email
+paperboat_privacy_url
 paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot

@@ -178,6 +178,26 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	}
 	setApproval(true)
 
+	// Whom the policy excepts does not wait, everybody else still does.
+	var email string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1`, member2).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Policy(ctx, owner, team, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SavePolicy(ctx, owner, team, PolicySaveRequest{Policy: fmt.Sprintf(`{"groups": {"group:trusted": ["user:%s"]}, "approve_new_machines": {"except": ["group:trusted"]}}`, email), ExpectedVersion: current.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if got, e := s.AdmissionFor(ctx, member2, team); e != nil || got != AdmissionAccepted {
+		t.Fatalf("an excepted member: %q %v", got, e)
+	}
+	setApproval(true)
+	if got, e := s.AdmissionFor(ctx, member2, team); e != nil || got != AdmissionPending {
+		t.Fatalf("no longer excepted: %q %v", got, e)
+	}
+
 	// The enrollment path follows the same rule.
 	m5, m6 := machine("ma_m5", member2), machine("ma_m6", owner)
 	for _, c := range []struct{ user, id, want string }{{member2, m5, AdmissionPending}, {owner, m6, AdmissionAccepted}} {

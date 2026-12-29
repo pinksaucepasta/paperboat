@@ -29,13 +29,25 @@ type MachineAdmission struct {
 }
 
 // admissionFor is what happens to a machine the actor adds: owners and admins add directly, other
-// members wait when the team asks for approval.
-func admissionFor(t Team, actor Member) string {
-	if t.ApproveNewMachines && !Allowed(actor.Role, PermissionSettingsManage) {
-		return AdmissionPending
+// members wait when the team asks for approval and its policy does not except them.
+func admissionFor(ctx context.Context, tx *db.Tx, t Team, actor Member) (string, error) {
+	if !t.ApproveNewMachines || Allowed(actor.Role, PermissionSettingsManage) {
+		return AdmissionAccepted, nil
 	}
-	return AdmissionAccepted
+	var waits bool
+	if err := tx.QueryRow(ctx, `SELECT `+WaitsForApprovalSQL+` FROM teams t WHERE t.team_id=$2`, actor.AccountID, t.TeamID).Scan(&waits); err != nil {
+		return "", err
+	}
+	if waits {
+		return AdmissionPending, nil
+	}
+	return AdmissionAccepted, nil
 }
+
+// WaitsForApprovalSQL is whether machines that member $1 adds to team t wait for an owner or admin (an owner's or
+// admin's never do): approve_new_machines without the people it excepts.
+const WaitsForApprovalSQL = `(t.approve_new_machines AND NOT EXISTS(SELECT 1 FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
+ WHERE p.team_id=t.team_id AND g.group_name='` + approveExceptGroup + `' AND g.account_id=$1))`
 
 // AdmissionFor tells what adding a machine to the team would do for this account.
 func (s *Service) AdmissionFor(ctx context.Context, account, team string) (string, error) {
@@ -52,8 +64,8 @@ func (s *Service) AdmissionFor(ctx context.Context, account, team string) (strin
 		if t.Deleted || !ok {
 			return ErrForbidden
 		}
-		out = admissionFor(t, actor)
-		return nil
+		out, err = admissionFor(ctx, tx, t, actor)
+		return err
 	})
 	return out, err
 }

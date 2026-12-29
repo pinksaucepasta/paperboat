@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"maps"
 	"sort"
 	"strings"
 )
@@ -16,7 +17,7 @@ type Row struct {
 	SubjectKind string      `json:"subject_kind"`           // all, role, account or group
 	SubjectID   string      `json:"subject_id"`             // "", owner/admin/member, account ID, group name
 	TargetKind  string      `json:"target_kind"`            // all_machines, machine, tag, tunnel, service, machine_services, all_services or env
-	TargetID    string      `json:"target_id"`              // "", machine ID, tag name, resource ID, service ID, team ID
+	TargetID    string      `json:"target_id"`              // "", machine ID, tag name or added-by: target, resource ID, service ID, team ID
 	TargetRange string      `json:"target_range,omitempty"` // service: the addresses of the network it is about, "" for all
 	Action      string      `json:"action"`
 	Ports       []PortRange `json:"ports"` // private_access only; other actions every port
@@ -26,13 +27,16 @@ type Row struct {
 type Stored struct {
 	Rows               []Row
 	Groups             map[string][]string // group name → account IDs
-	Tags               map[string][]string // tag name → machine IDs
+	Tags               map[string][]string // tag name → machine IDs, and each added-by: target's (Compiled.addedBy)
+	ApproveExcept      []string            // the accounts whose new machines do not wait
 	AllowPrivateAccess bool
 }
 
 // Store returns the enforcement form of a compiled policy.
 func (c Compiled) Store() Stored {
-	return Stored{Rows: c.rows, Groups: c.groups, Tags: c.tags, AllowPrivateAccess: c.AllowPrivateAccess}
+	tags := maps.Clone(c.tags)
+	maps.Copy(tags, c.addedBy)
+	return Stored{Rows: c.rows, Groups: c.groups, Tags: tags, ApproveExcept: c.approveExcept, AllowPrivateAccess: c.AllowPrivateAccess}
 }
 
 func symbolicRows(x *index, idx int, r Rule) []Row {
@@ -91,6 +95,8 @@ func symbolicTarget(x *index, d string) (kind, id, within string) {
 		return "all_machines", "", ""
 	case strings.HasPrefix(d, "tag:"):
 		return "tag", d, ""
+	case strings.HasPrefix(d, addedBy):
+		return "tag", addedByKey(x, d), ""
 	case d == "service:*":
 		return "all_services", "", ""
 	case strings.HasPrefix(d, "service:") && strings.HasSuffix(d, "/*"):

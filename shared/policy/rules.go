@@ -20,7 +20,7 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 		}
 	}
 	accounts := ruleSubjects(c, x, groups, pointer(p, "src"), r.Src)
-	family, targets := ruleTargets(c, x, tags, pointer(p, "dst"), r.Dst, denies)
+	family, targets := ruleTargets(c, x, groups, tags, pointer(p, "dst"), r.Dst, denies)
 	actions := ruleActions(c, x.inv.Team, family, pointer(p, field), list, denies)
 	ports := rulePorts(c, p, family, actions, r.Ports, denies)
 	if len(c.errs) > before {
@@ -104,8 +104,69 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 	return out
 }
 
-// ruleTargets returns the rule's family ("machine", "resource", "service" or "env") and its targets.
-func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst []string, deny bool) (string, []Target) {
+// addedBy starts a target that covers the machines a member, or the members of a group, added to the team.
+const addedBy = "added-by:"
+
+// people are the accounts of user:<email> or group:<name>.
+func people(c *collector, x *index, groups map[string][]string, p, who string) []string {
+	if strings.HasPrefix(who, "group:") {
+		members, ok := groups[who]
+		if !ok {
+			c.add(p, "unknown_group", "group %q is not defined in \"groups\"", who)
+		}
+		return members
+	}
+	if a, ok := resolveUser(c, p, x, who, "name user:<email> or group:<name>"); ok {
+		return []string{a}
+	}
+	return nil
+}
+
+// machinesAddedBy are the machines of an added-by: target; who is what follows it.
+func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who string) (ids []string) {
+	if !x.inv.Team {
+		c.add(p, "team_only", "added-by targets exist only in a team workspace; use machine:* for all your machines")
+		return nil
+	}
+	accounts := people(c, x, groups, p, who)
+	for _, m := range x.inv.Machines {
+		if slices.Contains(accounts, m.AddedBy) {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+// addedByKey is an added-by: target as it is stored: the account in place of the address, as in Internalize.
+func addedByKey(x *index, target string) string {
+	if a, ok := x.user(strings.TrimPrefix(target, addedBy)); ok {
+		return addedBy + "user:#" + a
+	}
+	return target
+}
+
+// addedByTargets are the machines of every added-by: target of the rules and config_sync, by addedByKey.
+func addedByTargets(d Document, x *index, groups map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	add := func(dst []string) {
+		for _, t := range dst {
+			if who, ok := strings.CutPrefix(t, addedBy); ok {
+				out[addedByKey(x, t)] = machinesAddedBy(&collector{}, x, groups, "", who)
+			}
+		}
+	}
+	for _, r := range d.Rules {
+		add(r.Dst)
+	}
+	for _, r := range d.ConfigSync {
+		add(r.Dst)
+	}
+	return out
+}
+
+// ruleTargets returns the rule's family ("machine", "resource", "service" or "env") and its targets. groups is nil for a
+// scope, which names machines and tags but not who added them.
+func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p string, dst []string, deny bool) (string, []Target) {
 	family := ""
 	seen := map[Target]bool{}
 	var out []Target
@@ -140,6 +201,15 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				if _, app := x.apps[id]; !app { // an app hosts nothing a rule could give
 					add(Target{Kind: "machine", ID: id})
 				}
+			}
+		case "added-by":
+			f = "machine"
+			if groups == nil {
+				c.add(ep, "invalid_target", "a scope does not take %q; name the machines or a tag", e)
+				continue
+			}
+			for _, id := range machinesAddedBy(c, x, groups, ep, name) {
+				add(Target{Kind: "machine", ID: id})
 			}
 		case "tunnel":
 			f = "resource"
@@ -186,13 +256,13 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				add(Target{Kind: "env", ID: x.inv.TeamID})
 			}
 		default:
-			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name> or env:team", e)
+			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, added-by:user:<email>, added-by:group:<name>, tunnel:<name>, service:<machine>/<name> or env:team", e)
 			continue
 		}
 		if family == "" {
 			family = f
 		} else if f != family {
-			c.add(ep, "mixed_targets", "one rule's dst must be all machines/tags, all tunnels, all services, or env:team; split it into two rules")
+			c.add(ep, "mixed_targets", "one rule's dst must be all machines (also by tag or who added them), all tunnels, all services, or env:team; split it into two rules")
 		}
 	}
 	return family, out

@@ -9538,7 +9538,7 @@
           },
           "approve_new_machines": {
             "type": "boolean",
-            "description": "Machines that members add wait for an owner or admin to accept them."
+            "description": "Machines that members add wait for an owner or admin to accept them, except those of the people the policy file excepts."
           },
           "allow_private_access": {
             "type": "boolean",
@@ -14256,7 +14256,7 @@
           },
           "approve_new_machines": {
             "type": "boolean",
-            "description": "Team only: machines members add wait for an owner or admin."
+            "description": "Team only: the machines this account adds wait for an owner or admin."
           },
           "sso_required": {
             "type": "boolean",
