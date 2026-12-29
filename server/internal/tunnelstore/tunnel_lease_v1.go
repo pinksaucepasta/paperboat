@@ -911,7 +911,7 @@ func validLeaseHostPort(raw string, allowPrivate bool) bool {
 	if ip == nil || ip.IsUnspecified() {
 		return false
 	}
-	return ip.IsLoopback() || allowPrivate && ip.IsPrivate() && !blockedTarget(host)
+	return (ip.IsLoopback() || allowPrivate && ip.IsPrivate()) && !blockedTarget(host)
 }
 
 func blockedTarget(host string) bool {

@@ -78,6 +78,7 @@ func TestRoutesOfAServiceOnPostgres(t *testing.T) {
 		want   error
 	}{
 		"typed-address":     {RouteOriginRequest{Scheme: "http", Address: "192.168.31.144:80"}, ErrTargetElsewhere},
+		"pb-address":        {RouteOriginRequest{Scheme: "http", Address: "127.100.128.1:80"}, ErrTargetPB},
 		"shown-name":        {RouteOriginRequest{Scheme: "http", Address: "home:80"}, ErrTargetElsewhere},
 		"another-machines":  {at(theirs, 80), tunnelstore.ErrServiceUnavailable},
 		"unpublished-port":  {at(home, 22), tunnelstore.ErrServiceUnavailable},
