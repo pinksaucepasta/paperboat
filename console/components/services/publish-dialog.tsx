@@ -3,7 +3,7 @@
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { ApiError, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   allServicesQuery,
   canonicalPorts,

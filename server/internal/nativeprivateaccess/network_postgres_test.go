@@ -479,6 +479,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	offer := func(in any) {
 		exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,$2)`, machine, in)
 	}
+	rule(false, member, "machine", machine, "exit_node", 1, 65535) // networkAddressGrants left the member none
 	exits := func(actor string) (Target, error) { return grant(actor, "machine_exit", "", "93.184.216.34:443") }
 	workspaces := func(actor string) (in string) {
 		t.Helper()

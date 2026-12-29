@@ -98,8 +98,8 @@ func TestResolveTakesAPaperboatAddressUnderItsMachine(t *testing.T) {
 	r := NewRouter(nil)
 	r.SetServices(FromSnapshot(services, map[string]string{"home": "m_1"}, nil, "example.test"))
 	for host, want := range map[string]Target{
-		"127.100.128.5.home.example.test": {KindLANService, "m_1", "svc_nas", "nas.lan.example.test:22"},
-		"127.100.128.6.HOME.example.test": {KindLANService, "m_1", "svc_lan", "192.168.1.50:22"},
+		"127.100.128.5.home.example.test": {Kind: KindLANService, MachineID: "m_1", ServiceID: "svc_nas", Address: "nas.lan.example.test:22"},
+		"127.100.128.6.HOME.example.test": {Kind: KindLANService, MachineID: "m_1", ServiceID: "svc_lan", Address: "192.168.1.50:22"},
 		"127.100.128.7.home.example.test": {}, "127.100.128.9.home.example.test": {}, "127.100.128.7.twin.example.test": {}, "127.100.128.5.example.test": {}, "127.100.128.5": {},
 	} {
 		got, err := r.Resolve(host, 22)
@@ -152,10 +152,10 @@ func TestOpenServiceTakesAServiceOrASubnetHost(t *testing.T) {
 		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
 	}
 	for id, want := range map[string]Target{
-		"svc_nas":                               {KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"},
-		HostID("svc_lan", "127.100.128.10"):     {KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"},
-		HostID("svc_unnamed", "127.100.128.11"): {KindLANService, "machine_twin", "svc_unnamed", "10.9.0.7:22"}, // machines sharing a name
-		HostID("svc_unnamed", "127.100.128.12"): {},                                                             // outside the range
+		"svc_nas":                               {Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_nas", Address: "192.168.1.5:22"},
+		HostID("svc_lan", "127.100.128.10"):     {Kind: KindLANService, MachineID: "machine_home", ServiceID: "svc_lan", Address: "192.168.3.4:22"},
+		HostID("svc_unnamed", "127.100.128.11"): {Kind: KindLANService, MachineID: "machine_twin", ServiceID: "svc_unnamed", Address: "10.9.0.7:22"}, // machines sharing a name
+		HostID("svc_unnamed", "127.100.128.12"): {},                                                                                                  // outside the range
 		HostID("svc_loop", "127.100.128.13"):    {},
 		HostID("svc_nas", "127.100.128.14"):     {}, // a host service is one host
 		"svc_lan":                               {}, "svc_lan/": {}, "svc_gone": {},

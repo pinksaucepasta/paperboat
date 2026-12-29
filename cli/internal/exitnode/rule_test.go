@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -174,7 +175,7 @@ func TestRuleListsTheNodesAndReportsChanges(t *testing.T) {
 			t.Errorf("%s: changed %v", step.name, changed)
 		}
 		nodes := rule.Nodes()
-		if len(nodes) != step.listed || step.listed == 1 && nodes[0] != (localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: step.online}) {
+		if len(nodes) != step.listed || step.listed == 1 && !reflect.DeepEqual(nodes[0], localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: step.online, Workspaces: []string{"personal"}}) {
 			t.Errorf("%s: nodes %+v", step.name, nodes)
 		}
 	}

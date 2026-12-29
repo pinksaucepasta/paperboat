@@ -41,7 +41,7 @@ func DemoStates() map[string]State {
 		Update:  &Update{Version: "2026.12.17.0", Automatic: true, Supported: true},
 		Version: "2026.12.17.0", Now: demoNow,
 		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test", SSHEndings: []string{"ssh.example.test"},
-			Account: &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_win", Name: "win-box", Workspaces: []string{"personal"}}, {ID: "m_studio", Name: "studio", Online: true, Workspaces: []string{"personal"}}, {ID: "m_hermes", Name: "hermes", Online: true, Workspaces: []string{"personal"}}}}},
+			Account: &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_win", Name: "win-box", Workspaces: []string{"personal", "acme"}}, {ID: "m_studio", Name: "studio", Online: true, Workspaces: []string{"personal", "acme"}}, {ID: "m_hermes", Name: "hermes", Online: true, Workspaces: []string{"personal", "acme"}}}}},
 	}
 	exit := func(id, name, browser string) Exit {
 		return Exit{Selection: exitnode.Selection{MachineID: id, Alias: name, Workspace: "personal"}, Selected: true, Browser: browser}
