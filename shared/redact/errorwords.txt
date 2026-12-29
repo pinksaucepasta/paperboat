@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
@@ -3541,6 +3542,7 @@ invalid_subdomain
 invalid_subject
 invalid_support_lookup
 invalid_support_reference
+invalid_sync
 invalid_target
 invalid_team_bucket
 invalid_team_inbox_request
@@ -5032,6 +5034,7 @@ output_stream_open_failed
 output_symlink
 outside
 outside_container
+outside_home
 outside_recipe_reach
 outside_token_scope
 outside_validity
@@ -6528,6 +6531,7 @@ repository_contents_write
 repository_credentials_required
 repository_id
 repository_ids
+repository_name
 repository_not_allowed
 repository_not_private
 repository_path
@@ -7906,11 +7910,13 @@ team_jit_requests
 team_limit
 team_machine_requests
 team_members
+team_name
 team_name_taken
 team_not_entitled
 team_not_found
 team_only
 team_plan_required
+team_policy
 team_private_access_off
 team_receipt_smtp
 team_receipt_too_large
@@ -8979,6 +8985,7 @@ worker_service_scope
 worker_stale_nodes
 worker_stall_timeout
 worker_team_billing
+worker_team_config_sync
 worker_team_entitlements
 worker_team_identity
 worker_team_inbox

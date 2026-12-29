@@ -56,6 +56,8 @@ type ConfigMachineRule struct {
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
+	// Sync: the team's policy starts config sync here; applying it on one's own machine accepts that.
+	Sync string `json:"sync"`
 }
 
 type ConfigWarningFacts struct {
@@ -210,6 +212,14 @@ type ConfigSyncEnvironmentState struct {
 	Review                []ConfigSyncPathSummary `json:"review"`
 	ErrorCode             string                  `json:"error_code,omitempty"`
 	RecoveryActions       []string                `json:"recovery_actions,omitempty"`
+	TeamRequest           *ConfigTeamRequest      `json:"team_request,omitempty"`
+	TeamFailure           string                  `json:"team_failure,omitempty"`
+}
+
+// ConfigTeamRequest is a team that wants to sync its config to its member's own machine.
+type ConfigTeamRequest struct {
+	TeamName       string `json:"team_name"`
+	RepositoryName string `json:"repository_name"`
 }
 
 type ConfigSyncPathSummary struct {

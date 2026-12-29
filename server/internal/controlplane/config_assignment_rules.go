@@ -27,6 +27,8 @@ type ConfigMachineRuleView struct {
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
+	// Sync: the team's policy starts config sync by itself (config_team_sync.go).
+	Sync string `json:"sync,omitempty"`
 	// signInDue: the owner's SSO sign-in in TeamID ran out. The rule still counts; the team's repository is not given.
 	signInDue bool
 }
@@ -46,19 +48,21 @@ func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machi
 	return rule, err
 }
 
-// machineRule is MachineRule for a machine already known to be userID's. The team's policy counts as in
+// machineRule is MachineRule for a machine already known to be userID's. A machine a team owns follows that team's policy
+// only, whoever added it. The team's policy counts as in
 // team_machine_bound_for except for the SSO sign-in: letting it run out must not free the machine from the rule.
 func machineRule(ctx context.Context, store *db.DB, userID, machineID string) (ConfigMachineRuleView, error) {
 	rows, err := store.SQL().QueryContext(ctx, `
 SELECT coalesce(p.team_id,''), p.source,
        coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),''),
-       p.team_id IS NOT NULL AND NOT team_member_sso_ok(p.team_id,$1)
+       p.team_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.owner_team_id=p.team_id) AND NOT team_member_sso_ok(p.team_id,$1)
 FROM workspace_policies p
-WHERE p.owner_account=$1
+WHERE p.owner_account=$1 AND NOT EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.owner_team_id IS NOT NULL)
+   OR p.team_id=(SELECT m.owner_team_id FROM live_user_machines m WHERE m.id=$2 AND config_sync_bound($1,m.owner_team_id,m.id))
    OR p.team_id=ANY(ARRAY(SELECT b.team_id FROM team_resource_bindings b JOIN teams t USING (team_id) JOIN team_members member USING (team_id) JOIN user_machines m ON m.id=b.resource_id
        WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND t.deleted_at IS NULL AND member.account_id=$1 AND member.active
          AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-         AND ((m.owner_team_id IS NULL AND b.owner_account=m.user_id) OR m.owner_team_id=t.team_id) AND team_paid_entitled(t.team_id)))
+         AND m.owner_team_id IS NULL AND b.owner_account=m.user_id AND team_paid_entitled(t.team_id)))
 ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 	if err != nil {
 		return ConfigMachineRuleView{}, err
@@ -81,7 +85,7 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 		}
 		if allowOther := rule.AllowOtherRepository == nil || *rule.AllowOtherRepository; !view.Matched || view.AllowOtherRepository && !allowOther {
 			view = ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: rule.Branch, State: "connect_on_apply",
-				AllowOtherRepository: allowOther, signInDue: signInDue}
+				AllowOtherRepository: allowOther, Sync: rule.Sync, signInDue: signInDue}
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

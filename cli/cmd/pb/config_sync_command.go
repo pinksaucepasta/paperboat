@@ -274,7 +274,7 @@ func configAssignmentMissingOnly(err error) bool {
 	return commandAPIStatusMetadataOnly(err, response.Status)
 }
 
-func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBackend, machine configsync.SourceConfig, requested string, current api.ConfigAssignment, names configSyncMachineNames, cacheRoot, credentialRoot, home string) (configSyncProjection, error) {
+func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBackend, machine configsync.SourceConfig, requested string, current api.ConfigAssignment, names configSyncMachineNames, cacheRoot, credentialRoot, home string, teamPolicy bool) (configSyncProjection, error) {
 	if current.ConsentState == "revoked" {
 		// A revoked assignment (an unassign, or the team removed the repository) names no repository this machine
 		// may read; only the file decides now. Its version still fences the next write.
@@ -338,9 +338,9 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 				return configSyncProjection{}, configRepositoryReadFailure(err)
 			}
 		}
-		effective, err = configsync.MergeSourceConfigs(shared, machine, names.Own)
+		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy)
 		if err != nil {
-			return configSyncProjection{}, err
+			return configSyncProjection{}, configSyncPathRuleRefusal(err)
 		}
 		selected := effectivePrimaryTarget(effective)
 		if selected == nil {
@@ -486,12 +486,14 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		mode := configsync.ModePullOnly
 		machine.Mode = &mode
 	}
-	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home)
+	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home, rule.Sync != "")
 	if err != nil {
 		return err
 	}
 	projection.Source = "machine"
-	if rule.RepositoryID != "" {
+	if rule.Sync != "" {
+		projection.Source = "team_policy"
+	} else if rule.RepositoryID != "" {
 		projection.Source = "tag_rule"
 	}
 	if apply {
@@ -576,11 +578,14 @@ func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID str
 	if chosen && !rule.AllowOtherRepository {
 		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("The policy of team %s chooses this machine's config repository: %s. Run pb config sync apply without --repository and without pull or push in this machine's config-sync.jsonc.", rule.TeamID, rule.Repository))
 	}
-	if rule.AllowOtherRepository && (chosen || current.ID != "" && current.ConsentState != "revoked" && current.Source != "tag_rule") {
+	if rule.AllowOtherRepository && (chosen || current.ID != "" && current.ConsentState != "revoked" && current.Source != "tag_rule" && current.Source != "team_policy") {
 		return requested, api.ConfigMachineRule{}, nil
 	}
 	if !rule.Matched {
 		return "", api.ConfigMachineRule{}, nil
+	}
+	if !rule.ReadOnly {
+		rule.Sync = "" // it starts only from a repository the team connected
 	}
 	if rule.RepositoryID == "" {
 		repository, err := client.ConnectCustomConfigRepository(ctx, rule.Repository, configRuleRepositoryName(rule.Repository), rule.Branch)

@@ -91,6 +91,9 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 		if r.AllowOtherRepository != nil && !inv.Team {
 			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
 		}
+		if r.Sync != "" && !inv.Team {
+			c.add(pointer("/config_sync", i, "sync"), "team_only", "sync is a team setting; on your own machines you start config sync yourself")
+		}
 	}
 	var except []string
 	if d.ApproveNewMachines != nil {

@@ -194,6 +194,14 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 	}
 	now := s.clock().UTC()
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// Who added a machine the team owns does not decide over its sync.
+		var teams bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_config_assignments a JOIN live_user_machines m ON m.id=a.machine_id WHERE a.repository_id=$1 AND a.revoked_at IS NULL AND m.owner_team_id=a.adopted_team_id)`, repositoryID).Scan(&teams); err != nil {
+			return err
+		}
+		if teams {
+			return ErrAssignmentForbidden
+		}
 		item, err := tx.Queries().DisconnectOwnedControlConfigRepository(ctx, dbsqlc.DisconnectOwnedControlConfigRepositoryParams{
 			Now: sql.NullTime{Time: now, Valid: true}, ID: repositoryID, OwnerUserID: userID,
 		})
@@ -265,11 +273,13 @@ func (s *ConfigAssignmentService) AssignTargets(ctx context.Context, userID, mac
 const (
 	ConfigSourceMachine = "machine"
 	ConfigSourceTagRule = "tag_rule"
+	// ConfigSourceTeamPolicy: the rule also starts it ("sync"); it stops with the rule (config_team_sync.go).
+	ConfigSourceTeamPolicy = "team_policy"
 )
 
 // ConfigureProjection approves the effective file configuration supplied by the owner.
 func (s *ConfigAssignmentService) ConfigureProjection(ctx context.Context, userID, machineID, pullRepositoryID, pushRepositoryID, mode string, automaticUpdates bool, warningRevision string, expectedVersion int64, rules []ConfigPathRule, bindings []ConfigRepositoryBinding, configurationRevision, source string) (dbsqlc.ControlConfigAssignment, error) {
-	if !validConfigurationRevision(configurationRevision) || source != ConfigSourceMachine && source != ConfigSourceTagRule {
+	if !validConfigurationRevision(configurationRevision) || source != ConfigSourceMachine && source != ConfigSourceTagRule && source != ConfigSourceTeamPolicy {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentInvalid
 	}
 	return s.assignProjection(ctx, userID, machineID, pullRepositoryID, pushRepositoryID, mode, automaticUpdates, warningRevision, expectedVersion, rules, bindings, configurationRevision, source, false)
@@ -295,21 +305,10 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if err := ValidateConfigMachineRules(rules, bindings, pullRepositoryID, pushRepositoryID); err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	if rules == nil {
-		rules = []ConfigPathRule{}
-	}
 	if bindings == nil {
 		bindings = []ConfigRepositoryBinding{}
 	}
-	for i := range rules {
-		if rules[i].Include == nil {
-			rules[i].Include = []string{}
-		}
-		if rules[i].Exclude == nil {
-			rules[i].Exclude = []string{}
-		}
-	}
-	rulesJSON, _ := json.Marshal(rules)
+	rulesJSON, _ := json.Marshal(emptyRuleLists(rules))
 	bindingsJSON, _ := json.Marshal(bindings)
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
@@ -328,6 +327,9 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	rule, err := machineRule(ctx, s.store, userID, machineID)
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
+	}
+	if source == ConfigSourceTeamPolicy && (rule.Sync != mode || !rule.ReadOnly || rule.RepositoryID == "" || rule.RepositoryID != pullRepositoryID || !automaticUpdates || len(bindings) > 0) {
+		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
 	}
 	teamID := ""
 	for _, repositoryID := range []string{pullRepositoryID, pushRepositoryID} {
@@ -353,7 +355,6 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 			}
 		}
 	}
-	consent := "pending"
 	assignmentID, err := randomHex("assignment")
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
@@ -371,26 +372,13 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 		if primaryRepositoryID == "" {
 			primaryRepositoryID = pushRepositoryID
 		}
-		assignment, err = tx.Queries().SetControlConfigAssignment(ctx, dbsqlc.SetControlConfigAssignmentParams{
+		assignment, err = s.saveAssignmentTx(ctx, tx, userID, dbsqlc.SetControlConfigAssignmentParams{
 			AssignmentID: assignmentID, EnvironmentID: environmentID,
 			RepositoryID:     sql.NullString{String: primaryRepositoryID, Valid: true},
 			PushRepositoryID: sql.NullString{String: pushRepositoryID, Valid: pushRepositoryID != ""},
-			Mode:             mode, ConsentState: consent, WarningRevision: sql.NullString{String: warningRevision, Valid: true},
+			Mode:             mode, ConsentState: "pending", WarningRevision: sql.NullString{String: warningRevision, Valid: true},
 			AutomaticUpdates: automaticUpdates, ExpectedVersion: expectedVersion, Now: now, PathRules: rulesJSON, RepositoryBindings: bindingsJSON, ConfigurationRevision: configurationRevision, Source: source, AdoptedTeamID: nullableString(teamID),
 		})
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.assigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID, "push_repository_id": pushRepositoryID, "mode": mode, "automatic_updates": automaticUpdates, "consent_state": consent, "source": source}})
 		if err != nil || !accept {
 			return err
 		}
@@ -406,10 +394,42 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	return assignment, nil
 }
 
+// saveAssignmentTx saves an assignment nobody has consented to yet and takes back what the machine held for the one before.
+// actor is empty when a team's policy started it.
+func (s *ConfigAssignmentService) saveAssignmentTx(ctx context.Context, tx *db.Tx, actor string, in dbsqlc.SetControlConfigAssignmentParams) (dbsqlc.ControlConfigAssignment, error) {
+	assignment, err := tx.Queries().SetControlConfigAssignment(ctx, in)
+	if err != nil {
+		return assignment, err
+	}
+	if err := revokeEnvironmentConfigTx(ctx, tx, in.EnvironmentID, in.Now); err != nil {
+		return assignment, err
+	}
+	return assignment, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType(actor), EventType: "config.assigned", ResourceType: "environment", ResourceID: in.EnvironmentID, IdempotencyKey: "config.assignment:" + in.EnvironmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID(assignment), "push_repository_id": pushRepositoryID(assignment), "mode": in.Mode, "automatic_updates": in.AutomaticUpdates, "consent_state": in.ConsentState, "source": in.Source}})
+}
+
+// emptyRuleLists is rules as they are stored: no list is null.
+func emptyRuleLists(rules []ConfigPathRule) []ConfigPathRule {
+	out := append([]ConfigPathRule{}, rules...)
+	for i := range out {
+		if out[i].Include == nil {
+			out[i].Include = []string{}
+		}
+		if out[i].Exclude == nil {
+			out[i].Exclude = []string{}
+		}
+	}
+	return out
+}
+
 func (s *ConfigAssignmentService) acceptConsentTx(ctx context.Context, tx *db.Tx, userID, environmentID, warningRevision string, expectedVersion int64) (dbsqlc.ControlConfigAssignment, error) {
 	assignment, err := tx.Queries().AcceptControlConfigConsent(ctx, dbsqlc.AcceptControlConfigConsentParams{EnvironmentID: environmentID, WarningRevision: sql.NullString{String: warningRevision, Valid: true}, ExpectedVersion: expectedVersion, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}})
 	if err != nil {
 		return assignment, err
+	}
+	if assignment.Source == ConfigSourceTeamPolicy { // starting it here is the answer to the team's request
+		if err := recordTeamSyncAnswer(ctx, tx, userID, assignment.MachineID, assignment.AdoptedTeamID.String, assignment.RepositoryID.String, true, assignment.UpdatedAt); err != nil {
+			return assignment, err
+		}
 	}
 	return assignment, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_allowed", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.consent:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"warning_revision": warningRevision}})
 }
@@ -508,6 +528,11 @@ func (s *ConfigAssignmentService) RemoveConsent(ctx context.Context, userID, mac
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
+	if declined, err := s.declineTeamSync(ctx, userID, machineID, expectedVersion); err != nil {
+		return dbsqlc.ControlConfigAssignment{}, err
+	} else if declined {
+		return s.store.Queries().GetControlConfigAssignment(ctx, environmentID)
+	}
 	now := s.clock().UTC()
 	var assignment dbsqlc.ControlConfigAssignment
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -519,13 +544,7 @@ func (s *ConfigAssignmentService) RemoveConsent(ctx context.Context, userID, mac
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
+		if err = revokeEnvironmentConfigTx(ctx, tx, environmentID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_stopped",
@@ -598,12 +617,16 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 	if userID == "" || machineID == "" {
 		return ErrAssignmentForbidden
 	}
-	if expectedVersion < 1 {
-		return ErrAssignmentInvalid
-	}
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
 		return err
+	}
+	// Without an assignment (version 0) only a team's request can be answered.
+	if declined, err := s.declineTeamSync(ctx, userID, machineID, expectedVersion); err != nil || declined {
+		return err
+	}
+	if expectedVersion < 1 {
+		return ErrAssignmentInvalid
 	}
 	var assignment dbsqlc.ControlConfigAssignment
 	now := s.clock().UTC()
@@ -613,13 +636,7 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
+		if err = revokeEnvironmentConfigTx(ctx, tx, environmentID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.unassigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment.clear:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{}})

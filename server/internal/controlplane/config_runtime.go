@@ -70,6 +70,7 @@ func (s *ConfigRuntimeService) Get(ctx context.Context, identityToken, credentia
 		AssignmentID: holder.AssignmentID, EnvironmentID: holder.EnvironmentID,
 		MachineID: holder.MachineID, MachineAlias: machine.Alias, WarningRevision: assignment.WarningRevision.String,
 		InstallationGeneration: holder.InstallationGeneration, SyncRevisionFloor: syncRevisionFloor,
+		TeamPolicy: assignment.Source == ConfigSourceTeamPolicy,
 		Policy: ConfigRuntimePolicy{
 			Format: "paperboat-config-plaintext-v1", Revision: s.policy.PolicyRevision,
 			ManifestContract: s.policy.ManifestContract, ManifestMaxBytes: s.policy.ManifestMaxBytes,

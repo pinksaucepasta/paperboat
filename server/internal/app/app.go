@@ -1062,6 +1062,19 @@ func New(opts Options) (*App, error) {
 		observedWorker(supportService, "worker_breakglass", func(ctx context.Context) error { return breakGlass.Run(ctx, opts.Config.BreakGlass.Interval) }, progress),
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),
+		observedWorker(supportService, "worker_team_config_sync", periodicTunnelWorker(teamConfigSyncInterval, func(ctx context.Context) error {
+			return configAssignmentService.ReconcileTeamSyncs(ctx, configRepositoryAccessService, func(ctx context.Context, account, machineID string, request configsync.PlanRequest) (configsync.Plan, string, error) {
+				plan, err := tunnelDispatcher.PlanTeamConfigSync(ctx, account, machineID, request)
+				var refused *tunneldispatch.Refusal
+				if errors.As(err, &refused) {
+					return plan, refused.Message, nil
+				}
+				if errors.Is(err, tunneldispatch.ErrMachineOffline) || errors.Is(err, tunneldispatch.ErrMachineUnreachable) {
+					return plan, "", controlplane.ErrAssignmentConflict // it is asked again when it is back
+				}
+				return plan, "", err
+			})
+		}), progress),
 		observedWorker(supportService, "worker_config_revocation", configRepositoryAccessService.RevocationWorker(opts.Config.TerminalSessions.WorkerInterval, 25), progress),
 		observedWorker(supportService, "worker_tunnel_leases", tunnelLeaseReconciliationWorker(tunnelLeaseService, opts.Config.TerminalSessions.WorkerInterval, telemetryProducer), progress),
 		observedWorker(supportService, "worker_tunnel_expiry", tunnelExpiryReconciliationWorker(tunnelService, opts.Config.TerminalSessions.WorkerInterval), progress),

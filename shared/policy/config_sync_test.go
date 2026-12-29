@@ -60,6 +60,29 @@ func TestConfigSyncRulesRefuseBadTargetsRepositoriesAndBranches(t *testing.T) {
 	}
 }
 
+func TestSyncIsATeamsChoiceAndOnlyPulls(t *testing.T) {
+	src := func(value string) []byte {
+		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/x.git","sync":` + value + `}]}`)
+	}
+	d, _, errs := Validate(src(`"pull_only"`), team(), Limits{})
+	if len(errs) > 0 || d.ConfigSync[0].Sync != "pull_only" {
+		t.Fatalf("%+v %v", d.ConfigSync, errs)
+	}
+	for _, value := range []string{`"push_only"`, `"bidirectional"`, `""`} {
+		if _, errs := Parse(src(value)); !slices.Contains(codes(errs), "/config_sync/0/sync invalid_sync") {
+			t.Errorf("%s: %v", value, codes(errs))
+		}
+	}
+	if _, errs := Parse(src(`true`)); len(errs) == 0 {
+		t.Error("true was read as a mode")
+	}
+	personal := team()
+	personal.Team = false
+	if _, _, errs := Validate(src(`"pull_only"`), personal, Limits{}); !slices.Contains(codes(errs), "/config_sync/0/sync team_only") {
+		t.Errorf("personal policy: %v", codes(errs))
+	}
+}
+
 // Removing a tag drops the config_sync rules that only targeted it; repository URLs are never
 // treated as references.
 func TestRewriteDropsConfigSyncRulesThatLostTheirTargets(t *testing.T) {

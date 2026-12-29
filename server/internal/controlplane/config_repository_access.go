@@ -200,6 +200,13 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	if !rule.allows(repository) {
 		return ConfigRepositoryAccess{}, ErrAssignmentRepositoryRefused
 	}
+	if assignment.Source == ConfigSourceTeamPolicy {
+		if sync, err := teamSyncOf(ctx, s.store, holder.MachineID); err != nil {
+			return ConfigRepositoryAccess{}, err
+		} else if !sync.mayRead() {
+			return ConfigRepositoryAccess{}, ErrAssignmentRepositoryRefused
+		}
+	}
 	if ConfigRepositoryTeam(repository) != "" && contentsPermission != "read" {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
 	}

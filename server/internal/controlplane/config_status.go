@@ -135,6 +135,10 @@ type ConfigAccountEnvironment struct {
 	LastAttemptAt          *time.Time         `json:"last_attempt_at,omitempty"`
 	LastSuccessfulAt       *time.Time         `json:"last_successful_sync_at,omitempty"`
 	UpdatedAt              *time.Time         `json:"updated_at,omitempty"`
+	// TeamRequest: a team wants to sync its config here and the machine's owner has not answered.
+	TeamRequest *TeamSyncRequest `json:"team_request,omitempty"`
+	// TeamFailure is why what the team's policy starts did not start.
+	TeamFailure string `json:"team_failure,omitempty"`
 }
 
 type ConfigAccountStatus struct {
@@ -238,6 +242,9 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 		result.Items = append(result.Items, item)
 		result.State = higherConfigAccountState(result.State, item.State)
 	}
+	if err := s.addTeamSyncs(ctx, userID, result.Items); err != nil {
+		return ConfigAccountStatus{}, err
+	}
 	if opts != nil {
 		var next *int
 		if len(result.Items) > opts.Limit {
@@ -254,6 +261,41 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 		result.State = page.summary
 	}
 	return result, nil
+}
+
+// addTeamSyncs names on each machine what a team's policy waits for or could not start.
+func (s *ConfigStatusService) addTeamSyncs(ctx context.Context, userID string, items []ConfigAccountEnvironment) error {
+	at := map[string]int{}
+	ids := make([]string, 0, len(items))
+	for i, item := range items {
+		at[item.MachineID] = i
+		ids = append(ids, item.MachineID)
+	}
+	rows, err := s.store.SQL().QueryContext(ctx, `SELECT machine_id,failure FROM paperboat.team_config_syncs WHERE machine_id=ANY($1::text[]) AND failure<>'' AND accepted IS DISTINCT FROM false`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var machine, failure string
+		if err := rows.Scan(&machine, &failure); err != nil {
+			return err
+		}
+		items[at[machine]].TeamFailure = failure
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	requests, err := teamSyncRequests(ctx, s.store, userID)
+	if err != nil {
+		return err
+	}
+	for _, request := range requests {
+		if i, ok := at[request.MachineID]; ok {
+			items[i].TeamRequest, items[i].TeamFailure = &request, ""
+		}
+	}
+	return nil
 }
 
 func canonicalAccountState(row dbsqlc.ListOwnedControlConfigSyncStatusRow, now time.Time, staleAfter time.Duration) string {

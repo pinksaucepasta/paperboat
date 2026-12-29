@@ -60,6 +60,10 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 	if !rule.allows(repository) {
 		return none, repositoryRefused(ctx, s.store, userID, repository)
 	}
+	teamPolicy := rule.Sync != "" && in.RepositoryID == rule.RepositoryID && ConfigRepositoryTeam(repository) != ""
+	if teamPolicy {
+		source = ConfigSourceTeamPolicy
+	}
 	if ConfigRepositoryTeam(repository) != "" {
 		if in.Mode != "" && in.Mode != ConfigModePullOnly {
 			return none, ErrAssignmentTeamReadOnly
@@ -74,7 +78,7 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 	if err != nil {
 		return none, err
 	}
-	planned, err := plan(ctx, configsync.PlanRequest{MachineName: machine.Alias, RepositoryID: read.RepositoryID, CloneURL: read.CloneURL, Branch: read.Branch, Transport: read.Transport, Mode: configsync.AssignmentMode(in.Mode), SharedConfig: read.SharedConfig})
+	planned, err := plan(ctx, configsync.PlanRequest{MachineName: machine.Alias, RepositoryID: read.RepositoryID, CloneURL: read.CloneURL, Branch: read.Branch, Transport: read.Transport, Mode: configsync.AssignmentMode(in.Mode), SharedConfig: read.SharedConfig, TeamPolicy: teamPolicy})
 	if err != nil {
 		return none, err
 	}

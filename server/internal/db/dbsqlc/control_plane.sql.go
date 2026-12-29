@@ -2009,9 +2009,9 @@ WHERE a.environment_id = $1 AND m.id = $2
   AND a.repository_id IS NOT NULL
   AND a.revoked_at IS NULL AND a.consent_state = 'accepted' AND a.configuration_revision <> ''
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
-  AND u.status = 'active'
+  AND (u.status = 'active' OR m.owner_team_id IS NOT NULL)
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+  AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
@@ -2064,9 +2064,9 @@ WHERE a.machine_id = $1 AND a.environment_id = $2
   AND a.repository_id IS NOT NULL
   AND a.revoked_at IS NULL AND a.consent_state = 'accepted' AND a.configuration_revision <> ''
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
-  AND u.status = 'active'
+  AND (u.status = 'active' OR m.owner_team_id IS NOT NULL)
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+  AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
@@ -2197,14 +2197,15 @@ JOIN control_config_sync_statuses status
  AND status.assignment_id=assignment.id
  AND status.repository_id=repository.id
 WHERE environment.id=$1
-  AND environment.owner_user_id=$2
+  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.environment_id=environment.id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+    AND paperboat.machine_management_allowed($2::text, m.id))
   AND environment.desired_state='active'
   AND repository.state='active'
 `
 
 type GetOwnedControlConfigConflictContextParams struct {
 	EnvironmentID string
-	OwnerUserID   sql.NullString
+	OwnerUserID   string
 }
 
 type GetOwnedControlConfigConflictContextRow struct {

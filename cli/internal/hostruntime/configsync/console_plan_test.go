@@ -97,3 +97,54 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 		}
 	}
 }
+
+// What a team's policy starts is written without anybody looking at it first: the machine's file and the repository cannot
+// turn it into another direction, and neither may name a place outside the home folder. The worker asks the same again.
+func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
+	home := canonicalDir(t)
+	outside := filepath.ToSlash(filepath.Join(canonicalDir(t), "hosts"))
+	plan := func(path, shared string) (wire.Plan, error) {
+		return PlanForConsole(context.Background(), path, home, canonicalDir(t), canonicalDir(t), wire.PlanRequest{
+			MachineName: "laptop", RepositoryID: "cfgrepo_1", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
+			Mode: ModePullOnly, TeamPolicy: true, SharedConfig: &wire.SharedFile{Revision: "head", Content: shared},
+		})
+	}
+	const file = `{"mode": "bidirectional", "automatic_updates": false}`
+	const shared = `{"mode": "push_only", "paths": {"shell/zshrc": {"local_path": "~/.zshrc", "kind": "file"}}}`
+	path := machineSource(t, file)
+	planned, err := plan(path, shared)
+	if err != nil || planned.Mode != ModePullOnly || !planned.AutomaticUpdates || len(planned.PathRules) != 1 {
+		t.Fatalf("%+v %v", planned, err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != file {
+		t.Errorf("the machine's file was changed to %s", data)
+	}
+	source, err := ParseSourceConfig([]byte(shared), DefaultSourceConfigLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := LoadSourceConfig(path, DefaultSourceConfigLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective, err := MergeAssignedConfigs(source, machine, "laptop", home, true); err != nil || effective.Revision != planned.Revision {
+		t.Errorf("the worker reads %s, planned %s (%v)", effective.Revision, planned.Revision, err)
+	}
+	at := func(local string) string { return `{"paths": {"x": {"local_path": "` + local + `", "kind": "file"}}}` }
+	for name, tc := range map[string]struct{ file, shared, says string }{
+		"an absolute path elsewhere":        {``, at(outside), "outside_home"},
+		"up and out":                        {``, at("~/../x"), "unsupported_destination"},
+		"the machine's file names it":       {at(outside), `{}`, "outside_home"},
+		"only the include is the machine's": {`{"paths": {"x": {"include": ["a"]}}}`, `{"paths": {"x": {"local_path": "` + outside + `", "kind": "directory"}}}`, "outside_home"},
+		"turned off on the machine":         {`{"enabled": false}`, `{}`, "turned off"},
+	} {
+		var refused *PlanRefusal
+		if _, err := plan(machineSource(t, tc.file), tc.shared); !errors.As(err, &refused) || !strings.Contains(refused.Message, tc.says) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The same file started by its owner may name any place, as before.
+	if _, err := consolePlan(t, machineSource(t, ""), at(outside), ModePullOnly); err != nil {
+		t.Errorf("started by its owner: %v", err)
+	}
+}
