@@ -429,7 +429,8 @@ export async function startNetworkStub() {
         const own = state.services.filter(
           (s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1",
         )
-        const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
+        const names = (scope) =>
+          own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port, workspace: "personal" }))
         const item = {
           machine_id: "m1",
           alias: state.alias,
@@ -444,7 +445,7 @@ export async function startNetworkStub() {
           udp_services: [],
           port_names: names("machine"),
           top_level_names: names("top_level"),
-          front_desk: state.desk,
+          front_desks: [{ workspace: "personal", ...state.desk }],
           lan_services: [],
           exit_node: state.exit,
         }

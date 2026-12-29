@@ -2036,6 +2036,7 @@ type MachineFrontDesk struct {
 	Scheme    string
 	UpdatedBy string
 	UpdatedAt time.Time
+	Workspace string
 }
 
 type MachineLanDiscovery struct {

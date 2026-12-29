@@ -200,14 +200,19 @@ export const exitNodeChanged = (client: QueryClient, id: string, offered: boolea
   })
 }
 
-export const frontDeskQuery = (machineId: string) =>
+export const frontDeskQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: ["front-desk", machineId],
-    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { signal }),
+    queryKey: ["front-desk", workspace, machineId],
+    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, { signal }),
+    enabled: Boolean(workspace),
   })
 
-export const saveFrontDesk = (machineId: string, desk: FrontDesk) =>
-  api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { method: "PUT", headers: json, body: JSON.stringify(desk) })
+export const saveFrontDesk = (workspace: string, machineId: string, desk: FrontDesk) =>
+  api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify(desk),
+  })
 
 /** One lowercase DNS label that is not a number (the server's rule). */
 export const serviceNamePattern = /^(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

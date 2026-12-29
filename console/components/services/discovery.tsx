@@ -59,7 +59,10 @@ export function ListeningApps({
   const listening = useApiQuery({ ...listeningQuery, enabled: machine.online })
   const found = listening.data?.find((item) => item.machine_id === machine.id)
   const ports = listeningPorts(found?.services ?? [])
-  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
+  const workspace = useWorkspace()?.id
+  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])].filter(
+    (each) => each.workspace === workspace,
+  )
   return (
     <PickList
       title="Running"

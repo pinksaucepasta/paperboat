@@ -278,7 +278,7 @@ func machineDiscovered(s *machineservices.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		out, e := s.Discovered(r.Context(), actor, r.PathValue("machine_id"))
+		out, e := s.Discovered(r.Context(), actor, serviceWorkspace(r), r.PathValue("machine_id"))
 		if e != nil {
 			serviceError(w, r, e)
 			return
@@ -415,12 +415,12 @@ func machineFrontDesk(s *machineservices.Service) http.HandlerFunc {
 				writeError(w, r, 400, "invalid", "A front desk is a port (1-65535) and a scheme, http or https.")
 				return
 			}
-			if e := s.SetFrontDesk(r.Context(), actor, machine, in); e != nil {
+			if e := s.SetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine, in); e != nil {
 				serviceError(w, r, e)
 				return
 			}
 		}
-		desk, e := s.GetFrontDesk(r.Context(), actor, machine)
+		desk, e := s.GetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine)
 		if e != nil {
 			serviceError(w, r, e)
 			return

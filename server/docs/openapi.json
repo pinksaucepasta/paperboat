@@ -11183,13 +11183,31 @@
             },
             "description": "<name>.<domain> names of listed ports of this machine. They are port_names too."
           },
-          "front_desk": {
-            "$ref": "#/components/schemas/MachineFrontDesk"
+          "front_desks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceFrontDesk"
+            },
+            "description": "The front desks set on the machine, one per workspace of the caller. Without one it is port 80 over http."
           },
           "blocked_services": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "workspace": {
+                  "type": "string",
+                  "description": "The workspace it was made in: personal or a team."
+                }
+              },
+              "required": [
+                "name",
+                "workspace"
+              ]
             },
             "description": "Names of the machine's host and subnet services an access rule keeps the caller from."
           },
@@ -11217,7 +11235,7 @@
           "udp_services",
           "port_names",
           "top_level_names",
-          "front_desk",
+          "front_desks",
           "lan_services",
           "exit_node"
         ]
@@ -17883,11 +17901,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 65535
+          },
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
           }
         },
         "required": [
           "name",
-          "port"
+          "port",
+          "workspace"
         ]
       },
       "MachineFrontDesk": {
@@ -22247,6 +22270,10 @@
               "$ref": "#/components/schemas/SubnetHost"
             },
             "description": "subnet: its hosts that have an address."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
           }
         },
         "required": [
@@ -22254,7 +22281,8 @@
           "name",
           "kind",
           "target",
-          "ports"
+          "ports",
+          "workspace"
         ]
       },
       "MDNSService": {
@@ -25409,6 +25437,33 @@
           "login",
           "code",
           "message"
+        ]
+      },
+      "WorkspaceFrontDesk": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "http",
+              "https"
+            ]
+          }
+        },
+        "required": [
+          "workspace",
+          "port",
+          "scheme"
         ]
       }
     },

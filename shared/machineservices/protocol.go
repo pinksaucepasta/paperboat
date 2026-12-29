@@ -132,15 +132,16 @@ type Item struct {
 	Services               []PublishedPort `json:"services"`
 	UDPServices            []Port          `json:"udp_services"`
 	// PortNames are the browser names of this machine's listed ports (<name>.<alias>.<domain>): its own names
-	// first, then the workspace's all-machines names of another label. Names grant no access: only listed ports.
+	// first, then its workspace's all-machines names of another label. Names grant no access: only listed ports.
 	PortNames []PortName `json:"port_names"`
 	// TopLevelNames map <name>.<domain> to one of this machine's listed ports. They are PortNames too.
 	TopLevelNames []PortName `json:"top_level_names"`
-	FrontDesk     FrontDesk  `json:"front_desk"`
+	// FrontDesks are the ones set on this machine, one per workspace of the viewer; without one it is DefaultFrontDesk.
+	FrontDesks []WorkspaceFrontDesk `json:"front_desks"`
 	// LANServices are the machine's host and subnet services the viewer may reach.
 	LANServices []LANService `json:"lan_services"`
 	// BlockedServices names the ones a deny rule keeps the viewer from.
-	BlockedServices []string `json:"blocked_services,omitempty"`
+	BlockedServices []BlockedService `json:"blocked_services,omitempty"`
 	// ExitNode: the machine is offered as an exit node and the viewer may use it.
 	ExitNode bool `json:"exit_node"`
 }
@@ -155,15 +156,29 @@ const (
 // DefaultFrontDesk is where an unmatched <name>.<machine>.<domain> goes when the machine sets none.
 var DefaultFrontDesk = FrontDesk{Port: 80, Scheme: "http"}
 
+// PortName names a port in one workspace, "personal" or a team.
 type PortName struct {
-	Name string `json:"name"`
-	Port int    `json:"port"`
+	Name      string `json:"name"`
+	Port      int    `json:"port"`
+	Workspace string `json:"workspace"`
+}
+
+// BlockedService is a service of one workspace that a deny rule keeps the viewer from.
+type BlockedService struct {
+	Name      string `json:"name"`
+	Workspace string `json:"workspace"`
 }
 
 // FrontDesk is the port (and scheme) of a machine's reverse proxy, such as Coolify, Traefik or Caddy.
 type FrontDesk struct {
 	Port   int    `json:"port"`
 	Scheme string `json:"scheme"`
+}
+
+// WorkspaceFrontDesk is the front desk one workspace set on a machine.
+type WorkspaceFrontDesk struct {
+	Workspace string `json:"workspace"`
+	FrontDesk
 }
 
 // ValidPortName reports one lowercase DNS label that is not a number (numeric labels always mean the port).

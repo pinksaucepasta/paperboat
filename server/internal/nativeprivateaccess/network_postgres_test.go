@@ -65,7 +65,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true)`, team, publisher, member, stranger)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, machine, publisher)
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$3,$4,'host','192.168.1.10','445','127.100.128.1'),($2,'machine','lan',$3,$4,'subnet','10.1.0.0/24',NULL,NULL)`, host, subnet, machine, publisher)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine',$5,'nas',$3,$4,'host','192.168.1.10','445','127.100.128.1'),($2,'machine',$5,'lan',$3,$4,'subnet','10.1.0.0/24',NULL,NULL)`, host, subnet, machine, publisher, team)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	rule := func(deny bool, account, targetKind, targetID, action string, from, to int) {
 		t.Helper()
@@ -119,7 +119,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	// An app on a device opens its one TCP port of its one target, and only to whom a rule on the app lets in.
 	web := "pn_coolify" + s
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,network_id) VALUES($1,'machine','coolify',$2,$3,'host_port','10.1.0.7',8000,$4)`, web, machine, publisher, subnet)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,port,network_id) VALUES($1,'machine',$5,'coolify',$2,$3,'host_port','10.1.0.7',8000,$4)`, web, machine, publisher, subnet, team)
 	if _, err := grant(member, "machine_lan_service", web, "10.1.0.7:8000"); !errors.Is(err, ErrDenied) {
 		t.Errorf("an app no rule gives: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	// With the team's SSO sign-in due, whom a rule lets in is told so. Nobody gets in, and whom no rule lets in reads the
 	// plain refusal.
 	nas := "pn_nas2" + s
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas2',$2,$3,'host','192.168.1.20','127.100.128.9')`, nas, machine, publisher)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$4,'nas2',$2,$3,'host','192.168.1.20','127.100.128.9')`, nas, machine, publisher, team)
 	rule(false, member, "service", nas, "private_access", 22, 22)
 	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
 	for _, c := range []struct {
@@ -387,7 +387,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	// it, the exit node, and the service published again. Its neighbours stay open.
 	publish := func(name, kind, target, address string) string {
 		t.Helper()
-		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$2,$3,$4,$5,$6,nullif($7,'')::inet)`, "pn_"+name+s, name, machine, publisher, kind, target, address)
+		exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$8,$2,$3,$4,$5,$6,nullif($7,'')::inet)`, "pn_"+name+s, name, machine, publisher, kind, target, address, team)
 		return "pn_" + name + s
 	}
 	cam, wide, twin := publish("cam", "host", "192.168.7.10", "127.100.128.11"), publish("wide", "subnet", "192.168.7.0/24", ""), publish("twin", "host", "192.168.7.10", "127.100.128.12")
@@ -441,7 +441,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 
 	// A deny on the machine closes a port that a service: rule names, and a deny on the service closes the machine's port.
 	for name, port := range map[string]int{"web": 3000, "db": 5432} {
-		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine',$2,$3,$4,'port',$5)`, "pn_"+name+s, name, machine, publisher, port)
+		exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,port) VALUES($1,'machine',$6,$2,$3,$4,'port',$5)`, "pn_"+name+s, name, machine, publisher, port, team)
 	}
 	reach := func(port int) (allowed bool) {
 		t.Helper()
@@ -607,7 +607,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, tm, machine, owner)
 		exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, tm)
 	}
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$4,$5,'host','192.168.50.10','445','127.100.128.21'),($2,'machine','cam',$4,$5,'host','192.168.50.11','445','127.100.128.22'),($3,'machine','wide',$4,$5,'subnet','192.168.50.0/24',NULL,NULL)`, nas, cam, wide, machine, owner)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine',$6,'nas',$4,$5,'host','192.168.50.10','445','127.100.128.21'),($2,'machine',$6,'cam',$4,$5,'host','192.168.50.11','445','127.100.128.22'),($3,'machine',$6,'wide',$4,$5,'subnet','192.168.50.0/24',NULL,NULL)`, nas, cam, wide, machine, owner, teamB)
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,$3,'mt-tok',sha256(convert_to($1,'UTF8')),'[]'::jsonb,now()+interval '1 day')`, tokID, member, teamA)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,api_token_id,created_at,approved_at) VALUES($1,$2,$1,'mt-tok','desktop','linux',ARRAY['machines:connect'],'active',$3,now(),now())`, tokCLI, member, tokID)
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'mt-rcp','','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, rcpID, member, teamA)

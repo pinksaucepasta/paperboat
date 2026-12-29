@@ -79,18 +79,22 @@ func (e *NameTakenError) Holder() string {
 // MaxWorkspaceServices bounds the services of one workspace (every kind and scope together).
 func MaxWorkspaceServices() int { return limits.Teams().PortNames }
 
-// workspaceMachines selects the machines a workspace owns ($1 actor, $2 team or ”): the actor's personal machines,
-// or the team's machines.
+// workspaceMachines selects the machines in a workspace ($1 actor, $2 team or ”): the actor's personal machines, or the
+// team's own and the ones shared into it.
 const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL
- AND CASE WHEN $2='' THEN m.user_id=$1 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$2 END`
+ AND CASE WHEN $2='' THEN m.user_id=$1 AND m.owner_team_id IS NULL ELSE EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
+  WHERE b.team_id=$2 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (m.owner_team_id=$2 OR m.owner_team_id IS NULL AND b.owner_account=m.user_id)) END`
+
+// inWorkspace is a service (n) of the selected workspace ($1 actor, $2 team or ”).
+const inWorkspace = `CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END`
 
 // insertServiceSQL stores a validated service of a machine ($1 name, $2 port or 0, $3 machine, $4 creator, $5 kind,
-// $6 target, $7 ports, $8 scope, $9 team of a workspace name, else the creator's personal one, $10 and $11 the host or subnet service a host_port stands on): a host service gets the workspace's next client address, the MAC that
+// $6 target, $7 ports, $8 scope, $9 the team it is published in, else the creator's Personal, $10 and $11 the host or subnet service a host_port stands on): a host service gets the workspace's next client address, the MAC that
 // discovery saw at its address in the last 24 hours, and a common-port check by the machine (the caller moves the
 // machine's lan_requests topic).
 const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_account_id,owner_team_id,name,port,machine_id,created_by,kind,target,ports,address,device_id,network_id,ports_check_requested_at,mac,network,elsewhere)
- VALUES ($8,CASE WHEN $8<>'machine' AND $9='' THEN $4 END,CASE WHEN $8<>'machine' THEN nullif($9,'') END,$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
- CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses($3,1) f) END,nullif($10,''),nullif($11,''),CASE WHEN $5='host' THEN now() END,
+ VALUES ($8,CASE WHEN $9='' THEN $4 END,nullif($9,''),$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
+ CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses(nullif($9,''),$4,1) f) END,nullif($10,''),nullif($11,''),CASE WHEN $5='host' THEN now() END,
  CASE WHEN $5='host' THEN (SELECT (i->>'mac')::macaddr FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i
   WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END,
  (SELECT o.network FROM paperboat.machine_port_names o WHERE o.id=coalesce(nullif($10,''),nullif($11,''))),
@@ -110,8 +114,7 @@ base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.n
  coalesce(o.id,'') AS on_id,coalesce(o.name,'') AS on_name,coalesce(o.kind,'') AS on_kind,coalesce(o.scope,'') AS on_scope
  FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
   LEFT JOIN paperboat.machine_port_names o ON o.id=coalesce(n.device_id,n.network_id)
- WHERE CASE WHEN $4<>'' THEN n.id=$4 ELSE (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws)
-  OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)
+ WHERE CASE WHEN $4<>'' THEN n.id=$4 ELSE ` + inWorkspace + ` AND (n.scope<>'machine' OR n.machine_id IN (SELECT id FROM ws))
   AND ($2='' OR $12 OR n.machine_id IN (SELECT id FROM seen)
    OR CASE WHEN n.machine_id IS NULL THEN EXISTS(SELECT 1 FROM ws WHERE EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,ws.id,n.port)))
    WHEN n.kind='port' THEN EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,n.machine_id,n.port))
@@ -148,20 +151,29 @@ type ServicePage struct {
 	NextKey, NextID string
 }
 
-// publishServiceAllowedTx returns the alias and workspace (team, or owner for a personal machine) of a machine the
-// actor may publish services on: a machine manager (else ErrDenied) whom no policy deny takes it from (else
-// ErrPublishDenied).
-func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor, machine string) (alias, team, owner string, e error) {
-	var denied bool
-	e = tx.QueryRowContext(ctx, `SELECT alias,coalesce(owner_team_id,''),user_id,paperboat.machine_publish_service_denied($2,id) FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND revoked_at IS NULL
- AND paperboat.machine_management_allowed($2,id)`, machine, actor).Scan(&alias, &team, &owner, &denied)
-	switch {
-	case machineServiceRowMissing(e):
-		return "", "", "", ErrDenied
-	case e == nil && denied:
-		return "", "", "", ErrPublishDenied
+// publishServiceAllowedTx allows the actor to publish services of the selected workspace on a machine in it: its manager
+// (else ErrDenied) whom no deny of that workspace's policy takes it from (else ErrPublishDenied).
+func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine string) error {
+	if e := managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+		return e
 	}
-	return alias, team, owner, e
+	var denied bool
+	e := tx.QueryRowContext(ctx, `SELECT paperboat.machine_publish_service_denied($1,nullif($2,''),$3)`, actor, scope.TeamID, machine).Scan(&denied)
+	if e == nil && denied {
+		e = ErrPublishDenied
+	}
+	return e
+}
+
+// managedInWorkspaceTx: the machine is in the selected workspace and the actor manages it, else ErrDenied.
+func managedInWorkspaceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine string) error {
+	var allowed bool
+	e := tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT EXISTS(SELECT 1 FROM ws WHERE id=$3) AND paperboat.machine_management_allowed($1,$3)`,
+		actor, scope.TeamID, machine).Scan(&allowed)
+	if e == nil && !allowed {
+		e = ErrDenied
+	}
+	return e
 }
 
 // listedService is one serviceSelect row: the record and its page key.
@@ -353,12 +365,12 @@ func (s *Service) publishAttempt(ctx context.Context, actor string, scope worksp
 }
 
 // publishScopeTx is the scope of a published service: the one asked for, else the one it already has, else for a host the
-// short name when the actor may set it on this machine, and the name under the machine for everything else.
-func publishScopeTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, kind, asked, now, team, owner string) (string, error) {
+// short name when the actor may set those, and the name under the machine for everything else.
+func publishScopeTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, kind, asked, now string) (string, error) {
 	if asked != "" || now != "" {
 		return cmp.Or(asked, now), nil
 	}
-	if kind != wire.KindHost || team != scope.TeamID || team == "" && owner != actor { // or the machine is another workspace's
+	if kind != wire.KindHost {
 		return wire.ScopeMachine, nil
 	}
 	admin, e := workspaceAdmin(ctx, tx, actor, scope)
@@ -401,21 +413,20 @@ FROM (SELECT 1) one LEFT JOIN paperboat.workspace_names n ON n.workspace=CASE WH
 
 // publishMachineServiceTx publishes a service of a machine and returns its ID and the scope whose viewers must be told.
 func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, in wire.ServicePublish) (id, told string, e error) {
-	_, team, owner, e := publishServiceAllowedTx(ctx, tx, actor, in.MachineID)
-	if e != nil {
+	if e = publishServiceAllowedTx(ctx, tx, actor, scope, in.MachineID); e != nil {
 		return "", "", e
 	}
 	var device, network string
 	if in.Kind == wire.KindHostPort {
-		if in.Target, device, network, e = standsOnTx(ctx, tx, in); e != nil {
+		if in.Target, device, network, e = standsOnTx(ctx, tx, actor, scope, in); e != nil {
 			return "", "", e
 		}
 	}
 	var now, standsOn string
 	held := &NameTakenError{Name: in.Name}
-	e = tx.QueryRowContext(ctx, `SELECT id,scope,kind,coalesce(target,''),coalesce(port,0),coalesce(ports,''),coalesce(device_id,network_id,'') FROM paperboat.machine_port_names
- WHERE machine_id=$1 AND name=$2 AND device_id IS NOT DISTINCT FROM nullif($3,'')`,
-		in.MachineID, in.Name, device).Scan(&id, &now, &held.Kind, &held.Target, &held.Port, &held.Ports, &standsOn)
+	e = tx.QueryRowContext(ctx, `SELECT id,scope,kind,coalesce(target,''),coalesce(port,0),coalesce(ports,''),coalesce(device_id,network_id,'') FROM paperboat.machine_port_names n
+ WHERE machine_id=$3 AND name=$4 AND device_id IS NOT DISTINCT FROM nullif($5,'') AND `+inWorkspace,
+		actor, scope.TeamID, in.MachineID, in.Name, device).Scan(&id, &now, &held.Kind, &held.Target, &held.Port, &held.Ports, &standsOn)
 	if e != nil && !machineServiceRowMissing(e) {
 		return "", "", e
 	}
@@ -423,7 +434,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	if published && (held.Kind != in.Kind || held.Target != in.Target || standsOn != in.On) {
 		return "", "", held
 	}
-	if in.Scope, e = publishScopeTx(ctx, tx, actor, scope, in.Kind, in.Scope, now, team, owner); e != nil {
+	if in.Scope, e = publishScopeTx(ctx, tx, actor, scope, in.Kind, in.Scope, now); e != nil {
 		return "", "", e
 	}
 	if told = in.Scope; now == wire.ScopeTopLevel {
@@ -445,8 +456,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 			return "", "", e
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
- ports_check_requested_at=CASE WHEN kind='host' THEN now() END,scope=$4,owner_account_id=CASE WHEN $4<>'machine' AND $5='' THEN $6 END,
- owner_team_id=CASE WHEN $4<>'machine' THEN nullif($5,'') END WHERE id=$1`, id, in.Port, ports, in.Scope, scope.TeamID, actor)
+ ports_check_requested_at=CASE WHEN kind='host' THEN now() END,scope=$4 WHERE id=$1`, id, in.Port, ports, in.Scope)
 		if e == nil && in.Ports != "" {
 			e = keepPortsTx(ctx, tx, id, in.Ports, "")
 		}
@@ -457,7 +467,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_port=$2 WHERE target_kind='service' AND target_id=$1`, id, in.Port)
 		}
 	} else {
-		if e = workspaceServiceLimitTx(ctx, tx, team, owner); e != nil {
+		if e = workspaceServiceLimitTx(ctx, tx, scope.TeamID, actor); e != nil {
 			return "", "", e
 		}
 		named := in.Ports
@@ -485,11 +495,11 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	return id, told, e
 }
 
-// standsOnTx is the target of a host_port and the published host or subnet of its machine that holds it, one of the two: a
+// standsOnTx is the target of a host_port and the host or subnet its workspace publishes there that holds it, one of the two: a
 // host's own target, or an address inside a subnet. Anything else is refused: without it the port is not open.
-func standsOnTx(ctx context.Context, tx *sql.Tx, in wire.ServicePublish) (target, device, network string, e error) {
+func standsOnTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, in wire.ServicePublish) (target, device, network string, e error) {
 	var kind, published string
-	e = tx.QueryRowContext(ctx, `SELECT kind,target FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.On, in.MachineID).Scan(&kind, &published)
+	e = tx.QueryRowContext(ctx, `SELECT kind,target FROM paperboat.machine_port_names n WHERE id=$3 AND machine_id=$4 AND kind IN ('host','subnet') AND `+inWorkspace, actor, scope.TeamID, in.On, in.MachineID).Scan(&kind, &published)
 	if machineServiceRowMissing(e) {
 		return "", "", "", ErrServiceNotFound
 	}
@@ -548,12 +558,12 @@ func publishAllMachinesNameTx(ctx context.Context, tx *sql.Tx, actor string, sco
 	return id, e
 }
 
-// workspaceServiceLimitTx refuses a new service of a workspace (team, or owner's personal machines and names) that
+// workspaceServiceLimitTx refuses a new service of a workspace (team, or owner's Personal) that
 // already has MaxWorkspaceServices.
 func workspaceServiceLimitTx(ctx context.Context, tx *sql.Tx, team, owner string) error {
 	var count int
-	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id AND n.scope='machine' AND m.deleted_at IS NULL AND m.revoked_at IS NULL
- WHERE CASE WHEN $1='' THEN n.owner_account_id=$2 OR (m.user_id=$2 AND m.owner_team_id IS NULL) ELSE n.owner_team_id=$1 OR m.owner_team_id=$1 END`, team, owner).Scan(&count); e != nil {
+	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
+ WHERE (n.scope<>'machine' OR m.deleted_at IS NULL AND m.revoked_at IS NULL) AND `+inWorkspace, owner, team).Scan(&count); e != nil {
 		return e
 	}
 	if count >= MaxWorkspaceServices() {
@@ -574,7 +584,7 @@ func serviceForChangeTx(ctx context.Context, tx *sql.Tx, actor string, scope wor
 	e = tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT n.scope,coalesce(n.machine_id,''),n.name,n.kind,coalesce(n.target,''),coalesce(n.ports,''),coalesce(n.mac::text,''),
  paperboat.viewer_reaches_service($1,n.id),coalesce(n.port,0),n.elsewhere
 FROM paperboat.machine_port_names n
-WHERE n.id=$3 AND (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws) OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)`,
+WHERE n.id=$3 AND `+inWorkspace+` AND (n.scope<>'machine' OR n.machine_id IN (SELECT id FROM ws))`,
 		actor, scope.TeamID, id).Scan(&c.scope, &c.machine, &c.name, &c.kind, &c.target, &c.ports, &c.mac, &c.reachable, &c.port, &c.elsewhere)
 	if machineServiceRowMissing(e) {
 		return c, ErrServiceNotFound
@@ -657,7 +667,7 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			if e = requireDenyAdminTx(ctx, tx, actor, id); e != nil {
 				return e
 			}
-			if c.ports, e = retargetServiceTx(ctx, tx, actor, id, c, in.Target); e != nil {
+			if c.ports, e = retargetServiceTx(ctx, tx, actor, scope, id, c, in.Target); e != nil {
 				return e
 			}
 			if e = recordService(ctx, tx, actor, scope, "service.address_changed", publishedName{id, c.scope, c.machine, name, c.kind},
@@ -715,7 +725,8 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	}
 	held := &NameTakenError{Name: name}
 	e := tx.QueryRowContext(ctx, `SELECT o.kind,coalesce(o.target,''),coalesce(o.port,0) FROM paperboat.machine_port_names n JOIN paperboat.machine_port_names o
- ON o.name=$2 AND o.id<>n.id AND (o.machine_id=n.machine_id AND o.device_id IS NOT DISTINCT FROM n.device_id OR n.scope='all_machines' AND o.scope=n.scope AND coalesce(o.owner_team_id,o.owner_account_id)=coalesce(n.owner_team_id,n.owner_account_id)) WHERE n.id=$1`, id, name).Scan(&held.Kind, &held.Target, &held.Port)
+ ON o.name=$2 AND o.id<>n.id AND coalesce(o.owner_team_id,o.owner_account_id)=coalesce(n.owner_team_id,n.owner_account_id)
+ AND (o.machine_id=n.machine_id AND o.device_id IS NOT DISTINCT FROM n.device_id OR n.scope='all_machines' AND o.scope=n.scope) WHERE n.id=$1`, id, name).Scan(&held.Kind, &held.Target, &held.Port)
 	if e == nil {
 		return held
 	} else if !machineServiceRowMissing(e) {
@@ -728,13 +739,13 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 // retargetServiceTx moves a published host to the address a manager names, under the refusals of publishing it there.
 // Its name, client address, rules and hand-added ports stay; the card is learned again at the new target and the ports
 // are checked again. It returns the ports the service has now.
-func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c changedService, target string) (string, error) {
-	if _, _, _, e := publishServiceAllowedTx(ctx, tx, actor, c.machine); e != nil {
+func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, id string, c changedService, target string) (string, error) {
+	if e := publishServiceAllowedTx(ctx, tx, actor, scope, c.machine); e != nil {
 		return "", e
 	}
 	held := &TargetTakenError{Target: target}
-	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND NOT elsewhere AND target=$2 AND id<>$3 ORDER BY name LIMIT 1`,
-		c.machine, target, id).Scan(&held.Name)
+	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names n WHERE machine_id=$3 AND kind='host' AND NOT elsewhere AND target=$4 AND id<>$5 AND `+inWorkspace+` ORDER BY name LIMIT 1`,
+		actor, scope.TeamID, c.machine, target, id).Scan(&held.Name)
 	if e == nil {
 		return "", held
 	} else if !machineServiceRowMissing(e) {
@@ -876,21 +887,42 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 	})
 }
 
-// GetFrontDesk returns a machine's front desk (port 80 over http when none is set) to its managers.
-func (s *Service) GetFrontDesk(ctx context.Context, actor, machine string) (wire.FrontDesk, error) {
+// frontDeskTx reads the front desk the selected workspace has on a machine: port 80 over http when none is set.
+func frontDeskTx(ctx context.Context, tx *sql.Tx, scope workspace.Scope, machine string) (wire.FrontDesk, error) {
 	desk := wire.DefaultFrontDesk
-	e := s.DB.QueryRowContext(ctx, `SELECT coalesce(f.port,80),coalesce(f.scheme,'http') FROM paperboat.user_machines m LEFT JOIN paperboat.machine_front_desks f ON f.machine_id=m.id
- WHERE m.id=$1 AND m.deleted_at IS NULL AND paperboat.machine_management_allowed($2,m.id)`, machine, actor).Scan(&desk.Port, &desk.Scheme)
+	e := tx.QueryRowContext(ctx, `SELECT port,scheme FROM paperboat.machine_front_desks WHERE machine_id=$1 AND workspace=$2`, machine, scope.ID).Scan(&desk.Port, &desk.Scheme)
 	if machineServiceRowMissing(e) {
-		return desk, ErrDenied
+		e = nil
 	}
 	return desk, e
 }
 
-// SetFrontDesk sets where an unmatched <name>.<machine>.<domain> goes. Machine managers only.
-func (s *Service) SetFrontDesk(ctx context.Context, actor, machine string, desk wire.FrontDesk) error {
+// GetFrontDesk returns the selected workspace's front desk on a machine to the machine's managers.
+func (s *Service) GetFrontDesk(ctx context.Context, actor string, scope workspace.Scope, machine string) (desk wire.FrontDesk, resultErr error) {
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return desk, e
+	}
+	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true})
+	if e != nil {
+		return desk, e
+	}
+	defer captureServiceRollback(tx, &resultErr)
+	if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+		return desk, e
+	}
+	if desk, e = frontDeskTx(ctx, tx, scope, machine); e != nil {
+		return desk, e
+	}
+	return desk, tx.Commit()
+}
+
+// SetFrontDesk sets where an unmatched <name>.<machine>.<domain> goes in the selected workspace. Machine managers only.
+func (s *Service) SetFrontDesk(ctx context.Context, actor string, scope workspace.Scope, machine string, desk wire.FrontDesk) error {
 	if !wire.ValidFrontDesk(desk) {
 		return wire.ErrInvalid
+	}
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return e
 	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
@@ -898,30 +930,23 @@ func (s *Service) SetFrontDesk(ctx context.Context, actor, machine string, desk 
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		var allowed bool
-		e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND paperboat.machine_management_allowed($2,id))`, machine, actor).Scan(&allowed)
+		if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+			return e
+		}
+		before, e := frontDeskTx(ctx, tx, scope, machine)
 		if e != nil {
 			return e
 		}
-		if !allowed {
-			return ErrDenied
-		}
-		before := wire.DefaultFrontDesk
-		e = tx.QueryRowContext(ctx, `SELECT port,scheme FROM paperboat.machine_front_desks WHERE machine_id=$1`, machine).Scan(&before.Port, &before.Scheme)
-		if e != nil && !machineServiceRowMissing(e) {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_front_desks(machine_id,port,scheme,updated_by) VALUES ($1,$2,$3,$4)
- ON CONFLICT (machine_id) DO UPDATE SET port=EXCLUDED.port,scheme=EXCLUDED.scheme,updated_by=EXCLUDED.updated_by,updated_at=now()`, machine, desk.Port, desk.Scheme, actor); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_front_desks(machine_id,workspace,port,scheme,updated_by) VALUES ($1,$2,$3,$4,$5)
+ ON CONFLICT (machine_id,workspace) DO UPDATE SET port=EXCLUDED.port,scheme=EXCLUDED.scheme,updated_by=EXCLUDED.updated_by,updated_at=now()`, machine, scope.ID, desk.Port, desk.Scheme, actor); e != nil {
 			return e
 		}
 		if before != desk {
-			if e = recordMachine(ctx, tx, actor, "machine.front_desk_changed", machine,
-				audit.Change{Field: "port", Before: before.Port, After: desk.Port}, audit.Change{Field: "scheme", Before: before.Scheme, After: desk.Scheme}); e != nil {
+			if e = recordFrontDesk(ctx, tx, actor, scope, machine, before, desk); e != nil {
 				return e
 			}
 		}
-		if e = publishPortNames(ctx, tx, actor, workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
+		if e = publishPortNames(ctx, tx, actor, scope, wire.ScopeMachine, machine); e != nil {
 			return e
 		}
 		return tx.Commit()
@@ -962,9 +987,16 @@ SELECT paperboat.publish_machines_audience(ARRAY(SELECT id FROM ws),'machine_ser
 	return e
 }
 
-// attachPortNames adds each listed machine's port names and front desk, keeping only names of listed ports: a name
-// grants no access. A machine name beats an all-machines name of the same label.
-func attachPortNames(ctx context.Context, tx *sql.Tx, items []wire.Item) (resultErr error) {
+// viewerWorkspaces are the workspaces in which the viewer ($2) has the listed machines ($1): Personal for their own, and
+// each of their teams the machine is in.
+const viewerWorkspaces = `t AS MATERIALIZED (SELECT member.team_id FROM paperboat.team_members member JOIN paperboat.teams t ON t.team_id=member.team_id AND t.deleted_at IS NULL
+  WHERE member.account_id=$2 AND member.active AND paperboat.team_paid_entitled(member.team_id) AND paperboat.team_member_sso_ok(member.team_id,$2)),
+ w AS MATERIALIZED (SELECT m.id,NULL::text AS team FROM paperboat.user_machines m WHERE m.id=ANY($1::text[]) AND m.owner_team_id IS NULL AND m.user_id=$2
+  UNION ALL SELECT b.resource_id,b.team_id FROM t JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=ANY($1::text[]))`
+
+// attachPortNames adds each listed machine's port names and front desks in every workspace the viewer has it in, keeping
+// only names of listed ports: a name grants no access. A machine name beats an all-machines name of the same label.
+func attachPortNames(ctx context.Context, tx *sql.Tx, actor string, items []wire.Item) (resultErr error) {
 	if len(items) == 0 {
 		return nil
 	}
@@ -972,26 +1004,22 @@ func attachPortNames(ctx context.Context, tx *sql.Tx, items []wire.Item) (result
 	index := make(map[string]int, len(items))
 	for i := range items {
 		ids[i], index[items[i].MachineID] = items[i].MachineID, i
-		items[i].PortNames, items[i].TopLevelNames, items[i].FrontDesk = []wire.PortName{}, []wire.PortName{}, wire.DefaultFrontDesk
+		items[i].PortNames, items[i].TopLevelNames, items[i].FrontDesks = []wire.PortName{}, []wire.PortName{}, []wire.WorkspaceFrontDesk{}
 	}
-	encoded, e := json.Marshal(ids)
-	if e != nil {
-		return e
-	}
-	rows, e := tx.QueryContext(ctx, `WITH listed AS (SELECT m.id,m.user_id,m.owner_team_id FROM paperboat.user_machines m WHERE m.id IN (SELECT jsonb_array_elements_text($1::jsonb)))
-SELECT l.id,n.scope,n.name,n.port FROM listed l JOIN paperboat.machine_port_names n ON n.scope IN ('machine','top_level') AND n.kind='port' AND n.machine_id=l.id
-UNION ALL SELECT l.id,n.scope,n.name,n.port FROM listed l JOIN paperboat.machine_port_names n ON n.scope='all_machines'
- AND CASE WHEN l.owner_team_id IS NULL THEN n.owner_account_id=l.user_id ELSE n.owner_team_id=l.owner_team_id END
-ORDER BY 1,2 DESC,3`, encoded)
+	rows, e := tx.QueryContext(ctx, `WITH `+viewerWorkspaces+`
+SELECT w.id,coalesce(w.team,'personal'),n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.machine_id=w.id AND n.kind='port' AND n.owner_team_id IS NOT DISTINCT FROM w.team
+UNION ALL SELECT w.id,coalesce(w.team,'personal'),n.scope,n.name,n.port FROM w JOIN paperboat.machine_port_names n ON n.scope='all_machines'
+ AND CASE WHEN w.team IS NULL THEN n.owner_account_id=$2 ELSE n.owner_team_id=w.team END
+ORDER BY 1,2,3 DESC,4`, ids, actor)
 	if e != nil {
 		return e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
-	named := make(map[string]map[string]bool, len(items))
+	named := map[[3]string]bool{} // machine, workspace, label
 	for rows.Next() {
 		var machine, nameScope string
 		var n wire.PortName
-		if e = rows.Scan(&machine, &nameScope, &n.Name, &n.Port); e != nil {
+		if e = rows.Scan(&machine, &n.Workspace, &nameScope, &n.Name, &n.Port); e != nil {
 			return e
 		}
 		item := &items[index[machine]]
@@ -1001,12 +1029,9 @@ ORDER BY 1,2 DESC,3`, encoded)
 		if nameScope == wire.ScopeTopLevel {
 			item.TopLevelNames = append(item.TopLevelNames, n) // and under the machine, as below
 		}
-		// Rows of one machine come with its own names before 'all_machines' (scope DESC), so the first label wins.
-		if named[machine] == nil {
-			named[machine] = map[string]bool{}
-		}
-		if !named[machine][n.Name] {
-			named[machine][n.Name] = true
+		// Rows of one machine and workspace come with its own names before 'all_machines' (scope DESC), so the first label wins.
+		if key := [3]string{machine, n.Workspace, n.Name}; !named[key] {
+			named[key] = true
 			item.PortNames = append(item.PortNames, n)
 		}
 	}
@@ -1019,18 +1044,20 @@ ORDER BY 1,2 DESC,3`, encoded)
 			withPorts = append(withPorts, item.MachineID)
 		}
 	}
-	desks, e := tx.QueryContext(ctx, `SELECT machine_id,port,scheme FROM paperboat.machine_front_desks WHERE machine_id=ANY($1::text[])`, withPorts)
+	desks, e := tx.QueryContext(ctx, `WITH `+viewerWorkspaces+`
+SELECT d.machine_id,d.workspace,d.port,d.scheme FROM w JOIN paperboat.machine_front_desks d ON d.machine_id=w.id AND d.workspace=coalesce(w.team,'personal') ORDER BY 1,2`, withPorts, actor)
 	if e != nil {
 		return e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, desks.Close()) }()
 	for desks.Next() {
 		var machine string
-		var desk wire.FrontDesk
-		if e = desks.Scan(&machine, &desk.Port, &desk.Scheme); e != nil {
+		var desk wire.WorkspaceFrontDesk
+		if e = desks.Scan(&machine, &desk.Workspace, &desk.Port, &desk.Scheme); e != nil {
 			return e
 		}
-		items[index[machine]].FrontDesk = desk
+		item := &items[index[machine]]
+		item.FrontDesks = append(item.FrontDesks, desk)
 	}
 	return desks.Err()
 }

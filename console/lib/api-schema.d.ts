@@ -14269,9 +14269,14 @@ export interface components {
             port_names: components["schemas"]["PortName"][];
             /** @description <name>.<domain> names of listed ports of this machine. They are port_names too. */
             top_level_names: components["schemas"]["PortName"][];
-            front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description The front desks set on the machine, one per workspace of the caller. Without one it is port 80 over http. */
+            front_desks: components["schemas"]["WorkspaceFrontDesk"][];
             /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
-            blocked_services?: string[];
+            blocked_services?: {
+                name: string;
+                /** @description The workspace it was made in: personal or a team. */
+                workspace: string;
+            }[];
             /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
@@ -16177,6 +16182,8 @@ export interface components {
         PortName: {
             name: string;
             port: number;
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         /** @description Where an unmatched <name>.<machine>.<domain> goes (a reverse proxy). Default port 80 over http. */
         MachineFrontDesk: {
@@ -17462,6 +17469,8 @@ export interface components {
             names?: string[];
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         MDNSService: {
             type: string;
@@ -18369,6 +18378,13 @@ export interface components {
             /** @enum {string} */
             code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
             message: string;
+        };
+        WorkspaceFrontDesk: {
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
+            port: number;
+            /** @enum {string} */
+            scheme: "http" | "https";
         };
     };
     responses: {
