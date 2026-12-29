@@ -223,13 +223,13 @@ test("a machine cached from another workspace never claims to be an exit node he
   const inTeamA = { id: "m1", alias: "box", exit_node_offered: true }
   client.setQueryData(["machines", "team-a"], { items: [inTeamA], total: 1 })
   const fromOther = machinePlaceholder(client, "personal", "m1")
-  expect(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
+  expect<unknown>(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
   expect(exitOffered(fromOther!, "personal")).toBe(false)
   expect(machinePlaceholder(client, "", "m1")?.exit_node_offered).toBe(false)
 
   client.setQueryData(["machines", "personal"], { items: [inTeamA], total: 1 })
   const fromActive = machinePlaceholder(client, "personal", "m1")
-  expect(fromActive).toEqual(inTeamA)
+  expect<unknown>(fromActive).toEqual(inTeamA)
   expect(exitOffered(fromActive!, "personal")).toBe(true)
 
   client.setQueryData(["machines", "team-a"], {

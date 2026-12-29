@@ -620,6 +620,7 @@ async function accessDialog(context, page, view) {
   const search = page.getByPlaceholder("Search members")
   await search.fill("ben")
   await page.getByRole("option", { name: "Chloe Martin" }).waitFor({ state: "detached" })
+  await shot(page, `access-people-search-${view}`)
   await page.getByRole("option", { name: "Ben Osei" }).click()
   await search.fill("")
   await page.getByRole("option", { name: "Chloe Martin" }).click()
