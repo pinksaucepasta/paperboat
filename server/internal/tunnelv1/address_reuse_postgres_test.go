@@ -295,16 +295,16 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	if _, err := f.repository.CreateResourceRoute(t.Context(), path); err != nil { // the same address
 		t.Fatal(err)
 	}
-	if err := bind("a", DefaultRouteID("a_"+f.suffix), "*."+domain, "one_label_wildcard"); err != nil {
+	if err := bind("a", newRouteID("a_"+f.suffix), "*."+domain, "one_label_wildcard"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bind("a", DefaultRouteID("a_"+f.suffix), domain, "exact"); err != nil { // own domains count nothing
+	if err := bind("a", newRouteID("a_"+f.suffix), domain, "exact"); err != nil { // own domains count nothing
 		t.Fatal(err)
 	}
 	if _, err := f.add("a", "three", f.name("three"), account, host); err != nil {
 		t.Fatal(err)
 	}
-	if err := bind("a", DefaultRouteID("a_"+f.suffix), "app."+domain, "exact"); err != nil {
+	if err := bind("a", newRouteID("a_"+f.suffix), "app."+domain, "exact"); err != nil {
 		t.Fatalf("an own domain at the limit: %v", err)
 	}
 	_, err := f.add("a", "four", f.name("four"), account, host)
@@ -404,7 +404,7 @@ func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
 		end(id)
 		name, public, label := "new-"+id, AccessPrivate, "label"+id
 		_, added := f.add(id, "more"+id, f.name("more"+id), account, host)
-		route := trk07RouteInput(f.trk07PostgresFixture, account, host, id+"_"+f.suffix, DefaultRouteID(id+"_"+f.suffix), "drop"+id, "")
+		route := trk07RouteInput(f.trk07PostgresFixture, account, host, id+"_"+f.suffix, newRouteID(id+"_"+f.suffix), "drop"+id, "")
 		route.ExpectedGeneration = 1
 		_, dropped := f.repository.DeleteResourceRoute(t.Context(), route)
 		for what, err := range map[string]error{
@@ -443,7 +443,7 @@ func TestEndedTunnelGivesUpItsOwnDomainsOnPostgres(t *testing.T) {
 	bind := func(id string) error {
 		key := "dom_" + id + f.suffix
 		_, err := f.repository.CreateResourceDomain(t.Context(), DomainRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, AccountID: account, TunnelID: id + "_" + f.suffix,
-			DomainID: key, RouteID: DefaultRouteID(id + "_" + f.suffix), Hostname: hostname, MatchType: "exact", ChallengeReference: "dns-challenge://" + key, DNSTarget: "target.example.test",
+			DomainID: key, RouteID: newRouteID(id + "_" + f.suffix), Hostname: hostname, MatchType: "exact", ChallengeReference: "dns-challenge://" + key, DNSTarget: "target.example.test",
 			IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host",
 			RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, Now: f.now})
 		return err
