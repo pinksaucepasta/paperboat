@@ -228,7 +228,8 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 func checkCovR3Win09PrepareChildIO(t *testing.T, supervisorPipe bool) {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "child.log")
-	spec := UserChildSpec{Stdin: []byte("x"), CaptureStdout: 4096, SupervisorPipe: supervisorPipe, LogPath: logPath}
+	// Size Stdin to the payload written below: prepareChildIO sizes the pipe to len(Stdin)+1.
+	spec := UserChildSpec{Stdin: []byte("hello"), CaptureStdout: 4096, SupervisorPipe: supervisorPipe, LogPath: logPath}
 	cio, err := prepareChildIO(spec)
 	if err != nil {
 		t.Fatal(err)
