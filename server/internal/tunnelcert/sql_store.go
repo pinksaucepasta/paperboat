@@ -97,7 +97,7 @@ func (s *SQLStore) CurrentForHostname(ctx context.Context, domainID, hostname st
 // RevokeDomainCertificatesTx withdraws every certificate generation of a deleted
 // domain, including wildcard exact leaves. The existing CA and edge cleanup
 // workers consume the retained encrypted records. A deleted tunnel's go with
-// endpoints.ReleaseTunnelsTx.
+// db.ReleaseTunnelsTx.
 func RevokeDomainCertificatesTx(ctx context.Context, tx *db.Tx, accountID, tunnelID, domainID string, now time.Time) error {
 	if tx == nil || !validIdentifier(accountID) || !validIdentifier(tunnelID) || !validIdentifier(domainID) || now.IsZero() {
 		return ErrInvalid

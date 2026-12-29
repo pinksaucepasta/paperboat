@@ -1,6 +1,7 @@
 package tunnelv1
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
@@ -83,7 +85,7 @@ func (f *nameFixture) patch(id, account string, change PatchRecord) error {
 	f.calls++
 	key := fmt.Sprintf("patch_%d_%s", f.calls, f.suffix)
 	_, err := f.repository.Patch(f.t.Context(), PatchRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account,
-		Name: change.Name, AccessMode: change.AccessMode, Subdomain: change.Subdomain, ExpiresAt: change.ExpiresAt, ExpirySet: change.ExpirySet,
+		Name: change.Name, AccessMode: change.AccessMode, Subdomain: change.Subdomain, AddressPolicy: change.AddressPolicy, ExpiresAt: change.ExpiresAt, ExpirySet: change.ExpirySet,
 		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key, Now: time.Now().UTC()})
 	return err
 }
@@ -379,5 +381,68 @@ func TestEndedTunnelGivesUpItsOwnDomainsOnPostgres(t *testing.T) {
 	f.expire("was")
 	if err := bind("next"); err != nil {
 		t.Fatalf("an ended tunnel's hostname: %v", err)
+	}
+}
+
+// Removing a machine, alone or in a batch, ends its tunnels in the same transaction: their names and own domains are free then,
+// not when the machine's rows go.
+func TestRemovedMachineEndsItsTunnelsOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	next, nextHost := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	for id, remove := range map[string]func(context.Context, *db.Tx, string, string, string) error{
+		"alone": func(ctx context.Context, tx *db.Tx, account, machine, _ string) error {
+			return db.CleanupMachineMachineTx(ctx, tx, account, machine, time.Now().UTC())
+		},
+		"batch": func(ctx context.Context, tx *db.Tx, account, machine, environment string) error {
+			return db.DeleteUserMachinesBatchTx(ctx, tx, account, []string{machine}, []string{environment}, time.Now().UTC())
+		},
+	} {
+		account, machine := f.addAccount(t, "gone-"+id)
+		name := f.name(id)
+		if err := f.create(id, name, account, machine); err != nil {
+			t.Fatal(err)
+		}
+		var environment string
+		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT environment_id FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&environment); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.database.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error { return remove(ctx, tx, account, machine, environment) }); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		f.settle(name)
+		f.free(next, name, true)
+		if err := f.create("next-"+id, name, next, nextHost); err != nil {
+			t.Fatalf("%s: the next owner: %v", id, err)
+		}
+		var left int
+		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM paperboat.tunnels WHERE id=$1 AND desired_state<>'deleted')+(SELECT count(*) FROM paperboat.tunnel_routes WHERE tunnel_id=$1 AND deleted_at IS NULL)`, id+"_"+f.suffix).Scan(&left); err != nil || left != 0 {
+			t.Fatalf("%s: %d rows of its tunnel still stand, %v", id, left, err)
+		}
+	}
+}
+
+// A tunnel renamed to a name somebody else had does not show what the edges refused there before.
+func TestRenamedTunnelStartsCleanOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	other, otherHost := f.addAccount(t, "renames")
+	name := f.name("was")
+	if err := f.create("was", name, other, otherHost); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.create("mover", f.name("mover"), account, host); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`INSERT INTO paperboat.edge_refusals(hostname,edge_node_id,hour,refused) VALUES($1,'edge',date_trunc('hour',now()),5)`, name)
+	f.state("was", other, DesiredDeleted)
+	f.settle(name)
+	label, _, _ := strings.Cut(name, ".")
+	if err := f.patch("mover", account, PatchRecord{Subdomain: &label, AddressPolicy: AddressPolicy{MoveTimeout: time.Minute, Cooldown: time.Minute}}); err != nil {
+		t.Fatal(err)
+	}
+	var owner string
+	var refusals int
+	if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT (SELECT resource_id FROM paperboat.managed_hostnames WHERE hostname=$1),(SELECT count(*) FROM paperboat.edge_refusals WHERE hostname=$1)`, name).Scan(&owner, &refusals); err != nil || owner != "mover_"+f.suffix || refusals != 0 {
+		t.Fatalf("the name is %s's with %d refusals of before, %v", owner, refusals, err)
 	}
 }

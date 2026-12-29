@@ -833,7 +833,7 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		}
 		current = updated
 		if input.DesiredState == DesiredDeleted {
-			if err := endpoints.ReleaseTunnelsTx(ctx, tx, []string{input.TunnelID}, now); err != nil {
+			if err := db.ReleaseTunnelsTx(ctx, tx, []string{input.TunnelID}, now); err != nil {
 				return result, err
 			}
 			if err := queries.DeleteAllTunnelRoutesV1(ctx, dbsqlc.DeleteAllTunnelRoutesV1Params{TunnelID: input.TunnelID, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
@@ -975,7 +975,7 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			} else if updateErr != nil {
 				return translate(updateErr)
 			}
-			if err := endpoints.ReleaseTunnelsTx(ctx, tx, []string{tunnel.ID}, now); err != nil {
+			if err := db.ReleaseTunnelsTx(ctx, tx, []string{tunnel.ID}, now); err != nil {
 				return translate(err)
 			}
 			if err := RefreshHealth(ctx, tx, tunnel.AccountID, []string{tunnel.ID}, now); err != nil {
