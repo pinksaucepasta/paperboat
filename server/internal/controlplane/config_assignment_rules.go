@@ -31,8 +31,8 @@ type ConfigMachineRuleView struct {
 	signInDue bool
 }
 
-// MachineRule resolves the config_sync rule for one of the user's machines: the policies of the
-// teams the machine is shared into (by team ID), then the owner's personal policy; the first
+// MachineRule resolves the config_sync rule for one of the user's machines: the owner's personal
+// policy for a personal machine, or the owning team's policy for a team-owned machine; the first
 // rule whose target is machine:* or one of the machine's tags in that policy wins.
 // Prior art: Tailscale policy nodeAttrs (attributes chosen by tag in the policy file).
 func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machineID string) (ConfigMachineRuleView, error) {
@@ -46,20 +46,22 @@ func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machi
 	return rule, err
 }
 
-// machineRule is MachineRule for a machine already known to be userID's. The team's policy counts as in
-// team_machine_bound_for except for the SSO sign-in: letting it run out must not free the machine from the rule.
+// machineRule is MachineRule for a machine already known to be userID's. A personal machine reads only
+// its owner's personal policy; a team-owned machine reads only that team's policy (except for SSO sign-in,
+// as in team_machine_bound_for: letting it run out must not free the machine from the rule).
 func machineRule(ctx context.Context, store *db.DB, userID, machineID string) (ConfigMachineRuleView, error) {
 	rows, err := store.SQL().QueryContext(ctx, `
 SELECT coalesce(p.team_id,''), p.source,
        coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),''),
        p.team_id IS NOT NULL AND NOT team_member_sso_ok(p.team_id,$1)
-FROM workspace_policies p
-WHERE p.owner_account=$1
-   OR p.team_id=ANY(ARRAY(SELECT b.team_id FROM team_resource_bindings b JOIN teams t USING (team_id) JOIN team_members member USING (team_id) JOIN user_machines m ON m.id=b.resource_id
-       WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND t.deleted_at IS NULL AND member.account_id=$1 AND member.active
-         AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-         AND ((m.owner_team_id IS NULL AND b.owner_account=m.user_id) OR m.owner_team_id=t.team_id) AND team_paid_entitled(t.team_id)))
-ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
+FROM user_machines m
+JOIN workspace_policies p ON (
+  (m.owner_team_id IS NULL AND p.owner_account=m.user_id AND p.team_id IS NULL)
+  OR (m.owner_team_id IS NOT NULL AND p.team_id=m.owner_team_id AND EXISTS(
+    SELECT 1 FROM team_resource_bindings b JOIN teams t USING (team_id) JOIN team_members member USING (team_id)
+    WHERE b.team_id=m.owner_team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active
+      AND t.deleted_at IS NULL AND member.account_id=$1 AND member.active AND team_paid_entitled(t.team_id))))
+WHERE m.id=$2 AND m.revoked_at IS NULL AND m.deleted_at IS NULL`, userID, machineID)
 	if err != nil {
 		return ConfigMachineRuleView{}, err
 	}

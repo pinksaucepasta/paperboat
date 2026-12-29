@@ -172,9 +172,9 @@ tag; team admins edit it with `pb policy` (see `shared/policy/README.md`):
 ]
 ```
 
-Team policies of the teams the machine is shared into are checked before the owner's personal
-policy, and the first matching rule wins. The owner still runs `pb config sync apply`, which
-connects the rule's repository for them if needed and asks for consent as usual;
+For a machine a person owns, only their personal policy applies; for a machine a team owns, only
+that team's policy applies. Within that policy, the first matching rule wins. The owner still runs
+`pb config sync apply`, which connects the rule's repository for them if needed and asks for consent as usual;
 `validate`/`apply` print which rule chose the repository. A rule-chosen assignment follows the rule
 on the next apply; `--repository` makes it the owner's choice again.
 

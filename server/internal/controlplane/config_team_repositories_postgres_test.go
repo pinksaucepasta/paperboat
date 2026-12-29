@@ -88,7 +88,7 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 	exec(`INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'admin',true),($1,$3,1,'admin',true),($1,$4,1,'member',true)`, team, owner, admin, member)
 	exec(`INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id) VALUES ($1,$2,$3)`, environment, "workspace_"+suffix, member)
 	key := enrollmentTestPrivateKey(environment)
-	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,public_identity_key,seat_state) VALUES ($1,$2,$3,'machine','linux','arm64','/workspace',$4,'occupied')`, machine, member, environment, base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey)))
+	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,public_identity_key,seat_state,owner_team_id) VALUES ($1,$2,$3,'machine','linux','arm64','/workspace',$4,'occupied',$5)`, machine, member, environment, base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey)), team)
 
 	const url = "https://git.example.test/acme/config.git"
 	service := NewConfigAssignmentService(store, nil, "warning")

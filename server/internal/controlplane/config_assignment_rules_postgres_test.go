@@ -8,14 +8,17 @@ import (
 	"testing"
 )
 
-// A machine's config repository rule comes from its team policies first, then the owner's
-// personal policy; the first rule matching machine:* or one of its tags wins, and the URL
-// resolves to the owner's connected repository with that branch.
-func TestConfigMachineRuleTeamBeforePersonalAndOwnerRepository(t *testing.T) {
+// A machine's config repository rule comes only from the policy of the workspace that owns it:
+// the owner's personal policy for a personal machine (even when shared into teams), and the
+// owning team's policy for a team-owned machine; the first rule matching machine:* or one of its
+// tags wins.
+func TestConfigMachineRuleOwnerWorkspaceOnly(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := uniqueScope(t)
-	user, env, machine, team := "cfgrule_user_"+suffix, "cfgrule_env_"+suffix, "cfgrule_machine_"+suffix, "cfgrule-team-"+strings.ToLower(suffix)
+	user, env, machine := "cfgrule_user_"+suffix, "cfgrule_env_"+suffix, "cfgrule_machine_"+suffix
+	team := "cfgrule-team-" + strings.ToLower(suffix)
+	teamB := "cfgrule-teamb-" + strings.ToLower(suffix)
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, q, args...); err != nil {
@@ -50,25 +53,31 @@ func TestConfigMachineRuleTeamBeforePersonalAndOwnerRepository(t *testing.T) {
 		t.Fatalf("personal rule, repository not connected: %+v %v", rule, err)
 	}
 
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, user)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, user)
-	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+	for _, tm := range []string{team, teamB} {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, tm, user)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, tm, user)
+		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, tm)
+	}
 	teamPolicy := policy("team_id", team, `{"tags":{"tag:prod":["machine:#`+machine+`"]},"config_sync":[
 		{"dst":["tag:ci"],"repository":"https://git.example.test/acme/ci.git"},
 		{"dst":["tag:prod"],"repository":"https://git.example.test/acme/prod.git","branch":"live"}]}`)
 	exec(`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) VALUES($1,'tag:prod',$2)`, teamPolicy, machine)
-	rule, _ = service.MachineRule(ctx, user, machine)
-	if rule.TeamID != "" {
-		t.Fatalf("a team the machine is not shared into decided: %+v", rule)
+	policy("team_id", teamB, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/other/cfg.git"}]}`)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$3,$4),($2,'machine',$3,$4)`, team, teamB, machine, user)
+	// A Personal machine shared into two teams still uses only the Personal rule.
+	rule, err = service.MachineRule(ctx, user, machine)
+	if err != nil || !rule.Matched || rule.TeamID != "" || rule.Repository != "https://git.example.test/me/dotfiles.git" {
+		t.Fatalf("shared personal machine followed a team rule: %+v %v", rule, err)
 	}
-	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, machine, user)
+	// Once owned by team, only team's rule applies (not Personal and not teamB).
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machine, team)
 	connected, err := service.ConnectRepository(ctx, user, "git", "https://git.example.test/acme/prod.git", "Prod", "live")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rule, err = service.MachineRule(ctx, user, machine)
 	if err != nil || rule.TeamID != team || rule.Target != "tag:prod" || rule.Repository != "https://git.example.test/acme/prod.git" || rule.Branch != "live" || rule.State != "connected" || rule.RepositoryID != connected.ID {
-		t.Fatalf("team tag rule: %+v %v", rule, err)
+		t.Fatalf("team-owned machine rule: %+v %v", rule, err)
 	}
 
 	// The team's own connection to that address comes before the owner's repository, whatever form the policy writes.
