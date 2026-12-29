@@ -56,9 +56,13 @@ func TestSignInsGroupingPagingAndExpiryPostgres(t *testing.T) {
 
 	addBrowser := func(uid, id, client, addr string, created, seen, expires time.Time, revoked bool) {
 		t.Helper()
+		var revokedAt *time.Time
+		if revoked {
+			revokedAt = &created
+		}
 		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,client,address,created_at,last_seen_at,expires_at,revoked_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $10 THEN $7 ELSE NULL END)`,
-			id, uid, "sh_"+id, "ch_"+id, client, addr, created, seen, expires, revoked)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			id, uid, "sh_"+id, "ch_"+id, client, addr, created, seen, expires, revokedAt)
 	}
 	addCLI := func(uid, id, label string, created, used, refreshExpires time.Time) {
 		t.Helper()
