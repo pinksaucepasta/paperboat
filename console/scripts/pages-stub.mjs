@@ -1072,6 +1072,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
         policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
         blocked: [],
+        blocked_ports: account_id === "" ? "22,8000-8100" : "",
       })),
     }
   const empty = scenario === "empty"

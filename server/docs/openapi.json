@@ -16826,7 +16826,8 @@
                 "account_id",
                 "granted",
                 "policy",
-                "blocked"
+                "blocked",
+                "blocked_ports"
               ],
               "properties": {
                 "account_id": {
@@ -16877,6 +16878,10 @@
                     ]
                   },
                   "description": "Taken away by a deny, given or not."
+                },
+                "blocked_ports": {
+                  "type": "string",
+                  "description": "Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access."
                 }
               }
             }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { accessBox, accessChange, memberNames, type Team } from "@/lib/teams"
+import { accessBox, accessChange, blockedPorts, memberNames, type Team } from "@/lib/teams"
 
 test("members are their names; the e-mail stands in for a missing name and tells apart two who share one", () => {
   const members = [
@@ -57,4 +57,14 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   })
   // Everybody chosen has it already, or nobody has it by hand: nothing to change.
   expect(accessChange([ana], { terminal: true, files: false })).toEqual({ add: [], remove: [] })
+})
+
+test("ports the machine's owner blocks are one line, and one more where they differ", () => {
+  expect(blockedPorts([{ blocked_ports: "" }])).toEqual([])
+  expect(
+    blockedPorts([{ blocked_ports: "22,8000-8100" }, { blocked_ports: "22" }, { blocked_ports: "22,8000-8100" }]),
+  ).toEqual([
+    { text: "Ports 22, 8000-8100", count: 2 },
+    { text: "Port 22", count: 1 },
+  ])
 })
