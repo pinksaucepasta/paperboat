@@ -18,6 +18,11 @@ const wideTitles = [
   "service-new-tunnel",
   "tunnel-add-hostname",
   "tunnel-add-hostname-path",
+  "billing",
+  "tunnel-ended-lasting",
+  "tunnel-ended-temporary",
+  "tunnels-ended-menu-lasting",
+  "tunnels-ended-menu-temporary",
 ];
 const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
 const takes = ["before", "again", "after"];
@@ -546,6 +551,10 @@ const lists = [
   ["tunnels-nothing-found", "/tunnels?q=zzz"],
   ["tunnel", "/tunnels/tunnel_t1"],
   ["tunnel-paused-by-plan", "/tunnels/tunnel_t7"],
+  ["tunnel-ended-lasting", "/tunnels/tunnel_e_lasting"],
+  ["tunnel-ended-temporary", "/tunnels/tunnel_e0"],
+  ["tunnels-ended-menu-lasting", "/tunnels?state=ended", rowMenu("ended-docs")],
+  ["tunnels-ended-menu-temporary", "/tunnels?state=ended", rowMenu("ended-reef-0")],
   ["tunnel-add-hostname", "/tunnels/tunnel_t1", opened("Add")],
   [
     "tunnel-add-hostname-path",
