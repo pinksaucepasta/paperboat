@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
@@ -4862,6 +4863,7 @@ open
 open_abuse_reports
 open_at_login
 open_ports
+open_problems
 open_ssh
 open_streams
 open_to_access_rules
