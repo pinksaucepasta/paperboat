@@ -32,7 +32,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
 def named(sock,name,_): sock.name=name
 c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain("/tmp/echo.pem"); c.sni_callback=named
-s=http.server.ThreadingHTTPServer(("",443),H); s.socket=c.wrap_socket(s.socket,server_side=True); s.serve_forever()
+s=http.server.ThreadingHTTPServer(("",443),H); s.socket=c.wrap_socket(s.socket,server_side=True,do_handshake_on_connect=False); s.serve_forever()
 `
 
 // TestE2EDeviceTunnel is a reverse proxy at home behind Paperboat, as with a Cloudflare tunnel: a device without pb, with a
