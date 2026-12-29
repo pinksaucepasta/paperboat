@@ -69,14 +69,22 @@ func requireExactBinaryDACL(t *testing.T, path string) {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			t.Fatalf("%s has an access entry of type %d", path, ace.Header.AceType)
 		}
+		if ace.Header.AceFlags != 0 {
+			t.Fatalf("%s has access entry flags %#x, want 0 (Windows drops OICI on a file)", path, ace.Header.AceFlags)
+		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		mask, ok := want[sid.String()]
+		sidStr := sid.String()
+		mask, ok := want[sidStr]
 		if !ok {
-			t.Fatalf("%s grants %s %#x, which WindowsBinaryDACL does not", path, sid, ace.Mask)
+			t.Fatalf("%s has unexpected or duplicate access entry for %s (%#x)", path, sidStr, ace.Mask)
 		}
 		if uint32(ace.Mask) != mask {
-			t.Fatalf("%s grants %s %#x, want %#x", path, sid, ace.Mask, mask)
+			t.Fatalf("%s grants %s %#x, want %#x", path, sidStr, ace.Mask, mask)
 		}
+		delete(want, sidStr)
+	}
+	if len(want) != 0 {
+		t.Fatalf("%s is missing access entries for %v", path, want)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, path)
 }
