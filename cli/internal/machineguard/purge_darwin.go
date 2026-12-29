@@ -102,7 +102,10 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 	// were already removed by an interrupted historical cleanup. Namespace
 	// retirement still uses its exact retained root records above.
 	result = errors.Join(result, purgeStep("trust", purgeDarwinOrphanTrust(ctx, p.Run)))
-	// Flushing the owned child anchor removes every retained deny rule.
+	// Flushing the owned anchors removes the managed SSH rules and every retained deny rule.
+	if _, err := p.Run(ctx, "/sbin/pfctl", "-a", paths.Anchor+darwinSSHAnchor, "-F", "all"); err != nil {
+		result = errors.Join(result, purgeStep("firewall", fmt.Errorf("flush the managed SSH PF anchor: %w", err)))
+	}
 	if _, err := p.Run(ctx, "/sbin/pfctl", "-a", paths.Anchor, "-F", "all"); err != nil {
 		result = errors.Join(result, purgeStep("firewall", fmt.Errorf("flush machine guard PF anchor: %w", err)))
 	}

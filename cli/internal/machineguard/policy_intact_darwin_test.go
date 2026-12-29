@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -17,9 +19,12 @@ import (
 func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 	t.Helper()
 	var calls []string
+	var mu sync.Mutex // addresses are retired several at a time
 	previous := darwinRun
 	darwinRun = func(_ context.Context, _ string, program string, args ...string) ([]byte, error) {
 		call := filepath.Base(program) + " " + strings.Join(args, " ")
+		mu.Lock()
+		defer mu.Unlock()
 		calls = append(calls, call)
 		return []byte(pf[call]), nil
 	}
@@ -40,30 +45,47 @@ func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 	return &calls
 }
 
-// An alias another program removed from lo0 (ifconfig lo0 -alias) is added again by the next apply, journaled first
-// so a crash still cleans it up; loopback itself is never aliased.
-func TestDarwinApplyRestoresARemovedLeaseAlias(t *testing.T) {
+// An apply with any number of machines has the one listen address on lo0, journaled first so a crash still cleans it up
+// (also after another program removed it: ifconfig lo0 -alias), and removes what an older guard left: an address per
+// machine and the managed SSH pool. Without a lease none stays.
+func TestDarwinApplyKeepsOneAddress(t *testing.T) {
 	dir := t.TempDir()
-	covR3mac03ResetDarwinPlatform(t, dir, map[string]bool{}, nil)
-	calls := fakeDarwinRun(t, nil)
-	const removed = "127.100.253.70" // a machine address that is not configured on lo0
-	leases := []*guardedLease{{ip: "127.0.0.1", port: 80}, {ip: removed, port: 8080}}
-	darwinPlatform.Lock()
-	err := darwinRestoreLeaseAliasesLocked(context.Background(), leases)
-	darwinPlatform.Unlock()
-	if err != nil {
+	covR3mac03ResetDarwinPlatform(t, dir, map[string]bool{"127.100.253.70": true, "127.0.61.200": true}, nil)
+	leases := []*guardedLease{{ip: "127.100.253.70", port: 80, uid: "501"}, {ip: "127.100.253.71", port: 80, uid: "501"}, {ip: "127.100.130.7", port: 22, uid: "501"}}
+	pf := map[string]string{
+		"pfctl -sr":     "scrub-anchor \"com.apple/*\" all\nanchor \"com.apple/*\" all\n",
+		"pfctl -s info": "Status: Enabled\n",
+	}
+	calls := fakeDarwinRun(t, pf)
+	previousHooks := darwinTranslationHooks
+	darwinTranslationHooks = func(context.Context) error { return nil }
+	t.Cleanup(func() { darwinTranslationHooks = previousHooks })
+	journal := func() []string {
+		data, err := os.ReadFile(filepath.Join(dir, "aliases.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var addresses map[string]bool
+		if err := json.Unmarshal(data, &addresses); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Sorted(maps.Keys(addresses))
+	}
+	if err := applyProtection(t.Context(), Config{StateDir: dir}, leases); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"ifconfig lo0 alias " + removed + " netmask 255.255.255.255"}; !slices.Equal(*calls, want) {
-		t.Fatalf("calls = %q, want %q", *calls, want)
+	added := slices.DeleteFunc(slices.Clone(*calls), func(call string) bool { return !strings.HasPrefix(call, "ifconfig lo0 alias") })
+	if want := []string{"ifconfig lo0 alias " + redirectListenIP + " netmask 255.255.255.255"}; !slices.Equal(added, want) {
+		t.Fatalf("added %q, want %q", added, want)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "aliases.json"))
-	if err != nil {
+	if got := journal(); !slices.Equal(got, []string{redirectListenIP}) {
+		t.Fatalf("journal %q, want only the listen address", got)
+	}
+	if err := applyProtection(t.Context(), Config{StateDir: dir}, nil); err != nil {
 		t.Fatal(err)
 	}
-	var journal map[string]bool
-	if json.Unmarshal(data, &journal) != nil || !journal[removed] {
-		t.Fatalf("alias journal %s does not record %s", data, removed)
+	if got := journal(); len(got) != 0 {
+		t.Fatalf("journal without a lease: %q", got)
 	}
 }
 
@@ -138,7 +160,7 @@ func TestDarwinProtectionIntactReadsPFOnlyAfterAChange(t *testing.T) {
 	pf := map[string]string{
 		filter:          "block drop quick on ! lo0 inet from any to 127.100.0.0/16\n",
 		"pfctl -sr":     "scrub-anchor \"com.apple/*\" all\nanchor \"com.apple/*\" all\n",
-		"pfctl -s nat":  "rdr-anchor \"com.apple/*\" all\n",
+		"pfctl -s nat":  "nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n",
 		"pfctl -s info": "Status: Enabled\n",
 	}
 	calls := fakeDarwinRun(t, pf)
@@ -180,7 +202,7 @@ func TestDarwinProtectionIntactReadsPFOnlyAfterAChange(t *testing.T) {
 	} {
 		step.change()
 		*calls = nil
-		intact, err := protectionIntact(t.Context(), Config{}, nil)
+		intact, err := protectionIntact(t.Context(), Config{}, []*guardedLease{{ip: "127.100.253.72", port: 8080}})
 		if err != nil || intact != step.intact || (len(*calls) > 0) != step.reads {
 			t.Fatalf("%s: intact=%v err=%v calls=%q, want intact=%v and PF read=%v", step.name, intact, err, *calls, step.intact, step.reads)
 		}

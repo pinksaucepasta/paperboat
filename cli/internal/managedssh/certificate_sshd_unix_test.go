@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,7 +86,7 @@ func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
 	if sourceA == sourceB {
 		t.Fatal("users a and b share a loopback source")
 	}
-	bridgeOnly := SourceBindable(wire.LoopbackSource("user_a")) && SourceBindable(wire.LoopbackSource("user_b"))
+	bridgeOnly := runtime.GOOS != "darwin" // there the machine guard gives them (TestRealGuardGivesManagedSSHItsSource)
 	probe := config + "PerSourcePenalties no\n"
 	supported := os.WriteFile(configPath, []byte(probe), 0o600) == nil && exec.Command(sshdPath, "-t", "-f", configPath).Run() == nil
 	penalties := supported && bridgeOnly

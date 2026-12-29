@@ -731,6 +731,7 @@ binding_invalid
 binding_mismatch
 binding_secret
 bindings
+binds
 block
 block_id
 block_read_bytes
@@ -7511,6 +7512,8 @@ ssh_server_unreachable
 ssh_session_ended
 ssh_session_refused
 ssh_session_started
+ssh_source
+ssh_source_release
 ssh_target_not_ready
 ssh_turned_off
 ssh_unreachable
