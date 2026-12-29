@@ -1314,7 +1314,7 @@ try {
     let answer = { json: { data: { sent_to: "root@example.test" } } }
     await p.route("**/v1/admin/settings/mail/test", (route) => route.fulfill(answer))
     try {
-      for (const width of [1440, 360]) {
+      for (const width of [1280, 360]) {
         await p.setViewportSize({ width, height: 900 })
         for (const key of Object.keys(mail)) delete mail[key]
         mail.on = false

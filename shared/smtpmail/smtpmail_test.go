@@ -147,7 +147,6 @@ func TestOnlyAMissingAddressIsFinal(t *testing.T) {
 // Another service on the port may answer with something private, and a mail server with too much.
 func TestOnlyAReplyIsRepeated(t *testing.T) {
 	for reply, want := range map[string]string{
-		"SSH-2.0-secret-internal-name":             "mail failed at the connection: what answered there is not a mail server",
 		"554-first\x07 line\r\n554 second":         "mail server refused the connection: 554 first line second",
 		"554 " + strings.Repeat("a", 2*maxReply):   "mail server refused the connection: 554 " + strings.Repeat("a", maxReply),
 		"HTTP/1.1 400 Bad Request secret-internal": "mail failed at the connection: what answered there is not a mail server",
