@@ -214,7 +214,7 @@ class Machine {
     this.canShare = false,
     this.terminalBlocked = Blocked.none,
     this.filesBlocked = Blocked.none,
-    this.shared = false,
+    this.ownerAccount = '',
     this.teamOwned = false,
     this.architecture,
     this.version,
@@ -244,7 +244,7 @@ class Machine {
     canShare: j['canShare'] == true,
     terminalBlocked: Blocked.parse(j['terminalBlocked']),
     filesBlocked: Blocked.parse(j['filesBlocked']),
-    shared: j['shared'] == true,
+    ownerAccount: asText(j['ownerAccount']) ?? '',
     teamOwned: j['teamOwned'] == true,
     architecture: asText(j['architecture']),
     version: asText(j['version']),
@@ -295,7 +295,9 @@ class Machine {
   final bool canReceiveLater;
   final Blocked terminalBlocked;
   final Blocked filesBlocked;
-  final bool shared;
+
+  /// The account that owns it, '' when the core did not say (a team-owned machine has none).
+  final String ownerAccount;
 
   /// A team owns it: the workspace's team.
   final bool teamOwned;
@@ -308,6 +310,16 @@ class Machine {
   final String? workspaceRoot;
   final DateTime? enrolledAt;
   final List<String> tags;
+
+  /// "Shared with you", as the console decides (console/lib/api.ts machineOwner): not owned by a team and
+  /// owned by another account than the signed-in one ([accountId]). The person's own machine shared into a
+  /// team is their own, in Personal and in the team alike.
+  bool sharedWithYou(String? accountId) =>
+      !teamOwned &&
+      ownerAccount.isNotEmpty &&
+      accountId != null &&
+      accountId.isNotEmpty &&
+      ownerAccount != accountId;
 
   /// A terminal can be opened now.
   bool get terminalReady => online && canTerminal;

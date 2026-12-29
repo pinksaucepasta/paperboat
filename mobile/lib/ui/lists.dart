@@ -73,8 +73,9 @@ Widget _followed(
   ListRefresh lists,
   String kind,
   Machine? machine,
+  String? accountId,
   Widget list,
-) => machine == null || machine.shared || machine.teamOwned
+) => machine == null || machine.sharedWithYou(accountId) || machine.teamOwned
     ? PollWhileShown(onTick: () => lists.refresh({kind}), child: list)
     : list;
 
@@ -116,6 +117,7 @@ class TerminalsList extends StatelessWidget {
       AppScope.read(context).lists,
       'terminals',
       machine,
+      models.session.account?.id,
       PagedList<TerminalRow>(
         cacheKey: 'terminals:${machine?.id ?? ''}',
         noun: 'terminals',
@@ -189,6 +191,7 @@ class TunnelsList extends StatelessWidget {
       AppScope.read(context).lists,
       'tunnels',
       machine,
+      AppScope.read(context).session.account?.id,
       PagedList<TunnelLink>(
         cacheKey: 'tunnels:${machine?.id ?? ''}',
         noun: 'tunnels',

@@ -336,7 +336,7 @@ void main() {
         alias: 'team-host',
         online: true,
         canReceiveFiles: true,
-        shared: true,
+        teamOwned: true,
       );
       final core = FakeCore()
         ..onMachines = (() async => const MachineList([teamHost]))
