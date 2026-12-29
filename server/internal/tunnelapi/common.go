@@ -49,6 +49,17 @@ type Actor struct {
 	HostID    string
 	Role      string
 	Scopes    []string
+	// HostTeamID is the team that owns HostID, the machine a signed request came from. AccountID is then only the account the
+	// machine's carrier runs under: the rights are ActorID's, the machine itself or the person who asked it (Authority).
+	HostTeamID string
+}
+
+// Authority is whose rights a request rests on: an account, or a machine acting for the team that owns it.
+func (a Actor) Authority() string {
+	if a.HostTeamID != "" {
+		return a.ActorID
+	}
+	return a.AccountID
 }
 
 type AccessRequest struct {

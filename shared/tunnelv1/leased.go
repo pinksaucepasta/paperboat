@@ -122,3 +122,7 @@ func (t Tunnel) Leased() (Leased, error) {
 // EndLeaseHeader marks a DELETE of a tunnel by the machine that holds its lease: it ends a temporary tunnel, and never
 // deletes one that was made lasting in the meantime.
 const EndLeaseHeader = "X-Paperboat-End-Lease"
+
+// AskedByHeader carries, on a machine's create request, the credential the control plane asked the machine with: a machine
+// a team owns then makes the tunnel for that person instead of for its team.
+const AskedByHeader = "X-Paperboat-Asked-By"

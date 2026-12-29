@@ -59,18 +59,19 @@ UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second', sum
 			"ready": "t.desired_state='active' AND t.summary_code='ready'"},
 		"lasting": {"": "t.deleted_at IS NULL", "live": "t.desired_state='active'", "deleted": "t.deleted_at IS NOT NULL"},
 	}
+	// An owner or admin lists every tunnel on the team's machines (tunnel_end_allowed), also when the team does not pay.
 	// An ended or deleted tunnel is decided as if it still ran: the functions answer no for a deleted one.
 	reference := func(kind string, f filter) []string {
 		t.Helper()
 		rows, err := store.SQL().QueryContext(ctx, `SELECT t.id FROM paperboat.tunnels t LEFT JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL
 WHERE t.id LIKE 'pc_%_'||$4 AND (l.tunnel_id IS NOT NULL)=$6 AND (`+states[kind][f.state]+`) AND ($5='' OR t.created_by_host_id=$5)
  AND ($7='' OR ($7='mine')=(t.account_id=$1))
- AND paperboat.tunnel_management_decision($1,t.id,t.account_id,t.owner_team_id,t.access_mode,t.deleted_at IS NOT NULL,m.user_id,m.owner_team_id,m.configured_capabilities,
+ AND ((t.owner_team_id=m.owner_team_id AND (NOT $2 OR t.owner_team_id=$3) AND paperboat.machine_management_allowed($1,m.id)) OR (paperboat.tunnel_management_decision($1,t.id,t.account_id,t.owner_team_id,t.access_mode,t.deleted_at IS NOT NULL,m.user_id,m.owner_team_id,m.configured_capabilities,
   t.owner_team_id IS NOT NULL AND paperboat.workspace_publisher_host_capability_allowed($1,t.owner_team_id,m.id,'tunnel_manage'),paperboat.machine_capability_allowed($1,m.id,'tunnel_manage'))
  AND (t.deleted_at IS NOT NULL OR paperboat.tunnel_management_allowed($1,t.id))
  AND (NOT $2 OR paperboat.workspace_tunnel_management_decision($1,$3,t.id,t.account_id,t.owner_team_id,t.access_mode,m.user_id,m.owner_team_id,m.configured_capabilities,
   $3::text IS NOT NULL AND paperboat.workspace_publisher_host_capability_allowed($1,$3,m.id,'tunnel_manage')))
- AND (NOT $2 OR t.deleted_at IS NOT NULL OR paperboat.workspace_tunnel_management_allowed($1,$3,t.id))
+ AND (NOT $2 OR t.deleted_at IS NOT NULL OR paperboat.workspace_tunnel_management_allowed($1,$3,t.id))))
 ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, kind == "temporary", f.owner)
 		if err != nil {
 			t.Fatal(err)

@@ -44,6 +44,7 @@ type tunnelHostRuntimeDescriptor struct {
 type tunnelHostDiagnostics = hostruntime.HostDiagnostics
 
 func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, error) {
+	inThisMachinesTeam(command)
 	client, err := backendClient(actionContext(command, nil))
 	if err != nil {
 		return nil, err

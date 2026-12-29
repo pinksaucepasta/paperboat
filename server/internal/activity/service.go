@@ -317,7 +317,12 @@ func OperatorView(e audit.Row) Event {
 	} else {
 		event.Actor.TokenID = e.ActorTokenID
 	}
-	if event.Actor.Kind == "system" {
+	switch event.Actor.Kind {
+	case "machine": // a machine did it itself: the event names it, and nobody else
+		if event.Actor = (Actor{Kind: "machine", ID: e.MachineID, DisplayName: e.MachineName}); e.MachineID == "" {
+			event.Actor = Actor{Kind: "system"}
+		}
+	case "system":
 		event.Actor = Actor{Kind: "system"}
 	}
 	switch event.Target.Kind {
@@ -393,6 +398,8 @@ func actorKind(actorType, tokenID string) string {
 		return "api_token"
 	case actorType == "user", actorType == "directory", actorType == "agent":
 		return actorType
+	case actorType == "host":
+		return "machine"
 	case actorType == "admin":
 		return "operator"
 	case actorType == "deleted_user":

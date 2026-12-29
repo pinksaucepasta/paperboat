@@ -70,18 +70,18 @@ RETURNING *;
 SELECT id
 FROM user_machines
 WHERE id = sqlc.arg(host_id)
-  AND machine_capability_allowed(sqlc.arg(account_id)::text,id,'tunnel_manage')
+  AND tunnel_host_allowed(sqlc.arg(account_id)::text,id)
   AND deleted_at IS NULL
   AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL
 FOR NO KEY UPDATE;
 
 -- name: GetTeamOwnerOfHostV1 :one
--- The team that owns one of the account's live machines: a team machine gets tunnel access only from its team's grants.
+-- The team that owns one of the account's live machines, or the live machine itself when it asks: a team machine gets tunnel access only from its team's grants.
 SELECT owner_team_id::text AS team_id
 FROM user_machines
 WHERE id = sqlc.arg(host_id)
-  AND user_id = sqlc.arg(account_id)
+  AND (user_id = sqlc.arg(account_id) OR id = sqlc.arg(account_id))
   AND owner_team_id IS NOT NULL
   AND deleted_at IS NULL
   AND revoked_at IS NULL;

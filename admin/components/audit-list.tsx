@@ -29,6 +29,7 @@ export function actorName({ actor }: AuditEvent): string {
   if (actor.kind === "system") return "Paperboat"
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "deleted_user") return "Deleted user"
+  if (actor.kind === "machine") return who || "A machine"
   if (actor.kind === "api_token") return who ? `${who}, API token` : "API token"
   if (actor.kind === "recipe") return who ? `${who}, recipe` : "Recipe"
   if (actor.kind === "agent") return who ? `${who}, AI agent` : "AI agent"
@@ -65,7 +66,7 @@ function targetHref(target: Target): string | undefined {
 function ActorLabel({ event, withEmail }: { event: AuditEvent; withEmail?: boolean }) {
   const people = useCan("people")
   const { actor } = event
-  if (actor.kind === "system" || actor.kind === "directory" || actor.kind === "deleted_user") return actorName(event)
+  if (["system", "machine", "directory", "deleted_user"].includes(actor.kind)) return actorName(event)
   const suffix =
     actor.kind === "api_token"
       ? ", API token"

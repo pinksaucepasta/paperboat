@@ -338,6 +338,18 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if err = rows.Err(); err != nil {
 		return d, err
 	}
+	rows.Close()
+	if kind == "tunnel" && permission == "use" {
+		var open bool
+		var version uint64
+		if err = tx.QueryRow(ctx, `SELECT machine_made_tunnel_open($1,$2,$3),coalesce((SELECT version FROM workspace_policies WHERE team_id=$2),0)`, account, team, id).Scan(&open, &version); err != nil {
+			return d, err
+		}
+		if open {
+			d.GrantGeneration = version // a policy save takes it away, as it does an inspect right
+			return d, nil
+		}
+	}
 	return d, ErrForbidden
 }
 func (s *Service) Authorize(ctx context.Context, account, team, kind, id, permission string) (Decision, error) {

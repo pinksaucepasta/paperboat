@@ -32,9 +32,9 @@ func AccessRight(ctx context.Context, q workspaceQuerier, actor, tunnel string, 
 // AccessChoices is what an account may change who can open a tunnel to: the access modes and AccessPeople, which also
 // covers the access keys. A change asks this inside its transaction, and a read shows the same.
 //
-// Whoever manages a tunnel can close it. On a team's machine it never opens to anyone, and to the team only when that team
-// owns it too. On a personal machine only a tunnel on its maker's own machine opens to more. notTeam is why "team" is left
-// out for somebody who has the right to it (teamRefusal).
+// Whoever manages a tunnel can close it. On a team's machine it opens to the team when that team owns it too, and to anyone
+// unless a rule denies it. On a personal machine only a tunnel on its maker's own machine opens to more. notTeam is why "team"
+// is left out for somebody who has the right to it (teamRefusal).
 func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string, person bool) (choices []string, notTeam, err error) {
 	right, own, team, err := AccessRight(ctx, q, actor, tunnel, person)
 	if errors.Is(err, accessrights.ErrNoRight) {
@@ -44,6 +44,12 @@ func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string
 		return nil, nil, err
 	}
 	toTeam := own || right.Manages && right.Change && right.Team == team
+	public := toTeam
+	if public {
+		if err := q.QueryRow(ctx, `SELECT paperboat.tunnel_public_allowed($1,t.owner_team_id,t.created_by_host_id) FROM paperboat.tunnels t WHERE t.id=$2`, actor, tunnel).Scan(&public); err != nil {
+			return nil, nil, err
+		}
+	}
 	if toTeam && team != "" {
 		if notTeam, err = teamRefusal(ctx, q, actor, team); err != nil {
 			return nil, nil, err
@@ -56,7 +62,7 @@ func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string
 		{"private", right.Team == "" || right.Manages},
 		{AccessPeople, right.Change},
 		{"team", toTeam && notTeam == nil},
-		{"public", own},
+		{"public", public},
 	} {
 		if choice.allowed {
 			choices = append(choices, choice.name)

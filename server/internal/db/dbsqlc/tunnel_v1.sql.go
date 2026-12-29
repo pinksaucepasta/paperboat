@@ -59,7 +59,7 @@ const getOwnedActiveTunnelHostV1 = `-- name: GetOwnedActiveTunnelHostV1 :one
 SELECT id
 FROM user_machines
 WHERE id = $1
-  AND machine_capability_allowed($2::text,id,'tunnel_manage')
+  AND tunnel_host_allowed($2::text,id)
   AND deleted_at IS NULL
   AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL
@@ -82,7 +82,7 @@ const getTeamOwnerOfHostV1 = `-- name: GetTeamOwnerOfHostV1 :one
 SELECT owner_team_id::text AS team_id
 FROM user_machines
 WHERE id = $1
-  AND user_id = $2
+  AND (user_id = $2 OR id = $2)
   AND owner_team_id IS NOT NULL
   AND deleted_at IS NULL
   AND revoked_at IS NULL
@@ -93,7 +93,7 @@ type GetTeamOwnerOfHostV1Params struct {
 	AccountID string
 }
 
-// The team that owns one of the account's live machines: a team machine gets tunnel access only from its team's grants.
+// The team that owns one of the account's live machines, or the live machine itself when it asks: a team machine gets tunnel access only from its team's grants.
 func (q *Queries) GetTeamOwnerOfHostV1(ctx context.Context, arg GetTeamOwnerOfHostV1Params) (string, error) {
 	row := q.db.QueryRow(ctx, getTeamOwnerOfHostV1, arg.HostID, arg.AccountID)
 	var team_id string

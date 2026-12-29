@@ -12370,6 +12370,7 @@
                   "agent",
                   "directory",
                   "operator",
+                  "machine",
                   "system",
                   "deleted_user"
                 ]
@@ -16273,6 +16274,7 @@
                   "agent",
                   "directory",
                   "operator",
+                  "machine",
                   "system",
                   "deleted_user"
                 ]

@@ -322,9 +322,9 @@ func NewRouter(opts Options) http.Handler {
 			if opts.TunnelLeases != nil {
 				create = tunnelCreateByLifetime(tunnelLeaseCreate(opts.TunnelLeases, opts.RuntimeIdentity), create)
 			}
-			mux.Handle("POST /v1/tunnels", machine(create))
+			mux.Handle("POST /v1/tunnels", machine(askedByPerson(opts.MintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), create)))
 			if opts.MachineTunnels != nil {
-				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
+				// The console asks a machine to create the tunnel; the machine does it with its own proof.
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
 					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
 				}

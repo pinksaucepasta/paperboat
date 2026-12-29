@@ -276,9 +276,13 @@ type authority struct {
 	kind, id, owner, mode, nativeMode, route string
 	// gated is a public HTTP tunnel route whose page loads sign in: on the Free plan (planGated) or because
 	// its owner saved a list. Browser grants treat it as private; every other request passes at the edge.
-	gated, planGated            bool
-	machine                     string
-	ownerTeam                   string
+	gated, planGated bool
+	machine          string
+	ownerTeam        string
+	// maker is whose own the tunnel is, "" when nobody's (SQL tunnel_maker): on a machine its team owns (onTeamHost), owner is
+	// only the account it is stored under. machineMade: the team's machine made it itself.
+	maker                       string
+	onTeamHost, machineMade     bool
 	leaseOwnerSession           string
 	generation, routeGeneration int64
 	// accessGeneration fences browser sessions on a tunnel: it moves on access changes, not on ordinary edits.
@@ -628,6 +632,10 @@ func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route strin
 	q := `SELECT t.id,t.account_id,t.access_mode,t.generation,t.access_generation,r.id,r.generation,COALESCE(LEAST(t.expires_at,l.lease_deadline),$4::timestamptz+interval '100 years'),COALESCE(t.expires_at,$4::timestamptz+interval '100 years'),t.created_by_host_id,coalesce(t.owner_team_id,'') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id ` + joinLease + ` WHERE ($2='' OR t.id=$2) AND ($3='' OR r.id=$3) AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$4) AND ` + leaseServes + `$4) AND r.desired_state='active' AND ((t.stable_endpoint=$1 AND r.match_type='catch_all' OR r.match_type='managed' AND 'https://'||r.match_hostname=$1 AND EXISTS (SELECT 1 FROM paperboat.tunnel_has_name(t.id,r.match_hostname))) AND (r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only') OR r.match_type='managed' AND 'https://'||r.match_hostname=t.stable_endpoint AND EXISTS (SELECT 1 FROM tunnel_address_holds h WHERE h.hostname=substring($1 from 9) AND h.tunnel_id=t.id AND h.kind='incoming') OR EXISTS (SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id=t.id AND (d.route_id=r.id OR d.hostname=r.match_hostname) AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact') OR (r.protocol<>'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at))) AND (d.hostname=substring($1 from 9) OR (d.match_type='one_label_wildcard' AND substring($1 from 9) LIKE '%.'||substring(d.hostname from 3) AND substring(substring($1 from 9) from 1 for length(substring($1 from 9))-length(substring(d.hostname from 3))-1) NOT LIKE '%.%')))) ORDER BY r.priority,r.id LIMIT 1`
 	err := tx.QueryRow(ctx, q, "https://"+host, id, route, now).Scan(&a.id, &a.owner, &a.mode, &a.generation, &a.accessGeneration, &a.route, &a.routeGeneration, &a.expires, &a.sessionCap, &a.machine, &a.ownerTeam)
 	if err != nil {
+		return a, mapMissing(err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT coalesce(tunnel_maker(t.id),''),coalesce(m.owner_team_id=t.owner_team_id,false),coalesce(m.owner_team_id=t.owner_team_id AND t.created_by_actor_id=m.id,false)
+ FROM tunnels t LEFT JOIN user_machines m ON m.id=t.created_by_host_id WHERE t.id=$1`, a.id).Scan(&a.maker, &a.onTeamHost, &a.machineMade); err != nil {
 		return a, mapMissing(err)
 	}
 	a.kind = "tunnel"
