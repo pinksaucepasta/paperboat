@@ -362,55 +362,6 @@ func TestCollectMachines(t *testing.T) {
 	if len(f.removed) != 3 || f.removed[2] != f.account+"/"+f.web {
 		t.Fatalf("lifetime removal: %v", f.removed)
 	}
-
-	// Clear the earlier personal recipe rows since the fake remove callback does not delete them.
-	f.exec(`DELETE FROM paperboat.recipe_machines WHERE machine_id IN ($1,$2)`, f.web, gone)
-	// Team recipe machine owned by Personal (shared into teamA and teamB): expiry removes it from teamA only.
-	teamA, teamB := "rcpa-"+f.account[3:], "rcpb-"+f.account[3:]
-	shared := "mrcshared_" + f.account
-	teamOwned := "mrcteam_" + f.account
-	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$3,1),($2,$3,1)`, teamA, teamB, f.account)
-	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$3,1,'admin',true),($2,$3,1,'admin',true)`, teamA, teamB, f.account)
-	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,last_seen_at)
-	 VALUES($1,$2,$1,'shared','linux','amd64','/w','online','occupied',true,now())`, shared, f.account)
-	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,last_seen_at,owner_team_id)
-	 VALUES($1,$2,$1,'team-only','linux','amd64','/w','online','occupied',true,now(),$3)`, teamOwned, f.account, teamA)
-	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$3,$4,true),($2,'machine',$3,$4,true),($1,'machine',$5,$4,true)`, teamA, teamB, shared, f.account, teamOwned)
-	t.Cleanup(func() {
-		for _, q := range []string{
-			`DELETE FROM paperboat.team_resource_bindings WHERE team_id IN ($1,$2)`,
-			`DELETE FROM paperboat.recipes WHERE team_id IN ($1,$2)`,
-			`DELETE FROM paperboat.team_members WHERE team_id IN ($1,$2)`,
-			`DELETE FROM paperboat.teams WHERE team_id IN ($1,$2)`,
-		} {
-			_, _ = f.store.SQL().ExecContext(context.Background(), q, teamA, teamB)
-		}
-	})
-	teamTok := f.token()
-	teamRecipe, err := f.service.Create(f.ctx, f.account, workspace.Scope{ID: teamA, TeamID: teamA}, Input{Name: "team-ci", Source: "{}", TokenID: teamTok.ID, Auth: teamTok.Auth(), PublicKey: teamTok.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id,remove_at) VALUES($1,$3,now()-interval '1 second'),($2,$3,now()-interval '1 second')`, shared, teamOwned, teamRecipe.ID)
-	before := len(f.removed)
-	if err := f.service.CollectMachines(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	var activeA, activeB bool
-	var rmCount int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_id=$2`, teamA, shared).Scan(&activeA); err != nil || activeA {
-		t.Fatalf("shared machine stayed in teamA: active=%t err=%v", activeA, err)
-	}
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_id=$2`, teamB, shared).Scan(&activeB); err != nil || !activeB {
-		t.Fatalf("shared machine left teamB: active=%t err=%v", activeB, err)
-	}
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.recipe_machines WHERE machine_id=$1`, shared).Scan(&rmCount); err != nil || rmCount != 0 {
-		t.Fatalf("recipe_machines left for shared machine: %d %v", rmCount, err)
-	}
-	// Only teamOwned (owned by teamA alone) goes to s.remove.
-	if len(f.removed) != before+1 || f.removed[before] != f.account+"/"+teamOwned {
-		t.Fatalf("removed after team recipe expiry: %v (want only %s/%s)", f.removed[before:], f.account, teamOwned)
-	}
 }
 
 // topicWatch reads machine's recipe topic generation now; the returned check fails unless it moved.

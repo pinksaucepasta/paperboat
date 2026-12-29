@@ -60,7 +60,6 @@ func TestConfigRepositoryUsageAndSource(t *testing.T) {
 		}
 		return items[at]
 	}
-	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machineID, teamID)
 	giveTeamConfigRepository(t, store, teamID, owner, member, "https://git.example.test/team/shared.git", "", machineID)
 	applied := applyConfigRule(t, service, member, machineID)
 
@@ -85,7 +84,6 @@ func TestConfigRepositoryUsageAndSource(t *testing.T) {
 	if err := service.Clear(ctx, member, machineID, applied.Version); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machineID)
 	// Clearing revokes the assignment: the machine is Off (not "needs consent") and back in the personal workspace, on
 	// both status paths.
 	for _, scope := range []struct {
