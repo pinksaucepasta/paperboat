@@ -136,7 +136,11 @@ const machine = (id, alias, platform, online, over = {}) =>
 const machines = [
   machine("m1", "homelab", "linux", true),
   machine("m2", "macbook", "darwin", true),
-  machine(longMachine, realName, "linux", true, { assigned_ip: "127.100.1.3" }),
+  machine(longMachine, realName, "linux", true, {
+    assigned_ip: "127.100.1.3",
+    ownership: "team",
+    owner_team_id: "acme",
+  }),
   machine("m4", "old-thinkpad", "windows", false),
 ]
 /** An app machine: one machine running the Paperboat app, listed with the computers. */
@@ -1272,9 +1276,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       ).filter((row) => !ownOnly || row.owner_account === me.id)
       return paged(rows, url)
     }
+    case "config-sync/team-requests":
+      return { items: empty ? [] : state.teamSyncRequests }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
-      const rows =
+      const withTeamRequest = (row) => {
+        const request = state.teamSyncRequests.find((each) => each.machine_id === row.machine_id)
+        return request ? { ...row, team_request: request } : row
+      }
+      const rows = (
         scenario === "unsynced"
           ? [{ ...idleSync, machine_id: "m1", environment_id: "env_m1", alias: "homelab" }]
           : wanted === "disabled"
@@ -1284,6 +1294,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
               : at
                 ? [...syncs, idleSync]
                 : syncs
+      ).map(withTeamRequest)
       return paged(
         pick(rows, rows, (row) => row.machine_id),
         url,
@@ -1599,7 +1610,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       text: "Anyone who can open this repository can read the synced files, old versions included.",
     }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
-    return m[1] === longMachine
+    return m[1] === longMachine || m[1] === "m4"
       ? {
           matched: true,
           team_id: "acme",
@@ -1607,6 +1618,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           repository: "https://github.example.test/acme/server-config.git",
           branch: "main",
           state: "connected",
+          sync: "pull_only",
           allow_other_repository: false,
           read_only: true,
         }
@@ -1776,6 +1788,18 @@ const state = {
   recordingShares: {},
   policy: {},
   shares: ["m1", "m2", longMachine].map((machine) => ({ team: "acme", machine })),
+  teamSyncRequests: [
+    named("ConfigTeamSyncRequest", {
+      machine_id: "m4",
+      machine_name: "old-thinkpad",
+      team_id: "acme",
+      team_name: "Acme",
+      repository_id: "repo_team_1",
+      repository_name: "acme/server-config",
+      branch: "main",
+      changed: false,
+    }),
+  ],
 }
 const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 
@@ -2071,6 +2095,13 @@ function change(method, path, body) {
     if (action === "rename") team.display_name = team.name = name
     return team
   }
+  if (method === "PUT" && (m = path.match(/^machines\/([^/]+)\/config-assignment\/team-request$/))) {
+    const index = state.teamSyncRequests.findIndex((each) => each.machine_id === m[1])
+    if (index < 0 || state.teamSyncRequests[index].repository_id !== body.repository_id)
+      return { refused: 409, code: "config_team_request_changed", message: "This request changed. Check it again." }
+    state.teamSyncRequests.splice(index, 1)
+    return { noContent: true }
+  }
 }
 const essential = /^(me|workspaces|auth\/csrf|client-configuration|announcements|billing\/)/
 
@@ -2138,6 +2169,10 @@ export const server = createServer((request, response) => {
     if (wrote) {
       const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
+      if (changed?.noContent) {
+        response.writeHead(204, { "cache-control": "no-store" })
+        return response.end()
+      }
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })

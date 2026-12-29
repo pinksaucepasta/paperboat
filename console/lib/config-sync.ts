@@ -14,6 +14,9 @@ import { queryKeys } from "@/lib/query-keys"
 /** One reported path: a conflict, a change waiting for approval, or a skipped file. */
 export type ConfigPath = { path: string; bytes?: number; reason: string; revision?: string }
 
+/** Team config sync request waiting for a machine's owner to accept or decline. */
+export type ConfigTeamSyncRequest = Schemas["ConfigTeamSyncRequest"]
+
 /** controlplane.ConfigAccountEnvironment: one machine's sync. */
 export type ConfigEnvironment = {
   machine_id: string
@@ -29,6 +32,8 @@ export type ConfigEnvironment = {
   consent_state?: string
   remote_revision?: string
   adopted_team_id?: string
+  team_request?: ConfigTeamSyncRequest
+  team_failure?: string
   automatic_updates: boolean
   managed_path_count: number
   conflicts: ConfigPath[] | null
@@ -168,6 +173,8 @@ export function syncState(environment: ConfigEnvironment): {
       danger: false,
     }
   if (review) return { ok: false, label: "Waiting for approval", attention: true, danger: false }
+  if (environment.team_request) return { ok: false, label: "Waiting for you", attention: true, danger: false }
+  if (environment.team_failure) return { ok: false, label: "Couldn’t start", attention: true, danger: false }
   switch (environment.state) {
     case "healthy":
     case "watching":
@@ -244,6 +251,21 @@ export const removeConfigConsent = (environment: ConfigEnvironment) =>
     })}`,
     { method: "DELETE" },
   )
+
+/** The repository line shown for a team's config sync request. */
+export const teamRequestDetail = (request: Pick<ConfigTeamSyncRequest, "repository_name" | "branch" | "changed">) =>
+  request.changed ? `${request.repository_name} · its paths changed` : `${request.repository_name} · ${request.branch}`
+
+/** Accepts or declines a team's request to sync its config to your own machine. */
+export const answerTeamSyncRequest = (
+  request: Pick<ConfigTeamSyncRequest, "machine_id" | "repository_id">,
+  accept: boolean,
+) =>
+  apiAction(`${machinePath(request.machine_id)}/team-request`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ repository_id: request.repository_id, accept }),
+  })
 
 export type ForceAction = "force_pull" | "force_push"
 export const forceWords: Record<ForceAction, string> = { force_pull: "FORCE PULL", force_push: "FORCE PUSH" }
