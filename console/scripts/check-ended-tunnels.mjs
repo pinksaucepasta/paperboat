@@ -60,7 +60,10 @@ for (const { kind, id, name } of cases) {
     await page.keyboard.press("Escape")
     await page.getByRole("menuitem").first().waitFor({ state: "detached" })
 
-    await address.click({ button: "right" })
+    // The row's context-menu trigger covers the plain address text, so
+    // Playwright's hit test never reaches the cell; a real right-click
+    // still opens the menu (the event bubbles to the trigger).
+    await address.click({ button: "right", force: true })
     await page.getByRole("menuitem", { name: "Details" }).waitFor()
     const contextMenu = await menuItems(page)
     expect(
