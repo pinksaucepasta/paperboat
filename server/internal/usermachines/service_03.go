@@ -394,8 +394,21 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		personal = personal && scope.TeamID == ""
 	}
 	// Files and private access ride along only where the policy gives them (a deny beats the owner too) and the
-	// request's API token or recipe covers them.
+	// request's API token or recipe covers them. On a team's machine only files: its private access is given port by port,
+	// in sessions of its own.
 	var filesAllowed, privateAllowed bool
+	if row.OwnerTeamID.Valid {
+		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.team_machine_capability_allowed($1,$2,$3,'files')`, userID, row.OwnerTeamID.String, row.ID).Scan(&filesAllowed); err != nil {
+			return ConnectionDescriptor{}, err
+		}
+		if filesAllowed {
+			held, err := s.heldToCredential(ctx, row.ID, "files")
+			if err != nil {
+				return ConnectionDescriptor{}, err
+			}
+			filesAllowed = held
+		}
+	}
 	if personal {
 		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'files'),paperboat.machine_capability_allowed($1,$2,'private_access')`, userID, row.ID).Scan(&filesAllowed, &privateAllowed); err != nil {
 			return ConnectionDescriptor{}, err
