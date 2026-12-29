@@ -1332,6 +1332,42 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 
 // Every change a person makes to what a machine serves is one line of the workspace's activity, and a repeat that
 // changes nothing is none.
+// A team's machine has no switch of its own for automatic private access: the team's policy decides it.
+func TestPrivateAccessSwitchOfATeamsMachineIsRefusedPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	policy, e := f.s.GetPolicy(f.ctx, f.owner, f.machine)
+	if e != nil {
+		t.Fatal(e)
+	}
+	put := func(actor string, generation uint64) error {
+		_, e := f.s.UpdatePolicy(f.ctx, actor, f.machine, wire.PolicyUpdate{ExpectedGeneration: generation})
+		return e
+	}
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	// The enroller, and somebody who read an older generation: both hear the same.
+	for _, generation := range []uint64{policy.Generation, policy.Generation + 7} {
+		if e = put(f.owner, generation); !errors.Is(e, machineservices.ErrTeamOwned) {
+			t.Fatalf("enroller at generation %d: %v", generation, e)
+		}
+	}
+	if e = put(f.member, policy.Generation); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("a member who manages nothing: %v", e)
+	}
+	f.exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.team, f.member)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, f.owner)
+	if e = put(f.member, policy.Generation); !errors.Is(e, machineservices.ErrTeamOwned) {
+		t.Fatalf("another admin after the enroller left: %v", e)
+	}
+	if e = put(f.owner, policy.Generation); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("the enroller after leaving: %v", e)
+	}
+	var auto bool
+	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT personal_auto_enabled FROM paperboat.user_machines WHERE id=$1`, f.machine).Scan(&auto); e != nil || !auto {
+		t.Fatalf("a refused change was written: auto=%v %v", auto, e)
+	}
+}
+
 func TestServiceChangesAreActivityOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	app := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})

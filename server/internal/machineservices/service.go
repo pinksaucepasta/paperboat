@@ -45,6 +45,9 @@ var ErrDenied = errors.New("machine service access denied")
 var ErrTeamPrivateAccessOff = errors.New("team private access is off")
 var ErrConflict = errors.New("machine service generation conflict")
 
+// ErrTeamOwned refuses the automatic private access switch of a team's machine: only the team's policy decides it.
+var ErrTeamOwned = errors.New("a team's machine has no automatic private access switch")
+
 // ErrLimit refuses a machine announcing services when its owner already has MaxMachines() machines with
 // live services while online (limits.Limits.MachinesPerService).
 var ErrLimit = errors.New("machine service limit reached")
@@ -363,13 +366,16 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	}
 	defer captureServiceRollback(tx, &resultErr)
 	var gen int64
-	var auto bool
-	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation,personal_auto_enabled FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen, &auto)
+	var auto, teamOwned bool
+	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation,personal_auto_enabled,owner_team_id IS NOT NULL FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen, &auto, &teamOwned)
 	if machineServiceRowMissing(e) {
 		return wire.Policy{}, ErrDenied
 	}
 	if e != nil {
 		return wire.Policy{}, e
+	}
+	if teamOwned {
+		return wire.Policy{}, ErrTeamOwned
 	}
 	if gen != in.ExpectedGeneration {
 		return wire.Policy{}, ErrConflict
