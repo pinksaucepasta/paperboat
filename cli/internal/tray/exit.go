@@ -16,10 +16,12 @@ func exitNodes(s State) []localapi.ExitNode {
 	if s.Snapshot.Account == nil {
 		return nil
 	}
-	nodes := slices.Clone(s.Snapshot.Account.ExitNodes)
-	if active := slices.IndexFunc(s.Workspace, func(w Workspace) bool { return w.Active }); active >= 0 {
-		nodes = slices.DeleteFunc(nodes, func(node localapi.ExitNode) bool { return !slices.Contains(node.Workspaces, s.Workspace[active].ID) })
+	active := slices.IndexFunc(s.Workspace, func(w Workspace) bool { return w.Active })
+	if active < 0 {
+		return nil
 	}
+	nodes := slices.Clone(s.Snapshot.Account.ExitNodes)
+	nodes = slices.DeleteFunc(nodes, func(node localapi.ExitNode) bool { return !slices.Contains(node.Workspaces, s.Workspace[active].ID) })
 	sort.SliceStable(nodes, func(i, j int) bool {
 		if nodes[i].Online != nodes[j].Online {
 			return nodes[i].Online

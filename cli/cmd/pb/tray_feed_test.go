@@ -1350,6 +1350,9 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	f.observeSnapshot(nodes(true))
 	see("nothing chosen", "[icon connected]", "Exit Node: None", "[x] None  <exit-node:>", "[ ] exit-box  <exit-node:mch_exit1>")
 	f.do(ctx, tray.ActionExitNode+":mch_exit1")
+	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"exit", "use", "--workspace", "personal", "--", "mch_exit1"}) {
+		t.Fatalf("pb runs %v, want exit use with --workspace personal and --", runs)
+	}
 	see("chosen", "[icon exit] Paperboat: Connected, exit node exit-box", "[ ] None", "[x] exit-box")
 	f.observeSnapshot(nodes(false))
 	see("its machine went offline", "[icon exit-blocked]", "Web browsing is blocked: exit node exit-box is offline", "[x] exit-box (offline)  (disabled)")
@@ -1375,6 +1378,9 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	f.observeSnapshot(nodes(false))
 	told("offered again, but offline", 0)
 	f.do(ctx, tray.ActionExitNode+":")
+	if runs := fake.pbRuns(); len(runs) != 2 || !slices.Equal(runs[1], []string{"exit", "off"}) {
+		t.Fatalf("pb runs %v, want exit off", runs)
+	}
 	see("None", "[icon connected]", "[x] None  <exit-node:>")
 	if _, selected, err := exitnode.Load(exitnode.Path(state)); selected || err != nil {
 		t.Fatalf("still selected: %v %v", selected, err)
@@ -1393,6 +1399,24 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	see("a choice nobody can read is not None", "[icon exit-blocked]", "the exit node choice can't be read")
+}
+
+func TestTrayFeedExitNodePassesActiveWorkspace(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.do(t.Context(), tray.ActionExitNode+":mch_exit1")
+	if len(fake.pbRuns()) != 0 {
+		t.Fatalf("pb ran without an active workspace: %v", fake.pbRuns())
+	}
+	if note := oneNotification(t, out); note.Title != "Couldn't change the exit node" || !strings.Contains(note.Body, "active workspace") {
+		t.Fatalf("notification %+v", note)
+	}
+	f.setState(func(s *tray.State) {
+		s.Workspace = []tray.Workspace{{ID: "personal", Name: "Personal"}, {ID: "team-1", Name: "Team One", Active: true}}
+	})
+	f.do(t.Context(), tray.ActionExitNode+":mch_exit1")
+	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"exit", "use", "--workspace", "team-1", "--", "mch_exit1"}) {
+		t.Fatalf("pb runs %v, want exit use with the menu's active workspace", runs)
+	}
 }
 
 // An exit node found offline when the app starts, or one whose traffic this computer's browsers do not use, is no news.

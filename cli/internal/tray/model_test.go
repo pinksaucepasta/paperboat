@@ -186,6 +186,14 @@ func TestExitNodeMenuEdges(t *testing.T) {
 	if text := Build(s).Text(); !strings.Contains(text, "No machine you may use is offered as an exit node") {
 		t.Errorf("no exit node to choose is not said:\n%s", text)
 	}
+	s.Snapshot.Account = &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_1", Name: "away", Online: true, Workspaces: []string{"acme"}}}}
+	s.Workspace = []Workspace{{ID: "personal", Name: "Personal"}, {ID: "acme", Name: "Acme"}}
+	if nodes := exitNodes(s); len(nodes) != 0 {
+		t.Errorf("with no active workspace, exit nodes listed: %+v", nodes)
+	}
+	if text := Build(s).Text(); strings.Contains(text, "away") {
+		t.Errorf("with no active workspace, menu lists another workspace's exit node:\n%s", text)
+	}
 }
 
 // Build is a pure function: the same state gives the same menu text.

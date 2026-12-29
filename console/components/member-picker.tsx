@@ -22,6 +22,7 @@ export function MemberPicker({
   several = false,
   everyone,
   without,
+  disabled,
 }: {
   team: string
   /** What the closed picker reads. */
@@ -36,6 +37,8 @@ export function MemberPicker({
   everyone?: { chosen: boolean; onPick: () => void }
   /** Members not to offer. */
   without?: string[]
+  /** Members shown as unavailable and not selectable. */
+  disabled?: (member: TeamMember) => boolean
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -45,8 +48,8 @@ export function MemberPicker({
     setOpen(false)
     setSearch("")
   }
-  const option = (key: string, label: string, on: boolean, pick: () => void) => (
-    <CommandItem key={key} value={key} aria-checked={on} className={pickerOption} onSelect={pick}>
+  const option = (key: string, label: string, on: boolean, pick: () => void, off = false) => (
+    <CommandItem key={key} value={key} aria-checked={on} disabled={off} className={pickerOption} onSelect={pick}>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <CheckIcon weight="bold" className={cn("size-3.5 text-primary", !on && "invisible")} />
     </CommandItem>
@@ -71,14 +74,21 @@ export function MemberPicker({
             everyone.onPick()
             close()
           })}
-        {found.data?.items
-          .filter((member) => member.active && !without?.includes(member.account_id))
-          .map((member) =>
-            option(member.account_id, name(member), Boolean(chosen?.(member)), () => {
-              onPick(member)
-              if (!several) close()
-            }),
-          )}
+        {!found.isError &&
+          found.data?.items
+            .filter((member) => member.active && !without?.includes(member.account_id))
+            .map((member) =>
+              option(
+                member.account_id,
+                name(member),
+                Boolean(chosen?.(member)),
+                () => {
+                  onPick(member)
+                  if (!several) close()
+                },
+                Boolean(disabled?.(member)),
+              ),
+            )}
       </CommandGroup>
     </SearchPicker>
   )

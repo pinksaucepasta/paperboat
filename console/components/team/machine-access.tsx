@@ -179,9 +179,10 @@ function AccessForm({
     placeholderData: keepPreviousData,
   })
   const nobody = !everyone && people.length === 0
+  const atLimit = !everyone && people.length >= maximumAccessPeople
   const entries = nobody ? [] : (access.data?.items.filter((entry) => Boolean(entry.account_id) !== everyone) ?? [])
   const change = accessChange(entries, touched)
-  const waiting = access.isPlaceholderData || nobody
+  const waiting = access.isError || access.isPlaceholderData || !access.data || nobody
 
   const save = useMutation({
     mutationFn: () => changeMachineAccess(team, machineId, accounts, change),
@@ -217,15 +218,13 @@ function AccessForm({
           name={(member) => names.get(member.account_id) ?? member.email ?? member.account_id}
           several
           chosen={({ account_id }) => !everyone && people.includes(account_id)}
+          disabled={({ account_id }) => atLimit && !people.includes(account_id)}
           onPick={({ account_id }) => {
             const now = everyone ? [] : people
+            if (!now.includes(account_id) && now.length >= maximumAccessPeople) return
             setEveryone(false)
             setTouched({})
-            setPeople(
-              now.includes(account_id)
-                ? now.filter((id) => id !== account_id)
-                : [...now, account_id].slice(0, maximumAccessPeople),
-            )
+            setPeople(now.includes(account_id) ? now.filter((id) => id !== account_id) : [...now, account_id])
           }}
           everyone={{
             chosen: everyone,
@@ -235,11 +234,15 @@ function AccessForm({
             },
           }}
         />
-        {!everyone && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
+        {!everyone && (
+          <p className="text-xs text-muted-foreground">
+            Added to what the whole team has.{atLimit ? ` At most ${maximumAccessPeople} people at once.` : ""}
+          </p>
+        )}
       </Field>
-      {access.isError && !access.data ? (
+      {access.isError ? (
         <LoadError what="who has access" error={access.error} retry={() => access.refetch()} />
-      ) : !access.data ? (
+      ) : !access.data || access.isPlaceholderData ? (
         <Skeleton className="h-72 w-full" />
       ) : (
         <ul className="flex flex-col gap-3">

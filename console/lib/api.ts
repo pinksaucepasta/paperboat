@@ -624,6 +624,17 @@ export function loadedMachines(client: QueryClient, workspace?: string): Machine
   return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
 }
 
+/**
+ * A cached row to show for `id` until GET /v1/machines/{id} answers. A row from another workspace's list carries no
+ * exit_workspaces, so it must not say the machine is an exit node in this workspace.
+ */
+export function machinePlaceholder(client: QueryClient, workspace: string, id: string): Machine | undefined {
+  const active = workspace ? loadedMachines(client, workspace).find((machine) => machine.id === id) : undefined
+  if (active) return active
+  const other = loadedMachines(client).find((machine) => machine.id === id)
+  return other ? { ...other, exit_node_offered: other.exit_workspaces?.includes(workspace) ?? false } : undefined
+}
+
 /** One machine, shown at once when any list in this browser already has it. */
 export function useMachine(id: string | null | undefined) {
   const client = useQueryClient()
@@ -631,9 +642,7 @@ export function useMachine(id: string | null | undefined) {
   return useApiQuery({
     ...machineQuery(id ?? ""),
     enabled: Boolean(id),
-    // The active workspace's row first: another one's says whether it is an exit node there.
-    placeholderData: () =>
-      [...loadedMachines(client, workspace), ...loadedMachines(client)].find((machine) => machine.id === id),
+    placeholderData: () => (id ? machinePlaceholder(client, workspace, id) : undefined),
   })
 }
 

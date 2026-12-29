@@ -182,9 +182,14 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 		return exitnode.Evaluate(selection, true, allowed, true), err
 	}
 	// The answer lists only machines that are online: an exit node missing from it may just be offline.
-	machine, err := client.GetUserMachine(command.Context(), selection.MachineID)
+	lookup, err := client.ForWorkspace(selection.Workspace)
+	if err != nil {
+		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
+	}
+	machine, err := lookup.GetUserMachine(command.Context(), selection.MachineID)
 	var refused *api.APIError
-	if err != nil && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+	var noWorkspace *api.WorkspaceAccessError
+	if err != nil && !errors.As(err, &noWorkspace) && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
 		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
 	}
 	offline := err == nil && !machine.Online

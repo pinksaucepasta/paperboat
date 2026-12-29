@@ -232,3 +232,65 @@ func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 		}
 	}
 }
+
+func TestExitStatusAsksInTheChoicesWorkspace(t *testing.T) {
+	var mu sync.Mutex
+	var reply func(http.ResponseWriter)
+	var saw []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
+			writeAPIData(t, w, map[string]any{"items": []any{}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_exit1":
+			saw = append(saw, r.URL.Query().Get("workspace"))
+			reply(w)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	state := t.TempDir()
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "team-a", SelectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		reply func(http.ResponseWriter)
+		want  exitnode.State
+	}{
+		{"offline in the choice workspace", func(w http.ResponseWriter) {
+			writeAPIData(t, w, api.UserMachine{ID: "mch_exit1", Alias: "exit-box", Online: false, State: "active"})
+		}, exitnode.Offline},
+		{"workspace no longer available", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"workspace_unavailable","message":"This workspace is unavailable to the current account."}}`))
+		}, exitnode.NotAllowed},
+		{"machine missing in the choice workspace", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"user_machine_not_found","message":"Machine was not found."}}`))
+		}, exitnode.NotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mu.Lock()
+			reply, saw = tc.reply, nil
+			mu.Unlock()
+			code, stdout, stderr := runExitCLI(t, server.URL, state, "--workspace", "personal", "exit", "status", "--json")
+			var status exitnode.Status
+			if code != 0 || json.Unmarshal([]byte(stdout), &status) != nil || status.State != tc.want || status.MachineID != "mch_exit1" {
+				t.Fatalf("code=%d stdout=%q stderr=%q, want state %s", code, stdout, stderr, tc.want)
+			}
+			mu.Lock()
+			got := append([]string(nil), saw...)
+			mu.Unlock()
+			if len(got) != 1 || got[0] != "team-a" {
+				t.Fatalf("machine lookup workspaces %v, want [team-a]", got)
+			}
+		})
+	}
+}

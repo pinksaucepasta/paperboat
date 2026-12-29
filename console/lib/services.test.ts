@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
+import { machinePlaceholder } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
@@ -215,6 +216,30 @@ test("an exit node offered or stopped shows in every list of its workspace at on
     client.getQueryData<unknown>(["machines", "personal", "summary"]),
     client.getQueryData<unknown>(["machines", "events"]),
   ]).toEqual([{ total: 2 }, "7"])
+})
+
+test("a machine cached from another workspace never claims to be an exit node here", () => {
+  const client = new QueryClient()
+  const inTeamA = { id: "m1", alias: "box", exit_node_offered: true }
+  client.setQueryData(["machines", "team-a"], { items: [inTeamA], total: 1 })
+  const fromOther = machinePlaceholder(client, "personal", "m1")
+  expect(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
+  expect(exitOffered(fromOther!, "personal")).toBe(false)
+  expect(machinePlaceholder(client, "", "m1")?.exit_node_offered).toBe(false)
+
+  client.setQueryData(["machines", "personal"], { items: [inTeamA], total: 1 })
+  const fromActive = machinePlaceholder(client, "personal", "m1")
+  expect(fromActive).toEqual(inTeamA)
+  expect(exitOffered(fromActive!, "personal")).toBe(true)
+
+  client.setQueryData(["machines", "team-a"], {
+    items: [{ id: "m2", alias: "nas", exit_node_offered: true, exit_workspaces: ["team-a"] }],
+    total: 1,
+  })
+  const withWorkspaces = machinePlaceholder(client, "personal", "m2")
+  expect(withWorkspaces?.exit_node_offered).toBe(false)
+  expect(exitOffered(withWorkspaces!, "personal")).toBe(false)
+  expect(exitOffered(withWorkspaces!, "team-a")).toBe(true)
 })
 
 test("a found host's announced ports, and the networks the hosts are in", () => {
