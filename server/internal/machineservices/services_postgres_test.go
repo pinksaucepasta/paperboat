@@ -172,17 +172,17 @@ func TestPortServicesOnPostgres(t *testing.T) {
 	if _, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "x", Port: 8080}); e != nil {
 		t.Fatalf("all-machines name by the team owner: %v", e)
 	}
-	if e := f.s.SetFrontDesk(f.ctx, f.member, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); !errors.Is(e, machineservices.ErrDenied) {
+	if e := f.s.SetFrontDesk(f.ctx, f.member, f.personal, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("front desk by a non-manager: %v", e)
 	}
 	got, _ := f.item(f.owner)
-	if want := []wire.PortName{{Name: "jelly", Port: 8080}, {Name: "app", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
+	if want := []wire.PortName{{Name: "jelly", Port: 8080, Workspace: "personal"}, {Name: "app", Port: 8080, Workspace: "personal"}, {Name: "db", Port: 3000, Workspace: "personal"}}; !reflect.DeepEqual(got.PortNames, want) {
 		t.Fatalf("port names %+v, want %+v", got.PortNames, want)
 	}
-	if want := []wire.PortName{{Name: "jelly", Port: 8080}}; !reflect.DeepEqual(got.TopLevelNames, want) || got.FrontDesk != wire.DefaultFrontDesk {
-		t.Fatalf("top-level %+v front desk %+v", got.TopLevelNames, got.FrontDesk)
+	if want := []wire.PortName{{Name: "jelly", Port: 8080, Workspace: "personal"}}; !reflect.DeepEqual(got.TopLevelNames, want) || len(got.FrontDesks) != 0 {
+		t.Fatalf("top-level %+v front desk %+v", got.TopLevelNames, got.FrontDesks)
 	}
-	if e := f.s.SetFrontDesk(f.ctx, f.owner, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); e != nil {
+	if e := f.s.SetFrontDesk(f.ctx, f.owner, f.personal, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); e != nil {
 		t.Fatal(e)
 	}
 	// Publishing the same port service again moves it; a port service has no ports to add.
@@ -201,8 +201,8 @@ func TestPortServicesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, _ = f.item(f.owner)
-	if want := []wire.PortName{{Name: "jelly", Port: 8080}, {Name: "app", Port: 3000}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) || got.FrontDesk != (wire.FrontDesk{Port: 443, Scheme: "https"}) {
-		t.Fatalf("after unpublish: names %+v front desk %+v", got.PortNames, got.FrontDesk)
+	if want := []wire.PortName{{Name: "jelly", Port: 8080, Workspace: "personal"}, {Name: "app", Port: 3000, Workspace: "personal"}, {Name: "db", Port: 3000, Workspace: "personal"}}; !reflect.DeepEqual(got.PortNames, want) || !slices.Equal(got.FrontDesks, []wire.WorkspaceFrontDesk{{Workspace: "personal", FrontDesk: wire.FrontDesk{Port: 443, Scheme: "https"}}}) {
+		t.Fatalf("after unpublish: names %+v front desk %+v", got.PortNames, got.FrontDesks)
 	}
 	if jelly := f.serviceNamed("jelly"); !slices.Equal(jelly.Names, []string{"jelly", "jelly.office"}) || jelly.FQDN != "jelly.local.example.test" {
 		t.Fatalf("jelly %+v", jelly)
@@ -392,14 +392,12 @@ func TestAHostIsNamedAfterTheWorkspaceOnPostgres(t *testing.T) {
 	if _, e := f.publish(f.owner, f.teamScope, with(func(in *wire.ServicePublish) { in.Name, in.Target = "lab", "192.168.1.98" })); !errors.Is(e, machineservices.ErrNameIsMachine) {
 		t.Errorf("a machine's name: %v", e)
 	}
-	// A machine that is not in the team has no name of the team's: under the machine by default, refused when asked for.
+	// Nothing of a team's stands on a machine that is not in it.
 	other := wire.ServicePublish{Kind: wire.KindHost, Name: "cam", Target: "192.168.1.20", MachineID: mine}
-	if got, e := f.publish(f.owner, f.teamScope, other); e != nil || got.Scope != wire.ScopeMachine {
-		t.Errorf("a machine outside the workspace: %+v %v", got, e)
-	}
-	other.Scope = wire.ScopeTopLevel
-	if _, e := f.publish(f.owner, f.teamScope, other); !errors.Is(e, machineservices.ErrDenied) {
-		t.Errorf("a team name for a machine outside the team: %v", e)
+	for _, other.Scope = range []string{"", wire.ScopeMachine, wire.ScopeTopLevel} {
+		if _, e := f.publish(f.owner, f.teamScope, other); !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("%q on a machine outside the team: %v", other.Scope, e)
+		}
 	}
 	// A member who may do nothing here learns nothing, also not through a list; a rule gives the service with its name.
 	lists := func() []wire.Service {
@@ -572,7 +570,7 @@ func TestASuspendedTeamManagesNoMachineOnPostgres(t *testing.T) {
 			if _, e := f.publish(actor, f.teamScope, app); e != nil {
 				t.Errorf("%s, publish: %v", when, e)
 			}
-			if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); e != nil {
+			if e := f.s.SetFrontDesk(f.ctx, actor, f.teamScope, f.machine, desk); e != nil {
 				t.Errorf("%s, front desk: %v", when, e)
 			}
 		}
@@ -587,7 +585,7 @@ func TestASuspendedTeamManagesNoMachineOnPostgres(t *testing.T) {
 				t.Errorf("suspended, %s: %v", what, e)
 			}
 		}
-		if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); !errors.Is(e, machineservices.ErrDenied) {
+		if e := f.s.SetFrontDesk(f.ctx, actor, f.personal, f.machine, desk); !errors.Is(e, machineservices.ErrDenied) {
 			t.Errorf("suspended, front desk: %v", e)
 		}
 	}
@@ -634,18 +632,22 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
 	got, ok := f.item(f.owner)
-	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Names: []string{"nas", "nas.office"}, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Names: []string{"nas", "nas.office"}, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspace: "personal"}) || got.ExitNode {
 		t.Fatalf("owner item %+v", got)
 	}
 	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {
 		t.Fatalf("member sees services it may not reach: %+v", got.LANServices)
 	}
 	// A service the member published (as if they managed the machine) is theirs to reach.
-	f.exec(`INSERT INTO paperboat.machine_port_names(scope,name,machine_id,created_by,kind,target,ports,address) VALUES('machine','mine',$1,$2,'host','192.168.1.50','80','127.100.128.9')`, f.machine, f.member)
+	f.exec(`INSERT INTO paperboat.machine_port_names(scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES('machine',$3,'mine',$1,$2,'host','192.168.1.50','80','127.100.192.9')`, f.machine, f.member, f.team)
 	if got, ok := f.item(f.member); !ok || len(got.LANServices) != 1 || got.LANServices[0].Name != "mine" {
 		t.Fatalf("member item %+v %v", got, ok)
 	}
 	// A service a rule denies is named as blocked to its publisher, so their computer can say why it does not open.
+	nas, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
+	if e != nil {
+		t.Fatal(e)
+	}
 	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
  SELECT id,0,true,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'host','192.168.1.10' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID, f.machine)
@@ -658,20 +660,20 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 		t.Fatalf("a deny named a service to a member who neither published it nor manages its machine: %+v", got)
 	}
 	f.exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas.ID, f.member)
-	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []string{"nas"}) || len(got.LANServices) != 1 {
+	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []wire.BlockedService{{Name: "nas", Workspace: f.team}}) || len(got.LANServices) != 1 {
 		t.Fatalf("blocked for its publisher: %+v", got)
 	}
 	if got, _ := f.item(f.owner); got.BlockedServices != nil {
 		t.Fatalf("blocked for the owner: %v", got.BlockedServices)
 	}
 	f.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
-	if e := f.s.SetExitNode(f.ctx, f.member, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
+	if e := f.s.SetExitNode(f.ctx, f.member, f.personal, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("exit node by a non-manager: %v", e)
 	}
-	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true); e != nil {
 		t.Fatal(e)
 	}
-	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.machine); e != nil || !offered {
+	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.personal, f.machine); e != nil || !offered {
 		t.Fatalf("offered %v %v", offered, e)
 	}
 	if got, _ := f.item(f.owner); !got.ExitNode {
@@ -680,8 +682,34 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	if got, _ := f.item(f.member); got.ExitNode {
 		t.Fatal("member may use an exit node no policy allows")
 	}
-	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true); e != nil {
 		t.Fatalf("offering again: %v", e)
+	}
+
+	// The offer is Personal's: a team has its own, and only where the machine is.
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{"personal"}) {
+		t.Fatalf("offered in %v, want Personal", got.ExitWorkspaces)
+	}
+	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1`, f.team)
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.teamScope, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("offered in a team the machine is not in: %v", e)
+	}
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT(team_id,resource_kind,resource_id) DO UPDATE SET active=true`, f.team, f.machine, f.owner)
+	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.teamScope, f.machine); e != nil || offered {
+		t.Fatalf("a Personal offer shows in the team: %v %v", offered, e)
+	}
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.teamScope, f.machine, true); e != nil {
+		t.Fatal(e)
+	}
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{"personal", f.team}) {
+		t.Fatalf("offered in %v, want both", got.ExitWorkspaces)
+	}
+	// No workspace selected is the one the machine lives in.
+	if e := f.s.SetExitNode(f.ctx, f.owner, workspace.Scope{}, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	if got, _ := f.item(f.owner); !reflect.DeepEqual(got.ExitWorkspaces, []string{f.team}) {
+		t.Fatalf("offered in %v, want the team alone", got.ExitWorkspaces)
 	}
 }
 
@@ -712,7 +740,7 @@ func TestDiscoveryAgainTooSoonIsRefusedOnPostgres(t *testing.T) {
 // mDNS ports. Wake requests are handed over once.
 func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
-	if d, e := f.s.Discovered(f.ctx, f.owner, f.machine); e != nil || d.State != wire.DiscoveryIdle || d.Items == nil {
+	if d, e := f.s.Discovered(f.ctx, f.owner, f.personal, f.machine); e != nil || d.State != wire.DiscoveryIdle || d.Items == nil {
 		t.Fatalf("before any scan %+v %v", d, e)
 	}
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
@@ -722,7 +750,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if e := f.s.RequestDiscovery(f.ctx, f.member, f.machine, false); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("discovery by a non-manager: %v", e)
 	}
-	if _, e := f.s.Discovered(f.ctx, f.member, f.machine); !errors.Is(e, machineservices.ErrDenied) {
+	if _, e := f.s.Discovered(f.ctx, f.member, f.personal, f.machine); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("discovered by a non-manager: %v", e)
 	}
 	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, true); e != nil {
@@ -758,7 +786,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if e = f.s.RecordDiscovery(f.ctx, f.machine, report); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("second result for one request: %v", e)
 	}
-	d, e := f.s.Discovered(f.ctx, f.owner, f.machine)
+	d, e := f.s.Discovered(f.ctx, f.owner, f.personal, f.machine)
 	if e != nil || d.State != wire.DiscoveryDone || !d.Warm || d.FinishedAt == nil || len(d.Items) != 2 || d.Items[0].PublishedServiceID != nas.ID || d.Items[1].PublishedServiceID != "" || d.Items[0].Name != nas.Name || d.Items[1].Name != "Camera" {
 		t.Fatalf("discovered %+v %v", d, e)
 	}
@@ -847,7 +875,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Error: "no neighbour table"}); e != nil {
 		t.Fatal(e)
 	}
-	if d, e = f.s.Discovered(f.ctx, f.owner, f.machine); e != nil || d.State != wire.DiscoveryFailed || d.Error != "no neighbour table" || len(d.Items) != 0 {
+	if d, e = f.s.Discovered(f.ctx, f.owner, f.personal, f.machine); e != nil || d.State != wire.DiscoveryFailed || d.Error != "no neighbour table" || len(d.Items) != 0 {
 		t.Fatalf("failed scan %+v %v", d, e)
 	}
 	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
@@ -1015,7 +1043,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 func TestOnlyThePublisherReachesANewServiceOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
-	f.exec(`INSERT INTO paperboat.machine_port_names(scope,name,machine_id,created_by,kind,target,ports,address) VALUES('machine','theirs',$1,$2,'host','192.168.1.50','80','127.100.128.9')`, f.machine, f.member)
+	f.exec(`INSERT INTO paperboat.machine_port_names(scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES('machine',$3,'theirs',$1,$2,'host','192.168.1.50','80','127.100.192.9')`, f.machine, f.member, f.team)
 	for actor, want := range map[string]int{f.owner: 0, f.member: 1} {
 		if item, _ := f.item(actor); len(item.LANServices) != want {
 			t.Errorf("%s sees %d services, want %d", actor, len(item.LANServices), want)
@@ -1291,6 +1319,14 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, service)
 	}
+	device, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindHost, Name: "test", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
+	if e != nil {
+		t.Fatal(e)
+	}
+	teamApp, e := f.publish(f.owner, f.teamScope, with(func(in *wire.ServicePublish) { in.On, in.Port, in.Scope = device.ID, 8443, wire.ScopeTopLevel }))
+	if e != nil {
+		t.Fatal(e)
+	}
 	seen := func() (names []string) {
 		t.Helper()
 		item, _ := f.item(f.member)
@@ -1302,11 +1338,11 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 	if got := seen(); got != nil {
 		t.Errorf("without a rule a member sees %q", got)
 	}
-	allow(nas.ID)
+	allow(device.ID)
 	if got := seen(); !slices.Equal(got, []string{"test"}) {
 		t.Errorf("with a rule on the device a member sees %q", got)
 	}
-	allow(coolify.ID)
+	allow(teamApp.ID)
 	if got := seen(); !slices.Equal(got, []string{"coolify", "test"}) {
 		t.Errorf("with a rule on the app a member sees %q", got)
 	}
@@ -1343,14 +1379,14 @@ func TestServiceChangesAreActivityOnPostgres(t *testing.T) {
 	}
 	for range 2 {
 		if e == nil {
-			e = f.s.SetFrontDesk(f.ctx, f.owner, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"})
+			e = f.s.SetFrontDesk(f.ctx, f.owner, f.personal, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"})
 		}
 		if e == nil {
-			e = f.s.SetExitNode(f.ctx, f.owner, f.machine, true)
+			e = f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, true)
 		}
 	}
 	if e == nil {
-		e = f.s.SetExitNode(f.ctx, f.owner, f.machine, false)
+		e = f.s.SetExitNode(f.ctx, f.owner, f.personal, f.machine, false)
 	}
 	var policy wire.Policy
 	if e == nil {

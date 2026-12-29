@@ -86,7 +86,7 @@ export function SessionsList({
         rows.map((row) => (
           <div
             key={row.key}
-            className="flex min-h-14 items-center justify-between gap-3 border-b border-divider text-sm"
+            className="flex min-h-14 items-center justify-between gap-3 border-b border-divider py-2 text-sm sm:py-0"
           >
             <div className="flex min-w-0 flex-col">
               {row.href ? (
@@ -99,7 +99,7 @@ export function SessionsList({
                   {row.current && " (this one)"}
                 </span>
               )}
-              <span className="truncate text-muted-foreground">
+              <span className="text-muted-foreground sm:truncate">
                 {row.detail}
                 {row.detail && " · "}
                 {row.timeVerb} <Time iso={row.lastUsed} relative />

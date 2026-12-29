@@ -43,10 +43,10 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		laterID    = "rec_00000000-0000-4000-8000-000000000004"
 	)
 	command := []byte("sealed command line")
-	apply(recording.KindStarted, recording.Report{RecordingID: terminalID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-3 * time.Second)})
+	apply(recording.KindStarted, recording.Report{RecordingID: terminalID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-3 * time.Second)})
 	name, title, dataKey := []byte("sealed name"), []byte("sealed title"), bytes.Repeat([]byte{7}, recording.KeySealedBytes)
-	apply(recording.KindStarted, recording.Report{RecordingID: namedID, SessionID: "sess_2", Kind: recording.KindTerminal, NameSealed: name, CommandSealed: []byte("first title"), KeySealed: dataKey, Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-2 * time.Second)})
-	execStarted := recording.Report{RecordingID: execID, SessionID: "op_12345678", Kind: recording.KindExec, CommandSealed: command, RunAs: "deploy",
+	apply(recording.KindStarted, recording.Report{RecordingID: namedID, TeamID: f.team, SessionID: "sess_2", Kind: recording.KindTerminal, NameSealed: name, CommandSealed: []byte("first title"), KeySealed: dataKey, Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-2 * time.Second)})
+	execStarted := recording.Report{RecordingID: execID, TeamID: f.team, SessionID: "op_12345678", Kind: recording.KindExec, CommandSealed: command, RunAs: "deploy",
 		Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: now.Add(-time.Second)}
 	apply(recording.KindStarted, execStarted)
 	apply(recording.KindStarted, execStarted) // a retried upload changes nothing
@@ -159,7 +159,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	if _, err := f.s.CreateKey(f.ctx, f.owner, f.team, recording.KeyCreate{Key: k2, SealedPrevious: sealed("gen1-sealed-to-gen2"), Grants: []recording.Grant{f.grant(f.member)}}); err != nil {
 		t.Fatal(err)
 	}
-	apply(recording.KindStarted, recording.Report{RecordingID: laterID, SessionID: "op_87654321", Kind: recording.KindExec, CommandSealed: command, Trigger: recording.TriggerRule, KeyGeneration: 2, StartedAt: now})
+	apply(recording.KindStarted, recording.Report{RecordingID: laterID, TeamID: f.team, SessionID: "op_87654321", Kind: recording.KindExec, CommandSealed: command, Trigger: recording.TriggerRule, KeyGeneration: 2, StartedAt: now})
 	list, err = f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindExec})
 	if err != nil || list.Total != 2 || list.ViewerKey == nil || list.ViewerKey.Generation != 2 || len(list.Chain) != 1 || list.Chain[0].Generation != 2 ||
 		!bytes.Equal(list.Chain[0].SealedPrevious, sealed("gen1-sealed-to-gen2")) {

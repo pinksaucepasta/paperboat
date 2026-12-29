@@ -3,7 +3,7 @@
 // sign-out), cloud CliSessions using the same component, and 360px phone fit.
 //   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-sessions.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
-const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
+const { STATE, CHROME, SHOTS, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
   if (!value) throw new Error(`${name} is not set; see the header of check-sessions.mjs`)
 
@@ -14,8 +14,8 @@ const log = (ok, step, detail = "") => {
 }
 const browser = await chromium.launch({ executablePath: CHROME })
 const { hostname } = new URL(origin)
-const open = async (viewport, cookies = []) => {
-  const context = await browser.newContext({ storageState: STATE, viewport })
+const open = async (viewport, cookies = [], colorScheme = "light") => {
+  const context = await browser.newContext({ storageState: STATE, viewport, colorScheme })
   if (cookies.length) await context.addCookies(cookies)
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
@@ -73,6 +73,43 @@ try {
   await list.getByRole("button", { name: "Previous", exact: true }).click()
   await seen(list.getByText("1–10 of 12"))
 
+  // Check 360px readability and capture 1280/360 light/dark shots before deleting the 9 sign-ins row.
+  const ownPhone = await open({ width: 360, height: 740 }, ownCookie)
+  await ownPhone.goto(`${origin}/account`, { waitUntil: "networkidle", timeout: 60000 })
+  await seen(sectionOf(ownPhone).getByText("Chrome on Linux (this one)"))
+  const ownOverflow = await ownPhone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  log(ownOverflow <= 0, "own-accounts sessions fit 360px", `${ownOverflow}px wider`)
+  const detailLine = sectionOf(ownPhone)
+    .locator("div.border-b.border-divider")
+    .nth(1)
+    .locator("span.text-muted-foreground")
+  const detailCheck = await detailLine.evaluate((el) => ({
+    text: el.textContent ?? "",
+    clipped: el.scrollWidth > el.clientWidth + 1,
+  }))
+  log(
+    !detailCheck.clipped && detailCheck.text.includes("9 sign-ins") && detailCheck.text.includes("used "),
+    "at 360px, 9 sign-ins and the relative time are readable without clipping",
+    JSON.stringify(detailCheck),
+  )
+
+  if (SHOTS) {
+    for (const [label, viewport] of [
+      ["1280", { width: 1280, height: 800 }],
+      ["360", { width: 360, height: 740 }],
+    ]) {
+      for (const scheme of ["light", "dark"]) {
+        const sp = await open(viewport, ownCookie, scheme)
+        await sp.goto(`${origin}/account`, { waitUntil: "networkidle", timeout: 60000 })
+        const sec = sectionOf(sp)
+        await sec.getByText("Chrome on Linux (this one)").waitFor()
+        await sec.scrollIntoViewIfNeeded()
+        await sp.screenshot({ path: `${SHOTS}/sign-ins-${label}-${scheme}.png`, animations: "disabled" })
+        await sp.context().close()
+      }
+    }
+  }
+
   // Group sign-out calls DELETE with ?group=1 and preserves the current browser.
   await rows.nth(1).getByRole("button", { name: "Sign out", exact: true }).click()
   const confirm = own.getByRole("alertdialog")
@@ -95,12 +132,6 @@ try {
   await confirm.getByRole("button", { name: "Sign out", exact: true }).click()
   await list.getByText("Firefox 1 on macOS").waitFor({ state: "detached" })
   log(deletes[1] === "auth/sessions/s_ff_1", "single sign-out calls DELETE without ?group=1", deletes.join(", "))
-
-  const ownPhone = await open({ width: 360, height: 740 }, ownCookie)
-  await ownPhone.goto(`${origin}/account`, { waitUntil: "networkidle", timeout: 60000 })
-  await seen(sectionOf(ownPhone).getByText("Chrome on Linux (this one)"))
-  const ownOverflow = await ownPhone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-  log(ownOverflow <= 0, "own-accounts sessions fit 360px", `${ownOverflow}px wider`)
 
   // Cloud mode: CliSessions uses the same component and groups identical rows.
   const cloud = await open({ width: 1440, height: 900 })

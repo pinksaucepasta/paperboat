@@ -32,11 +32,12 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 	if request.Columns == 0 || request.Rows == 0 {
 		return failure("invalid_terminal_dimensions")
 	}
-	if request.Record {
-		var refusal string
-		if ctx, refusal = d.execRecording(ctx, authorization.AccountID, true); refusal != "" {
-			return failure(refusal)
-		}
+	recorded, refusal := d.execRecording(ctx, recordingCaller(authorization, authorization.AccountID), request.Record)
+	if refusal != "" {
+		return failure(refusal)
+	}
+	if request.Record { // a rule recording starts at the attach, which carries the terminal's name
+		ctx = recorded
 	}
 	launchEnd := diagnostics.ReconnectStep(ctx, "create_launch")
 	value, err := d.config.SessionLauncher.Launch(ctx, process.LaunchRequest{ID: request.SessionID, Name: request.Name, CWD: cwd, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}, Environment: request.Environment})
@@ -68,7 +69,7 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 			if snapshotErr == nil {
 				started := false
 				if request.Record && snapshot.State == session.Running && snapshot.Recording == nil {
-					state, err := d.config.Recordings.StartRecording(request.SessionID, request.Name, authorization.AccountID)
+					state, err := d.config.Recordings.StartRecording(request.SessionID, request.Name, recordingCaller(authorization, authorization.AccountID))
 					if err != nil && !errors.Is(err, recordings.ErrRecording) {
 						return failure(recordingcontrol.Code(err))
 					}
@@ -96,7 +97,7 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 func (d *Dispatcher) restartTerminal(ctx context.Context, authorization Authorization, request terminalRequest) operation.Outcome {
 	if request.Record {
 		var refusal string
-		if ctx, refusal = d.execRecording(ctx, authorization.AccountID, true); refusal != "" {
+		if ctx, refusal = d.execRecording(ctx, recordingCaller(authorization, authorization.AccountID), true); refusal != "" {
 			return failure(refusal)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
@@ -40,7 +41,7 @@ func actionNamePort(command *cobra.Command, machine *api.UserMachine) error {
 			observeHomeFailure(command, err) // a port can still be typed
 			return ctx.Err()
 		}
-		listening = listeningItems(machines, machine.ID)
+		listening = listeningItems(lanroute.InWorkspace(machines, cmp.Or(client.Workspace(), "personal")), machine.ID)
 		return nil
 	})
 	if err != nil {

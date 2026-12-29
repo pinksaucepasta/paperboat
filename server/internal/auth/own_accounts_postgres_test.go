@@ -124,12 +124,20 @@ VALUES($1,$2,'active',$3,$4)`, "rt_"+id, id, refreshExpires, created)
 	if total2 != 12 || len(page2) != 2 {
 		t.Fatalf("page2: got %d rows total %d, want 2 and 12", len(page2), total2)
 	}
+	// Past the end and an empty user both return total and zero rows from the single query.
 	past, totalPast, err := s.SignIns(ctx, userID, current, 10, 990)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if totalPast != 12 || len(past) != 0 {
 		t.Fatalf("past end: got %d rows total %d, want 0 and 12", len(past), totalPast)
+	}
+	empty, totalEmpty, err := s.SignIns(ctx, "usr_nobody_"+suffix, "", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if totalEmpty != 0 || len(empty) != 0 {
+		t.Fatalf("empty user: got %d rows total %d, want 0 and 0", len(empty), totalEmpty)
 	}
 	seenIDs := map[string]bool{}
 	for _, row := range append(page1, page2...) {

@@ -1,54 +1,53 @@
 "use client"
 
 import { UserIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useState } from "react"
-import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
-import { SimpleSelect } from "@/components/select"
+import { useApiQuery } from "@/lib/api"
+import type { components } from "@/lib/api-schema"
+import {
+  accessBox,
+  accessChange,
+  changeMachineAccess,
+  machineAccessOfQuery,
+  machineAccessQuery,
+  machineCapabilities,
+  maximumAccessPeople,
+  moveMachine,
+  teamQuery,
+  type MachineCapability,
+  type Team,
+} from "@/lib/teams"
+import { cn } from "@/lib/utils"
+import { LoadError } from "@/components/load-error"
+import { MemberPicker } from "@/components/member-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldTitle } from "@/components/ui/field"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { Table } from "@/components/data-table"
 
-type Grant = NonNullable<Team["machine_grants"]>[number]
-type Audience = { account: string }
+/** A dash instead of the check: some of the chosen people have it, some do not. */
+const mixedBox =
+  "data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground dark:data-indeterminate:bg-primary data-indeterminate:before:h-0.5 data-indeterminate:before:w-2 data-indeterminate:before:rounded-full data-indeterminate:before:bg-current data-indeterminate:[&_svg]:hidden"
 
-const everyone: Audience = { account: "" }
+type Row = components["schemas"]["TeamMachineAccessRow"]
 
-/** The grant for one audience: the whole team (`account` empty) or one member. */
-function grantFor(team: Team, machineId: string, audience: Audience): Grant | undefined {
-  return team.machine_grants?.find(
-    (grant) =>
-      grant.machine_id === machineId &&
-      (audience.account
-        ? grant.audience === "selected_member" && grant.account_id === audience.account
-        : grant.audience === "all_members"),
-  )
-}
-
-function grantedLabels(grant: Grant | undefined) {
-  if (!grant?.active) return []
-  return machineCapabilities.filter((c) => grant.capabilities.includes(c.id)).map((c) => c.label)
-}
-
-function whoHasAccess(team: Team, machineId: string) {
-  const whole = grantedLabels(grantFor(team, machineId, everyone)).length > 0
-  const people = (team.machine_grants ?? []).filter(
-    (g) => g.machine_id === machineId && g.audience === "selected_member" && g.active,
-  ).length
-  const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
+function whoHasAccess({ team, people }: Row) {
+  const who = [team.length > 0 && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
   return who.filter(Boolean).join(", ") || "No access"
 }
 
 /**
  * What members may do on the team's machines. Owners and admins (and a machine's owner) choose, per
- * machine, the actions the whole team or one member may use; nothing is allowed until it is granted.
+ * machine, the actions the whole team or some members may use; the policy file's other rules show beside that.
  */
 export function MachineAccess({
   team,
@@ -65,6 +64,8 @@ export function MachineAccess({
   const [editing, setEditing] = useState<string | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
   const machines = (team.machines ?? []).filter((m) => m.active && (admin || m.owner_account === accountId))
+  const access = useApiQuery({ ...machineAccessQuery(team.team_id), enabled: machines.length > 0 })
+  const rows = new Map(access.data?.map((row) => [row.machine_id, row]))
   // An owner or admin always has the section to link to, machines or not; a member who manages none sees nothing.
   if (!machines.length && !admin) return null
   const machine = machines.find((m) => m.machine_id === editing)
@@ -73,7 +74,7 @@ export function MachineAccess({
       title="Machine access"
       info={{
         title: "Who can use a machine",
-        body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
+        body: "Members can use a machine once you give them access here or a rule in the policy file allows it.",
       }}
     >
       <Table
@@ -110,9 +111,17 @@ export function MachineAccess({
               </button>
             ),
           },
-          { header: "Who has access", cell: (m) => whoHasAccess(team, m.machine_id) },
+          {
+            header: "Who has access",
+            cell: (m) => {
+              const row = rows.get(m.machine_id)
+              if (row) return whoHasAccess(row)
+              return access.isError ? "Unknown" : <Skeleton className="h-4 w-20" />
+            },
+          },
         ]}
       />
+      {access.isError && <LoadError what="who has access" error={access.error} retry={() => access.refetch()} />}
       {moving && (
         <ConfirmAction
           open
@@ -147,7 +156,7 @@ export function MachineAccess({
   )
 }
 
-export function AccessForm({
+function AccessForm({
   team,
   machineId,
   alias,
@@ -161,30 +170,34 @@ export function AccessForm({
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
-  const [account, setAccount] = useState("")
-  const audience: Audience = { account }
-  const current = grantFor(team, machineId, audience)
-  const [edits, setEdits] = useState<Record<string, string[]>>({})
-  const have: string[] = current?.active ? current.capabilities : []
-  const checked = edits[account] ?? have
-  const people = team.members.filter((m) => m.active)
+  const [everyone, setEveryone] = useState(true)
+  const [people, setPeople] = useState<string[]>([])
+  const [touched, setTouched] = useState<Partial<Record<MachineCapability, boolean>>>({})
+  const accounts = everyone ? [] : people
+  const access = useApiQuery({
+    ...machineAccessOfQuery(team.team_id, machineId, accounts),
+    placeholderData: keepPreviousData,
+  })
+  const nobody = !everyone && people.length === 0
+  const atLimit = !everyone && people.length >= maximumAccessPeople
+  const entries = nobody ? [] : (access.data?.items.filter((entry) => Boolean(entry.account_id) !== everyone) ?? [])
+  const change = accessChange(entries, touched)
+  const waiting = access.isError || access.isPlaceholderData || !access.data || nobody
 
   const save = useMutation({
-    mutationFn: () => {
-      const chosen = machineCapabilities.map((c) => c.id as string).filter((id) => checked.includes(id))
-      // The server needs at least one capability even for a grant it switches off, so removing all
-      // access sends the set the grant had.
-      const kept = chosen.length ? chosen : (current?.capabilities ?? [])
-      return grantMachine(team, machineId, audience, kept, chosen.length > 0)
-    },
+    mutationFn: () => changeMachineAccess(team, machineId, accounts, change),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
       onDone()
     },
   })
-  const unchanged = checked.length === have.length && checked.every((id) => have.includes(id))
-  const nothingToRemove = !checked.length && !current
+  const nameOf = (account: string) => names.get(account) ?? account
+  const who = everyone
+    ? "Everyone in the team"
+    : people.length > 2
+      ? `${nameOf(people[0])} and ${people.length - 1} more`
+      : people.map(nameOf).join(", ")
   return (
     <form
       className="flex flex-col gap-4"
@@ -197,49 +210,85 @@ export function AccessForm({
         <DialogTitle>Access to {alias}</DialogTitle>
       </DialogHeader>
       <Field className="gap-1.5">
-        <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <SimpleSelect
-          id="machine-access-audience"
-          name="audience"
-          value={account || "all"}
-          onValueChange={(next) => setAccount(next === "all" ? "" : next)}
-          options={[
-            { value: "all", label: "Everyone in the team" },
-            ...people.map((member) => ({
-              value: member.account_id,
-              label: names.get(member.account_id) ?? member.account_id,
-            })),
-          ]}
+        <FieldTitle>Who</FieldTitle>
+        <MemberPicker
+          team={team.team_id}
+          value={who}
+          placeholder="Choose members"
+          name={(member) => names.get(member.account_id) ?? member.email ?? member.account_id}
+          several
+          chosen={({ account_id }) => !everyone && people.includes(account_id)}
+          disabled={({ account_id }) => atLimit && !people.includes(account_id)}
+          onPick={({ account_id }) => {
+            const now = everyone ? [] : people
+            if (!now.includes(account_id) && now.length >= maximumAccessPeople) return
+            setEveryone(false)
+            setTouched({})
+            setPeople(now.includes(account_id) ? now.filter((id) => id !== account_id) : [...now, account_id])
+          }}
+          everyone={{
+            chosen: everyone,
+            onPick: () => {
+              setEveryone(true)
+              setTouched({})
+            },
+          }}
         />
-        {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
+        {!everyone && (
+          <p className="text-xs text-muted-foreground">
+            Added to what the whole team has.{atLimit ? ` At most ${maximumAccessPeople} people at once.` : ""}
+          </p>
+        )}
       </Field>
-      <ul className="flex flex-col gap-3">
-        {machineCapabilities.map((capability) => (
-          <li key={capability.id}>
-            <Label className="flex cursor-pointer items-start gap-2.5 text-sm">
-              <Checkbox
-                className="mt-0.5"
-                checked={checked.includes(capability.id)}
-                onCheckedChange={(on) =>
-                  setEdits({
-                    ...edits,
-                    [account]: on ? [...checked, capability.id] : checked.filter((id) => id !== capability.id),
-                  })
-                }
-              />
-              <span className="flex flex-col">
-                <span className="font-medium">{capability.label}</span>
-                <span className="text-xs text-muted-foreground">{capability.hint}</span>
-                {capability.id === "private_access" && !team.allow_private_access && (
-                  <span className="text-xs text-muted-foreground">
-                    The team has not allowed private access yet. An owner or admin turns it on in Settings.
+      {access.isError ? (
+        <LoadError what="who has access" error={access.error} retry={() => access.refetch()} />
+      ) : !access.data || access.isPlaceholderData ? (
+        <Skeleton className="h-72 w-full" />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {machineCapabilities.map((capability) => {
+            const box = accessBox(entries, capability.id, touched[capability.id])
+            return (
+              <li key={capability.id}>
+                <Label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                  <Checkbox
+                    className={cn("mt-0.5", mixedBox)}
+                    checked={box.checked}
+                    indeterminate={box.mixed}
+                    disabled={box.fixed || waiting}
+                    onCheckedChange={(on) => setTouched({ ...touched, [capability.id]: on })}
+                  />
+                  <span className="flex flex-col">
+                    <span className="font-medium">{capability.label}</span>
+                    <span className="text-xs text-muted-foreground">{capability.hint}</span>
+                    {box.byPolicy > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Given{box.fixed ? "" : ` to ${box.byPolicy} of ${entries.length}`} by the{" "}
+                        <Link href="/access" className="underline underline-offset-4">
+                          access policy
+                        </Link>
+                      </span>
+                    )}
+                    {box.blocked > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Blocked{box.blocked === entries.length ? "" : ` for ${box.blocked} of ${entries.length}`} by the{" "}
+                        <Link href="/access" className="underline underline-offset-4">
+                          access policy
+                        </Link>
+                      </span>
+                    )}
+                    {capability.id === "private_access" && !team.allow_private_access && (
+                      <span className="text-xs text-muted-foreground">
+                        The team has not allowed private access yet. An owner or admin turns it on in Settings.
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-            </Label>
-          </li>
-        ))}
-      </ul>
+                </Label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {save.isError && (
         <p className="text-sm text-destructive">
           <ErrorMessage error={save.error} />
@@ -249,7 +298,11 @@ export function AccessForm({
         <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" size="lg" disabled={save.isPending || unchanged || nothingToRemove}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={save.isPending || waiting || !(change.add.length || change.remove.length)}
+        >
           {save.isPending ? "Saving…" : "Save access"}
         </Button>
       </DialogFooter>

@@ -10,11 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// Names are the names that lead to each listed LAN host on this computer, by service ID and without the domain, the one to show
-// first. The server derives them (wire.ServiceNames); here a name has to end in its own machine's name, which must mean that
-// machine alone (owner has the names that mean one machine, shared those that mean several), or start in the selected
-// workspace's short names, where no machine's name counts: a machine somebody shares can have the name of a service.
-func Names[T any](machines []api.MachineServicesMachine, owner map[string]string, shared map[string]T, workspace string) map[string][]string {
+// Names are the names that lead to each LAN host of the selected workspace's listing (InWorkspace) on this computer, by
+// service ID and without the domain, the one to show first. The server derives them (wire.ServiceNames); here a name has to
+// end in its own machine's name, which must mean that machine alone (owner has the names that mean one machine, shared those
+// that mean several), or be a short name, where no machine's name counts: a machine somebody shares can have the name of a
+// service.
+func Names[T any](machines []api.MachineServicesMachine, owner map[string]string, shared map[string]T) map[string][]string {
 	free := freeName(machines, owner, shared)
 	out, used := map[string][]string{}, map[string]bool{}
 	for _, machine := range machines {
@@ -28,7 +29,7 @@ func Names[T any](machines []api.MachineServicesMachine, owner map[string]string
 					if owner[alias] != machine.MachineID {
 						continue
 					}
-				} else if !free(last) || workspace != "" && !slices.Contains(item.Workspaces, workspace) {
+				} else if !free(last) {
 					continue
 				}
 				if used[name] || slices.ContainsFunc(labels, func(label string) bool { return label != alias && !wire.ValidPortName(label) }) {
@@ -55,7 +56,7 @@ func freeName[T any](machines []api.MachineServicesMachine, owner map[string]str
 }
 
 // ShortNames are the names of services that stand alone (<name>.<domain>) and lead to one on this computer: those of names,
-// and those of the ports of the selected workspace's machines. Sorted.
+// and those of the ports of its machines, all from the selected workspace's listing (InWorkspace). Sorted.
 func ShortNames[T any](machines []api.MachineServicesMachine, names map[string][]string, owner map[string]string, shared map[string]T) []string {
 	free := freeName(machines, owner, shared)
 	var short []string
@@ -139,11 +140,16 @@ func ServiceMachines(machines []api.UserMachine, services []api.MachineServicesM
 	return out
 }
 
-// InWorkspace keeps the LAN services workspace lets the account reach; the machines themselves stay.
+// InWorkspace keeps the services, names and front desks of one workspace: the same machine can have others in another, with
+// the same names. The machines themselves stay.
 func InWorkspace(services []api.MachineServicesMachine, workspace string) []api.MachineServicesMachine {
 	out := slices.Clone(services)
 	for i := range out {
-		out[i].LANServices = slices.DeleteFunc(slices.Clone(out[i].LANServices), func(s api.LANService) bool { return !slices.Contains(s.Workspaces, workspace) })
+		out[i].LANServices = slices.DeleteFunc(slices.Clone(out[i].LANServices), func(s api.LANService) bool { return s.Workspace != workspace })
+		out[i].PortNames = slices.DeleteFunc(slices.Clone(out[i].PortNames), func(n api.PortName) bool { return n.Workspace != workspace })
+		out[i].TopLevelNames = slices.DeleteFunc(slices.Clone(out[i].TopLevelNames), func(n api.PortName) bool { return n.Workspace != workspace })
+		out[i].FrontDesks = slices.DeleteFunc(slices.Clone(out[i].FrontDesks), func(d wire.WorkspaceFrontDesk) bool { return d.Workspace != workspace })
+		out[i].BlockedServices = slices.DeleteFunc(slices.Clone(out[i].BlockedServices), func(b api.BlockedService) bool { return b.Workspace != workspace })
 	}
 	return out
 }

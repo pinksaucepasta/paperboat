@@ -4,7 +4,7 @@ import { queryOptions } from "@tanstack/react-query"
 import { api, apiAction, type Data } from "@/lib/api"
 
 export type CliSession = Data<"/v1/auth/cli-client-sessions">["items"][number]
-export const cliSessionsPageSize = 10
+export const cliSessionsPageSize = 20
 
 /** One page of the account's signed-in devices, most recently used first, counted by the server. */
 export const cliSessionsQuery = (page: number) =>

@@ -1,7 +1,7 @@
 "use client"
 
-import { DesktopIcon } from "@phosphor-icons/react"
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { CircleNotchIcon, DesktopIcon } from "@phosphor-icons/react"
+import { useInfiniteQuery, useIsFetching } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { useDebounced } from "@/hooks/use-debounced"
 import { machineSearchQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
@@ -77,38 +77,53 @@ export function RunsOnPicker({
       ? (machineResults.data?.items ?? [])
       : suggestions
 
-  const baseServices = useInfiniteQuery({
-    ...servicesPagesQuery(ws, fixed?.id, ""),
+  const devicesQuery = useInfiniteQuery({
+    ...servicesPagesQuery(ws, fixed?.id, q, "host"),
     enabled: open && Boolean(ws),
-  })
-  const searchedServices = useInfiniteQuery({
-    ...servicesPagesQuery(ws, fixed?.id, q),
-    enabled: open && Boolean(ws) && searching,
     placeholderData: (previous) => previous,
   })
-  const activeServices = searching ? searchedServices : baseServices
-  const baseItems = useMemo(() => baseServices.data?.pages.flatMap((page) => page.items) ?? [], [baseServices.data])
-  const activeItems = useMemo(
-    () => activeServices.data?.pages.flatMap((page) => page.items) ?? [],
-    [activeServices.data],
+  const networksQuery = useInfiniteQuery({
+    ...servicesPagesQuery(ws, fixed?.id, "", "subnet"),
+    enabled: open && Boolean(ws),
+  })
+  const hostsFetching = useIsFetching({ queryKey: ["services", ws, "hosts-picker"] })
+
+  const devices = useMemo(
+    () =>
+      (devicesQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
+        (service): service is Service & { machine_id: string } => Boolean(service.machine_id),
+      ),
+    [devicesQuery.data],
   )
-  const devices = activeItems.filter(
-    (service): service is Service & { machine_id: string } => service.kind === "host" && Boolean(service.machine_id),
-  )
-  const networks = baseItems.filter(
-    (service): service is Service & { machine_id: string } => service.kind === "subnet" && Boolean(service.machine_id),
+  const networks = useMemo(
+    () =>
+      (networksQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
+        (service): service is Service & { machine_id: string } => Boolean(service.machine_id),
+      ),
+    [networksQuery.data],
   )
   const publishedKeys = useMemo(
     () =>
-      new Set(
-        [...baseItems, ...devices]
-          .filter((service) => service.kind === "host" && service.machine_id && service.target)
-          .map((service) => `${service.machine_id}\n${service.target}`),
-      ),
-    [baseItems, devices],
+      new Set(devices.filter((service) => service.target).map((service) => `${service.machine_id}\n${service.target}`)),
+    [devices],
   )
 
-  const busy = searching && (machineResults.isFetching || searchedServices.isFetching)
+  const activeMachines = fixed ? null : searching ? machineResults : machinePage
+  const loading = Boolean(
+    activeMachines?.isPending ||
+    devicesQuery.isPending ||
+    networksQuery.isPending ||
+    (searching && (machineResults.isFetching || devicesQuery.isFetching)) ||
+    hostsFetching > 0,
+  )
+  const hasError = Boolean(activeMachines?.isError || devicesQuery.isError || networksQuery.isError)
+  const hasItems = machines.length > 0 || devices.length > 0
+  const retryFailed = () => {
+    if (activeMachines?.isError) void activeMachines.refetch()
+    if (devicesQuery.isError) void devicesQuery.refetch()
+    if (networksQuery.isError) void networksQuery.refetch()
+  }
+
   const current = place
     ? place.target
       ? `host:${place.on}:${place.target}`
@@ -150,7 +165,7 @@ export function RunsOnPicker({
         <Command shouldFilter={false} defaultValue={current}>
           <CommandInput placeholder="Search machines or devices" value={search} onValueChange={setSearch} />
           <CommandList>
-            <CommandEmpty>{busy ? "Searching…" : "No machines or devices found"}</CommandEmpty>
+            {!loading && !hasError && <CommandEmpty>No machines or devices found</CommandEmpty>}
             {machines.length > 0 && (
               <CommandGroup heading="Machines">
                 {machines.map((item) => (
@@ -176,7 +191,7 @@ export function RunsOnPicker({
                 ))}
               </CommandGroup>
             )}
-            {devices.length > 0 && (
+            {(devices.length > 0 || devicesQuery.hasNextPage) && (
               <CommandGroup heading="Devices">
                 {devices.map((device) => (
                   <DeviceOption
@@ -192,6 +207,14 @@ export function RunsOnPicker({
                     onSelect={() => choose(device.machine_id, { on: device.id })}
                   />
                 ))}
+                {devicesQuery.hasNextPage && (
+                  <LoadMoreItem
+                    value="load-more:devices"
+                    label={devicesQuery.isFetchingNextPage ? "Loading…" : "Load more devices"}
+                    disabled={devicesQuery.isFetchingNextPage}
+                    onSelect={() => void devicesQuery.fetchNextPage()}
+                  />
+                )}
               </CommandGroup>
             )}
             {open &&
@@ -207,21 +230,44 @@ export function RunsOnPicker({
                   onSelect={(target) => choose(network.machine_id, { on: network.id, target })}
                 />
               ))}
+            {networksQuery.hasNextPage && (
+              <CommandGroup>
+                <LoadMoreItem
+                  value="load-more:networks"
+                  label={networksQuery.isFetchingNextPage ? "Loading…" : "Load more networks"}
+                  disabled={networksQuery.isFetchingNextPage}
+                  onSelect={() => void networksQuery.fetchNextPage()}
+                />
+              </CommandGroup>
+            )}
+            {loading && (
+              <div
+                role="status"
+                className={cn(
+                  "flex items-center justify-center gap-2 text-sm text-muted-foreground",
+                  hasItems ? "border-t border-divider px-2.5 py-2" : "px-2.5 py-6",
+                )}
+              >
+                <CircleNotchIcon className="size-3.5 animate-spin" />
+                <span>Loading…</span>
+              </div>
+            )}
+            {hasError && (
+              <div
+                role="alert"
+                className={cn(
+                  "flex items-center justify-between gap-3 px-2.5 text-sm",
+                  hasItems || loading ? "border-t border-divider py-2" : "py-4",
+                )}
+              >
+                <span className="min-w-0 text-destructive">Couldn’t load machines or devices.</span>
+                <Button type="button" variant="outline" onClick={retryFailed}>
+                  Retry
+                </Button>
+              </div>
+            )}
           </CommandList>
         </Command>
-        {activeServices.hasNextPage && (
-          <div className="border-t border-divider p-1.5">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              disabled={activeServices.isFetchingNextPage}
-              onClick={() => void activeServices.fetchNextPage()}
-            >
-              {activeServices.isFetchingNextPage ? "Loading…" : "Load more"}
-            </Button>
-          </div>
-        )}
       </PopoverContent>
     </Popover>
   )
@@ -246,13 +292,26 @@ function NetworkDevices({
 }) {
   const hosts = useInfiniteQuery(subnetHostsPagesQuery(workspace, network.id, q))
   const items = (hosts.data?.pages.flatMap((page) => page.items) ?? []).filter(
-    (host) => !publishedKeys.has(`${network.machine_id}\n${host.ip}`),
+    (host) => !host.service_id && !publishedKeys.has(`${network.machine_id}\n${host.ip}`),
   )
-  if (!items.length && !hosts.hasNextPage) return null
   const heading =
     fixed || !network.machine_alias
       ? `Found in ${network.name}`
       : `Found in ${network.name} · via ${network.machine_alias}`
+  if (hosts.isError)
+    return (
+      <CommandGroup heading={heading}>
+        <CommandItem
+          value={`retry-network:${network.id}`}
+          className={cn(pickerOption, "justify-between gap-3")}
+          onSelect={() => void hosts.refetch()}
+        >
+          <span className="min-w-0 truncate text-destructive">Couldn’t load devices.</span>
+          <span className="shrink-0 font-medium text-foreground">Retry</span>
+        </CommandItem>
+      </CommandGroup>
+    )
+  if (!items.length && !hosts.hasNextPage) return null
   return (
     <CommandGroup heading={heading}>
       {items.map((host) => (
@@ -266,19 +325,37 @@ function NetworkDevices({
         />
       ))}
       {hosts.hasNextPage && (
-        <div className="px-1.5 py-1">
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            disabled={hosts.isFetchingNextPage}
-            onClick={() => void hosts.fetchNextPage()}
-          >
-            {hosts.isFetchingNextPage ? "Loading…" : "Load more"}
-          </Button>
-        </div>
+        <LoadMoreItem
+          value={`load-more:network:${network.id}`}
+          label={hosts.isFetchingNextPage ? "Loading…" : "Load more"}
+          disabled={hosts.isFetchingNextPage}
+          onSelect={() => void hosts.fetchNextPage()}
+        />
       )}
     </CommandGroup>
+  )
+}
+
+function LoadMoreItem({
+  value,
+  label,
+  disabled,
+  onSelect,
+}: {
+  value: string
+  label: string
+  disabled: boolean
+  onSelect: () => void
+}) {
+  return (
+    <CommandItem
+      value={value}
+      disabled={disabled}
+      className={cn(pickerOption, "justify-center text-muted-foreground")}
+      onSelect={onSelect}
+    >
+      {label}
+    </CommandItem>
   )
 }
 

@@ -64,7 +64,7 @@ type Service interface {
 	StopRecording(sessionID, actorAccountID, reason string) (recordings.Meta, error)
 	Recordings() ([]recordings.Meta, error)
 	RecordingSegment(recordingID string, index uint32) ([]byte, error)
-	PruneRecordings(retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
+	PruneRecordings(teamID string, retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
 	CloseInterruptedRecording(recordingID string) (recordings.Meta, error)
 	Shutdown(ctx context.Context) error
 	ShutdownForRecovery(ctx context.Context) error

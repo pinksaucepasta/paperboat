@@ -201,15 +201,14 @@ test("the recordings list refreshes every 3 s while one is recording, else every
   expect(recordingsPoll([{ state: "ended" }, { state: "recording" }])).toBe(3_000)
 })
 
-// P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.
-test("a personal machine shared into a team records with the team's key, not a personal one", () => {
-  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, "acct-me")).toBe("team-1")
+// A machine can be in Personal and shared into teams at once: a terminal records in the workspace it was opened in.
+test("a terminal records with the key of the workspace it was opened in", () => {
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", owner_team_id: "team-1" }, "acct-me")).toBe("team-1")
+  expect(recordingWorkspaceFor({ owner_account: "acct-other", owner_team_id: "team-1" }, "acct-me")).toBe("team-1")
   expect(recordingWorkspaceFor({ owner_account: "acct-me" }, "acct-me")).toBe("personal")
-  expect(recordingWorkspaceFor({ owner_team_id: "team-2" }, "acct-me")).toBe("team-2")
-  // Someone else's personal machine: only its owner can make that key.
+  // Someone else's personal terminal: only they can make that key.
   expect(recordingWorkspaceFor({ owner_account: "acct-other" }, "acct-me")).toBeUndefined()
-  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, undefined)).toBeUndefined()
-  expect(recordingWorkspaceFor(undefined, "acct-me")).toBeUndefined()
+  expect(recordingWorkspaceFor({ owner_account: "acct-me" }, undefined)).toBeUndefined()
 })
 
 test("a member who cannot make the team's first key is told who can", async () => {

@@ -17,8 +17,10 @@ import (
 // Selection is the exit node this OS user chose with pb exit use. It names the machine by its stable ID
 // (an alias can be renamed or reused); Alias is only for messages.
 type Selection struct {
-	MachineID  string    `json:"machine_id"`
-	Alias      string    `json:"alias"`
+	MachineID string `json:"machine_id"`
+	Alias     string `json:"alias"`
+	// Workspace is where it was chosen, "personal" or a team: only that workspace's offer lets it be used.
+	Workspace  string    `json:"workspace"`
 	SelectedAt time.Time `json:"selected_at"`
 	// Direct are the server's and the console's host names: they never go through the exit, so signing in works
 	// while it is down.
@@ -89,7 +91,7 @@ func Clear(path string) (ok bool, err error) {
 }
 
 func (s Selection) validate() error {
-	if s.MachineID == "" || len(s.MachineID) > 128 || s.Alias == "" || len(s.Alias) > 253 || s.SelectedAt.IsZero() || len(s.Direct) > maximumDirectNames {
+	if s.MachineID == "" || len(s.MachineID) > 128 || s.Alias == "" || len(s.Alias) > 253 || s.Workspace == "" || len(s.Workspace) > 128 || s.SelectedAt.IsZero() || len(s.Direct) > maximumDirectNames {
 		return ErrInvalid
 	}
 	for _, name := range s.Direct {
@@ -97,7 +99,7 @@ func (s Selection) validate() error {
 			return ErrInvalid
 		}
 	}
-	for _, r := range s.MachineID {
+	for _, r := range s.MachineID + s.Workspace {
 		if !(r == '_' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
 			return ErrInvalid
 		}

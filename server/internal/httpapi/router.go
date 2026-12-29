@@ -630,11 +630,13 @@ func NewRouter(opts Options) http.Handler {
 					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
 				if opts.TeamInbox != nil {
+					read := func(h http.Handler) http.Handler { return secure("machines:read", h) }
+					write := func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) }
 					registerTeamInboxRoutes(mux, opts.TeamInbox, func(h http.Handler) http.Handler {
-						return secure("machines:read", requireWorkspaceSelection(opts.Workspaces, h))
+						return read(requireWorkspaceSelection(opts.Workspaces, h))
 					}, func(h http.Handler) http.Handler {
-						return secure("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, h)))
-					})
+						return write(requireWorkspaceSelection(opts.Workspaces, h))
+					}, read, write)
 				}
 			}
 			if opts.EnvironmentVariables != nil {
@@ -828,7 +830,7 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MeteringRepo != nil {
 			mux.HandleFunc("POST /v1/runtime-observations", runtimeObservation(opts.MeteringRepo, opts.RuntimeIdentity, opts.Config.ConfigSync.SummaryLimit, opts.Machines, opts.LazyActivation, opts.MachineServices))
 		}
-		if opts.AbuseReports != nil {
+		if opts.abuseReportsEnabled() {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))
 		}
 		if opts.MCPVerifier != nil && opts.MCPAuthorizer != nil {
@@ -872,6 +874,12 @@ func NewRouter(opts Options) http.Handler {
 	handler = correlationID(handler)
 	handler = requestID(handler)
 	return handler
+}
+
+// abuseReportsEnabled reports whether abuse-report intake and operator queue routes are served:
+// only on the hosted service (never on a server with its own accounts).
+func (o Options) abuseReportsEnabled() bool {
+	return o.AbuseReports != nil && !slices.Contains(o.Features, serverfeature.OwnAccounts)
 }
 
 // matchedRoute tells the telemetry observer around the router which registered pattern serves the request.

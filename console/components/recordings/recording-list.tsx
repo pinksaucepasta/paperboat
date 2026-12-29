@@ -58,11 +58,9 @@ export function MachineRecordings() {
 export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
   const { scope, machine } = useListScope(tabMachine)
-  // Your personal machine shared into a team records under that team (recording_team_id), so its recordings are the
-  // team's: on its tab and when it is picked in the header.
-  const recordingTeam = machine?.recording_team_id
-  const personal = !recordingTeam && workspace?.kind === "personal"
-  const teamId = recordingTeam || (personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : "")
+  // A machine shared into a team has recordings in both workspaces; this list has the selected one's.
+  const personal = workspace?.kind === "personal"
+  const teamId = personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : ""
   const [kindName, setKind] = useUrlFilter("kind", "all")
   // The URL can say anything: an unknown kind reads as all.
   const kind = Object.hasOwn(recordingFilters, kindName) ? (kindName as RecordingFilter) : undefined
@@ -105,8 +103,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="w-full max-w-sm">
-            {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
-            {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
+            {!personal && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
               <Button
                 variant={workspace?.role === "auditor" ? "outline" : "default"}
                 size="lg"

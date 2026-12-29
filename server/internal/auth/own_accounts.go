@@ -135,7 +135,7 @@ const signInBase = `WITH raw AS (
 )`
 
 // SignIns is a page of where the person is signed in, grouped by client label with current first and newest use first,
-// and how many grouped rows there are.
+// and how many grouped rows there are, read in one query so total and rows share one snapshot.
 func (s *Service) SignIns(ctx context.Context, userID, current string, limit, offset int) ([]SignIn, int, error) {
 	var cutoff *time.Time
 	if s.ownAccounts {
@@ -146,28 +146,53 @@ func (s *Service) SignIns(ctx context.Context, userID, current string, limit, of
 		t := s.now().Add(-rules.Lifetime())
 		cutoff = &t
 	}
-	var total int
-	if err := s.db.Pool().QueryRow(ctx, signInBase+` SELECT count(DISTINCT grp) FROM raw`, userID, current, cutoff).Scan(&total); err != nil {
-		return nil, 0, err
-	}
 	rows, err := s.db.Pool().Query(ctx, signInBase+`, grouped AS (
  SELECT id,current,client,address,created_at,last_seen_at,expires_at,used_at,
   row_number() OVER (PARTITION BY grp ORDER BY used_at DESC,id DESC) AS rn,
   count(*) OVER (PARTITION BY grp)::int AS cnt
  FROM raw
+),
+final AS (
+ SELECT id,current,client,address,created_at,last_seen_at,expires_at,used_at,cnt FROM grouped WHERE rn=1
+),
+totals AS (
+ SELECT count(*)::int AS total FROM final
+),
+page AS (
+ SELECT id,current,client,address,created_at,last_seen_at,expires_at,used_at,cnt FROM final
+ ORDER BY current DESC,used_at DESC,id DESC LIMIT $4 OFFSET $5
 )
-SELECT id,current,client,address,created_at,last_seen_at,expires_at,cnt FROM grouped WHERE rn=1 ORDER BY current DESC,used_at DESC,id DESC LIMIT $4 OFFSET $5`, userID, current, cutoff, limit, offset)
+SELECT totals.total,p.id,p.current,p.client,p.address,p.created_at,p.last_seen_at,p.expires_at,p.cnt
+FROM totals LEFT JOIN page p ON true
+ORDER BY p.current DESC,p.used_at DESC,p.id DESC`, userID, current, cutoff, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
+	total := 0
 	out := []SignIn{}
 	for rows.Next() {
-		var i SignIn
-		if err = rows.Scan(&i.ID, &i.Current, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt, &i.Count); err != nil {
+		var id, client, address *string
+		var isCurrent *bool
+		var createdAt, expiresAt *time.Time
+		var lastSeen *time.Time
+		var count *int
+		if err = rows.Scan(&total, &id, &isCurrent, &client, &address, &createdAt, &lastSeen, &expiresAt, &count); err != nil {
 			return nil, 0, err
 		}
-		out = append(out, i)
+		if id == nil {
+			continue
+		}
+		out = append(out, SignIn{
+			ID:        *id,
+			Current:   *isCurrent,
+			Client:    *client,
+			Address:   *address,
+			CreatedAt: *createdAt,
+			LastSeen:  lastSeen,
+			ExpiresAt: *expiresAt,
+			Count:     *count,
+		})
 	}
 	return out, total, rows.Err()
 }

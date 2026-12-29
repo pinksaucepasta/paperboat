@@ -265,6 +265,7 @@ export async function startNetworkStub() {
       can_manage: true,
       assigned_ip: "127.100.1.9",
       exit_node_offered: state.exit,
+      exit_workspaces: state.exit ? ["personal"] : [],
       last_seen_at: iso(5_000),
       runtime_versions: { paperboatd: "1.4.0" },
       platform: "linux",
@@ -350,7 +351,7 @@ export async function startNetworkStub() {
     })
   }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
-  const discovery = () => {
+  const discovery = (workspace) => {
     if (state.scan.state === "pending" && Date.now() > state.scan.until)
       state.scan = { state: "done", finished_at: iso() }
     const found = state.scan.finished_at ? state.neighbors : []
@@ -359,7 +360,9 @@ export async function startNetworkStub() {
       warm: true,
       ...(state.scan.finished_at && { finished_at: state.scan.finished_at }),
       items: found.map((n) => {
-        const published = state.services.find((s) => s.kind === "host" && s.target === n.ip)
+        const published = state.services.find(
+          (s) => s.workspace === workspace && s.kind === "host" && s.target === n.ip,
+        )
         return { ...n, ...(published && { published_service_id: published.id }) }
       }),
     }
@@ -498,23 +501,43 @@ export async function startNetworkStub() {
       if (path.startsWith("private-names/"))
         return ok(response, { points_to_computer: !path.startsWith("private-names/victus.") })
       if (path === "services") {
-        const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
+        const [q, only, kind] = [
+          url.searchParams.get("q")?.toLowerCase() ?? "",
+          url.searchParams.get("machine_id"),
+          url.searchParams.get("kind"),
+        ]
         const items = state.services
-          .filter((n) => n.workspace === workspace && (!only || n.machine_id === only))
+          .filter((n) => n.workspace === workspace && (!only || n.machine_id === only) && (!kind || n.kind === kind))
           .map(listed)
           .filter((n) => `${n.fqdn} ${n.target ?? ""}`.toLowerCase().includes(q))
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
-      if (/^services\/[^/]+\/hosts$/.test(path)) {
+      const hostsMatch = path.match(/^services\/([^/]+)\/hosts$/)
+      if (hostsMatch) {
+        const subnet = state.services.find((n) => n.workspace === workspace && n.id === hostsMatch[1])
         const q = url.searchParams.get("q")?.toLowerCase() ?? ""
-        const items = state.hosts.filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
+        const items = state.hosts
+          .filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
+          .map((h) => {
+            const published =
+              subnet &&
+              state.services.find(
+                (n) =>
+                  n.workspace === workspace &&
+                  n.kind === "host" &&
+                  n.machine_id === subnet.machine_id &&
+                  n.target === h.ip,
+              )
+            return published ? { ...h, service_id: published.id } : h
+          })
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
       if (path === "machine-services") {
         const own = state.services.filter(
           (s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1",
         )
-        const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
+        const names = (scope) =>
+          own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port, workspace: "personal" }))
         const item = {
           machine_id: "m1",
           alias: state.alias,
@@ -529,13 +552,13 @@ export async function startNetworkStub() {
           udp_services: [],
           port_names: names("machine"),
           top_level_names: names("top_level"),
-          front_desk: state.desk,
+          front_desks: [{ workspace: "personal", ...state.desk }],
           lan_services: [],
           exit_node: state.exit,
         }
         return ok(response, { items: state.online ? [item] : [] })
       }
-      if (path === "machines/m1/discovered") return ok(response, discovery())
+      if (path === "machines/m1/discovered") return ok(response, discovery(workspace))
       if (/^workspaces\/[^/]+\/policy$/.test(path))
         return ok(response, {
           ...answerFor(path),
