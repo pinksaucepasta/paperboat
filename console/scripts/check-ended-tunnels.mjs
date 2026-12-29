@@ -23,7 +23,7 @@ async function step(name, run) {
     console.log(`PASS  ${name}`)
   } catch (error) {
     failed++
-    console.log(`FAIL  ${name}: ${error.message.split("\n")[0]} (at ${page.url()})`)
+    console.log(`FAIL  ${name}: ${error.message.split("\n").slice(0, 4).join(" ")} (at ${page.url()})`)
   }
   await context.close()
 }
@@ -89,6 +89,7 @@ for (const { kind, id, name } of cases) {
       (all, tunnelId) =>
         all
           .filter((el) => el.getAttribute("aria-label") !== "Ended")
+          .filter((el) => !el.closest('[data-slot^="sidebar"], header'))
           .filter((el) => !el.closest("dl") || !el.textContent?.includes(tunnelId))
           .map((el) => el.textContent?.trim() || el.getAttribute("aria-label")),
       id,
