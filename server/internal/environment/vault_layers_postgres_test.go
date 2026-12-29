@@ -485,6 +485,59 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 			t.Fatal("revoked member retained Team fanout")
 		}
 	}
+	// The same machine as the team's own: who enrolled it no longer matters, and the team's other writers keep it supplied.
+	exec(`UPDATE user_machines SET owner_team_id=$1 WHERE id=$2`, team, memberHost)
+	var teamsOwn VaultLayerRecipient
+	for _, r := range list(owner, sharedCoordinate, "", 20, 0, 4) {
+		if r.TeamOwned != (r.MachineID == memberHost) {
+			t.Fatalf("recipient %s team_owned=%t", r.MachineID, r.TeamOwned)
+		}
+		if r.TeamOwned {
+			teamsOwn = r
+		}
+	}
+	delivered, _ := publish(owner, sharedSource, teamsOwn)
+	if !delivered.Recipient.TeamOwned {
+		t.Fatal("the delivery does not say the machine is the team's")
+	}
+	for _, launch := range []func(context.Context, string, string, string, string) (VaultLayerContext, error){service.VaultHostLayerContext, service.VaultLayerContext} {
+		if out, err := launch(ctx, member, memberHost, owner, team); err != nil || len(out.Layers) != 1 || out.Layers[0].State != "ready" || !out.Recipient.TeamOwned {
+			t.Fatalf("a granted member on the team's machine after its enroller left: %+v %v", out, err)
+		}
+		for _, refused := range []string{member, outsider} {
+			if _, err := launch(ctx, member, memberHost, refused, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+				t.Fatalf("%s got the team's ENV without being in it: %v", refused, err)
+			}
+		}
+	}
+	if _, err := hostContext(member, memberHost, noVault, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a member without a grant on the team's machine: %v", err)
+	}
+	if page, err := service.ListVaultHostRecords(ctx, member, memberHost, owner, team, sharedCoordinate, VaultRecordsQuery{Limit: 20}); err != nil || len(page.Records) != 1 {
+		t.Fatalf("the team's records on its machine: %d %v", len(page.Records), err)
+	}
+	for _, suspended := range []bool{true, false} {
+		exec(`UPDATE teams SET suspended=$2 WHERE team_id=$1`, team, suspended)
+		err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			return requireVaultTeamMachineTx(ctx, tx, member, memberHost, team)
+		})
+		if suspended != errors.Is(err, ErrKeyAuthorizationRequired) || !suspended && err != nil {
+			t.Fatalf("suspended=%t: %v", suspended, err)
+		}
+	}
+	// As another team's machine it gets nothing of this team, even with its enroller back in it.
+	exec(`UPDATE team_members SET active=true WHERE team_id=$1 AND account_id=$2`, team, member)
+	again := VaultLayerPut{OperationID: nextOperation(), Envelope: b64Vault(signedVaultLayerFixture(t, sharedSource, delivered.Recipient, vaults[owner]))}
+	exec(`UPDATE user_machines SET owner_team_id=$1 WHERE id=$2`, otherTeam, memberHost)
+	list(owner, sharedCoordinate, "", 20, 0, 3)
+	if _, err := service.PutVaultLayer(ctx, owner, team, memberHost, again); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("this team's key went to another team's machine: %v", err)
+	}
+	if _, err := service.VaultLayerContext(ctx, member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("this team's ENV on another team's machine: %v", err)
+	}
+	exec(`UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
+	exec(`UPDATE user_machines SET owner_team_id=NULL WHERE id=$1`, memberHost)
 	// The keyless delivery assertions above remain intact. Give the second
 	// surviving member real writer authority before exercising removal.
 	secondWriterRaw := passwordVaultFixture(t, "https://control.example", noVault, 1, make([]byte, 32))

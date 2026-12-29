@@ -14903,7 +14903,8 @@
           "host_public",
           "delivery_generation",
           "document_id",
-          "fence_generation"
+          "fence_generation",
+          "team_owned"
         ],
         "properties": {
           "recipient_account": {
@@ -14939,6 +14940,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "team_owned": {
+            "type": "boolean",
+            "description": "The workspace's own team owns the machine: recipient_account then only names who enrolled it."
           }
         },
         "description": "An already registered active ENV-capable installation. Registration returns source-independent metadata with zero delivery/fence generations and empty document ID. Recipient discovery binds this metadata to the queried source. No variable-name selection or pinned account writer is registered."
