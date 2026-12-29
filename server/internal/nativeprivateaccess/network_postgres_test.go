@@ -559,8 +559,8 @@ func networkAddressGrants(t *testing.T, exec func(string, ...any), team, member,
 }
 
 // With a machine bound to two of the actor's teams and team A selected, team B's SSO due, private access off, or
-// LAN denial never lands in team A's log (it goes to the machine's own workspace). Token and recipe scope refusals
-// stay in the selected team, and a deny rule of a known team goes to that team.
+// LAN denial never lands in team A's log: what was asked of team B's service is in team B's, the rest in the machine's own
+// workspace. Token and recipe scope refusals stay in the selected team, without the name of another workspace's service.
 func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -665,7 +665,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	}
 	ownWS, wsA, wsB := "personal:"+owner, "team:"+teamA, "team:"+teamB
 
-	// Team B private access off: nothing in team A's log, recorded in the machine's own workspace.
+	// Team B private access off: nothing in team A's log.
 	rule(teamB, false, "machine", machine, "private_access", 445, 445)
 	rule(teamB, false, "service", nas, "private_access", 445, 445)
 	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=false WHERE team_id=$1`, teamB)
@@ -675,11 +675,11 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	if err := ask(selectedA, member, "machine_lan_service", nas, "tcp:445", "192.168.50.10:445"); !errors.Is(err, machineservices.ErrTeamPrivateAccessOff) {
 		t.Fatalf("team B private access off (lan): %v", err)
 	}
-	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp private_access_off 445") || !slices.Contains(gotOwn, "private_tcp private_access_off nas:445") {
-		t.Fatalf("private_access_off logs: teamA=%v own=%v", gotA, gotOwn)
+	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); len(gotA) != 0 || !slices.Equal(gotOwn, []string{"private_tcp private_access_off 445"}) || !slices.Equal(gotB, []string{"private_tcp private_access_off nas:445"}) {
+		t.Fatalf("private_access_off logs: teamA=%v teamB=%v own=%v", gotA, gotB, gotOwn)
 	}
 
-	// Team B SSO due: nothing in team A's log, recorded in the machine's own workspace.
+	// Team B SSO due: nothing in team A's log.
 	resetLogs()
 	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=true WHERE team_id=$1`, teamB)
 	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, teamB)
@@ -695,11 +695,11 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 			t.Fatalf("team B SSO due (%s): %v", c.kind, err)
 		}
 	}
-	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp team_sso_required 445") || !slices.Contains(gotOwn, "private_tcp team_sso_required nas:445") || !slices.Contains(gotOwn, "exit_node team_sso_required -") {
-		t.Fatalf("team_sso_required logs: teamA=%v own=%v", gotA, gotOwn)
+	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); len(gotA) != 0 || !slices.Equal(gotOwn, []string{"exit_node team_sso_required -", "private_tcp team_sso_required 445"}) || !slices.Equal(gotB, []string{"private_tcp team_sso_required nas:445"}) {
+		t.Fatalf("team_sso_required logs: teamA=%v teamB=%v own=%v", gotA, gotB, gotOwn)
 	}
 
-	// Team B LAN denial (no authority allows it): nothing in team A's log, recorded in the machine's own workspace.
+	// Team B LAN denial (no authority allows it): in team B's log alone.
 	resetLogs()
 	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, teamB)
 	rule(teamB, true, "service", cam, "private_access", 445, 445)
@@ -709,8 +709,8 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	if err := ask(selectedA, member, "machine_lan_service", nas, "tcp:8080", "192.168.50.10:8080"); !errors.Is(err, ErrPortNotAllowed) {
 		t.Fatalf("team B LAN port not allowed: %v", err)
 	}
-	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp policy cam:445") || !slices.Contains(gotOwn, "private_tcp port_not_allowed nas:8080") {
-		t.Fatalf("LAN denial logs: teamA=%v own=%v", gotA, gotOwn)
+	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); len(gotA) != 0 || len(gotOwn) != 0 || !slices.Equal(gotB, []string{"private_tcp policy cam:445", "private_tcp port_not_allowed nas:8080"}) {
+		t.Fatalf("LAN denial logs: teamA=%v teamB=%v own=%v", gotA, gotB, gotOwn)
 	}
 
 	// Deny rule of a known team (team B supplies authority for the subnet and denies the host): goes to team B's log, not team A's.
@@ -742,7 +742,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 			t.Fatalf("scope refusal (%s %s): %v", c.cli, c.kind, err)
 		}
 	}
-	wantA := []string{"private_tcp outside_token_scope 445", "private_tcp outside_token_scope nas:445", "private_tcp outside_recipe_reach 445", "private_tcp outside_recipe_reach nas:445"}
+	wantA := []string{"private_tcp outside_token_scope 445", "private_tcp outside_token_scope -", "private_tcp outside_recipe_reach 445", "private_tcp outside_recipe_reach -"}
 	slices.Sort(wantA)
 	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); !slices.Equal(gotA, wantA) || len(gotB) != 0 || len(gotOwn) != 0 {
 		t.Fatalf("scope refusal logs: teamA=%v (want %v) teamB=%v own=%v", gotA, wantA, gotB, gotOwn)

@@ -494,7 +494,7 @@ func TestPostgresRecordingsStayInTheirWorkspace(t *testing.T) {
 		}
 		policies[p.TeamID] = p
 	}
-	if len(policies) != 3 || !slices.Contains(policies[f.team].RecordAccounts, f.member) || !slices.Contains(policies[f.team].TerminalAccounts, f.bo) ||
+	if len(policies) != 3 || !slices.Contains(policies[f.team].RecordAccounts, f.member) || !slices.Contains(policies[f.team].ExecAccounts, f.bo) || len(policies[f.team].TerminalAccounts) != 0 ||
 		len(policies[personal].RecordAccounts) != 0 || len(policies[personal].TerminalAccounts)+len(policies[personal].ExecAccounts) != 0 || len(policies[other].RecordAccounts) != 0 {
 		t.Fatalf("one workspace's rules reached another: %+v", policies)
 	}
