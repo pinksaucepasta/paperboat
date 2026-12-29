@@ -84,9 +84,9 @@ func TestPaidPeriodReplacesOnlyOverlappingFreeWindow(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			oldStart, oldEnd := now.Add(-24*time.Hour), now.Add(24*time.Hour)
 			paidStart := now.Add(-time.Hour)
-			paidEnd := paidStart.AddDate(0, 1, 0)
+			paidEnd := anchorMonths(paidStart, 1)
 			if interval == "year" {
-				paidEnd = paidStart.AddDate(1, 0, 0)
+				paidEnd = anchorMonths(paidStart, 12)
 			}
 			t.Cleanup(func() {
 				for _, q := range []string{`DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, `DELETE FROM paperboat.billing_workspaces WHERE id=$1`} {
@@ -162,7 +162,7 @@ func TestPaidPeriodReplacesOnlyOverlappingFreeWindow(t *testing.T) {
 			}
 
 			if interval == "month" {
-				assertPriceSwitchBudget(t, store, service, workspace, code, paidStart, now)
+				assertPriceSwitchBudget(t, store, service, workspace, code, paidStart, now, true)
 			}
 
 			if interval == "year" {
@@ -234,7 +234,7 @@ func assertAnnualWindows(t *testing.T, store *db.DB, service *billing.WorkspaceS
 
 // Provider price changes can create partial billing periods; those boundaries
 // must neither replenish bandwidth nor move the workspace's monthly clock.
-func assertPriceSwitchBudget(t *testing.T, store *db.DB, service *billing.WorkspaceService, workspace, code string, anchor, now time.Time) {
+func assertPriceSwitchBudget(t *testing.T, store *db.DB, service *billing.WorkspaceService, workspace, code string, anchor, now time.Time, checkOverview bool) {
 	t.Helper()
 	ctx := context.Background()
 	setPeriod := func(start, end time.Time) {
@@ -255,39 +255,122 @@ func assertPriceSwitchBudget(t *testing.T, store *db.DB, service *billing.Worksp
 			t.Fatal(err)
 		}
 	}
-	setPeriod(now.Add(-time.Minute), now.AddDate(1, 0, 0))
+	setPeriod(now.Add(-time.Minute), anchorMonths(now, 12))
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_products SET verified_interval='year' WHERE code=$1`, code); err != nil {
 		t.Fatal(err)
 	}
 	debit(now, 100, 89)
-	overview, err := service.Overview(ctx, strings.TrimPrefix(workspace, "personal:"), "")
-	if err != nil || overview.UsageBytes != 111 {
-		t.Fatal("price switch hid earlier usage", err)
+	if checkOverview {
+		overview, err := service.Overview(ctx, strings.TrimPrefix(workspace, "personal:"), "")
+		if err != nil || overview.UsageBytes != 111 {
+			t.Fatal("price switch hid earlier usage", err)
+		}
 	}
 	// Switch back to monthly with a provider renewal BEFORE the original day.
-	next := anchor.AddDate(0, 1, 0)
+	// Use anchorMonths so month-end anchors (Dec 29-31, Jan 29-31) clamp instead of rolling over.
+	next := anchorMonths(anchor, 1)
 	early := next.Add(-24 * time.Hour)
 	setPeriod(now, early)
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_products SET verified_interval='month' WHERE code=$1`, code); err != nil {
 		t.Fatal(err)
 	}
 	debit(now.Add(time.Minute), 1, 0)
-	setPeriod(early, early.AddDate(0, 1, 0))
+	setPeriod(early, anchorMonths(early, 1))
 	debit(early.Add(time.Minute), 1, 0)
 	debit(next, 60, 60)
-	// A subsequent partial provider renewal cannot replenish that new month.
-	renewal := early.AddDate(0, 1, 0)
-	setPeriod(renewal, renewal.AddDate(0, 1, 0))
+	// A subsequent partial provider renewal inside the anchored month cannot replenish it.
+	renewal := anchorMonths(anchor, 2).Add(-24 * time.Hour)
+	setPeriod(renewal, anchorMonths(renewal, 1))
 	debit(renewal.Add(time.Minute), 60, 40)
 	// Expiry and repurchase within the original month retain its already spent budget.
 	expired := renewal.Add(2 * time.Minute)
 	setPeriod(renewal, expired)
 	debit(expired.Add(time.Minute), 1, 1)
 	resumed := expired.Add(2 * time.Minute)
-	setPeriod(resumed, resumed.AddDate(0, 1, 0))
+	setPeriod(resumed, anchorMonths(resumed, 1))
 	debit(resumed, 1, 0)
 	// Historical traffic still belongs to the closed paid segment.
 	debit(expired.Add(-time.Second), 1, 0)
+}
+
+func TestPaidPeriodPriceSwitchMonthEnds(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	service := billing.NewWorkspaceService(store, nil, "")
+	includes(t, limits.Free, 10)
+	includes(t, limits.Pro, 100)
+	for _, rawAnchor := range []string{
+		"2026-12-29T12:00:00Z",
+		"2027-01-29T12:00:00Z",
+		"2027-01-30T12:00:00Z",
+		"2027-01-31T12:00:00Z",
+	} {
+		t.Run(rawAnchor, func(t *testing.T) {
+			anchor, err := time.Parse(time.RFC3339, rawAnchor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := anchor.Add(time.Hour)
+			suffix := fmt.Sprint(time.Now().UnixNano())
+			user, code := "usr_monthend_"+suffix, "monthend-"+suffix
+			workspace := "personal:" + user
+			insertUser(t, store, user, user+"@example.test")
+			t.Cleanup(func() {
+				for _, q := range []string{`DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, `DELETE FROM paperboat.billing_workspaces WHERE id=$1`} {
+					if _, err := store.SQL().ExecContext(context.Background(), q, workspace); err != nil {
+						t.Error(err)
+					}
+				}
+				if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_products WHERE code=$1`, code); err != nil {
+					t.Error(err)
+				}
+				if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, user); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_interval) VALUES($1,$2,'stripe',$3,$4,'personal_subscription','{}',true,'month')`, "bp_"+suffix, code, "prod_"+suffix, "price_"+suffix); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,period_start,period_end) VALUES($1,$2,'active',$3,$4,$5)`, workspace, user, code, anchor, anchorMonths(anchor, 1)); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+				granted, _, err := service.DebitWorkspaceBandwidthTx(ctx, tx, workspace, 11, now)
+				if err == nil && granted != 11 {
+					t.Errorf("initial debit granted=%d want=11", granted)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var paidWindowEnd time.Time
+			if err := store.SQL().QueryRowContext(ctx, `SELECT period_end FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start=$2`, workspace, anchor).Scan(&paidWindowEnd); err != nil {
+				t.Fatal(err)
+			}
+			if !paidWindowEnd.Equal(anchorMonths(anchor, 1)) {
+				t.Fatalf("paid window end=%s want=%s", paidWindowEnd, anchorMonths(anchor, 1))
+			}
+			assertPriceSwitchBudget(t, store, service, workspace, code, anchor, now, false)
+			// Advancing into the month after February restores the original day without drift.
+			month2 := anchorMonths(anchor, 2)
+			if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+				exhausted, err := service.CheckWorkspaceBandwidthTx(ctx, tx, workspace, month2)
+				if err == nil && exhausted {
+					t.Errorf("month 2 at %s has no allowance", month2)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var start, end time.Time
+			if err := store.SQL().QueryRowContext(ctx, `SELECT period_start,period_end FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start<=$2 AND period_end>$2`, workspace, month2).Scan(&start, &end); err != nil {
+				t.Fatal(err)
+			}
+			if !start.Equal(month2) || !end.Equal(anchorMonths(anchor, 3)) {
+				t.Fatalf("month 2 window=%s..%s want=%s..%s", start, end, month2, anchorMonths(anchor, 3))
+			}
+		})
+	}
 }
 
 // An admission check reads the workspace's usage; it must not rewrite the period row (it was +0 on every edge

@@ -2775,8 +2775,6 @@ frame_too_large
 framing
 free
 free_bytes
-free_plan_rate_limited
-free_requests
 freeze
 fresh
 freshness
@@ -5474,11 +5472,8 @@ people
 per
 per-address
 per-process
-per_address
 per_collector_timeout_millis
 per_page
-per_publication
-per_second
 percent
 percentages
 perf

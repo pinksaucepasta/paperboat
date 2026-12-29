@@ -380,16 +380,17 @@ func unsafeMethod(method string) bool {
 // from an API token has the token's workspace selected, as the token itself (apiTokenAuth).
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
-		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
 		pin := teamOrPersonal(client.APITokenTeamID)
+		ctx = auth.WithAPIToken(audit.WithWorkspace(audit.WithAPIToken(ctx, client.APITokenID), activityWorkspace(client.User.ID, pin)), client.APITokenID)
 		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {
 			ctx = auth.WithScopedToken(ctx, client.APITokenID)
 		}
 	}
 	if client.RecipeID != "" {
-		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)
-		ctx = workspace.WithPin(ctx, teamOrPersonal(client.RecipeTeamID))
+		pin := teamOrPersonal(client.RecipeTeamID)
+		ctx = auth.WithRecipe(audit.WithWorkspace(audit.WithRecipe(ctx, client.RecipeID), activityWorkspace(client.User.ID, pin)), client.RecipeID, client.MachineID)
+		ctx = workspace.WithPin(ctx, pin)
 	}
 	return context.WithValue(auth.WithRequestSource(ctx, client.SessionID), authContextKey{}, principal{User: client.User, Client: &client})
 }

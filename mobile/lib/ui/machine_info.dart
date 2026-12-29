@@ -29,7 +29,13 @@ Future<void> showMachineDetails(BuildContext context, Machine machine) {
         return ListView(
           shrinkWrap: true,
           padding: Space.list(sheet),
-          children: _details(sheet, m, models.vpn.state, team),
+          children: _details(
+            sheet,
+            m,
+            models.vpn.state,
+            team,
+            models.session.account?.id,
+          ),
         );
       },
     ),
@@ -109,6 +115,7 @@ List<Widget> _details(
   Machine m,
   VpnState vpn,
   String? team,
+  String? accountId,
 ) {
   final vpnOn = vpn.phase == VpnPhase.on;
   final now = DateTime.now();
@@ -145,7 +152,7 @@ List<Widget> _details(
       'Owner',
       m.teamOwned
           ? team ?? 'Your team'
-          : m.shared
+          : m.sharedWithYou(accountId)
           ? 'Shared with you'
           : 'You',
     ),

@@ -4256,11 +4256,12 @@ type UserTotp struct {
 }
 
 type UserTransferDestinationDefault struct {
-	UserID    string
-	MachineID string
-	Version   int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	UserID          string
+	MachineID       string
+	Version         int64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	WorkspaceTeamID string
 }
 
 type WorkerLeader struct {

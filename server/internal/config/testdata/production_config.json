@@ -49,16 +49,6 @@
   "account": {
    "bytes_per_second": 33554432,
    "byte_burst": 1048576
-  },
-  "free_requests": {
-   "per_address": {
-    "per_second": 10,
-    "burst": 1500
-   },
-   "per_publication": {
-    "per_second": 50,
-    "burst": 3000
-   }
   }
  },
  "local_access_base_domain": "local-example.test",

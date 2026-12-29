@@ -113,7 +113,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		clear(phonesByID)
 		clear(recipes)
 		clear(keys)
-		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),''),x.k,x.phone FROM (SELECT i.*,count(*) OVER () AS total FROM `+rowsOf+page,
+		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id AND (($3::text IS NOT NULL AND r.team_id=$3) OR ($3::text IS NULL AND r.team_id IS NULL AND r.account_id=$1) OR (NOT $2::boolean AND r.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active))) LIMIT 1),''),x.k,x.phone FROM (SELECT i.*,count(*) OVER () AS total FROM `+rowsOf+page,
 			append(args, afterKey, afterID, opts.Limit+1, opts.Offset)...)
 		if err != nil {
 			return err
@@ -345,7 +345,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
    OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
- AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))
+ AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=m.id AND (($3::text IS NOT NULL AND r.team_id=$3) OR ($3::text IS NULL AND r.team_id IS NULL AND r.account_id=$1) OR (NOT $2::boolean AND r.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
  AND ($10::text IS NULL OR api_token_scope_sees($10,m.id,NULL))`
 	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, inventoryPlatformFilter(opts.Platform), opts.Tag, opts.Source, auth.ScopedToken(ctx)}
 }

@@ -625,7 +625,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 			t.Fatal(err)
 		}
 		tc.edit(&m)
-		row := machineRow(m, "local.example.test")
+		row := machineRow(m, "local.example.test", "acct_me")
 		if (row["terminalBlocked"] == "") != tc.terminal || (row["filesBlocked"] == "") != tc.file {
 			t.Errorf("%s: blocked reasons %q %q disagree with canTerminal/canReceiveFiles", tc.name, row["terminalBlocked"], row["filesBlocked"])
 		}
@@ -635,12 +635,54 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		if row["canShare"] != tc.file {
 			t.Errorf("%s: canShare=%v, want %v", tc.name, row["canShare"], tc.file)
 		}
-		m.Shared = true
-		if machineRow(m, "")["canShare"] != false {
+		m.OwnerAccount = "acct_other"
+		if machineRow(m, "", "acct_me")["canShare"] != false {
 			t.Errorf("%s: another person's machine is offered to hold a share", tc.name)
 		}
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
 			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)
+		}
+	}
+}
+
+// "Shared with you" is the console's machineOwner: not team-owned and owned by another account. The server's
+// shared only says "is in some team", so an own machine shared into a team (seen in Personal and in the team)
+// is not shared with you, and the row carries owner_account for the app to decide the same way.
+func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
+	base := api.UserMachine{ID: "mch_1", State: "online", Online: true}
+	base.Capabilities.FileReceive = api.MachineCapability{Configured: true, Observed: true}
+	base.Capabilities.TunnelHost = api.MachineCapability{Configured: true, Observed: true}
+	for _, tc := range []struct {
+		name     string
+		machine  api.UserMachine
+		shared   bool
+		canShare bool
+		canHold  bool
+	}{
+		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true},
+		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true},
+		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true},
+		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", Shared: true}, true, false, false},
+		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false},
+		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", Shared: true}, false, true, false},
+	} {
+		m := base
+		m.OwnerAccount, m.OwnerTeamID, m.Shared = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.Shared
+		if got := sharedWithYou(m, "acct_me"); got != tc.shared {
+			t.Errorf("%s: sharedWithYou = %v, want %v", tc.name, got, tc.shared)
+		}
+		row := machineRow(m, "", "acct_me")
+		if row["ownerAccount"] != tc.machine.OwnerAccount {
+			t.Errorf("%s: row ownerAccount = %v, want %v (the app decides from it)", tc.name, row["ownerAccount"], tc.machine.OwnerAccount)
+		}
+		if _, sent := row["shared"]; sent {
+			t.Errorf("%s: row still sends the server's shared (is in some team)", tc.name)
+		}
+		if row["canShare"] != tc.canShare {
+			t.Errorf("%s: canShare = %v, want %v", tc.name, row["canShare"], tc.canShare)
+		}
+		if got := canHold(m, "acct_me"); got != tc.canHold {
+			t.Errorf("%s: canHold = %v, want %v", tc.name, got, tc.canHold)
 		}
 	}
 }

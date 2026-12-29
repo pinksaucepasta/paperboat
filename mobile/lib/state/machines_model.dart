@@ -10,12 +10,15 @@ enum LoadState { loading, ready, failed }
 
 /// The machine list. Silent refreshes keep what is on screen.
 class MachinesModel extends ChangeNotifier {
-  MachinesModel(this._core, this._workspace);
+  MachinesModel(this._core, this._workspace, this._account);
 
   final Core _core;
 
   /// The id of the workspace the app shows, null when it is not known.
   final String? Function() _workspace;
+
+  /// The signed-in account's id, null when it is not known: who owns a machine is judged against it.
+  final String? Function() _account;
   LoadState state = LoadState.loading;
 
   /// Every machine, phones included, in the server's order: online first, then by name.
@@ -43,8 +46,10 @@ class MachinesModel extends ChangeNotifier {
   }
 
   /// One of the person's own machines is online and takes files: it can take what is for a phone or an offline computer.
-  bool get canHold =>
-      machines.any((m) => m.filesReady && !m.shared && !m.teamOwned);
+  /// Own is not shared with you and not a team's: the person's own machine shared into a team still holds.
+  bool get canHold => machines.any(
+    (m) => m.filesReady && !m.sharedWithYou(_account()) && !m.teamOwned,
+  );
 
   Machine? byId(String id) {
     for (final m in all) {

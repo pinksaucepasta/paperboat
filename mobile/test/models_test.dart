@@ -160,6 +160,30 @@ void main() {
     });
 
     test(
+      'shared with you is another account’s machine, as the console decides',
+      () {
+        Machine machine({String ownerAccount = '', bool teamOwned = false}) =>
+            Machine.fromJson({
+              'id': 'm',
+              'alias': 'm',
+              'ownerAccount': ownerAccount,
+              'teamOwned': teamOwned,
+            });
+        // Signed in as a1. My own machine, and my own machine shared into a team (the same row in Personal
+        // and in the team: ownerAccount is mine, no team owns it), are mine.
+        expect(machine(ownerAccount: 'a1').sharedWithYou('a1'), isFalse);
+        expect(machine(ownerAccount: 'a2').sharedWithYou('a1'), isTrue);
+        expect(
+          machine(ownerAccount: 'a2', teamOwned: true).sharedWithYou('a1'),
+          isFalse,
+        ); // a team's machine is the team's, not shared with me
+        expect(machine().sharedWithYou('a1'), isFalse); // owner not sent
+        expect(machine(ownerAccount: 'a2').sharedWithYou(null), isFalse);
+        expect(machine(ownerAccount: 'a2').ownerAccount, 'a2');
+      },
+    );
+
+    test(
       'a machine parses its device type, the detected one and the choice',
       () {
         final chosen = Machine.fromJson({
