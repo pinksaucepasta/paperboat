@@ -380,6 +380,7 @@ func unsafeMethod(method string) bool {
 // from an API token has the token's workspace selected, as the token itself (apiTokenAuth).
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
+		pin := teamOrPersonal(client.APITokenTeamID)
 		ctx = auth.WithAPIToken(audit.WithWorkspace(audit.WithAPIToken(ctx, client.APITokenID), activityWorkspace(client.User.ID, pin)), client.APITokenID)
 		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {
