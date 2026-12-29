@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // lockPoll is how often a waiting reader tries the lock again: its owners hold it for one state change.
@@ -66,17 +67,25 @@ func lockHolder(dir string) string {
 	if err != nil {
 		return ""
 	}
-	inode := ":" + strconv.FormatUint(stat.Ino, 10)
-	for line := range strings.Lines(string(locks)) {
-		f := strings.Fields(line) // 1: FLOCK ADVISORY WRITE 812 08:01:4711 0 EOF
-		if len(f) < 6 || f[1] != "FLOCK" || !strings.HasSuffix(f[5], inode) {
-			continue
-		}
-		if name, err := os.ReadFile(filepath.Join("/proc", f[4], "comm")); err == nil {
-			return fmt.Sprintf("%s (process %s)", strings.TrimSpace(string(name)), f[4])
+	for _, pid := range lockHolderPIDs(string(locks), uint64(stat.Dev), uint64(stat.Ino)) {
+		if name, err := os.ReadFile(filepath.Join("/proc", pid, "comm")); err == nil {
+			return fmt.Sprintf("%s (process %s)", strings.TrimSpace(string(name)), pid)
 		}
 	}
 	return ""
+}
+
+// lockHolderPIDs returns the PIDs /proc/locks lists for a FLOCK on dev and ino.
+func lockHolderPIDs(locks string, dev, ino uint64) []string {
+	target := fmt.Sprintf("%02x:%02x:%d", unix.Major(dev), unix.Minor(dev), ino)
+	var pids []string
+	for line := range strings.Lines(locks) {
+		f := strings.Fields(line) // 1: FLOCK ADVISORY WRITE 812 08:01:4711 0 EOF
+		if len(f) >= 6 && f[1] == "FLOCK" && f[5] == target {
+			pids = append(pids, f[4])
+		}
+	}
+	return pids
 }
 
 func lockState(dir string) (*os.File, error) {
