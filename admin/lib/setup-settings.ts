@@ -15,6 +15,7 @@ const names: Record<string, string> = {
 const words: Record<string, string> = {
   API: "API",
   CIDRS: "ranges",
+  CLOUDFLARE: "Cloudflare",
   DNS: "DNS",
   DSN: "DSN",
   GITHUB: "GitHub",

@@ -1365,6 +1365,12 @@ try {
           said.replaceAll("\n", " | "),
         )
         expect(await fits(), `the page is wider than ${width}`)
+        const cut = await main()
+          .locator("dl dt span")
+          .evaluateAll((all) =>
+            all.filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth).map((el) => el.textContent),
+          )
+        expect(cut.length === 0, `cut at ${width}: ${cut}`)
         await shot(`server-${width}`)
       }
       await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()

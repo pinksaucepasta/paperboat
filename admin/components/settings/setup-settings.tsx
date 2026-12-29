@@ -21,8 +21,8 @@ export function SetupSettings() {
       ) : !file.data ? (
         <Skeleton className="h-40 w-full" />
       ) : (
-        // The names are as wide as the longest; on a phone the value goes under.
-        <dl className="grid border-t border-divider text-sm sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-6">
+        // In line with Facts above, or as wide as the longest name; on a phone the value goes under.
+        <dl className="grid border-t border-divider text-sm sm:grid-cols-[minmax(11rem,max-content)_minmax(0,1fr)] sm:gap-x-4">
           {file.data.settings.filter(isTelling).map((setting) => (
             <div
               key={setting.name}
@@ -31,8 +31,8 @@ export function SetupSettings() {
               <dt className="min-w-0 text-muted-foreground">
                 <HoverTip
                   label={`${plainName(setting.name)}, ${setting.name}`}
-                  className="max-w-full"
-                  content={<span className="truncate">{plainName(setting.name)}</span>}
+                  className="max-sm:max-w-full"
+                  content={<span className="whitespace-nowrap max-sm:truncate">{plainName(setting.name)}</span>}
                 >
                   <span className="font-mono">{setting.name}</span>
                 </HoverTip>
