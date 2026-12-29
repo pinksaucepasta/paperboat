@@ -354,7 +354,13 @@ async function network(context, page, view) {
     created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
     created_at: "2026-01-01T00:00:00Z",
   }
-  const device = { ip: "192.168.31.30", name: "nas", address: "127.100.128.7", ports: "22", ports_checking: false }
+  const device = {
+    ip: "192.168.31.30",
+    name: "nas",
+    address: "127.100.128.7",
+    ports: "22,5068,53/udp",
+    ports_checking: false,
+  }
   const apple = { ...device, ip: "192.168.31.40", name: "apple", address: "127.100.128.8", service_id: "svc_apple" }
   const missed = {
     ...device,
@@ -401,6 +407,10 @@ async function network(context, page, view) {
     commands.length === 2 && commands[1] === "ssh user@127.100.128.7" && /192\.168\.31\.30\./.test(commands[0]),
     commands.join(" | "),
   )
+  // Ports without a ready command are named too.
+  await panel.getByRole("heading", { name: "Ports", exact: true }).waitFor()
+  const all = await panel.innerText()
+  pass(`${view}: a device names every port it has`, all.includes("5068") && all.includes("53/udp"), all)
   await shot(page, `network-device-${view}`)
 }
 

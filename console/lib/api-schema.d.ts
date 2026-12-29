@@ -2860,7 +2860,10 @@ export interface paths {
     };
     "/v1/transfer-destination-default": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Selected Personal or canonical team workspace; defaults to Personal when omitted. */
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -24968,7 +24971,10 @@ export interface operations {
     };
     get_v1_transfer_destination_default: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Selected Personal or canonical team workspace; defaults to Personal when omitted. */
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -24987,7 +24993,10 @@ export interface operations {
     };
     put_v1_transfer_destination_default: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Selected Personal or canonical team workspace; defaults to Personal when omitted. */
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25014,7 +25023,10 @@ export interface operations {
     };
     delete_v1_transfer_destination_default: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Selected Personal or canonical team workspace; defaults to Personal when omitted. */
+                workspace?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -27348,7 +27360,7 @@ export interface operations {
     list_team_inbox_requests: {
         parameters: {
             query?: {
-                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
+                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. Filters the list to that workspace (Personal: requests without a team); omit to list across workspaces. */
                 workspace?: string;
                 limit?: number;
                 offset?: number;

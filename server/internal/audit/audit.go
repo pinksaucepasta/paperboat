@@ -110,6 +110,18 @@ func WithNote(ctx context.Context, note string) context.Context {
 	return context.WithValue(ctx, noteKey{}, note)
 }
 
+type workspaceKey struct{}
+
+const actingWorkspaceKey = "acting_workspace"
+
+// WithWorkspace records the workspace the server already authorized for this request
+// ("personal:<account>" or "team:<id>"). Machine events written for a user or agent
+// under ctx go into that workspace; system events and events without one stay in the
+// machine's home workspace.
+func WithWorkspace(ctx context.Context, workspaceID string) context.Context {
+	return context.WithValue(ctx, workspaceKey{}, workspaceID)
+}
+
 type recipeKey struct{}
 
 // WithRecipe attributes every audit event written under ctx to the recipe whose session made
@@ -203,8 +215,14 @@ func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 	if event.Metadata == nil {
 		event.Metadata = make(map[string]any)
 	}
+	delete(event.Metadata, actingWorkspaceKey)
 	if event.ActorTokenID == "" {
 		event.ActorType, event.ActorTokenID = through(ctx, event.ActorType)
+	}
+	if event.ActorType != ActorSystem && event.ActorType != ActorAdmin && event.ActorUserID != "" {
+		if ws, _ := ctx.Value(workspaceKey{}).(string); ws != "" {
+			event.Metadata[actingWorkspaceKey] = ws
+		}
 	}
 	if note, _ := ctx.Value(noteKey{}).(string); event.Note == "" && event.ActorType == ActorAdmin && note != event.Reason {
 		event.Note = note

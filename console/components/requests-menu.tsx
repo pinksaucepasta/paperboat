@@ -8,7 +8,7 @@ import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Button } from "@/components/button"
 import { AnnouncementLink } from "@/components/announcement-banner"
-import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
+import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
 import { decideRequest, type InboxRequest } from "@/lib/files"
 import { RequestFileName } from "@/components/files/request-files"
@@ -25,7 +25,6 @@ import {
   type RequestKind,
 } from "@/lib/requests"
 import { answerInvitation, changeTeamMachine, roleLabels, type TeamInvitation } from "@/lib/teams"
-import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -35,8 +34,7 @@ import { useShellState } from "@/lib/use-shell-state"
  * invitations, machines members asked to add) and Paperboat's announcements.
  */
 export function RequestsMenu() {
-  const workspace = useWorkspace()?.id ?? ""
-  const files = useApiQuery({ ...waitingFilesQuery(workspace, 1), enabled: Boolean(workspace) })
+  const files = useApiQuery(waitingFilesQuery(1))
   const invitations = useApiQuery(waitingInvitationsQuery(1))
   const teams = useApiQuery(workspacesQuery).data?.filter(answersMachines) ?? []
   const summaries = useQueries({ queries: teams.map((team) => teamRequestsQuery(team.id)) })
@@ -51,7 +49,7 @@ export function RequestsMenu() {
   const total = counts.files + counts.invitations + counts.machines + counts.announcements
   return (
     <BellMenu label="Requests" total={total} waiting="waiting">
-      <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} workspace={workspace} />
+      <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} />
     </BellMenu>
   )
 }
@@ -60,12 +58,10 @@ function RequestList({
   counts,
   machines,
   notices,
-  workspace,
 }: {
   counts: Record<RequestKind, number>
   machines: MachineRequest[]
   notices: AnnouncementNotice[]
-  workspace: string
 }) {
   // Read announcements stay listed: only the unread count is a number to answer.
   const kinds = requestKinds.filter(
@@ -92,7 +88,7 @@ function RequestList({
         }}
       />
       <div {...tabPanelProps(kind, "requests")} className="flex flex-col gap-2">
-        {kind === "files" && <FileRequests workspace={workspace} total={counts.files} page={page} go={setPage} />}
+        {kind === "files" && <FileRequests total={counts.files} page={page} go={setPage} />}
         {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
         {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
         {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
@@ -133,34 +129,24 @@ function Answer({
   )
 }
 
-function FileRequests({
-  workspace,
-  total,
-  page,
-  go,
-}: {
-  workspace: string
-  total: number
-  page: number
-  go: (page: number) => void
-}) {
-  const requests = useApiQuery({ ...waitingFilesQuery(workspace, page), placeholderData: (previous) => previous })
+function FileRequests({ total, page, go }: { total: number; page: number; go: (page: number) => void }) {
+  const requests = useApiQuery({ ...waitingFilesQuery(page), placeholderData: (previous) => previous })
   return (
     <>
       {requests.data?.rows.map((request) => (
-        <FileRequest key={request.request_id} request={request} workspace={workspace} />
+        <FileRequest key={request.request_id} request={request} />
       ))}
       <ListPager page={page} size={requestsPageSize} total={total} go={go} />
     </>
   )
 }
 
-function FileRequest({ request, workspace }: { request: InboxRequest; workspace: string }) {
+function FileRequest({ request }: { request: InboxRequest }) {
   const queryClient = useQueryClient()
   const decide = useMutation({
     mutationFn: (reply: "accept" | "decline") => decideRequest(request, reply === "accept" ? "approve" : "decline"),
     onSuccess: async (_, reply) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.inboxRequests(workspace) })
+      await queryClient.invalidateQueries({ queryKey: ["team-inbox"] })
       toast.success(reply === "accept" ? "Accepted" : "Declined")
     },
   })

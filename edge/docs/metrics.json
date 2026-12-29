@@ -621,7 +621,6 @@
           "browser_access_busy",
           "carrier_stream_limit",
           "edge_rate_limited",
-          "free_plan_rate_limited",
           "host_offline",
           "ip_restricted",
           "none",
