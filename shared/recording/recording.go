@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strings"
 	"time"
@@ -270,8 +271,9 @@ type Recording struct {
 
 // List is GET /v1/teams/{team}/recordings?machine=&session=&kind=&limit=&offset=.
 type List struct {
-	Recordings []Recording `json:"recordings"`
-	Total      int64       `json:"total"`
+	Recordings []Recording        `json:"items"`
+	Total      int64              `json:"total"`
+	Pagination *paging.Pagination `json:"pagination,omitempty"`
 	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
 	// of the page's sealed names and commands (as Replay; partial when a reset broke it), so a holder opens them without
 	// a replay; TeamID is their scope (the AAD, as Replay.TeamID). All absent when no listed recording has a sealed

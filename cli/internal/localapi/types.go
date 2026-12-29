@@ -198,6 +198,8 @@ type RelayCandidate struct {
 	// (netlatency.Watcher); absent while the relay has not answered a probe.
 	RTTMillis int64 `json:"rtt_ms,omitempty"`
 	ProbedAt  int64 `json:"probed_at,omitempty"`
+	// Unmeasured: this machine measures another relay of the region, so having no time says nothing about this one.
+	Unmeasured bool `json:"unmeasured,omitempty"`
 }
 
 type RelayInventory struct {

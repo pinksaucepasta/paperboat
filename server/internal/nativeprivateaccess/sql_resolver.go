@@ -3,20 +3,29 @@ package nativeprivateaccess
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
 type SQLResolver struct {
 	AdmissionLifetime time.Duration
-	store             *db.DB
-	database          *sql.DB
-	now               func() time.Time
-	sessions          sessionGate
+	// Flows writes refusals into the network log (nil: not recorded).
+	Flows    *flowlog.Service
+	store    *db.DB
+	database *sql.DB
+	now      func() time.Time
+	sessions sessionGate
 }
 
 func NewSQLResolver(database *db.DB) (*SQLResolver, error) {
@@ -37,10 +46,59 @@ func (r *SQLResolver) ResolveNativePrivate(ctx context.Context, in Request) (Tar
 			return Target{}, err
 		}
 	}
+	var refused refusal
+	resolve := r.resolveMachineService
 	if in.ResourceKind != "machine_service" {
-		return r.resolveNetwork(ctx, in)
+		resolve = r.resolveNetwork
 	}
-	return r.resolveMachineService(ctx, in)
+	target, err := resolve(ctx, in, &refused)
+	if err != nil && refused.reason != "" {
+		r.recordRefusal(ctx, in, refused)
+	}
+	return target, err
+}
+
+// refusalReason is the flow log's reason for a refusal of access; "" for any other failure.
+func refusalReason(err error) string {
+	switch {
+	case errors.Is(err, ErrPortNotAllowed):
+		return "port_not_allowed"
+	case errors.Is(err, machineservices.ErrTeamPrivateAccessOff):
+		return "private_access_off"
+	case errors.Is(err, teams.ErrSSORequired):
+		return "team_sso_required"
+	case errors.Is(err, auth.ErrOutsideTokenScope):
+		return "outside_token_scope"
+	case errors.Is(err, auth.ErrOutsideReach):
+		return "outside_recipe_reach"
+	case errors.Is(err, ErrDeniedByRule), errors.Is(err, ErrDenied):
+		return "policy"
+	}
+	return ""
+}
+
+// refusal is why access was refused, and the workspace that did where the resolver knows it ("team:<id>").
+type refusal struct{ reason, workspace string }
+
+// recordRefusal writes the refusal into the network log, after its transaction ended and beside the answer.
+func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, refused refusal) {
+	if r.Flows == nil {
+		return
+	}
+	entry := flowlog.Refusal{Machine: in.ResourceID, Actor: in.UserID, Consumer: "private_" + in.Protocol, Reason: refused.reason, Workspace: refused.workspace, CLISession: in.CLIClientSessionID}
+	// The token's or recipe's limit is the selected workspace's own. Anything else may be another team's of the machine.
+	if scope, ok := workspace.FromContext(ctx); ok && scope.TeamID != "" && (refused.reason == "outside_token_scope" || refused.reason == "outside_recipe_reach") {
+		entry.Workspace = "team:" + scope.TeamID
+	}
+	switch _, port, _ := strings.Cut(in.RouteID, ":"); in.ResourceKind {
+	case "machine_exit":
+		entry.Consumer = nativeflow.ExitNode // never its destination
+	case "machine_lan_service":
+		entry.Service, entry.Target = in.ServiceID, in.TargetAddress
+	default:
+		entry.Target = port
+	}
+	r.Flows.Later(ctx, "http_network", func(ctx context.Context) error { return r.Flows.RecordDenied(ctx, entry) })
 }
 
 func mapResolveError(err error) error {

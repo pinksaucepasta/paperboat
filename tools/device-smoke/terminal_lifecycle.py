@@ -177,7 +177,7 @@ class Terminal:
 
     def wait_windows_prompt(self, timeout=90):
         """Wait until a Windows target's shell has shown its prompt: call it before the first keystroke of a new or
-        reattached terminal. ConPTY echoes what is typed before cmd.exe reads its input, but that line's Enter never runs
+        reattached terminal. ConPTY echoes what is typed before the shell reads its input, but that line's Enter never runs
         it (WA6, 28 Nov: the typed marker stayed at the prompt). A reattach replays the screen, prompt included. It only
         reads: what it read stays there for expect()."""
         self.wait_raw()  # and ssh -tt on a Windows client must have its pty raw, or CR arrives as LF
@@ -357,9 +357,9 @@ def unix_phases(terminal, check, monitor, entry, cwd, status_bar):
 
 
 def windows_phases(terminal, check, status_bar, cwd_leaf=None):
-    """The phases that exist for a Windows target, whose shell is cmd.exe under ConPTY: each step is one PowerShell
-    line typed there. Left out: Ctrl-Z (no job control), the 8 KiB paste and typing (a cmd.exe line holds 8191
-    characters), vim, less and htop (not on Windows) and Ctrl-D (cmd.exe ends with exit)."""
+    """The phases that exist for a Windows target, whose shell is PowerShell under ConPTY: each step is one PowerShell
+    line typed there. Left out: Ctrl-Z (no job control), the 8 KiB paste and typing (no raw input mode to compare
+    with), vim, less and htop (not on Windows) and Ctrl-D (PowerShell on Windows ends with exit)."""
     if check not in ('main', 'all'):
         raise RuntimeError('--check ' + check + ' has no Windows form: it needs sh, an editor, a pager or a monitor')
 
@@ -392,13 +392,13 @@ def windows_phases(terminal, check, status_bar, cwd_leaf=None):
                 raise RuntimeError('terminal size did not follow the local resize within 20 s')
     terminal.send(windows_target.colour_line() + '\r')
     terminal.expect(b'\x1b[31mPB_COLOUR')  # ConPTY writes the reset in its own form
-    terminal.send('prompt PB_CTRL_C_PROMPT$G\r')
+    terminal.send("function global:prompt {'PB_CTRL_C_'+'PROMPT> '}\r")
     terminal.expect('PB_CTRL_C_PROMPT>')
     ready = 'PB_FOREGROUND_' + uuid.uuid4().hex
     terminal.send(windows_target.foreground_line(ready, 60) + '\r')
     terminal.expect(ready)
     terminal.send(b'\x03')
-    # Ctrl-C can flush console input while PowerShell unwinds. Wait for cmd to
+    # Ctrl-C can flush console input while PowerShell unwinds. Wait for the shell to
     # resume before typing the marker. If Ctrl-C failed, the fixture sleeps 60 s.
     terminal.expect('PB_CTRL_C_PROMPT>')
     terminal.expect(say('INTERRUPTED'))

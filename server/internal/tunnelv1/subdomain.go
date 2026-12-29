@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 var (
@@ -47,9 +46,8 @@ func validateSubdomain(label string, reserved map[string]struct{}) error {
 	return nil
 }
 
-// reservedSet always holds the custom-domain routing label: a tunnel named so would take every custom domain's traffic.
 func reservedSet(labels []string) (map[string]struct{}, error) {
-	set := map[string]struct{}{workspacedomain.RoutingLabel: {}}
+	set := map[string]struct{}{}
 	for _, label := range labels {
 		if !subdomainPattern.MatchString(label) {
 			return nil, fmt.Errorf("reserved subdomain %q is not a valid label", label)

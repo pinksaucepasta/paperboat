@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func TestApplyStatus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recs := records(tc.apex, tc.targets...)
-			health := applyStatus(tc.row, recs, tc.observed)
+			health := applyStatus(tc.row, recs, tc.observed, nil)
 			var got []string
 			for _, r := range recs {
 				got = append(got, r.Status)
@@ -110,7 +111,7 @@ func TestObserveRoutingSkipsUnusedApexAndBoundsValues(t *testing.T) {
 			{Name: "*." + host, Type: "A", Value: "192.0.2.2", Purpose: "routing", Required: true},
 			{Name: host, Type: "A", Value: "192.0.2.1", Purpose: "apex_routing", Required: apex},
 		}
-		got := observeRouting(context.Background(), lookup, recs)
+		got := observeRouting(context.Background(), lookup, lookup, recs)
 		if len(asked) == 0 || !strings.HasPrefix(asked[0], "_pb-probe-") || !strings.HasSuffix(asked[0], "."+host+" A") {
 			t.Fatalf("wildcard probe = %v", asked)
 		}
@@ -129,41 +130,79 @@ func TestObserveRoutingSkipsUnusedApexAndBoundsValues(t *testing.T) {
 	}
 }
 
+// Each state of a root name, by what DNS answers alone, with its line.
 func TestApplyStatusANAME(t *testing.T) {
 	const host = "example.test"
 	row := dbsqlc.WorkspaceDomain{Hostname: host, DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+	const add, connected, plain = "Add it as ALIAS, ANAME or flattened CNAME.", "example.test is connected.", "has a plain CNAME at its root"
+	const remove, silent = "remove any A or AAAA record", "Nothing is wrong on your side"
+	ours, ours6 := "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"
+	cname := host + " CNAME edge.test"
 	for _, tc := range []struct {
 		observed []string
+		unused   bool
 		want     string
+		note     string
 	}{
-		{[]string{host + " A 192.0.2.1", "edge.test A 192.0.2.1"}, RecordVerified},
-		{[]string{host + " A 203.0.113.9", "edge.test A 192.0.2.1"}, RecordWrongAddress},
-		{[]string{host + " A (none)", "edge.test A 192.0.2.1"}, RecordMissing},
-		{[]string{host + " A 192.0.2.1", "edge.test A (unavailable)"}, RecordPending},
-		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::1", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordVerified},
-		{[]string{host + " A 192.0.2.1", host + " AAAA (none)", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordVerified},
-		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordWrongAddress},
-		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (none)"}, RecordWrongAddress},
-		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (unavailable)"}, RecordVerified},
-		{[]string{host + " A (none)", host + " AAAA 2001:db8::1", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordMissing},
+		{nil, false, RecordPending, add},
+		{nil, true, RecordNotChecked, add},
+		{[]string{host + " A 192.0.2.1", ours}, false, RecordVerified, connected},
+		{[]string{host + " A 192.0.2.1", ours}, true, RecordVerified, connected},
+		{[]string{host + " A 203.0.113.9", ours}, false, RecordWrongAddress, remove},
+		{[]string{host + " A 203.0.113.9", ours}, true, RecordNotChecked, add},
+		{[]string{host + " A (none)", ours}, false, RecordMissing, add},
+		{[]string{host + " A (none)", ours}, true, RecordNotChecked, add},
+		{[]string{cname, host + " A 192.0.2.1", ours}, false, RecordRootCNAME, plain},
+		{[]string{cname, host + " A 192.0.2.1", ours}, true, RecordRootCNAME, plain},
+		{[]string{host + " CNAME other.test", host + " A 203.0.113.9", ours}, false, RecordWrongAddress, "DNS returns other.test"},
+		{[]string{host + " CNAME other.test", host + " A (none)", ours}, false, RecordWrongAddress, "DNS returns other.test"},
+		{[]string{host + " A (unavailable)", ours}, false, RecordPending, silent},
+		{[]string{host + " CNAME (unavailable)", host + " A 192.0.2.1", ours}, false, RecordPending, silent},
+		{[]string{host + " A 192.0.2.1", "edge.test A (unavailable)"}, false, RecordPending, silent},
+		{[]string{host + " A (unavailable)", ours}, true, RecordNotChecked, add},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::1", ours, ours6}, false, RecordVerified, connected},
+		{[]string{host + " A 192.0.2.1", host + " AAAA (none)", ours, ours6}, false, RecordVerified, connected},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", ours, ours6}, false, RecordWrongAddress, remove},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", ours, "edge.test AAAA (none)"}, false, RecordWrongAddress, remove},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", ours, "edge.test AAAA (unavailable)"}, false, RecordVerified, connected},
+		{[]string{host + " A (none)", host + " AAAA 2001:db8::1", ours, ours6}, false, RecordMissing, add},
+		// An edge of ours that the target no longer names: the provider's ALIAS still has its addresses.
+		{[]string{host + " A 192.0.2.7", host + " AAAA 2001:db8::7", ours, ours6}, false, RecordVerified, connected},
+		{[]string{host + " A 192.0.2.7", host + " A 203.0.113.9", ours}, false, RecordWrongAddress, remove},
 	} {
-		recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}}
-		applyStatus(row, recs, tc.observed)
-		if recs[0].Status != tc.want {
-			t.Fatalf("%v: status %s, want %s", tc.observed, recs[0].Status, tc.want)
+		recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: !tc.unused}}
+		applyStatus(row, recs, tc.observed, []string{"192.0.2.7", "2001:db8::7"})
+		if recs[0].Status != tc.want || !strings.Contains(recs[0].ApexNote, tc.note) {
+			t.Errorf("unused %v, %v: status %s %q, want %s %q", tc.unused, tc.observed, recs[0].Status, recs[0].ApexNote, tc.want, tc.note)
 		}
 	}
 }
 
-// The addresses to copy at a provider without ALIAS records are both families, known before anything uses the apex.
-func TestApexAddressesAreBothFamilies(t *testing.T) {
-	recs := []Record{{Name: "example.test", Type: "ANAME", Value: "edge.test", Purpose: "apex_routing"}}
-	lines := observeRouting(context.Background(), func(_ context.Context, name string, qtype uint16) ([]string, error) {
-		return map[uint16][]string{dns.TypeA: {"192.0.2.1"}, dns.TypeAAAA: {"2001:db8::1"}}[qtype], nil
-	}, recs)
-	applyStatus(dbsqlc.WorkspaceDomain{Hostname: "example.test"}, recs, lines)
-	if !reflect.DeepEqual(recs[0].Addresses, []string{"192.0.2.1", "2001:db8::1"}) || recs[0].Status != RecordNotChecked {
-		t.Fatalf("addresses %v status %s from %v", recs[0].Addresses, recs[0].Status, lines)
+// A root name is asked at its own name servers; only a literal CNAME there is followed by the resolvers.
+func TestObserveRootName(t *testing.T) {
+	for _, literal := range []bool{false, true} {
+		recs := []Record{{Name: "example.test", Type: "ANAME", Value: "edge.test", Purpose: "apex_routing"}}
+		answers := func(a string) DNSLookup {
+			return func(_ context.Context, name string, qtype uint16) ([]string, error) {
+				switch {
+				case qtype == dns.TypeA && name == "edge.test":
+					return []string{"192.0.2.1"}, nil
+				case qtype == dns.TypeA:
+					return []string{a}, nil
+				case qtype == dns.TypeCNAME && literal:
+					return []string{"edge.test"}, nil
+				}
+				return nil, nil
+			}
+		}
+		lines := observeRouting(context.Background(), answers("192.0.2.1"), answers("192.0.2.2"), recs)
+		want := "example.test A 192.0.2.2"
+		if literal {
+			want = "example.test A 192.0.2.1"
+		}
+		if !slices.Contains(lines, want) {
+			t.Errorf("literal %v: %v lacks %q", literal, lines, want)
+		}
 	}
 }
 
@@ -174,7 +213,7 @@ func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
 	row := dbsqlc.WorkspaceDomain{Hostname: host, OwnershipState: "verified", DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
 	for answer, want := range map[string]string{target: RecordVerified, "": RecordMissing, "other.example.net": RecordWrongAddress, "fails": RecordPending, "fails after " + target: RecordVerified} {
 		recs := []Record{{Name: "*." + host, Type: "A", Value: "192.0.2.1", Purpose: "routing", Required: true}, {Name: region, Type: "CNAME", Value: target, Purpose: regionRouting}}
-		lines := observeRouting(context.Background(), func(_ context.Context, name string, _ uint16) ([]string, error) {
+		lookup := func(_ context.Context, name string, _ uint16) ([]string, error) {
 			switch {
 			case name != region:
 				return []string{"192.0.2.1"}, nil
@@ -184,12 +223,13 @@ func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
 				return nil, nil
 			}
 			return []string{answer}, nil
-		}, recs)
+		}
+		lines := observeRouting(context.Background(), lookup, lookup, recs)
 		var before []string
 		if strings.HasSuffix(answer, "after "+target) {
 			before = []string{region + " CNAME " + target}
 		}
-		if health := applyStatus(row, recs, keepRegions(lines, before, recs)); recs[1].Status != want || health != HealthHealthy {
+		if health := applyStatus(row, recs, keepRegions(lines, before, recs), nil); recs[1].Status != want || health != HealthHealthy {
 			t.Errorf("DNS answers %q: %s with the domain %s, want %s and healthy", answer, recs[1].Status, health, want)
 		}
 	}

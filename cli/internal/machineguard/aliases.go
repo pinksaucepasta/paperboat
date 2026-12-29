@@ -30,8 +30,11 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 		return ""
 	}
 	if !wildcard && label == "" {
-		// A top-level name (<name>.<domain>) targets one exact numeric registration of any machine.
+		// A top-level name (<name>.<domain>) targets one exact numeric registration of any machine, or is a LAN host's.
 		target := aliases[name]
+		if target == splitdns.BrowserGatewayHostname {
+			return name
+		}
 		_, targetLabel, err := splitdns.ParseBrowserHostname(target, domain)
 		if err != nil || !numericBrowserLabel(targetLabel) || aliases[target] != splitdns.BrowserGatewayHostname {
 			return ""
@@ -51,7 +54,7 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 		}
 		return ""
 	}
-	if !wildcard && !explicit && !splitdns.NumericBrowserLabel(label) {
+	if !wildcard && !explicit && !splitdns.NumericBrowserLabel(label) && !strings.Contains(label, ".") {
 		target = aliases["*."+machine+"."+domain]
 	}
 	targetMachine, targetLabel, err := splitdns.ParseBrowserHostname(target, domain)

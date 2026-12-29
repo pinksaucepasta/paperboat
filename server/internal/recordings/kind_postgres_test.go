@@ -175,7 +175,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 
 	// A deleted recording never archived lists no command (it cannot be replayed); an archived one keeps it.
 	apply(recording.KindDeleted, recording.Report{RecordingID: laterID, Reason: recording.ReasonRetention})
-	if l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindExec, Limit: 1}); err != nil || l.Recordings[0].ID != laterID ||
+	if l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindExec, Limit: 1, Deleted: true}); err != nil || l.Recordings[0].ID != laterID ||
 		l.Recordings[0].State != recording.StateDeleted || l.Recordings[0].CommandSealed != nil {
 		t.Fatalf("deleted exec = %+v, %v", l, err)
 	}

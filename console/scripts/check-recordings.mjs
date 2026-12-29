@@ -57,7 +57,7 @@ try {
   if (list.status === 409)
     log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
   else {
-    const rows = list.body?.data?.recordings ?? []
+    const rows = list.body?.data?.items ?? []
     if (rows.length === 0)
       log(
         await page
@@ -105,7 +105,7 @@ try {
         .locator("[data-recording-id]")
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
       log(
-        JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)),
+        JSON.stringify(tab) === JSON.stringify((own.body?.data?.items ?? []).map((r) => r.id)),
         "a machine's tab lists only its recordings",
         first.machine_name,
       )
@@ -211,17 +211,22 @@ try {
         await clock(),
       )
     }
+    // It stays unlocked across page loads; a check started with a locked one unlocks it.
+    const unlock = async () => {
+      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.getByRole("button", { name: "Unlock" }).click()
+    }
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
       await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, {
         waitUntil: "networkidle",
         timeout: 120000,
       })
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
+      await unlock()
       const tinyReady = await page
         .locator("main[data-recording-phase=ready]")
         .waitFor({ timeout: 120000 })
@@ -246,15 +251,6 @@ try {
         )
         log((await page.locator(".terminal-host").innerHTML()).length > 0, "a very short recording shows its output")
       }
-    }
-    // A full navigation locks the vault again: unlock before the error states, which sit behind it.
-    const unlock = async () => {
-      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
     }
     await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, {
       waitUntil: "networkidle",
@@ -328,9 +324,9 @@ try {
     let live
     for (let i = 0; i < 20 && !live; i++) {
       await page.waitForTimeout(1000)
-      live = (
-        await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
-      ).body?.data?.recordings?.find((r) => r.state === "recording")
+      live = (await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)).body?.data?.items?.find(
+        (r) => r.state === "recording",
+      )
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()

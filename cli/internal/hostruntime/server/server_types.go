@@ -83,6 +83,8 @@ type Authorization struct {
 	BrowserRecording   bool // a browser E2E connection replaying one recording (ResourceID)
 	BrowserMachine     bool // the console's machine channel; BrowserInbox: it may manage the Inbox
 	BrowserInbox       bool
+	// ChannelUsed puts the machine channel into the network log; nil where nothing logs it.
+	ChannelUsed func()
 	// ControlPlane is a connection on the plain route the server reaches through an edge: it is told nothing private.
 	ControlPlane        bool
 	BrowserAttachmentID string

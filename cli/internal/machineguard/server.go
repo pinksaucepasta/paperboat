@@ -82,6 +82,7 @@ type guardServer struct {
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
 	leasePAC        map[controlConn]string
+	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -665,10 +666,14 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.persist()
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
+	case "ssh_source":
+		return g.openSSHSource(ctx, conn, uid, in.IP, in.Port)
+	case "ssh_source_release":
+		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
+		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")
 		}
 		domain, err := localBrowserDomain(g.cfg.StateDir)
@@ -680,7 +685,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
+			short := validName(name, domain) && validServiceAddressText(ip) // served decides whether it is a LAN host's
+			if !short && !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -780,6 +786,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 			g.fail(err)
 		}
 	}
+	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn }) // reports itself
 }
 
 // servedNames is every (hostname, address) conn holds a listener for. The browser gateway's own address is never a
@@ -789,6 +796,7 @@ func (g *guardServer) servedNames(conn controlConn) map[[2]string]bool {
 	for _, lease := range g.leases {
 		if lease.owner == conn {
 			served[[2]string{lease.hostname, lease.ip}] = true
+			served[[2]string{shortServiceName(lease.hostname, lease.ip), lease.ip}] = true
 		}
 	}
 	return served
@@ -1041,6 +1049,9 @@ func (g *guardServer) sameNamespace(conn controlConn, uid string) bool {
 
 // listenersFull reports whether uid, or the whole host, holds all the listeners it may.
 func (g *guardServer) listenersFull(uid string) bool {
+	if len(g.leases) < maxUserListeners {
+		return false
+	}
 	owned := 0
 	for _, lease := range g.leases {
 		if lease.uid == uid {
@@ -1055,7 +1066,7 @@ func (g *guardServer) listenersFull(uid string) bool {
 func (g *guardServer) reserveName(uid, hostname string) error {
 	key := nameKey(uid, hostname)
 	atLimit := func() bool {
-		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || g.ownedNames(uid) >= maxUserNames)
+		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || len(g.reserved.Names) >= maxUserNames && g.ownedNames(uid) >= maxUserNames)
 	}
 	if g.listenersFull(uid) {
 		return listenerRefusal{reason: "machine guard reservation limit reached for this OS user"}

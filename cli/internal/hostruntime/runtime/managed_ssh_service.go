@@ -71,7 +71,7 @@ func newProductionManagedSSH(controlURL string, transport http.RoundTripper, reg
 		warnManagedSSHOff("managed SSH is off: this machine's SSH target is incomplete, so pb ssh to it cannot work", "reason", "incomplete_ssh_target", "ssh_port", registration.SSHPort)
 		return nil, nil, ErrManagedSSHUnavailable
 	}
-	host, err := managedssh.NewHost(managedssh.HostConfig{ProbeTimeout: 3 * time.Second, DialTimeout: 10 * time.Second, Audit: audit, LoginDenied: managedssh.SystemRemoteLoginDenied})
+	host, err := managedssh.NewHost(managedssh.HostConfig{ProbeTimeout: 3 * time.Second, DialTimeout: 10 * time.Second, Audit: audit, LoginDenied: managedssh.SystemRemoteLoginDenied, Sources: managedSSHSources()})
 	if err != nil {
 		return nil, nil, err
 	}

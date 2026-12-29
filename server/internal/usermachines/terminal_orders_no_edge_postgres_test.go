@@ -56,9 +56,33 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 		}
 		return state, attempts
 	}
+	checkEvent := func(event string) {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type
+ FROM paperboat.audit_events WHERE event_type=$1 AND resource_id=$2`, event, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != f.account || result != "success" || resourceType != "terminal_session" {
+				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource_type=%q", event, actorType, actorID, result, resourceType)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("%s count = %d, want 1 (%v)", event, count, rows.Err())
+		}
+	}
 	if _, err := f.service.CloseTerminalSession(personal, f.account, f.machine, id); err != nil {
 		t.Fatal(err)
 	}
+	checkEvent("terminal.ended")
 	// The worker cannot reach the host; waiting for the host's report is not a failed attempt.
 	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now() WHERE terminal_session_id=$1`, id); err != nil {
 		t.Fatal(err)
@@ -110,6 +134,8 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 	if _, err := f.service.DeleteTerminalSession(personal, f.account, f.machine, id); err != nil {
 		t.Fatalf("delete after the host closed it: %v", err)
 	}
+	checkEvent("terminal.ended")
+	checkEvent("terminal.deleted")
 	if orders := report(closed); !slices.Equal(orders, []TerminalSessionOrder{{ID: id, Action: "delete"}}) {
 		t.Fatalf("the host still lists a deleted session: orders %+v, want delete %s", orders, id)
 	}

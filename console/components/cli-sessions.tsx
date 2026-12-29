@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
+import { lockVault } from "@/lib/envvault/crypto"
 import {
   cliSessionsPageSize,
   cliSessionsQuery,
@@ -50,7 +51,7 @@ function devices(sessions: CliSession[]): Device[] {
   return [...groups.values()] // the server's order: most recently used first
 }
 
-/** The account's signed-in computers, phones and machines (GitHub's Sessions), each one signed out from here. */
+/** The account's signed-in computers and app machines (GitHub's Sessions), each one signed out from here. */
 export function CliSessions() {
   const pages = usePageParam("cli-sessions")
   const query = useApiQuery(cliSessionsQuery(pages.page))
@@ -83,7 +84,7 @@ export function CliSessions() {
           <span className="truncate font-medium">This browser</span>
           <span className="truncate text-muted-foreground">Web console · active now</span>
         </div>
-        <form action="/auth/sign-out" method="post">
+        <form action="/auth/sign-out" method="post" onSubmit={lockVault}>
           <Button type="submit" variant="outline">
             Sign out
           </Button>
@@ -126,7 +127,7 @@ export function CliSessions() {
           title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.label}?`}
           description={
             ending === "others"
-              ? "Every computer and phone listed here has to sign in again. Paired machines and this browser stay signed in."
+              ? "Every computer and app machine listed here has to sign in again. Paired machines and this browser stay signed in."
               : "It has to sign in again before it can use your account."
           }
           action="Sign out"

@@ -21,13 +21,13 @@ type Querier interface {
 // WakeBatch bounds how many machines one wake-up read and one topic write cover.
 var WakeBatch = 1000
 
-// wake wakes the workspace's machines on the topics their runtime watches for edge changes, so each looks at its
+// wake wakes the workspace's machines, and others that run a tunnel of the team, on the topics their runtime watches for edge changes, so each looks at its
 // attachment again instead of waiting for it to expire. DrainWakes calls it for each workspace queued by EnqueueWake. It pages through the machines by id, WakeBatch at a time.
 func wake(ctx context.Context, pool Querier, ws Scope) error {
 	after := ""
 	for {
 		rows, err := pool.Query(ctx, `SELECT id FROM paperboat.user_machines WHERE deleted_at IS NULL AND revoked_at IS NULL AND id>$3
- AND CASE WHEN $1='team' THEN owner_team_id=$2 ELSE user_id=$2 AND owner_team_id IS NULL END ORDER BY id LIMIT $4`, ws.Kind, ws.ID, after, WakeBatch)
+ AND CASE WHEN $1='team' THEN owner_team_id=$2 OR id IN (SELECT t.created_by_host_id FROM paperboat.tunnels t WHERE t.owner_team_id=$2 AND t.deleted_at IS NULL AND t.desired_state='active') ELSE user_id=$2 AND owner_team_id IS NULL END ORDER BY id LIMIT $4`, ws.Kind, ws.ID, after, WakeBatch)
 		if err != nil {
 			return fmt.Errorf("list machines to wake: %w", err)
 		}

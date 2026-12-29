@@ -96,7 +96,7 @@ func render(in Input, now time.Time) (subject string, c transactionalmail.Conten
 		subject = "Paperboat: prices change on " + transactionalmail.Day(day)
 		c.Heading = "Prices change on " + transactionalmail.Day(day)
 		c.Paragraphs = []string{
-			fmt.Sprintf("Paperboat's prices change from your next renewal on or after %s.", transactionalmail.Day(day)),
+			fmt.Sprintf("Paperboat’s prices change from your next renewal on or after %s.", transactionalmail.Day(day)),
 			p[0],
 			fmt.Sprintf("This email is our notice, given at least %d days ahead. If you do not agree, cancel in the console under Billing before your renewal; cancelling stops the next renewal.", NoticeDays),
 		}

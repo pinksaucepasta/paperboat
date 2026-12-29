@@ -16,7 +16,6 @@ import { SidebarInset, SidebarProvider, useSidebar } from "@/components/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorQuery, post, useApiQuery, type Operator, type Role } from "@/lib/api"
 import { useLoadWhenIdle } from "@/lib/load-later"
-import { useOpenProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
 /**
@@ -44,6 +43,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar
+        tag="Admin"
         navigation={<Navigation role={me.data.role} features={me.data.features} pathname={pathname} />}
         userMenu={<OperatorMenu operator={me.data} />}
       />
@@ -55,14 +55,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The menu; Overview says how many problems are open. */
 function Navigation({ role, features, pathname }: { role: Role; features: string[]; pathname: string }) {
-  const open = useOpenProblems().open?.length ?? 0
   return (
     <NavigationGroups
       groups={navigationFor(role, features)}
       isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
-      badge={(href) => (href === "/overview" && open > 0 ? open : undefined)}
     />
   )
 }

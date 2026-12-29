@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { lockVault } from "@/lib/envvault/crypto"
 
 /** Signs out from a menu or from search: `signOut` starts it, `signOutForm` is rendered by the caller. */
 export function useSignOut() {
@@ -21,7 +22,7 @@ export function useSignOut() {
     },
     signOutForm: (
       <>
-        <form ref={form} action="/auth/sign-out" method="post" hidden />
+        <form ref={form} action="/auth/sign-out" method="post" onSubmit={lockVault} hidden />
         {signingOut &&
           createPortal(
             <div className="fixed inset-0 z-50 grid place-items-center bg-background text-sm text-muted-foreground">

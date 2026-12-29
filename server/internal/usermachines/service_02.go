@@ -14,16 +14,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -242,8 +243,8 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			WorkspaceRoot: in.WorkspaceRoot, RuntimeVersions: in.RuntimeVersions, ConfiguredCapabilities: defaultConfiguredCapabilities(), PublicIdentityKey: key,
 			DeviceTypeDetected: detectedDeviceType(in.DeviceType),
 		})
-		if userMachineTerminalSessionUniqueViolation(err) {
-			return ErrMachineNameConflict
+		if taken := machinealias.Taken(err, ErrMachineNameConflict, alias); taken != nil {
+			return taken
 		}
 		if err != nil {
 			return err
@@ -271,9 +272,8 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
-	var aliasConflict *pgconn.PgError
-	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
-		return UserMachine{}, ErrMachineNameConflict
+	if taken := machinealias.Taken(err, ErrMachineNameConflict, in.Alias); taken != nil {
+		return UserMachine{}, taken
 	}
 
 	if refusedID != "" {
@@ -509,8 +509,8 @@ type UserMachine struct {
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
-	// Phone is set on a phone, and only there.
-	Phone *Phone `json:"phone,omitempty"`
+	// Phone is set on a machine running the Paperboat app, and only there.
+	Phone *Phone `json:"app,omitempty"`
 	// sortKey is the machine list's sort key of this row (Position).
 	sortKey string
 }
@@ -614,8 +614,15 @@ type BandwidthReservation struct {
 	Exhausted    bool  `json:"exhausted"`
 }
 
+func transferDestinationWorkspace(ctx context.Context) string {
+	if scope, ok := workspace.FromContext(ctx); ok {
+		return scope.TeamID
+	}
+	return ""
+}
+
 func (s *Service) TransferDestinationDefault(ctx context.Context, userID string) (UserMachine, error) {
-	row, err := s.db.Queries().GetUserTransferDestinationDefault(ctx, userID)
+	row, err := s.db.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: transferDestinationWorkspace(ctx)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserMachine{}, ErrNotFound
 	}
@@ -635,8 +642,9 @@ func (s *Service) TransferDestinationDefault(ctx context.Context, userID string)
 
 func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, machineID string) (UserMachine, error) {
 	var result UserMachine
+	wsTeam := transferDestinationWorkspace(ctx)
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Queries().SetUserTransferDestinationDefault(ctx, dbsqlc.SetUserTransferDestinationDefaultParams{UserID: userID, MachineID: machineID}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.Queries().SetUserTransferDestinationDefault(ctx, dbsqlc.SetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam, MachineID: machineID}); errors.Is(err, sql.ErrNoRows) {
 			return ErrTransferDestinationInvalid
 		} else if err != nil {
 			return err
@@ -652,8 +660,9 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 }
 
 func (s *Service) ClearTransferDestinationDefault(ctx context.Context, userID string) error {
+	wsTeam := transferDestinationWorkspace(ctx)
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		changed, err := tx.Queries().ClearUserTransferDestinationDefault(ctx, userID)
+		changed, err := tx.Queries().ClearUserTransferDestinationDefault(ctx, dbsqlc.ClearUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil || changed == 0 {
 			return err
 		}

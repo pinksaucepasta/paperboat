@@ -12,7 +12,7 @@ export function SettingsFile() {
   return (
     <Panel
       title="Settings file"
-      info="Change it in /etc/paperboat/paperboat.env on the server's machine, then run pbh apply."
+      info="Change it in /etc/paperboat/paperboat.env on the server’s machine, then run pbh apply."
     >
       {file.isError && !file.data ? (
         <ErrorBlock what="the settings file" error={file.error} retry={() => file.refetch()} />

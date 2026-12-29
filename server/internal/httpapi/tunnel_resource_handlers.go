@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -286,7 +288,7 @@ func tunnelResourceRouteList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -413,7 +415,7 @@ func tunnelResourceDomainList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -475,7 +477,7 @@ func tunnelResourceTunnelLogs(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -577,6 +579,10 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "region_not_available", "No node of this region can be reached from the internet yet. A new node is checked within a minute; its page under Network shows which ports are closed. Then add the domain again.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceUnavailable):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):
@@ -585,6 +591,10 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "use_region_address"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionHostname):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", err.Error(), "unchanged", false, "choose_different_hostname"
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrMachineTeamLimit):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "machine_team_limit", err.Error(), "unchanged", false, "delete_or_pause_tunnels"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrOwnDomainRequired):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_domain_required", err.Error(), "unchanged", false, "configure_tunnel_domain_or_pool"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):

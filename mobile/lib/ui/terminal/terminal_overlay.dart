@@ -24,7 +24,7 @@ class TerminalOverlay extends StatelessWidget {
   final VoidCallback onReconnect;
   final VoidCallback onClose;
 
-  /// The terminal theme's colours: the card is the terminal's own ground, not the app's.
+  /// The terminal theme's colors: the card is the terminal's own ground, not the app's.
   final Color background;
   final Color foreground;
 

@@ -41,7 +41,7 @@ const requests = async () => {
   if (!res.ok())
     throw new Error(`GET team-inbox/requests answered ${res.status()}; is STATE signed in as a member of ${team}?`)
   const body = await res.json()
-  return (body.data ?? body).requests ?? []
+  return (body.data ?? body).items ?? []
 }
 // The API holds no file names, only sealed lists: which request is which, the page says (its machine named the files).
 const answered = {}

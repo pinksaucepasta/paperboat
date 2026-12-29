@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -14,7 +15,7 @@ import (
 // feedLANRoutes plugs this OS user's exit node selection into the LAN route table and returns the observer that keeps
 // the table's services and the exit rule on the latest viewer snapshot. A change of the exit's state is logged: requests
 // to an exit that went offline or was withdrawn are refused, and the log and pb exit status say so. The observer reports
-// whether the machines this account may use as exit node changed; nodes lists them.
+// whether the machines this account may use as exit node, or the short names of hosts, changed; nodes lists the machines.
 func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.UserMachine, []api.MachineServicesMachine, daemonrpc.MachineNames, string) bool, nodes func() []localapi.ExitNode) {
 	rule := exitnode.NewRule(exitnode.Path(stateRoot), lanroute.LocalPrefixes, func(status exitnode.Status) {
 		diagnosticlog.TryInfo("exit node state changed", "state", string(status.State), "machine_id", status.MachineID)
@@ -22,7 +23,9 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 	lan.SetExit(rule)
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool {
 		changed := rule.Observe(machines, services, domain)
-		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, domain))
+		before := lan.Short()
+		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(services, names.Owner, names.Shared, names.Workspace), domain))
+		changed = changed || !slices.Equal(before, lan.Short()) // the SSH configuration names them
 		offline := map[string]string{}
 		for _, machine := range machines {
 			if alias := strings.ToLower(machine.Alias); domain != "" && !machine.Online && names.Owner[alias] == machine.ID {
@@ -33,7 +36,8 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 		for _, machine := range services {
 			if alias := strings.ToLower(machine.Alias); domain != "" && names.Owner[alias] == machine.MachineID {
 				for _, name := range machine.BlockedServices {
-					blocked[strings.ToLower(name)+"."+alias+"."+domain] = true
+					name = strings.ToLower(name) // under its machine or on its own: a route of either name is found first
+					blocked[name+"."+alias+"."+domain], blocked[name+"."+domain] = true, true
 				}
 			}
 		}

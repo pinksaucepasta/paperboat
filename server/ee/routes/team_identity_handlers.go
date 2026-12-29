@@ -95,7 +95,7 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, teamidentity.ErrExemptLimit):
 		writeError(w, r, 409, "sso_exempt_limit", "This team already has the most SSO-exempt members allowed.")
 	case errors.Is(err, teamidentity.ErrOrganizationTaken):
-		writeError(w, r, 409, "sso_organization_conflict", "This team's SSO organization is linked to another team. Contact support with the reference below.", err)
+		writeError(w, r, 409, "sso_organization_conflict", "This SSO organization is already linked to another team. Contact support and share the reference below.", err)
 	case errors.Is(err, teamidentity.ErrNotConfigured):
 		writeError(w, r, 503, "sso_unavailable", "SSO is not available on this server.")
 	case errors.As(err, &provider) && provider.Rejected():
@@ -114,6 +114,6 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 503, "sso_provider_unavailable", "The SSO provider did not answer. Try again in a minute.", err)
 	default:
 		// Our own failure (a database error, say), not the provider's: 500, or database_busy when saturated.
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The team identity request failed.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Couldn’t update SSO settings. Try again.", err)
 	}
 }

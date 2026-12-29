@@ -19,6 +19,8 @@ import (
 var (
 	// ErrTemporary refuses a change only a lasting tunnel takes: a temporary one has one route and lives with its lease.
 	ErrTemporary = errors.New("this tunnel is temporary")
+	// ErrTeamAccessWithoutTeam refuses access mode team for a tunnel no team has: its link would open for nobody.
+	ErrTeamAccessWithoutTeam = errors.New("this tunnel is in no team")
 	// ErrTemporaryEnded: the tunnel ended.
 	ErrTemporaryEnded = tunnelstore.ErrTunnelLeaseTerminal
 	// ErrCannotLast: its target or kind only exists while its command runs.
@@ -137,6 +139,9 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err := current.canLast(input.Account); err != nil {
 		return MutationRecord{}, err
 	}
+	if err := servicesStandTx(ctx, tx, input.TunnelID, ""); err != nil {
+		return MutationRecord{}, err
+	}
 	// Nothing else about the tunnel changes: its route and edges go on serving, and open streams stay.
 	if _, err := tx.Exec(ctx, `DELETE FROM tunnel_leases WHERE tunnel_id=$1`, input.TunnelID); err != nil {
 		return MutationRecord{}, translate(err)
@@ -159,7 +164,11 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 		map[string]any{"generation": tunnel.Generation, "desired_state": tunnel.DesiredState, "permanent": true}); err != nil {
 		return MutationRecord{}, err
 	}
-	operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
+	if tunnel.DesiredState == DesiredPaused { // no edge serves it, so nothing is left to wait for
+		operation, err = completeOperation(ctx, queries, operation.ID, tunnel.ID, "ready", "changed", now)
+	} else {
+		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
+	}
 	return MutationRecord{Tunnel: tunnel, Operation: operation, Changed: true}, err
 }
 
@@ -205,6 +214,15 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	}
 	if mode == AccessTeam && notTeam != nil {
 		return notTeam
+	}
+	if mode == AccessTeam && !tunnel.OwnerTeamID.Valid {
+		var attached bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_resource_bindings WHERE resource_kind='tunnel' AND resource_id=$1 AND active)`, tunnel.ID).Scan(&attached); err != nil {
+			return translate(err)
+		}
+		if !attached {
+			return ErrTeamAccessWithoutTeam
+		}
 	}
 	if !slices.Contains(choices, mode) {
 		return ErrMachinePublicationDenied

@@ -130,12 +130,21 @@ func TestPeersListsManagedReadyAndDrainingEdgesOnly(t *testing.T) {
 
 func TestPeersSelfHostedCallerGetsNone(t *testing.T) {
 	f := newMeshFixture(t, "peerssh")
-	f.node("m", "edge", "ready", true, f.region, 0, "")
+	managed := f.node("m", "edge", "ready", true, f.region, 0, "")
 	own := f.node("own", "edge", "ready", false, "", 0, "")
-	f.node("own2", "edge", "ready", false, "", 0, "")
-	got, err := NewEdgeService(f.store, "unused").EdgePeers(t.Context(), own, "epoch_own")
+	own2 := f.node("own2", "edge", "ready", false, "", 0, "")
+	s := NewEdgeService(f.store, "unused")
+	got, err := s.EdgePeers(t.Context(), own, "epoch_own")
 	if err != nil || got.Peers == nil || len(got.Peers) != 0 {
-		t.Fatalf("self-hosted caller peers=%+v err=%v, want an empty list (never the managed nodes, never another self-hosted one)", got.Peers, err)
+		t.Fatalf("customer edge without a workspace got peers=%+v err=%v, want empty (never managed nodes, never another workspace's edge)", got.Peers, err)
+	}
+	mgd, err := s.EdgePeers(t.Context(), managed, "epoch_m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers := peerIDs(mgd.Peers)
+	if peers[own].NodeID != "" || peers[own2].NodeID != "" {
+		t.Fatalf("managed edge listed customer edges: %+v", mgd.Peers)
 	}
 }
 

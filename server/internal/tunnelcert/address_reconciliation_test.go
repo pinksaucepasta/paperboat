@@ -579,6 +579,9 @@ func TestWaitingForDNSIsOnlyThePropagationWait(t *testing.T) {
 			t.Fatalf("WaitingForDNS(%q) = %v, want %v", detail, got, want)
 		}
 	}
+	if !WaitingForDNS(addressErrorWithCauses(AddressPublicationPending, lookupFailedDetail, 0, &net.DNSError{IsNotFound: true})) {
+		t.Fatal("a name that is not published yet did not count as waiting")
+	}
 	if WaitingForDNS(addressError(AddressPublicationConflict, readbackRequiredDetail)) || WaitingForDNS(errors.New("boom")) || WaitingForDNS(nil) {
 		t.Fatal("a conflict, a plain error or no error counted as waiting")
 	}
