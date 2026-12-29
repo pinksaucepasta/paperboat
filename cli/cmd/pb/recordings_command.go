@@ -434,7 +434,15 @@ func recordingsControl(c *command.Context, action string) error {
 		if clientErr != nil {
 			return clientErr
 		}
-		refusal, err = setUpRecording(parent, client, result.MachineID, refusal, send)
+		var opened api.SharedTerminalSession // the session's own workspace, not the one selected here
+		unscoped, err := client.ForWorkspace("")
+		if err != nil {
+			return err
+		}
+		if opened, err = unscoped.TerminalSharing(c.Context, session); err != nil {
+			return err
+		}
+		refusal, err = setUpRecording(parent, client, result.MachineID, firstNonEmpty(opened.OwnerTeamID, wire.PersonalWorkspace), refusal, send)
 	}
 	var remote *localapi.RemoteError
 	if errors.As(err, &remote) && (remote.Code == localapi.RecordingNotAttachedCode || remote.Code == localapi.RecordingAmbiguousCode) {

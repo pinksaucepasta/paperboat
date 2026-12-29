@@ -69,7 +69,7 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
       ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') AND service_reach_allowed($1,b.team_id,n.id,NULL))
         ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
  coalesce(l.address_slot, 0),
- CASE WHEN m.owner_team_id IS NULL AND m.user_id=$1 THEN paperboat.recording_team(m.id) END, EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
+ EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
  m.exit_node_offered, m.exit_node_offered AND EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
@@ -84,16 +84,14 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 			var manage, shared bool
 			var permissions []byte
 			var slot int
-			var recordingTeam sql.NullString
 			var machineApproved bool
 			var exitNode, mayExit bool
-			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
+			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &machineApproved, &exitNode, &mayExit); err != nil {
 				return err
 			}
 			machine := byID[id]
 			machine.ExitNodeOffered = exitNode
 			machine.CanManage, machine.Shared = manage, shared
-			machine.RecordingTeamID = recordingTeam.String
 			machine.NetworkApproved = machineApproved
 			if slot > 0 {
 				machine.AssignedIP = machineaddress.FromSlot(slot).String()
@@ -152,7 +150,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 		if m.OwnerAccount != account {
 			m.OwnerAccount = ""
 		}
-		m.CanManage, m.RecordingTeamID, m.Recipe = false, "", ""
+		m.CanManage, m.Recipe = false, ""
 		if !slices.ContainsFunc(m.Permissions, func(p string) bool { return slices.Contains([]string{"terminal", "exec", "managed_ssh", "files"}, p) }) {
 			m.WorkspaceRoot = "" // a home folder, which carries a person's name
 		}

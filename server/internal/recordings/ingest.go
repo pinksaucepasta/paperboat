@@ -7,19 +7,30 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 )
+
+// recordsForTeam: machine m may hold recordings of team t, which owns it or, for a personal machine, has it shared.
+const recordsForTeam = `(m.owner_team_id = t.team_id OR m.owner_team_id IS NULL AND EXISTS(SELECT 1 FROM team_resource_bindings b
+  WHERE b.team_id = t.team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))`
 
 // ApplyReportTx updates the index from one machine report (already validated with Report.Validate) inside the
 // audit backlog's transaction. Every step is idempotent, because the backlog may be uploaded again. Only the
-// reporting machine's own rows change. A recording reported by a machine that has no entitled recording team (the team
-// that owns it or that it is shared into) is not
-// indexed (its audit event still is).
+// reporting machine's own rows change. A recording belongs to the workspace its session was opened in, which the machine
+// reports and this checks: the machine's owner's personal one, or an entitled team that owns the machine or that it is
+// shared into; and what the server itself knows of the terminal wins. Any other is not indexed (its audit event still is).
 func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r recording.Report) error {
 	switch event {
 	case recording.KindStarted:
-		var team, name string
-		err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.recording_team(m.id), $2 || m.user_id), m.alias FROM user_machines m LEFT JOIN teams t ON t.team_id = paperboat.recording_team(m.id)
- WHERE m.id = $1 AND (t.team_id IS NULL OR t.deleted_at IS NULL AND team_paid_entitled(t.team_id))`, machineID, personalPrefix).Scan(&team, &name)
+		kind := r.Kind
+		if kind == "" {
+			kind = recording.KindTerminal
+		}
+		var name string
+		err := tx.QueryRow(ctx, `SELECT m.alias FROM user_machines m WHERE m.id = $1
+ AND ($2 = $3 || m.user_id OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = $2 AND t.deleted_at IS NULL AND team_paid_entitled(t.team_id) AND `+recordsForTeam+`))
+ AND ($5 <> 'terminal' OR $6 /* adopted later, in any workspace */ OR NOT EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = $4 AND s.user_machine_id = m.id
+  AND coalesce(s.owner_team_id, $3 || m.user_id) <> $2))`, machineID, r.TeamID, personalPrefix, r.SessionID, kind, sessionname.IsOfflineID(r.SessionID)).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -30,14 +41,10 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r re
 		if r.ActorAccountID != "" {
 			startedBy = &r.ActorAccountID
 		}
-		kind := r.Kind
-		if kind == "" {
-			kind = recording.KindTerminal
-		}
 		_, err = tx.Exec(ctx, `INSERT INTO session_recordings(id, team_id, machine_id, machine_name, session_id, trigger, started_by, key_generation, accounts, started_at,
  kind, command_sealed, run_as, name_sealed, key_sealed)
  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15) ON CONFLICT (id) DO NOTHING`,
-			r.RecordingID, team, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt,
+			r.RecordingID, r.TeamID, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt,
 			kind, r.CommandSealed, r.RunAs, r.NameSealed, r.KeySealed)
 		return err
 	case recording.KindStopped:

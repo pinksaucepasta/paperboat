@@ -1,5 +1,5 @@
-// Package recordingcontrol is the runtime half of team session recordings: it holds the machine's
-// recording policy, decides who may start and stop a recording, starts the recordings admin rules
+// Package recordingcontrol is the runtime half of session recordings: it holds the machine's
+// recording policy of each workspace, decides who may start and stop a recording, starts the recordings admin rules
 // ask for, and reports every recording to Paperboat through the host's audit queue. The session
 // owner (hostruntime/recordings) does the recording itself.
 package recordingcontrol
@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -22,10 +23,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 )
 
-// policyLimit bounds the server's answer: 100 key generations are 200 KiB, a team of 10,000 names two lists of accounts.
-const policyLimit = 2 << 20
+// policyLimit bounds the server's answer: for each workspace, 100 key generations are 200 KiB and a team of 10,000
+// names three lists of accounts.
+const policyLimit = 8 << 20
 
-// Fetcher reads the machine's recording policy with the machine's own credential.
+// Fetcher reads the machine's recording policies with the machine's own credential.
 type Fetcher struct {
 	ServerURL string
 	Client    *http.Client
@@ -38,12 +40,12 @@ type Fetcher struct {
 	OperationID func() (string, error)
 }
 
-func (f *Fetcher) Fetch(ctx context.Context) (wire.Policy, error) {
-	var policy wire.Policy
-	if err := f.call(ctx, http.MethodGet, wire.PolicyPath, nil, &policy); err != nil {
-		return wire.Policy{}, fmt.Errorf("recording policy: %w", err)
+func (f *Fetcher) Fetch(ctx context.Context) (wire.Policies, error) {
+	var policies wire.Policies
+	if err := f.call(ctx, http.MethodGet, wire.PolicyPath, nil, &policies); err != nil {
+		return wire.Policies{}, fmt.Errorf("recording policy: %w", err)
 	}
-	return policy, nil
+	return policies, nil
 }
 
 // refusal is an answer other than 200, with the error code it names.
@@ -114,23 +116,28 @@ func (f *Fetcher) call(ctx context.Context, method, path string, in, out any) er
 	return wirejson.Decode(envelope.Data, out)
 }
 
-// cached is what the machine keeps across restarts: the last policy and the key it pinned. The pin
-// stays even when the policy is replaced, so the server can never swap the team key unsigned.
+// cached is what the machine keeps across restarts: each workspace's last policy and the key it pinned there. The pin
+// stays even when the policy is replaced, so the server can never swap a workspace's key unsigned.
 type cached struct {
-	Policy     wire.Policy `json:"policy"`
-	Pinned     *wire.Key   `json:"pinned,omitempty"`
-	PinnedTeam string      `json:"pinned_team,omitempty"`
+	Workspaces []cachedPolicy `json:"workspaces"`
 }
 
-// pin is the key pinned for policy's team; a machine that moved to another team pins afresh.
-func (c cached) pin(policy wire.Policy) *wire.Key {
-	if c.PinnedTeam != policy.TeamID {
-		return nil
+type cachedPolicy struct {
+	Policy wire.Policy `json:"policy"`
+	Pinned *wire.Key   `json:"pinned,omitempty"`
+}
+
+// pin is the key pinned for teamID; a machine that left a workspace pins afresh when it returns.
+func (c cached) pin(teamID string) *wire.Key {
+	for _, w := range c.Workspaces {
+		if w.Policy.TeamID == teamID {
+			return w.Pinned
+		}
 	}
-	return c.Pinned
+	return nil
 }
 
-// Policy is the current recording policy and the team key this machine verified.
+// Policy is one workspace's current recording policy and its key, which this machine verified.
 type Policy struct {
 	wire.Policy
 	Key *wire.Key // nil: no verified key, so nothing records
@@ -174,6 +181,81 @@ func (p Policy) forbidden() error {
 	return ErrForbidden
 }
 
+// Policies are the recording policies of the workspaces sessions may be opened in here; empty until the first arrives.
+type Policies []Policy
+
+// of is teamID's policy, or the zero Policy (nothing records) when this machine has none for it.
+func (p Policies) of(teamID string) Policy {
+	for _, policy := range p {
+		if teamID != "" && policy.TeamID == teamID {
+			return policy
+		}
+	}
+	return Policy{}
+}
+
+// personal is the scope of the machine's owner, "" on a team's machine.
+func (p Policies) personal() string {
+	for _, policy := range p {
+		if wire.IsPersonalScope(policy.TeamID) {
+			return policy.TeamID
+		}
+	}
+	return ""
+}
+
+// Caller is who opens, attaches to or records a session, and in which workspace.
+type Caller struct {
+	AccountID string
+	// Workspace is wire.PersonalWorkspace or a team id. Signed: the server's credential names it. Unsigned, it is only what
+	// the client asked for, or empty.
+	Workspace string
+	Signed    bool
+	// Resumed: the stream moves an existing attachment and names no workspace; the session's own stands.
+	Resumed bool
+}
+
+// workspace is the recording scope of a session caller opens: what the server signed, else only what the server's own
+// policies confirm (Policy.SessionAccounts). It is "" when that cannot be told: such a session is in nobody's recordings.
+// ErrWorkspaceUnknown: nor may it start unnoticed, because a team that may be meant records caller.
+func (p Policies) workspace(caller Caller) (string, error) {
+	owner := p.personal()
+	switch {
+	case caller.Signed && caller.Workspace == wire.PersonalWorkspace:
+		return owner, nil
+	case caller.Signed:
+		return caller.Workspace, nil
+	case caller.Resumed || caller.AccountID == "":
+		return "", nil
+	case owner == "" && len(p) == 1: // a team's machine has only that team
+		return p[0].TeamID, nil
+	}
+	var teams Policies
+	for _, policy := range p {
+		if contains(policy.SessionAccounts, caller.AccountID) {
+			if policy.TeamID == caller.Workspace {
+				return policy.TeamID, nil
+			}
+			teams = append(teams, policy)
+		}
+	}
+	if owner == wire.PersonalScope(caller.AccountID) {
+		if caller.Workspace == "" || caller.Workspace == wire.PersonalWorkspace {
+			return owner, nil
+		}
+		return "", nil
+	}
+	if len(teams) == 1 { // the only way caller reaches this machine
+		return teams[0].TeamID, nil
+	}
+	for _, policy := range teams {
+		if policy.Usable() && policy.Records(caller.AccountID) {
+			return "", ErrWorkspaceUnknown
+		}
+	}
+	return "", nil
+}
+
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if value != "" && candidate == value {
@@ -183,7 +265,7 @@ func contains(values []string, value string) bool {
 	return false
 }
 
-// PolicyStore owns the cached policy and the key pin.
+// PolicyStore owns the cached policies and the key pins.
 type PolicyStore struct {
 	path    string
 	mu      sync.Mutex
@@ -206,44 +288,53 @@ func OpenPolicyStore(path string) (*PolicyStore, error) {
 	return s, nil
 }
 
-// Current returns the cached policy with its verified key.
-func (s *PolicyStore) Current() Policy {
+// Current returns the cached policies with their verified keys.
+func (s *PolicyStore) Current() Policies {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key, _ := verifiedKey(s.current.Policy, s.current.pin(s.current.Policy))
-	return Policy{Policy: s.current.Policy, Key: key}
+	policies, _ := s.current.verified()
+	return policies
 }
 
-// Replace keeps a newly fetched policy. It pins the oldest key of the chain on first use, and the
+// verified checks each workspace's key against its own pin; a key that does not verify stops only its workspace.
+func (c cached) verified() (Policies, error) {
+	var out Policies
+	var failed error
+	for _, w := range c.Workspaces {
+		key, err := verifiedKey(w.Policy, w.Pinned)
+		out, failed = append(out, Policy{Policy: w.Policy, Key: key}), errors.Join(failed, err)
+	}
+	return out, failed
+}
+
+// Replace keeps newly fetched policies. In each workspace it pins the oldest key of the chain on first use, and the
 // newest key is used only when every rotation from the pin to it is signed by its predecessor.
-func (s *PolicyStore) Replace(policy wire.Policy) (Policy, error) {
+func (s *PolicyStore) Replace(fetched wire.Policies) (Policies, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The server's version is a digest of the policy's content, not a counter: it says whether the policy changed, never
-	// which is newer, so every fetched policy replaces the cached one and an unchanged one is not written again.
-	if policy.Version == s.current.Policy.Version && policy.Version != 0 {
-		// An unchanged policy whose key still does not verify is still ErrKeyUnverified, not a recovery.
-		key, err := verifiedKey(s.current.Policy, s.current.pin(s.current.Policy))
-		return Policy{Policy: s.current.Policy, Key: key}, err
+	next := cached{}
+	for _, policy := range fetched.Workspaces {
+		w := cachedPolicy{Policy: policy, Pinned: s.current.pin(policy.TeamID)}
+		if key, _ := verifiedKey(policy, w.Pinned); w.Pinned == nil && key != nil {
+			first := policy.Keys[0]
+			w.Pinned = &first
+		}
+		next.Workspaces = append(next.Workspaces, w)
 	}
-	next := cached{Policy: policy, Pinned: s.current.pin(policy), PinnedTeam: policy.TeamID}
-	key, err := verifiedKey(policy, next.Pinned)
-	if next.Pinned == nil && key != nil {
-		first := policy.Keys[0]
-		next.Pinned = &first
+	if !reflect.DeepEqual(next, s.current) {
+		encoded, err := json.Marshal(next)
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicfile.Write(s.path, encoded, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+			return nil, fmt.Errorf("cache the recording policy: %w", err)
+		}
+		s.current = next
 	}
-	encoded, marshalErr := json.Marshal(next)
-	if marshalErr != nil {
-		return Policy{}, marshalErr
-	}
-	if writeErr := atomicfile.Write(s.path, encoded, atomicfile.CurrentOwnerOptions(0o600)); writeErr != nil {
-		return Policy{}, fmt.Errorf("cache the recording policy: %w", writeErr)
-	}
-	s.current = next
-	return Policy{Policy: policy, Key: key}, err
+	return next.verified()
 }
 
-var ErrKeyUnverified = errors.New("the team recording key does not follow the key this machine pinned")
+var ErrKeyUnverified = errors.New("the recording key does not follow the key this machine pinned")
 
 // verifiedKey walks the chain from the pin (or, before any pin, from the chain's first key) and
 // returns its newest key, or nil when the chain is empty or broken.

@@ -78,7 +78,7 @@ func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 	ctx = withEnvDependencies(ctx, func(d *envDependencies) { d.promptTerminal = func(*cobra.Command) bool { return true } })
 	command, stderr := recordingSetupCommand(ctx)
 	starts := 0
-	refusal, err := setUpRecording(command, keys, "m1", wire.ErrorKeyUnavailable, func() (string, error) {
+	refusal, err := setUpRecording(command, keys, "m1", wire.PersonalWorkspace, wire.ErrorKeyUnavailable, func() (string, error) {
 		if starts++; starts == 1 {
 			return wire.ErrorKeyUnavailable, nil // the machine has not heard of the key yet
 		}
@@ -130,7 +130,7 @@ func TestRecordingKeyRefusalsNameTheOneReason(t *testing.T) {
 		fixture := newCommandVaultFixture(t)
 		command, stderr := recordingSetupCommand(installPasswordVaultCommandDependencies(t, fixture.manager, nil))
 		keys := &fakeRecordingKeys{machine: c.machine, refuse: c.refuse, state: func() (wire.KeyState, error) { return c.state, c.stateErr }}
-		_, err := setUpRecording(command, keys, "m1", c.refusal, func() (string, error) {
+		_, err := setUpRecording(command, keys, "m1", wire.PersonalWorkspace, c.refusal, func() (string, error) {
 			t.Errorf("%s: started again", name)
 			return "", nil
 		})
@@ -150,7 +150,7 @@ func TestRecordingSetUpStopsWaitingForTheMachine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		command, _ := recordingSetupCommand(t.Context())
 		keys := &fakeRecordingKeys{machine: teamMachine, state: func() (wire.KeyState, error) { return wire.KeyState{Key: &wire.Key{Generation: 1}}, nil }}
-		refusal, err := setUpRecording(command, keys, "m1", wire.ErrorTeamPlanRequired, func() (string, error) { return wire.ErrorTeamPlanRequired, nil })
+		refusal, err := setUpRecording(command, keys, "m1", wire.PersonalWorkspace, wire.ErrorTeamPlanRequired, func() (string, error) { return wire.ErrorTeamPlanRequired, nil })
 		if err != nil || refusal != wire.ErrorPolicyPending || len(keys.made) != 0 {
 			t.Fatalf("refusal %q, %v, %d keys", refusal, err, len(keys.made))
 		}
@@ -196,7 +196,7 @@ func TestConnectRecordOpensRecordedOrNotAtAll(t *testing.T) {
 			command, _ := recordingSetupCommand(t.Context())
 			keys := &fakeRecordingKeys{machine: teamMachine, state: func() (wire.KeyState, error) { return wire.KeyState{Key: &wire.Key{Generation: 1}}, nil }}
 			dropped, opened := 0, 0
-			err := openRecorded(command, keys, "m1", c.first, func() { dropped++ }, func() error { opened++; return c.retries[opened-1] })
+			err := openRecorded(command, keys, "m1", wire.PersonalWorkspace, c.first, func() { dropped++ }, func() error { opened++; return c.retries[opened-1] })
 			if dropped != c.dropped || opened != len(c.retries) {
 				t.Errorf("%s: dropped %d, opened %d", name, dropped, opened)
 			}
@@ -224,5 +224,19 @@ func TestRecordedLineNamesThePlayCommand(t *testing.T) {
 	printRecorded(&stderr, "rec_1")
 	if stderr.String() != "Recorded. Play it: pb recordings play rec_1\n" {
 		t.Fatalf("%q", stderr.String())
+	}
+}
+
+// The owner's machine is in Personal and shared into a team at once: the key set up is the one of the workspace the
+// terminal was opened in, and the other workspace's is not even read.
+func TestRecordingSetUpUsesTheWorkspaceOpenedIn(t *testing.T) {
+	for _, workspace := range []string{wire.PersonalWorkspace, "team-b"} {
+		command, _ := recordingSetupCommand(t.Context())
+		keys := &fakeRecordingKeys{machine: personalMachine, state: func() (wire.KeyState, error) {
+			return wire.KeyState{Key: &wire.Key{Generation: 1}, Viewers: []wire.Viewer{{AccountID: commandVaultAccount}}}, nil
+		}}
+		if err := ensureRecordingKey(command, keys, "m1", workspace, wire.ErrorKeyUnavailable); err != nil || !slices.Equal(keys.asked, []string{workspace}) {
+			t.Errorf("%s: asked %v, %v", workspace, keys.asked, err)
+		}
 	}
 }

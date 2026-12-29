@@ -470,7 +470,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return false, err
 	}
 	final, err := open()
-	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
+	err = openRecorded(cobraCommand, backend, info.MachineID, backend.Workspace(), err, func() {
 		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
 		if createdSessionID != "" {
 			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
