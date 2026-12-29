@@ -27,8 +27,8 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 		}
 	}
 	nas, app := "pn_nas_"+f.suffix, "pn_app_"+f.suffix
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','22,443','127.100.128.1')`, nas, host, account)
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,device_id) VALUES($1,'machine','films',$2,$3,'host_port','192.168.31.20',8096,$4)`, app, host, account, nas)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine',$3,'nas',$2,$3,'host','192.168.31.20','22,443','127.100.128.1')`, nas, host, account)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,port,device_id) VALUES($1,'machine',$3,'films',$2,$3,'host_port','192.168.31.20',8096,$4)`, app, host, account, nas)
 	create := func(id, by, on, mode string, service ServiceTarget, scheme string) error {
 		request := CreateTunnelRequest{Name: id, AccessMode: mode, Origin: OriginRequest{Scheme: scheme}, Service: &service}
 		if err := request.atService(); err != nil {
@@ -212,7 +212,6 @@ func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, host, account)
 	denies, allows := "team_a_"+f.suffix, "team_b_"+f.suffix
 	t.Cleanup(func() {
 		for _, table := range []string{"workspace_policies", "team_resource_bindings", "team_members", "billing_workspaces", "teams"} {
@@ -226,9 +225,10 @@ func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
 		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, team, host, account)
 		exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	}
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$4,'nas',$2,$3,'host','192.168.31.20','127.100.192.1')`, nas, host, account, allows)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,service_machine,service_kind,service_target,action,ports)
  SELECT id,1,true,'account',$1,'service',$2,$3,'host','192.168.31.20','private_access','[443,444)' FROM paperboat.workspace_policies WHERE team_id=$4`, account, nas, host, denies)
-	for team, want := range map[string]bool{"": true, allows: true, denies: false} {
+	for team, want := range map[string]bool{"": false, allows: true, denies: false} {
 		var stands bool
 		if err := f.database.SQL().QueryRowContext(ctx, `SELECT paperboat.tunnel_service_stands($1,$2,NULLIF($3,''),$4,'192.168.31.20:443')`, nas, account, team, host).Scan(&stands); err != nil || stands != want {
 			t.Errorf("in %q: stands=%v %v, want %v", team, stands, err, want)

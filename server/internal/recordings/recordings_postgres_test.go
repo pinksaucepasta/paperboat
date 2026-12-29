@@ -12,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
@@ -128,13 +130,23 @@ func (f *fixture) policy(source string) error {
 	return err
 }
 
+// machinePolicy is the policy of a machine that has one workspace.
 func (f *fixture) machinePolicy(machine string) recording.Policy {
 	f.t.Helper()
-	p, err := f.s.MachinePolicy(f.ctx, machine)
+	p := f.machinePolicies(machine)
+	if len(p) != 1 {
+		f.t.Fatalf("%s has %d policies, want one: %+v", machine, len(p), p)
+	}
+	return p[0]
+}
+
+func (f *fixture) machinePolicies(machine string) []recording.Policy {
+	f.t.Helper()
+	p, err := f.s.MachinePolicies(f.ctx, machine)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return p
+	return p.Workspaces
 }
 
 func (f *fixture) topic(machine string) int64 {
@@ -271,7 +283,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	started := recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
+	started := recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
 	apply(f.prod, recording.KindStarted, started)
 	apply(f.prod, recording.KindStarted, started) // a retried upload changes nothing
 	apply(f.dev, recording.KindStopped, recording.Report{RecordingID: recID, Reason: recording.ReasonError, EndedAt: now})
@@ -421,68 +433,140 @@ func sorted(s []string) []string {
 	return out
 }
 
-// A personal machine shared into a team records under that team's policy, key and index; unshared it records for its owner,
-// and sharing or unsharing moves the machine's recording_policy topic. Several teams: the lowest team id decides.
-func TestPostgresRecordingsOnASharedPersonalMachine(t *testing.T) {
+// One machine in its owner's Personal and in two teams at once: every workspace has its own policy, and a recording is
+// indexed, listed and replayed in the one its session was opened in alone. The machine cannot put a recording into a team
+// it is not in, nor one the server knows was opened elsewhere.
+func TestPostgresRecordingsStayInTheirWorkspace(t *testing.T) {
 	f := newFixture(t)
-	shared, loose, other := "mshared_"+f.team, "mloose_"+f.team, "aaa-"+f.team
-	for m, alias := range map[string]string{shared: "shared", loose: "loose"} {
-		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true)`, m, f.member, alias)
-	}
+	shared, other := "mshared_"+f.team, "aaa-"+f.team
+	personal := personalScope(f.member) // f.member owns the machine
+	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'shared','linux','amd64','/w','online','occupied',true)`, shared, f.member)
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, other, f.owner)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, other, f.owner, f.member)
+	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+other, other)
 	t.Cleanup(func() {
-		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=ANY($1)`, []string{shared, loose})
-		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.session_recordings WHERE machine_id=ANY($1)`, []string{shared, loose})
-		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{shared, loose})
-		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=$1`, other)
+		c := context.Background()
+		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`, shared)
+		for _, table := range []string{"session_recordings", "recording_key_grants", "recording_keys"} {
+			_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.`+table+` WHERE team_id=ANY($1)`, []string{other, personal})
+		}
+		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.user_machine_terminal_sessions WHERE user_machine_id=$1`, shared)
+		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.user_machines WHERE id=$1`, shared)
+		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.teams WHERE team_id=$1`, other)
 	})
 	f.paid()
-	if p := f.machinePolicy(shared); !p.Enabled || p.TeamID != personalScope(f.member) {
-		t.Fatalf("a personal machine shared with no team records under its owner's scope: %+v", p)
+	if p := f.machinePolicy(shared); !p.Valid() || !p.Enabled || p.TeamID != personal || p.ManualStart != recording.ManualStartAdmins || !slices.Equal(p.AdminAccounts, []string{f.member}) {
+		t.Fatalf("a machine shared with no team: %+v", p)
 	}
 	before := f.topic(shared)
-	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, f.team, shared, f.member)
+	for _, team := range []string{f.team, other} {
+		f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, shared, f.member)
+	}
 	if f.topic(shared) <= before {
 		t.Fatal("sharing the machine did not move its recording_policy topic")
 	}
-	if err := f.policy(`{"rules": [{"src": ["role:member"], "dst": ["machine:shared"], "allow": ["record"]}, {"src": ["role:admin"], "dst": ["machine:shared"], "allow": ["recording_view"]}]}`); err != nil {
+	if err := f.policy(`{"rules": [{"src": ["role:member"], "dst": ["machine:shared"], "allow": ["record", "exec"]}, {"src": ["role:member"], "dst": ["machine:shared"], "allow": ["recording_view"]}]}`); err != nil {
 		t.Fatal(err)
 	}
-	k1, _ := newKey(t, f.team, 1, nil)
-	if _, err := f.s.CreateKey(f.ctx, f.owner, f.team, recording.KeyCreate{Key: k1, Grants: []recording.Grant{f.grant(f.owner)}}); err != nil {
-		t.Fatal(err)
+	for scope, account := range map[string]string{f.team: f.owner, other: f.owner, personalWorkspace: f.member} {
+		name := scope
+		if scope == personalWorkspace {
+			name = personal
+		}
+		before = f.topic(shared)
+		key, _ := newKey(t, name, 1, nil)
+		grants := []recording.Grant{f.grant(account)}
+		if scope == other { // it lets nobody replay yet, so its key would have no holder
+			f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','test')`, other)
+			f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,0,false,'account',$2,'machine',$3,'recording_view','[1,65536)' FROM paperboat.workspace_policies WHERE team_id=$1`, other, f.owner, shared)
+		}
+		if _, err := f.s.CreateKey(f.ctx, account, scope, recording.KeyCreate{Key: key, Grants: grants}); err != nil {
+			t.Fatalf("%s: %v", scope, err)
+		}
+		if f.topic(shared) <= before {
+			t.Fatalf("the key of %s did not reach the machine", scope)
+		}
 	}
-	p := f.machinePolicy(shared)
-	if !p.Valid() || !p.Enabled || p.TeamID != f.team || len(p.Keys) != 1 || !slices.Contains(p.RecordAccounts, f.member) {
-		t.Fatalf("a shared personal machine does not follow the team's policy: %+v", p)
+	policies := map[string]recording.Policy{}
+	for _, p := range f.machinePolicies(shared) {
+		if !p.Valid() || !p.Enabled || len(p.Keys) != 1 {
+			t.Fatalf("policy %+v", p)
+		}
+		policies[p.TeamID] = p
+	}
+	if len(policies) != 3 || !slices.Contains(policies[f.team].RecordAccounts, f.member) || !slices.Contains(policies[f.team].ExecAccounts, f.bo) || len(policies[f.team].TerminalAccounts) != 0 ||
+		len(policies[personal].RecordAccounts) != 0 || len(policies[personal].TerminalAccounts)+len(policies[personal].ExecAccounts) != 0 || len(policies[other].RecordAccounts) != 0 {
+		t.Fatalf("one workspace's rules reached another: %+v", policies)
+	}
+
+	// The server's own record of these terminals: one opened in Personal, one in f.team.
+	for id, team := range map[string]any{"umts_p" + f.team: nil, "umts_t" + f.team: f.team, sessionname.OfflinePrefix + f.team: nil, sessionname.OfflinePrefix + "t" + f.team: f.team} {
+		f.exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name) VALUES($1,$2,$3,$4,$1)`, id, shared, f.member, team)
 	}
 	now := time.Now().UTC()
-	report := recording.Report{RecordingID: "rec_89abcdef-0123-4567-89ab-cdef01234567", SessionID: "sess_s", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
-	if err := report.Validate(recording.KindStarted, now); err != nil {
-		t.Fatal(err)
-	}
-	for machine, want := range map[string]int{shared: 1, loose: 0} { // loose is indexed under its owner's scope, not the team's
-		if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
-			return ApplyReportTx(ctx, tx, machine, recording.KindStarted, report)
-		}); err != nil {
+	record := func(scope, session, kind string) string {
+		t.Helper()
+		id := "rec_" + uuid.NewString()
+		r := recording.Report{RecordingID: id, TeamID: scope, SessionID: session, Kind: kind, Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
+		if err := r.Validate(recording.KindStarted, now); err != nil {
 			t.Fatal(err)
 		}
-		var n int
-		_ = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.session_recordings WHERE machine_id=$1 AND team_id=$2`, machine, f.team).Scan(&n)
-		if n != want {
-			t.Fatalf("%s: %d indexed recordings, want %d", machine, n, want)
+		f.apply(shared, recording.KindStarted, r)
+		return id
+	}
+	mine := []string{record(personal, "umts_p"+f.team, recording.KindTerminal), record(personal, "op_mine", recording.KindExec)}
+	theirs := []string{record(f.team, "umts_t"+f.team, recording.KindTerminal), record(f.team, "op_team", recording.KindExec),
+		record(f.team, sessionname.OfflinePrefix+f.team, recording.KindTerminal)} // registered later, without its workspace
+	others := []string{record(other, "op_other", recording.KindExec)}
+	refused := []string{
+		record(f.team, "umts_p"+f.team, recording.KindTerminal), // opened in Personal
+		record(personal, "umts_t"+f.team, recording.KindTerminal),
+		record(personal, sessionname.OfflinePrefix+"t"+f.team, recording.KindTerminal), // registered in f.team
+		record(personalScope(f.bo), "op_x", recording.KindExec),                        // not the machine's owner
+		record("zz-"+f.team, "op_y", recording.KindExec),                               // no such team
+	}
+	listed := func(account, workspace string) []string {
+		t.Helper()
+		list, err := f.s.List(f.ctx, account, workspace, Filter{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		f.exec(`DELETE FROM paperboat.session_recordings WHERE machine_id=$1`, machine)
+		ids := []string{}
+		for _, r := range list.Recordings {
+			ids = append(ids, r.ID)
+		}
+		return sorted(ids)
 	}
-	// A second team holding the machine: the lowest team id decides, and unsharing from that team hands it back.
-	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, other, shared, f.member)
-	if p := f.machinePolicy(shared); p.TeamID == f.team {
-		t.Fatalf("the lowest team id (%s) should decide: %+v", other, p)
+	for _, c := range []struct {
+		account, workspace string
+		want               []string
+	}{{f.member, personalWorkspace, mine}, {f.member, f.team, theirs}, {f.bo, f.team, theirs}, {f.owner, f.team, theirs}, {f.owner, other, others}, {f.bo, personalWorkspace, nil}, {f.owner, personalWorkspace, nil}} {
+		if got := listed(c.account, c.workspace); !slices.Equal(got, sorted(append([]string{}, c.want...))) {
+			t.Errorf("%s in %s lists %v, want %v", c.account, c.workspace, got, c.want)
+		}
 	}
+	for _, id := range append(refused, mine...) {
+		for _, account := range []string{f.bo, f.owner, f.admin} { // members and owners of both teams
+			if _, err := f.s.Replay(f.ctx, account, id, recording.ReplayRequest{CLIClientSessionID: "cli_" + account}); !errors.Is(err, ErrNotFound) {
+				t.Errorf("%s replays %s: %v", account, id, err)
+			}
+		}
+	}
+	if _, err := f.s.Replay(f.ctx, f.bo, others[0], recording.ReplayRequest{CLIClientSessionID: "cli_" + f.bo}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a member of one team replays the other's: %v", err)
+	}
+	if out, err := f.s.Replay(f.ctx, f.member, mine[0], f.native()); err != nil || out.TeamID != personal {
+		t.Errorf("the owner's own replay: %+v, %v", out, err)
+	}
+
+	// Unshared from one team, the machine keeps the others' policies and takes no new recording of that one.
 	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, other, shared)
-	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, f.team, shared)
-	if p := f.machinePolicy(shared); p.TeamID != personalScope(f.member) {
-		t.Fatalf("an unshared machine did not go back to its owner's scope: %+v", p)
+	if p := f.machinePolicies(shared); len(p) != 2 || p[0].TeamID != personal || p[1].TeamID != f.team {
+		t.Fatalf("policies after leaving one team: %+v", p)
+	}
+	record(other, "op_late", recording.KindExec)
+	if got := listed(f.owner, other); !slices.Equal(got, []string{}) && !slices.Equal(got, others) {
+		t.Fatalf("a team the machine left got a recording: %v", got)
 	}
 }
 
@@ -522,7 +606,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	report := recording.Report{RecordingID: recID, SessionID: "sess_p", Trigger: recording.TriggerManual, KeyGeneration: 1, ActorAccountID: f.member, Accounts: []string{f.member}, StartedAt: now}
+	report := recording.Report{RecordingID: recID, TeamID: scope, SessionID: "sess_p", Trigger: recording.TriggerManual, KeyGeneration: 1, ActorAccountID: f.member, Accounts: []string{f.member}, StartedAt: now}
 	if err := report.Validate(recording.KindStarted, now); err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +681,7 @@ func TestPostgresRecordingKeyResetIsTheOwnersAndLeavesOldRecordingsUnreadable(t 
 		t.Fatalf("generation 1 must pin the owner's writer key as the reset key: %+v", pinned)
 	}
 	now := time.Now().UTC()
-	started := recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
+	started := recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
 	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		return ApplyReportTx(ctx, tx, f.prod, recording.KindStarted, started)
 	}); err != nil {

@@ -43,6 +43,8 @@ export const recordingSentences: Record<string, string> = {
   recording_key_unverified:
     "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
   recording_owner_only: "Only this machine’s owner can record it.",
+  recording_workspace_unknown:
+    "The machine cannot tell which team this terminal was opened in. Close it and open it again in the team you want.",
   recording_active: "This terminal is already being recorded.",
   recording_inactive: "This terminal isn’t being recorded.",
   credential_expired: "The replay link expired. Open the recording again.",
@@ -109,18 +111,15 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
 export const personalWorkspace = "personal"
 
 /**
- * Whose recording key a machine records with (server recordings MachinePolicy, paperboat.recording_team): its owning
- * team's; on your own personal machine shared into a team, that team's (recording_team_id); on your own unshared
- * personal machine, your personal one. Undefined for anyone else's personal machine: its owner's key is theirs alone,
- * and a shared machine's team is named only to its owner (a team admin makes that key from Recordings settings).
+ * Whose recording key a terminal records with: that of the workspace it was opened in. Undefined for someone else's
+ * personal terminal, whose key is theirs alone.
  */
 export function recordingWorkspaceFor(
-  machine: Pick<components["schemas"]["Machine"], "owner_team_id" | "owner_account" | "recording_team_id"> | undefined,
+  session: Pick<components["schemas"]["SharedTerminalSession"], "owner_team_id" | "owner_account">,
   me: string | undefined,
 ): string | undefined {
-  if (machine?.owner_team_id) return machine.owner_team_id
-  if (!machine || !me || machine.owner_account !== me) return undefined
-  return machine.recording_team_id || personalWorkspace
+  if (session.owner_team_id) return session.owner_team_id
+  return me && session.owner_account === me ? personalWorkspace : undefined
 }
 
 /**
