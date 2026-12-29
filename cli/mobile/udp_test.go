@@ -155,13 +155,13 @@ func TestVPNPublicUDPNeedsTheExitNode(t *testing.T) {
 	public := netip.MustParseAddr("93.184.216.34")
 	set := func(online bool) {
 		x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: online, AssignedIP: "127.100.1.7"}},
-			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true}}, "example.test")
+			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true, ExitWorkspaces: []string{"personal"}}}, "example.test")
 	}
 	set(true)
 	if _, _, _, ok := x.v.openUDPTarget(x.c, public, 443); ok {
 		t.Fatal("public UDP was taken without an exit node")
 	}
-	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", SelectedAt: time.Now()}); err != nil {
+	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", Workspace: "personal", SelectedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	key, owner, _, ok := x.v.openUDPTarget(x.c, public, 443)

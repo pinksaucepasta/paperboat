@@ -95,10 +95,16 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	protocol := "tcp"
 	grant := func(actor, kind, service, address string) (Target, error) {
 		_, port, _ := net.SplitHostPort(address)
-		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: service, TargetAddress: address})
+		in := "" // the publisher chose the exit node in Personal, the others in the team
+		if kind == "machine_exit" {
+			if in = team; actor == publisher {
+				in = "personal"
+			}
+		}
+		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: service, TargetAddress: address, Workspace: in})
 	}
 	// The member holds a rule on one service: nothing else of the machine, its own port included.
-	exec(`UPDATE paperboat.user_machines SET exit_node_offered=true WHERE id=$1`, machine)
+	exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,NULL),($1,$2)`, machine, team)
 	for _, c := range []struct {
 		name, kind, service, address string
 	}{{"the subnet beside it", "machine_lan_service", subnet, "10.1.0.7:22"}, {"another host", "machine_lan_service", host, "192.168.1.11:22"}, {"the exit node", "machine_exit", "", "example.test:443"}} {
@@ -106,7 +112,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 			t.Errorf("a rule on one service: %s: %v, want refused", c.name, err)
 		}
 	}
-	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
+	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1`, machine)
 	port := func(actor string) error {
 		_, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "port-" + actor, ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:8080", Protocol: "tcp"})
 		return err
@@ -281,7 +287,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 
 	// Exit node: the owner once offered; another member through an exit_node rule.
-	exec(`UPDATE paperboat.user_machines SET exit_node_offered=true WHERE id=$1`, machine)
+	exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,NULL),($1,$2)`, machine, team)
 	exit, err := grant(publisher, "machine_exit", "", "example.test:443")
 	if err != nil || exit.ResourceKind != "machine_exit" {
 		t.Fatalf("owner exit: %+v %v", exit, err)
@@ -470,10 +476,92 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		func(target Target) (Current, error) {
 			return resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
 		})
-	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
+	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1`, machine)
 	if !revoked(memberExit.AccessSessionID) {
 		t.Fatal("ending the offer kept the exit session active")
 	}
+
+	// An offer is one workspace's. Offered in Personal, the machine is no exit node of the team, for anybody.
+	offer := func(in any) {
+		exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,$2)`, machine, in)
+	}
+	rule(false, member, "machine", machine, "exit_node", 1, 65535) // networkAddressGrants left the member none
+	exits := func(actor string) (Target, error) { return grant(actor, "machine_exit", "", "93.184.216.34:443") }
+	workspaces := func(actor string) (in string) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(string_agg(coalesce(team_id,'personal'),' ' ORDER BY team_id NULLS FIRST),'') FROM paperboat.machine_exit_authorities($1,$2)`, actor, machine).Scan(&in); err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	offer(nil)
+	if got := workspaces(publisher); got != "personal" {
+		t.Fatalf("offered in Personal, the owner may use it in %q", got)
+	}
+	if _, err := exits(member); !errors.Is(err, ErrDenied) {
+		t.Fatalf("a Personal offer let a team member out: %v", err)
+	}
+	own, err := exits(publisher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Offered in the team too, each ends alone, and the sessions through it with it.
+	offer(team)
+	if got := workspaces(publisher); got != "personal "+team {
+		t.Fatalf("offered in both, the owner may use it in %q", got)
+	}
+	teamExit, err := exits(member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The workspace the exit node was chosen in decides, not another one that offers it too.
+	in := func(workspace string) (session, by string) {
+		t.Helper()
+		target, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "exit-in-" + workspace, ResourceKind: "machine_exit", ResourceID: machine, RouteID: "tcp:443", Protocol: "tcp", TargetAddress: "93.184.216.34:443", Workspace: workspace})
+		if errors.Is(err, ErrDenied) {
+			return "", "refused"
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(team_id,'personal') FROM paperboat.user_machine_access_sessions WHERE id=$1`, target.AccessSessionID).Scan(&by); err != nil {
+			t.Fatal(err)
+		}
+		return target.AccessSessionID, by
+	}
+	for workspace, want := range map[string]string{"personal": "personal", team: team, "another-team": "refused"} {
+		if _, by := in(workspace); by != want {
+			t.Fatalf("chosen in %s it goes out by %s", workspace, by)
+		}
+	}
+	if _, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "exit-anywhere", ResourceKind: "machine_exit", ResourceID: machine, RouteID: "tcp:443", Protocol: "tcp", TargetAddress: "93.184.216.34:443"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an exit request that names no workspace: %v", err)
+	}
+	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1 AND team_id IS NULL`, machine)
+	if _, by := in("personal"); by != "refused" {
+		t.Fatalf("with the Personal offer ended it goes out by %s", by)
+	}
+	if !revoked(own.AccessSessionID) || revoked(teamExit.AccessSessionID) || current(teamExit) != nil {
+		t.Fatal("ending the Personal offer must end the owner's session and no session of the team")
+	}
+	offer(nil)
+	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1 AND team_id=$2`, machine, team)
+	if !revoked(teamExit.AccessSessionID) || !errors.Is(current(teamExit), ErrDenied) || workspaces(publisher) != "personal" {
+		t.Fatal("ending the team's offer must end the team's sessions and keep the Personal offer")
+	}
+	// Leaving the team ends its offer, and coming back does not bring it back; moving takes no offer along.
+	offer(team)
+	exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE resource_id=$1`, machine)
+	exec(`UPDATE paperboat.team_resource_bindings SET active=true WHERE resource_id=$1`, machine)
+	if got := workspaces(publisher); got != "personal" {
+		t.Fatalf("shared again, the owner may use it in %q", got)
+	}
+	offer(team)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machine, team)
+	if got := workspaces(publisher) + workspaces(member); got != "" {
+		t.Fatalf("moved to the team, it is still offered in %q", got)
+	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
 
 	// A machine service session keeps its port in both the session and its usage authority.
 	exec(`UPDATE paperboat.machine_service_snapshots SET services='[{"port":8080,"address_family":"ipv4"}]'::jsonb WHERE machine_id=$1`, machine)
@@ -598,7 +686,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active','pro',1,now()-interval '1 hour',now()+interval '1 hour')`, owner)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'mt','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, member)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, envID, owner)
-	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,exit_node_offered) VALUES($1,$2,$3,'mtgw','linux','amd64','/w','online','occupied',true,1,true)`, machine, owner, envID)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'mtgw','linux','amd64','/w','online','occupied',true,1)`, machine, owner, envID)
 	exec(`INSERT INTO paperboat.machine_service_snapshots(machine_id,installation_generation,boot_id,started_at,generation,services,expires_at,updated_at) VALUES($1,1,'boot-012345678901',now(),1,'[]'::jsonb,now()+interval '1 hour',now())`, machine)
 	for _, tm := range teamsList {
 		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, tm, owner)
@@ -607,6 +695,7 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, tm, machine, owner)
 		exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, tm)
 	}
+	exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) SELECT $1,unnest($2::text[])`, machine, teamsList)
 	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$4,$5,'host','192.168.50.10','445','127.100.128.21'),($2,'machine','cam',$4,$5,'host','192.168.50.11','445','127.100.128.22'),($3,'machine','wide',$4,$5,'subnet','192.168.50.0/24',NULL,NULL)`, nas, cam, wide, machine, owner)
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,$3,'mt-tok',sha256(convert_to($1,'UTF8')),'[]'::jsonb,now()+interval '1 day')`, tokID, member, teamA)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,api_token_id,created_at,approved_at) VALUES($1,$2,$1,'mt-tok','desktop','linux',ARRAY['machines:connect'],'active',$3,now(),now())`, tokCLI, member, tokID)
@@ -660,7 +749,11 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	resetLogs := func() { exec(`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine) }
 	ask := func(reqCtx context.Context, cli, kind, service, route, addr string) error {
 		proto, _, _ := strings.Cut(route, ":")
-		_, err := resolver.ResolveNativePrivate(reqCtx, Request{AccountID: member, UserID: member, CLIClientSessionID: cli, OperationID: "mt-" + s, ResourceKind: kind, ResourceID: machine, RouteID: route, Protocol: proto, ServiceID: service, TargetAddress: addr})
+		in := ""
+		if kind == "machine_exit" {
+			in = teamB
+		}
+		_, err := resolver.ResolveNativePrivate(reqCtx, Request{Workspace: in, AccountID: member, UserID: member, CLIClientSessionID: cli, OperationID: "mt-" + s, ResourceKind: kind, ResourceID: machine, RouteID: route, Protocol: proto, ServiceID: service, TargetAddress: addr})
 		return err
 	}
 	ownWS, wsA, wsB := "personal:"+owner, "team:"+teamA, "team:"+teamB

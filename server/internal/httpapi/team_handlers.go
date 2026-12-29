@@ -14,9 +14,12 @@ type teamAPI interface {
 	Create(context.Context, string, teams.CreateRequest) (teams.Team, error)
 	Machine(context.Context, string, string, teams.MachineRequest) (teams.Team, error)
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
+	ChangeMachineAccess(context.Context, string, string, teams.MachineAccessChange) (teams.Team, error)
+	MachineAccess(context.Context, string, string, string, []string) (teams.MachineAccessDetail, error)
+	MachineAccessList(context.Context, string, string, string, int) (paging.Page[teams.MachineAccess], error)
 	List(context.Context, string) ([]teams.Team, error)
 	Get(context.Context, string, string) (teams.Team, error)
-	Members(context.Context, string, string, string, string, int) (paging.Page[teams.Member], error)
+	Members(context.Context, string, string, string, bool, string, int) (paging.Page[teams.Member], error)
 	Grants(context.Context, string, string, string, int) (paging.Page[teams.Grant], error)
 	Machines(context.Context, string, string, string, int) (paging.Page[teams.MachineBinding], error)
 	Mutate(context.Context, string, string, teams.MutationRequest) (teams.Team, error)
@@ -46,7 +49,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				out, err = service.List(r.Context(), account)
 			case "roles":
 				out = teams.Matrix()
-			case "members", "grants", "machines":
+			case "members", "grants", "machines", "machine_access":
 				var limit int
 				if limit, err = paging.Limit(r.URL.Query()); err != nil {
 					err = teams.ErrInvalid
@@ -55,7 +58,9 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				cursor := r.URL.Query().Get("cursor")
 				switch action {
 				case "members":
-					out, err = service.Members(r.Context(), account, team, "", cursor, limit)
+					out, err = service.Members(r.Context(), account, team, r.URL.Query().Get("q"), r.URL.Query().Get("active") == "true", cursor, limit)
+				case "machine_access":
+					out, err = service.MachineAccessList(r.Context(), account, team, cursor, limit)
 				case "grants":
 					out, err = service.Grants(r.Context(), account, team, cursor, limit)
 				default:
@@ -108,6 +113,14 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 					return
 				}
 				out, err = service.GrantMachine(r.Context(), account, team, in)
+			case "machine_access_detail":
+				out, err = service.MachineAccess(r.Context(), account, team, r.PathValue("machine_id"), r.URL.Query()["account_id"])
+			case "machine_access_change":
+				var in teams.MachineAccessChange
+				if !decodeStrictJSON(w, r, &in) {
+					return
+				}
+				out, err = service.ChangeMachineAccess(r.Context(), account, team, in)
 			case "attach":
 				var in teams.AttachRequest
 				if !decodeStrictJSON(w, r, &in) {
@@ -181,6 +194,9 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 	}
 	handle("POST /v1/teams/{team_id}/machines", "machine", true)
 	handle("POST /v1/teams/{team_id}/machine-grants", "machine_grant", true)
+	handle("GET /v1/teams/{team_id}/machine-access", "machine_access", false)
+	handle("GET /v1/teams/{team_id}/machine-access/{machine_id}", "machine_access_detail", false)
+	handle("POST /v1/teams/{team_id}/machine-access", "machine_access_change", true)
 	handle("GET /v1/teams", "list", false)
 	handle("GET /v1/team-roles", "roles", false)
 	handle("GET /v1/teams/{team_id}", "get", false)

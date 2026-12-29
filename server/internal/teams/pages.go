@@ -63,9 +63,15 @@ func (s *Service) readPage(ctx context.Context, account, team string, fn func(co
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SSOGuardTx(ctx, tx, team, account) })
 }
 
-// Members pages the team's member rows by account id; q keeps those whose name or email contains it.
-func (s *Service) Members(ctx context.Context, account, team, q, cursor string, limit int) (paging.Page[Member], error) {
+// maximumMemberSearch bounds the text a member search looks for, in bytes.
+const maximumMemberSearch = 640
+
+// Members pages the team's member rows by account id; q keeps those whose name or email contains it, active leaves out who left.
+func (s *Service) Members(ctx context.Context, account, team, q string, active bool, cursor string, limit int) (paging.Page[Member], error) {
 	out := paging.New[Member](nil)
+	if len(q) > maximumMemberSearch {
+		return out, ErrInvalid
+	}
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -79,11 +85,11 @@ func (s *Service) Members(ctx context.Context, account, team, q, cursor string, 
 		after = key[0]
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0)`, team, q).Scan(&out.Total); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $3)`, team, q, active).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=t.owner_account THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt
- FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q)
+ FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $5) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q, active)
 		if err != nil {
 			return err
 		}

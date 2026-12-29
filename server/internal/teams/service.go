@@ -126,6 +126,14 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 				if owner != account {
 					return ErrForbidden
 				}
+			} else if machine, ok := grantedMachine(request); ok { // its owner may be no admin
+				actor, ok := currentMember(t, account)
+				if !ok || t.Deleted {
+					return ErrForbidden
+				}
+				if err := managesMachineAccessTx(ctx, tx, team, account, machine, actor); err != nil {
+					return err
+				}
 			} else if err := replayAuthority(t, out, account, kind, request); err != nil {
 				return err
 			}
@@ -184,6 +192,19 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			metadata["audience"] = r.Audience
 			metadata["capabilities"] = r.Capabilities
 			metadata["active"] = r.Active
+		case MachineAccessChange:
+			metadata["machine_id"] = r.MachineID
+			metadata["active"] = len(r.Add) > 0
+			metadata["capabilities"] = r.Add
+			if len(r.Add) == 0 {
+				metadata["capabilities"] = r.Remove // policy.updated beside it has every changed line
+			}
+			switch {
+			case r.Everyone && len(r.AccountIDs) == 0:
+				metadata["audience"] = "all_members"
+			case !r.Everyone && len(r.AccountIDs) == 1:
+				metadata["audience"], metadata["target_account"] = "selected_member", r.AccountIDs[0]
+			}
 		case TerminalSessionGrantRequest:
 			metadata["terminal_session_id"] = r.TerminalSessionID
 			metadata["target_account"] = r.AccountID
@@ -209,6 +230,17 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 	return out, err
 }
 
+// grantedMachine is the machine whose access request changes.
+func grantedMachine(request any) (string, bool) {
+	switch r := request.(type) {
+	case MachineGrantRequest:
+		return r.MachineID, true
+	case MachineAccessChange:
+		return r.MachineID, true
+	}
+	return "", false
+}
+
 // writeAccounts lists the accounts a team write decides on: the caller and the request's target account. nil means
 // the write needs every member (a machine write checks its owner, read inside the write) and takes the full read.
 func writeAccounts(account string, request any) []string {
@@ -220,6 +252,8 @@ func writeAccounts(account string, request any) []string {
 		target = r.AccountID
 	case MachineGrantRequest:
 		target = r.AccountID
+	case MachineAccessChange:
+		return append([]string{account}, r.AccountIDs...)
 	case TerminalSessionGrantRequest:
 		target = r.AccountID
 	case AttachRequest:

@@ -630,11 +630,13 @@ func NewRouter(opts Options) http.Handler {
 					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
 				if opts.TeamInbox != nil {
+					read := func(h http.Handler) http.Handler { return secure("machines:read", h) }
+					write := func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) }
 					registerTeamInboxRoutes(mux, opts.TeamInbox, func(h http.Handler) http.Handler {
-						return secure("machines:read", requireWorkspaceSelection(opts.Workspaces, h))
+						return read(requireWorkspaceSelection(opts.Workspaces, h))
 					}, func(h http.Handler) http.Handler {
-						return secure("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, h)))
-					})
+						return write(requireWorkspaceSelection(opts.Workspaces, h))
+					}, read, write)
 				}
 			}
 			if opts.EnvironmentVariables != nil {
