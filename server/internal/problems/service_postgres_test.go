@@ -194,10 +194,6 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30.1" || len(servers.Machines[i].Disks) != 1 {
 		t.Fatalf("main servers: %+v", servers.Machines)
 	}
-	wIdx := slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == watcher })
-	if wIdx < 0 || servers.Machines[wIdx].OpenProblems == nil || len(servers.Machines[wIdx].OpenProblems) != 0 {
-		t.Fatalf("watcher open problems: %+v", servers.Machines)
-	}
 	if len(servers.Elsewhere) != 0 {
 		t.Fatalf("the database is one of the installation's machines: %+v", servers.Elsewhere)
 	}
@@ -225,6 +221,14 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	list, err = service.List(ctx)
 	if err != nil || len(mine(list.Open)) != 0 || len(mine(list.Fixed)) != 1 {
 		t.Fatalf("fixed: %+v %v", list, err)
+	}
+	servers, err = service.MainServers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i = slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == machine })
+	if i < 0 || servers.Machines[i].Problems != 0 || servers.Machines[i].OpenProblems == nil || len(servers.Machines[i].OpenProblems) != 0 {
+		t.Fatalf("fixed main server open problems: %+v", servers.Machines)
 	}
 	// What the error tracker said is kept from one check to the next: what comes after the first answer is new.
 	var issues []operatorreporting.Issue
