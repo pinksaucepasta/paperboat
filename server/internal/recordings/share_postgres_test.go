@@ -23,7 +23,11 @@ func testShareKeys() recording.ShareKeys {
 func (f *fixture) ended(machine string, keySealed []byte) string {
 	f.t.Helper()
 	id, now := "rec_"+uuid.NewString(), time.Now().UTC()
-	f.apply(machine, recording.KindStarted, recording.Report{RecordingID: id, SessionID: "sess_share", KeySealed: keySealed, Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: now.Add(-time.Minute)})
+	scope := f.team
+	if machine != f.prod { // the member's own
+		scope = personalScope(f.member)
+	}
+	f.apply(machine, recording.KindStarted, recording.Report{RecordingID: id, TeamID: scope, SessionID: "sess_share", KeySealed: keySealed, Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: now.Add(-time.Minute)})
 	f.apply(machine, recording.KindStopped, recording.Report{RecordingID: id, Reason: recording.ReasonSessionEnded, Bytes: 10, Segments: 1, EndedAt: now})
 	return id
 }
@@ -311,7 +315,7 @@ func TestPostgresRecordingShareEnds(t *testing.T) {
 
 	// A running recording, one whose machine did not report its key, and one that is gone.
 	running := "rec_" + uuid.NewString()
-	f.apply(f.prod, recording.KindStarted, recording.Report{RecordingID: running, SessionID: "sess_share", KeySealed: key, Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: time.Now().UTC()})
+	f.apply(f.prod, recording.KindStarted, recording.Report{RecordingID: running, TeamID: f.team, SessionID: "sess_share", KeySealed: key, Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: time.Now().UTC()})
 	if _, err := f.s.CreateShare(f.ctx, f.member, running, public); !errors.Is(err, ErrShareRunning) {
 		t.Fatalf("sharing a running recording = %v", err)
 	}

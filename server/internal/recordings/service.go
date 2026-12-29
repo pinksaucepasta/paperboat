@@ -66,70 +66,107 @@ const members = `members AS (
   SELECT m.account_id, CASE WHEN t.owner_account = m.account_id THEN 'owner' ELSE m.role END AS role
   FROM teams t JOIN team_members m USING (team_id) WHERE t.team_id = $1 AND m.active)`
 
-// recordedSQL lists the members of team $1 whose terminal sessions on machine $2 are recorded: an allow record rule
-// on the machine, every machine or a tag holding it, and no deny (deny wins, as in shared/policy Decide).
-const recordedSQL = `WITH p AS (SELECT id FROM workspace_policies WHERE team_id = $1),
+// ruledSQL lists the members of team $1 an allow rule gives action $3 on machine $2: record (their sessions are recorded),
+// terminal or exec (they may open them). The rule names the machine, every machine or a tag holding it, and no deny
+// matches (deny wins, as in shared/policy Decide).
+const ruledSQL = `WITH p AS (SELECT id FROM workspace_policies WHERE team_id = $1),
  targeted AS (
-  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = 'record' AND r.target_kind = 'machine' AND r.target_id = $2
+  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = $3 AND r.target_kind = 'machine' AND r.target_id = $2
   UNION ALL
-  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = 'record' AND r.target_kind = 'all_machines'
+  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = $3 AND r.target_kind = 'all_machines'
   UNION ALL
-  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = 'record' AND r.target_kind = 'tag'
+  SELECT r.* FROM workspace_policy_rules r JOIN p ON r.policy_id = p.id WHERE r.action = $3 AND r.target_kind = 'tag'
    AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id = p.id AND tg.tag = r.target_id AND tg.machine_id = $2)
  ), ` + members + `
  SELECT a.account_id FROM targeted r JOIN members a ON ` + subjectMatch + `
  GROUP BY a.account_id HAVING NOT bool_or(r.deny) ORDER BY a.account_id`
 
-// MachinePolicy is GET /v1/machine/recording-policy for machineID (from the verified machine proof).
-func (s *Service) MachinePolicy(ctx context.Context, machineID string) (recording.Policy, error) {
-	out := recording.Policy{Keys: []recording.Key{}, RecordAccounts: []string{}, AdminAccounts: []string{}, ManualStart: recording.ManualStartAnyone,
-		RetentionDays: s.cfg.MachineRetentionDays, DiskQuotaMB: s.cfg.DiskQuotaMB}
+// MachinePolicies is GET /v1/machine/recording-policy for machineID (from the verified machine proof): one policy for each
+// workspace its sessions may be opened in. A team's machine has only that team; a personal one its owner's personal
+// workspace and every team it is shared into. None of them says anything about another.
+func (s *Service) MachinePolicies(ctx context.Context, machineID string) (recording.Policies, error) {
+	var out recording.Policies
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var team *string
+		out = recording.Policies{Workspaces: []recording.Policy{}}
 		var owner string
-		var active, paid, adminsOnly bool
-		err := tx.QueryRow(ctx, `SELECT paperboat.recording_team(m.id), m.user_id, coalesce(t.deleted_at IS NULL AND NOT t.suspended, false), coalesce(team_paid_entitled(t.team_id), false), coalesce(t.recording_admins_only, false)
- FROM user_machines m LEFT JOIN teams t ON t.team_id = paperboat.recording_team(m.id) WHERE m.id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, machineID).Scan(&team, &owner, &active, &paid, &adminsOnly)
+		var personal bool
+		err := tx.QueryRow(ctx, `SELECT m.user_id, m.owner_team_id IS NULL FROM user_machines m WHERE m.id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, machineID).Scan(&owner, &personal)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMachineGone
 		}
 		if err != nil {
 			return err
 		}
-		if team == nil { // a personal machine records for its owner, who alone starts and replays
-			scope := personalScope(owner)
-			team, active, paid, adminsOnly = &scope, true, true, true
-			out.AdminAccounts = []string{owner}
+		if personal { // the owner alone starts and replays
+			policy := s.emptyPolicy(personalScope(owner))
+			policy.Enabled, policy.ManualStart, policy.AdminAccounts = true, recording.ManualStartAdmins, []string{owner}
+			if policy.Keys, err = keysTx(ctx, tx, policy.TeamID); err != nil {
+				return err
+			}
+			out.Workspaces = append(out.Workspaces, policy)
 		}
-		switch {
-		case !active:
-			out.Disabled = recording.ErrorOff
-			return nil
-		case !paid:
-			out.Disabled = recording.ErrorTeamPlanRequired
-			return nil
-		}
-		out.Enabled, out.TeamID = true, *team
-		if adminsOnly {
-			out.ManualStart = recording.ManualStartAdmins
-		}
-		if out.Keys, err = keysTx(ctx, tx, *team); err != nil {
+		teams, err := textColumn(ctx, tx, `SELECT t.team_id FROM user_machines m JOIN teams t ON t.deleted_at IS NULL AND `+recordsForTeam+` WHERE m.id = $1 ORDER BY 1`, machineID)
+		if err != nil {
 			return err
 		}
-		if isPersonalScope(*team) {
-			return nil
+		for _, team := range teams {
+			policy, err := s.teamPolicyTx(ctx, tx, team, machineID)
+			if err != nil {
+				return err
+			}
+			out.Workspaces = append(out.Workspaces, policy)
 		}
-		if out.RecordAccounts, err = textColumn(ctx, tx, recordedSQL, *team, machineID); err != nil {
-			return err
-		}
-		out.AdminAccounts, err = textColumn(ctx, tx, `SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'members.manage') recipient(account_id) ORDER BY 1`, *team)
-		return err
+		return nil
 	})
 	if err != nil {
-		return recording.Policy{}, err
+		return recording.Policies{}, err
 	}
-	out.Version = version(out)
+	for i := range out.Workspaces {
+		out.Workspaces[i].Version = version(out.Workspaces[i])
+	}
 	return out, nil
+}
+
+func (s *Service) emptyPolicy(scope string) recording.Policy {
+	return recording.Policy{TeamID: scope, Keys: []recording.Key{}, TerminalAccounts: []string{}, ExecAccounts: []string{}, RecordAccounts: []string{}, AdminAccounts: []string{}, ManualStart: recording.ManualStartAnyone,
+		RetentionDays: s.cfg.MachineRetentionDays, DiskQuotaMB: s.cfg.DiskQuotaMB}
+}
+
+// teamPolicyTx is team's policy on a machine it owns or that is shared into it.
+func (s *Service) teamPolicyTx(ctx context.Context, tx *db.Tx, team, machineID string) (recording.Policy, error) {
+	out := s.emptyPolicy(team)
+	var suspended, paid, adminsOnly bool
+	err := tx.QueryRow(ctx, `SELECT suspended, team_paid_entitled(team_id), recording_admins_only FROM teams WHERE team_id = $1`, team).Scan(&suspended, &paid, &adminsOnly)
+	if err != nil {
+		return out, err
+	}
+	// Who may open a session here in this team is said also when it may not record: the session is still this team's.
+	if out.TerminalAccounts, err = textColumn(ctx, tx, ruledSQL, team, machineID, "terminal"); err != nil {
+		return out, err
+	}
+	if out.ExecAccounts, err = textColumn(ctx, tx, ruledSQL, team, machineID, "exec"); err != nil {
+		return out, err
+	}
+	switch {
+	case suspended:
+		out.Disabled = recording.ErrorOff
+		return out, nil
+	case !paid:
+		out.Disabled = recording.ErrorTeamPlanRequired
+		return out, nil
+	}
+	out.Enabled = true
+	if adminsOnly {
+		out.ManualStart = recording.ManualStartAdmins
+	}
+	if out.Keys, err = keysTx(ctx, tx, team); err != nil {
+		return out, err
+	}
+	if out.RecordAccounts, err = textColumn(ctx, tx, ruledSQL, team, machineID, "record"); err != nil {
+		return out, err
+	}
+	out.AdminAccounts, err = textColumn(ctx, tx, `SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'members.manage') recipient(account_id) ORDER BY 1`, team)
+	return out, err
 }
 
 // version is a digest of the policy content, so it changes exactly when the content does.

@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -127,7 +128,7 @@ func testCore(t *testing.T) *Core {
 		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
 	}, []api.MachineServicesMachine{
 		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}}, ExpiresAt: time.Now().Add(time.Hour),
-			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesk: api.FrontDesk{Port: 9000}},
+			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesks: []wire.WorkspaceFrontDesk{{FrontDesk: api.FrontDesk{Port: 9000}}}},
 		{MachineID: "mch_3", Services: []api.MachineServicePort{{Port: 22}}}, // an ambiguous name gets no routes
 	}, "example.test.")
 	return c
@@ -805,7 +806,7 @@ func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	c.inventory.set(0, []api.UserMachine{online("mch_1", "homelab", "127.100.1.7"), online("mch_2", "idle", "127.100.1.8")},
 		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true,
 			Services: []api.MachineServicePort{{Port: 8000}}, PortNames: []api.PortName{{Name: "photos", Port: 8000}},
-			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}, BlockedServices: []string{"secretbox"},
+			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}, BlockedServices: []api.BlockedService{{Name: "secretbox"}},
 			LANServices: []api.LANService{
 				{ID: "svc_nas", Name: "nas", Names: []string{"nas.homelab"}, Kind: "host", Target: "192.168.1.20", Ports: "22,8000-8001", Address: "127.100.128.5"},
 				{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"},

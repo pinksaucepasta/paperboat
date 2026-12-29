@@ -165,11 +165,13 @@ export const addSubnetHost = (workspace: string, id: string, ip: string) =>
   })
 
 /** Re-read every two seconds while a scan is running; a finished scan stays as it is. */
-export const discoveredQuery = (machineId: string) =>
+export const discoveredQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: queryKeys.discovered(machineId),
-    queryFn: ({ signal }) => api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered`, { signal }),
+    queryKey: queryKeys.discovered(workspace, machineId),
+    queryFn: ({ signal }) =>
+      api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered${at(workspace)}`, { signal }),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? 2_000 : false),
+    enabled: Boolean(workspace),
   })
 
 /** `warm`: the machine greets every address of its network first, so quiet hosts answer too. */
@@ -219,14 +221,19 @@ export const exitNodeChanged = (client: QueryClient, workspace: string, id: stri
   })
 }
 
-export const frontDeskQuery = (machineId: string) =>
+export const frontDeskQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: ["front-desk", machineId],
-    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { signal }),
+    queryKey: ["front-desk", workspace, machineId],
+    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, { signal }),
+    enabled: Boolean(workspace),
   })
 
-export const saveFrontDesk = (machineId: string, desk: FrontDesk) =>
-  api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { method: "PUT", headers: json, body: JSON.stringify(desk) })
+export const saveFrontDesk = (workspace: string, machineId: string, desk: FrontDesk) =>
+  api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify(desk),
+  })
 
 /** One lowercase DNS label that is not a number (the server's rule). */
 export const serviceNamePattern = /^(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

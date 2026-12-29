@@ -435,7 +435,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	w.exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name,external_repository_id,clone_url,default_branch,authorization_ref,credential_capability)
  VALUES('ssowalk_repository',$1,'github','walk','team-dotfiles','42','https://git.example.test/walk.git','main',$2,'team_repository')`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,runtime_generation) VALUES($1,$2,$3,$4,'walk','open','running',1)`, ssoTerminal, ssoMachine, ssoAdmin, ssoTeam)
-	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES('ssowalk_service','machine','web',8080,$1,$2)`, ssoMachine, ssoBoss)
+	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,port,machine_id,created_by) VALUES('ssowalk_service','machine',$3,'web',8080,$1,$2)`, ssoMachine, ssoBoss, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_pairings(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id)
  VALUES('ssowalk_enrollment',$1,'ssowalk_enrollment','ssowalk_enrollment',sha256('walk'),'sealed','awaiting_bootstrap','awaiting_bootstrap',1,now()+interval '1 hour',$2)`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,ended_at,state) VALUES($1,$2,$3,'team-box',$4,'rule',1,now(),now(),'ended')`, ssoRecording, ssoTeam, ssoMachine, ssoTerminal)

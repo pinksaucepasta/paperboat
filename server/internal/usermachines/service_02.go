@@ -457,14 +457,10 @@ func enrollmentFailureCode(err error) sql.NullString {
 }
 
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	OwnerTeamID  string `json:"owner_team_id,omitempty"`
-	// RecordingTeamID is set only for the viewer's own personal machine shared into a team: the team whose recording
-	// policy and key it records with (paperboat.recording_team), so the console makes or uses that team's key, not a
-	// personal one. Never shown to other viewers: it would name a team they may not belong to.
-	RecordingTeamID string   `json:"recording_team_id,omitempty"`
-	Permissions     []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
 	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.

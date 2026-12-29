@@ -290,11 +290,11 @@ func auditPersonalTx(ctx context.Context, tx *db.Tx, account, action string) err
 		ResourceType: "personal_bucket", ResourceID: account, IdempotencyKey: account + ":" + action + ":" + uuid.NewString(), Metadata: map[string]any{}})
 }
 
-// PublishPersonalRecordingPolicyTx tells the account's machines that record under its own workspace to refetch their
+// PublishPersonalRecordingPolicyTx tells the account's own machines, which record its personal sessions, to refetch their
 // recording policy.
 func PublishPersonalRecordingPolicyTx(ctx context.Context, tx *db.Tx, account string) error {
 	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((SELECT array_agg(m.id) FROM user_machines m
- WHERE m.user_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.recording_team(m.id) IS NULL), '{}'::text[]), 'recording_policy')`, account)
+ WHERE m.user_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.owner_team_id IS NULL), '{}'::text[]), 'recording_policy')`, account)
 	return err
 }
 

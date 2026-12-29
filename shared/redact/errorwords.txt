@@ -2461,6 +2461,7 @@ exchange
 exclusive
 exe
 exec
+exec_accounts
 exec_already_running
 exec_cancel_failed
 exec_canceled
@@ -2785,7 +2786,7 @@ from_segment
 from_sequence
 from_sshd
 from_subscription
-front_desk
+front_desks
 frozen_paths
 fsync
 full
@@ -6241,6 +6242,7 @@ recording_vault_required
 recording_view
 recording_viewer_required
 recording_viewer_vault_required
+recording_workspace_unknown
 recordingcontrol
 recordings
 recordings_unavailable
@@ -7960,6 +7962,7 @@ terminal-capable
 terminal-title
 terminal_access_policy_changed
 terminal_access_required
+terminal_accounts
 terminal_browser_access_policies
 terminal_cleanup_failed
 terminal_closed
