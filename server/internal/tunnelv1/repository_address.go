@@ -2,6 +2,7 @@ package tunnelv1
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -31,30 +33,86 @@ type AddressCheck struct {
 // portsOnlySQL reports whether tunnel t has public TCP or UDP ports and nothing at its managed name.
 const portsOnlySQL = `(SELECT bool_and(r.protocol IN ('tcp','udp')) IS TRUE FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.deleted_at IS NULL)`
 
-// releasedNames are the reservations of the workspace's own deleted tunnels ($1 account, $2 team or NULL): it may take such a
-// name again, nobody else ever does. Everything else of the deleted tunnel hangs on its own id and stays gone.
-const releasedNames = `SELECT m.hostname FROM paperboat.managed_hostnames m JOIN paperboat.tunnels gone ON m.resource_kind='tunnel' AND gone.id=m.resource_id
- WHERE gone.deleted_at IS NOT NULL AND gone.owner_team_id IS NOT DISTINCT FROM $2::text AND ($2::text IS NOT NULL OR gone.account_id=$1::text)`
+// ownReleased are the names the workspace itself just gave up ($1 account, $2 team or NULL). Its own edges' stale routes harm
+// nobody else, so it may take one back at once; others wait out the hold.
+const ownReleased = `SELECT h.hostname FROM paperboat.tunnel_address_holds h JOIN paperboat.tunnels gone ON gone.id=h.tunnel_id
+ WHERE h.kind='released' AND gone.owner_team_id IS NOT DISTINCT FROM $2::text AND ($2::text IS NOT NULL OR gone.account_id=$1::text)`
 
-// releaseNameTx gives up the reservation of host when a deleted tunnel of the same workspace left it. Whoever then claims the
-// name first in its own transaction has it: the primary key of managed_hostnames tells two at once apart.
-func releaseNameTx(ctx context.Context, tx *db.Tx, account string, team any, host string) error {
-	_, err := tx.Exec(ctx, `DELETE FROM paperboat.managed_hostnames WHERE hostname=$3 AND hostname IN (`+releasedNames+`)`, account, team, host)
+// takeBackNameTx ends the workspace's own hold on host. Whoever then claims the name first has it: the primary key of
+// managed_hostnames tells two at once apart.
+func takeBackNameTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, host string) error {
+	_, err := tx.Exec(ctx, `DELETE FROM paperboat.tunnel_address_holds WHERE hostname=$3 AND hostname IN (`+ownReleased+`)`, account, team, host)
 	return translate(err)
 }
 
-// CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
-// whole life (and after deletion, but for releasedNames), so this covers tunnels, temporary tunnels and machine hostnames alike; a name another
+// releaseUnusedNamesTx gives up the names of the tunnel that no route has any more; its own address stays.
+func releaseUnusedNamesTx(ctx context.Context, tx *db.Tx, tunnelID string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.release_tunnel_names($1)`, tunnelID)
+	return translate(err)
+}
+
+// NameGoneError refuses to extend an expired tunnel when somebody else has one of its names by now. Host is empty for the tunnel's
+// own address.
+type NameGoneError struct{ Host string }
+
+func (e NameGoneError) Error() string {
+	name := "this name"
+	if e.Host != "" {
+		name = e.Host
+	}
+	return "Someone else uses " + name + " now. Create a new tunnel."
+}
+func (NameGoneError) Unwrap() error { return ErrSubdomainTaken }
+
+// takeBackNamesTx gives an expired tunnel that is extended its names again, all of them or none; they count toward the names cap
+// like new ones. The claim is the primary key of managed_hostnames, so of two at once one wins.
+func takeBackNamesTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel) error {
+	own := strings.TrimPrefix(tunnel.StableEndpoint, "https://")
+	rows, err := tx.Query(ctx, `SELECT $2::text UNION SELECT match_hostname FROM paperboat.tunnel_routes
+ WHERE tunnel_id=$1 AND deleted_at IS NULL AND match_type='managed' AND match_hostname IS NOT NULL ORDER BY 1`, tunnel.ID, own)
+	if err != nil {
+		return translate(err)
+	}
+	hosts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return translate(err)
+	}
+	if err := planlimits.CheckNamesTx(ctx, tx, planlimits.Scope{Account: tunnel.AccountID, Team: tunnel.OwnerTeamID.String}, len(hosts)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
+		return translate(err)
+	}
+	for _, host := range hosts {
+		if err := takeBackNameTx(ctx, tx, tunnel.AccountID, tunnel.OwnerTeamID, host); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `SELECT paperboat.claim_managed_hostname($1,'tunnel',$2)`, host, tunnel.ID)
+		if err = translate(err); errors.Is(err, ErrEndpointConflict) {
+			if host == own {
+				host = ""
+			}
+			return NameGoneError{Host: host}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostnames are reserved in managed_hostnames until
+// it is deleted or expired, so this covers tunnels, temporary tunnels and machine hostnames alike; a name another
 // tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's name: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
 	err := r.db.Pool().QueryRow(ctx, `SELECT h.host, h.host=substring(t.stable_endpoint from 9),
- NOT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=h.host AND NOT (resource_kind='tunnel' AND resource_id=t.id)
-  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnels gone WHERE resource_kind='tunnel' AND gone.id=resource_id AND gone.deleted_at IS NOT NULL
-   AND gone.owner_team_id IS NOT DISTINCT FROM t.owner_team_id AND (t.owner_team_id IS NOT NULL OR gone.account_id=t.account_id)))
+ NOT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=h.host AND NOT (resource_kind='tunnel' AND resource_id=t.id AND h.host=substring(t.stable_endpoint from 9)))
  AND NOT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=h.host AND blocked)
  AND NOT paperboat.tunnel_region_label_reserved_v1($3)
- AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=h.host AND (kind='incoming' OR (until>now() AND tunnel_id<>t.id))),
+ AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=h.host AND (kind='incoming' OR (until>now() AND tunnel_id<>t.id
+  AND NOT (kind='released' AND EXISTS(SELECT 1 FROM paperboat.tunnels gone WHERE gone.id=tunnel_id AND gone.owner_team_id IS NOT DISTINCT FROM t.owner_team_id
+   AND (t.owner_team_id IS NOT NULL OR gone.account_id=t.account_id)))))),
  paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' OR `+portsOnlySQL+`
 FROM paperboat.tunnels t, LATERAL (SELECT $3::text||substring(t.stable_endpoint from position('.' in t.stable_endpoint)) AS host) h
 WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host, &check.Current, &check.Free, &check.Fixed)
@@ -64,8 +122,8 @@ WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host
 // newAddressSQL answers whether the workspace ($1 account, $2 team or NULL) has no managed addresses, and whether host $3 is
 // held by any resource or move, in its cooldown, blocked by an operator, or a region's name.
 const newAddressSQL = `SELECT paperboat.workspace_edge_mode($1,$2)='self-hosted-only',
- EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$3 AND hostname NOT IN (` + releasedNames + `)) OR EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$3 AND blocked)
- OR EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=$3 AND (kind='incoming' OR until>now()))
+ EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$3) OR EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$3 AND blocked)
+ OR EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=$3 AND (kind='incoming' OR until>now()) AND hostname NOT IN (` + ownReleased + `))
  OR paperboat.tunnel_region_label_reserved_v1(split_part($3,'.',1))`
 
 // CheckNewAddress is CheckAddress for a tunnel that does not exist yet, in the selected workspace.
@@ -92,7 +150,7 @@ func checkChosenAddressTx(ctx context.Context, tx *db.Tx, accountID, teamID, end
 	if taken {
 		return ErrSubdomainTaken
 	}
-	return releaseNameTx(ctx, tx, accountID, nullableString(teamID), host)
+	return takeBackNameTx(ctx, tx, accountID, nullableString(teamID), host)
 }
 
 // AddressPolicy bounds an address change (configuration: tunnel.address_move_timeout, tunnel.address_cooldown).
@@ -122,7 +180,7 @@ func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, ne
 		return tunnel, false, translate(err)
 	}
 	oldHost := strings.TrimPrefix(tunnel.StableEndpoint, "https://")
-	if err := releaseNameTx(ctx, tx, tunnel.AccountID, tunnel.OwnerTeamID, newHost); err != nil {
+	if err := takeBackNameTx(ctx, tx, tunnel.AccountID, tunnel.OwnerTeamID, newHost); err != nil {
 		return tunnel, false, err
 	}
 	var blocked, newBlocked, pending, inManagedNames bool
@@ -148,7 +206,7 @@ func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, ne
 ON CONFLICT(hostname) DO UPDATE SET tunnel_id=EXCLUDED.tunnel_id,operation_id=EXCLUDED.operation_id,kind='incoming',until=EXCLUDED.until,
  created_at=CASE WHEN paperboat.tunnel_address_holds.tunnel_id=EXCLUDED.tunnel_id THEN paperboat.tunnel_address_holds.created_at ELSE $4 END
 WHERE paperboat.tunnel_address_holds.tunnel_id=EXCLUDED.tunnel_id
- OR (paperboat.tunnel_address_holds.kind='retired' AND paperboat.tunnel_address_holds.until<=$4)`, newHost, tunnel.ID, now.Add(policy.MoveTimeout), now, operationID)
+ OR (paperboat.tunnel_address_holds.kind<>'incoming' AND paperboat.tunnel_address_holds.until<=$4)`, newHost, tunnel.ID, now.Add(policy.MoveTimeout), now, operationID)
 	if err != nil {
 		return tunnel, false, translate(err)
 	}
@@ -279,7 +337,7 @@ func (r *SQLRepository) SettleAddressMoves(ctx context.Context, input AddressSet
 		failures = errors.Join(failures, r.settleAddressMove(ctx, host, input))
 	}
 	if _, err := r.db.Pool().Exec(ctx, `DELETE FROM paperboat.tunnel_address_holds WHERE hostname IN
-(SELECT h.hostname FROM paperboat.tunnel_address_holds h WHERE (h.kind='retired' AND h.until<$1)
+(SELECT h.hostname FROM paperboat.tunnel_address_holds h WHERE (h.kind<>'incoming' AND h.until<$1)
  OR NOT EXISTS(SELECT 1 FROM paperboat.tunnels t WHERE t.id=h.tunnel_id) LIMIT 100)`, input.Now); err != nil {
 		failures = errors.Join(failures, translate(err))
 	}

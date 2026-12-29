@@ -37,6 +37,7 @@ type ResourceService struct {
 	newID            func(prefix string) (string, error)
 	publicTCPPortMin int32
 	publicTCPPortMax int32
+	reserved         map[string]struct{}
 }
 
 const maxResourceLogMessageBytes = 1000
@@ -46,6 +47,10 @@ func NewResourceService(repository ResourceRepository, config ResourceConfig) (*
 		return nil, fmt.Errorf("resource repository is required")
 	}
 	cursors, err := newResourceCursorCodec(config.CursorKey)
+	if err != nil {
+		return nil, err
+	}
+	reserved, err := reservedSet(config.ReservedSubdomains)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +68,7 @@ func NewResourceService(repository ResourceRepository, config ResourceConfig) (*
 	if config.PublicTCPPortMin < 1024 || config.PublicTCPPortMax > 65535 || config.PublicTCPPortMin > config.PublicTCPPortMax {
 		return nil, fmt.Errorf("public TCP port range is invalid")
 	}
-	return &ResourceService{repository: repository, cursors: cursors, now: now, newID: newID, publicTCPPortMin: config.PublicTCPPortMin, publicTCPPortMax: config.PublicTCPPortMax}, nil
+	return &ResourceService{repository: repository, cursors: cursors, now: now, newID: newID, publicTCPPortMin: config.PublicTCPPortMin, publicTCPPortMax: config.PublicTCPPortMax, reserved: reserved}, nil
 }
 
 func (s *ResourceService) authorize(request tunnelapi.RequestContext, action string, requireHost bool) error {
@@ -155,7 +160,7 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request tunnelapi.Req
 		Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS, MaxConcurrentStreams: normalized.MaxConcurrentStreams,
 		DesiredState: "active", IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
 		ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
-		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol, Region: input.Region}
+		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol, Region: input.Region, ReservedSubdomains: s.reserved}
 	if record.Protocol == "tcp" || record.Protocol == "udp" {
 		record.PublicTCPListenerID, err = s.newID("listener")
 		if err != nil {
@@ -207,7 +212,7 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request tunnelapi.Requ
 		PrioritySet: input.Priority != nil, ConnectTimeoutSet: input.ConnectTimeoutMS != nil, IdleTimeoutSet: input.IdleTimeoutMS != nil,
 		MaxStreamsSet: input.MaxConcurrentStreams != nil, DesiredStateSet: input.DesiredState != nil,
 		RewriteRules: normalized.RewriteRules, RewriteRulesSet: input.RewriteRulesSet,
-		ProxyProtocol: normalized.ProxyProtocol, ProxyProtocolSet: input.ProxyProtocol != nil}
+		ProxyProtocol: normalized.ProxyProtocol, ProxyProtocolSet: input.ProxyProtocol != nil, ReservedSubdomains: s.reserved}
 	result, err := s.repository.PatchResourceRoute(ctx, record)
 	if err != nil {
 		return RouteMutationResult{}, err

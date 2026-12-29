@@ -1,86 +1,297 @@
 package tunnelv1
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// The address of a deleted tunnel goes back to the workspace that had it, for a new tunnel and for an address change, and
-// to nobody else; nothing of the deleted tunnel comes back with it.
-func TestDeletedTunnelGivesItsAddressBackOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
-	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
-	other, otherHost := f.addAccount(t, "address")
+type nameFixture struct {
+	*trk07PostgresFixture
+	t     *testing.T
+	calls int
+}
+
+func (f *nameFixture) exec(query string, args ...any) {
+	f.t.Helper()
+	if _, err := f.database.SQL().ExecContext(f.t.Context(), query, args...); err != nil {
+		f.t.Fatalf("%v: %s", err, query)
+	}
+}
+
+func (f *nameFixture) name(label string) string {
 	tail := strings.ReplaceAll(f.suffix, "_", "")
-	label := "back" + tail[len(tail)-6:]
-	name := label + ".tunnels.example.test"
-	create := func(id, by, on string) error {
-		key := id + "_" + f.suffix
-		_, err := f.repository.Create(ctx, CreateRecord{OperationID: "op_" + key, TunnelID: key, StableEndpointID: testutil.EndpointID(key), StableEndpoint: "https://" + name, ChosenAddress: true,
-			AccountID: by, Name: id, AccessMode: AccessPublic, Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"},
-			IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: by, AuditActorID: on, ActorType: "host", HostID: on,
-			RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: on, AuditEventID: "aud_" + key})
-		return err
+	return label + tail[len(tail)-8:] + ".tunnels.example.test"
+}
+
+func (f *nameFixture) create(id, name, account, host string) error {
+	key := id + "_" + f.suffix
+	_, err := f.repository.Create(f.t.Context(), CreateRecord{OperationID: "op_" + key, TunnelID: key, StableEndpointID: testutil.EndpointID(key), StableEndpoint: "https://" + name, ChosenAddress: true,
+		AccountID: account, Name: id, AccessMode: AccessPublic, Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"},
+		IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host", HostID: host,
+		RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, AuditEventID: "aud_" + key})
+	return err
+}
+
+func (f *nameFixture) tunnel(id string) (generation int64) {
+	f.t.Helper()
+	if err := f.database.SQL().QueryRowContext(f.t.Context(), `SELECT generation FROM paperboat.tunnels WHERE id=$1`, id+"_"+f.suffix).Scan(&generation); err != nil {
+		f.t.Fatal(err)
 	}
-	remove := func(id string) {
-		t.Helper()
-		for _, query := range []string{`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, `UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`} {
-			if _, err := f.database.SQL().ExecContext(ctx, query, id); err != nil {
-				t.Fatal(err)
-			}
+	return generation
+}
+
+func (f *nameFixture) state(id, account, state string) {
+	f.t.Helper()
+	f.calls++
+	key := fmt.Sprintf("state_%d_%s", f.calls, f.suffix)
+	if _, err := f.repository.Transition(f.t.Context(), StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account, DesiredState: state,
+		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *nameFixture) expire(id string) {
+	f.t.Helper()
+	f.calls++
+	f.exec(`UPDATE paperboat.tunnels SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' WHERE id=$1`, id+"_"+f.suffix)
+	if _, err := f.repository.ReconcileExpired(f.t.Context(), ExpiryRecord{Limit: 200, ActorID: "expiry", ActorType: "system", CorrelationID: fmt.Sprintf("expire_%d_%s", f.calls, f.suffix)}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *nameFixture) extend(id, account string) error {
+	f.calls++
+	key, until := fmt.Sprintf("extend_%d_%s", f.calls, f.suffix), time.Now().UTC().Add(time.Hour)
+	_, err := f.repository.Patch(f.t.Context(), PatchRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id + "_" + f.suffix, AccountID: account, ExpiresAt: &until, ExpirySet: true,
+		ExpectedGeneration: f.tunnel(id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key, Now: time.Now().UTC()})
+	return err
+}
+
+// add gives a tunnel another name; reserved names are as configured.
+func (f *nameFixture) add(id, route, name, account, host string) (ResourceMutationRecord, error) {
+	record := trk07RouteInput(f.trk07PostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, name)
+	record.MatchType, record.ReservedSubdomains = "managed", map[string]struct{}{"admin": {}}
+	return f.repository.CreateResourceRoute(f.t.Context(), record)
+}
+
+// settle ends the two minutes in which the edges may still route a freed name to its last machine.
+func (f *nameFixture) settle(name string) {
+	f.t.Helper()
+	f.exec(`UPDATE paperboat.tunnel_address_holds SET until=now()-interval '1 second' WHERE hostname=$1 AND kind='released'`, name)
+}
+
+func (f *nameFixture) free(account, name string, want bool) {
+	f.t.Helper()
+	if check, err := f.repository.CheckNewAddress(f.t.Context(), account, name); err != nil || check.Free != want {
+		f.t.Fatalf("%s sees %s free = %v, %v; want %v", account, name, check.Free, err, want)
+	}
+}
+
+// A name belongs to nobody once its tunnel has ended, however it ended, and to its tunnel until then.
+func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	other, otherHost := f.addAccount(t, "names")
+
+	for id, end := range map[string]func(id, name string){
+		"deleted": func(id, _ string) { f.state(id, account, DesiredDeleted) },
+		"expired": func(id, _ string) { f.expire(id) },
+		"machine": func(id, _ string) { // the removal's worker deletes the machine's tunnels
+			f.exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, id+"_"+f.suffix)
+		},
+	} {
+		name := f.name(id)
+		if err := f.create(id, name, account, host); err != nil {
+			t.Fatal(err)
 		}
-	}
-	free := func(by string, want bool) {
-		t.Helper()
-		if check, err := f.repository.CheckNewAddress(ctx, by, name); err != nil || check.Free != want {
-			t.Fatalf("%s sees the name free = %v, %v; want %v", by, check.Free, err, want)
+		f.exec(`INSERT INTO paperboat.edge_refusals(hostname,edge_node_id,hour,refused) VALUES($1,'edge',date_trunc('hour',now()),5)`, name)
+		f.state(id, account, DesiredPaused)
+		f.exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, host)
+		f.free(other, name, false)
+		if err := f.create("early-"+id, name, other, otherHost); !errors.Is(err, ErrSubdomainTaken) {
+			t.Fatalf("%s: a paused tunnel's name was given away: %v", id, err)
+		}
+		f.exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, host)
+		f.state(id, account, DesiredActive)
+		end(id, name)
+		f.free(other, name, false) // the edges may still know the old tunnel
+		f.settle(name)
+		f.free(other, name, true)
+		if err := f.create("next-"+id, name, other, otherHost); err != nil {
+			t.Fatalf("%s: the next owner: %v", id, err)
+		}
+		var owner string
+		var refusals int
+		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT (SELECT resource_id FROM paperboat.managed_hostnames WHERE hostname=$1),(SELECT count(*) FROM paperboat.edge_refusals WHERE hostname=$1)`, name).Scan(&owner, &refusals); err != nil || owner != "next-"+id+"_"+f.suffix || refusals != 0 {
+			t.Fatalf("%s: the name is %s's with %d refusals of before, %v", id, owner, refusals, err)
 		}
 	}
 
-	if err := create("first", account, host); err != nil {
+	// The expired tunnel is still listed. It shows, reaches and is extended to nothing of the new owner.
+	expired, err := f.repository.Get(t.Context(), account, "expired_"+f.suffix)
+	if err != nil || expired.StableEndpoint != "" {
+		t.Fatalf("the expired tunnel shows %q, %v", expired.StableEndpoint, err)
+	}
+	routes, err := f.repository.ListResourceRoutes(t.Context(), account, "expired_"+f.suffix, nil, 10)
+	if err != nil || len(routes) != 1 || routes[0].MatchHostname.Valid {
+		t.Fatalf("its routes show %+v, %v", routes, err)
+	}
+	var gone NameGoneError
+	if err := f.extend("expired", account); !errors.As(err, &gone) || gone.Error() != "Someone else uses this name now. Create a new tunnel." {
+		t.Fatalf("extending it = %v", err)
+	}
+
+	// The workspace itself need not wait, and of two at once one gets it.
+	name := f.name("mine")
+	if err := f.create("mine", name, account, host); err != nil {
 		t.Fatal(err)
 	}
-	free(account, false)
-	remove("first_" + f.suffix)
-	free(other, false)
-	if err := create("foreign", other, otherHost); !errors.Is(err, ErrSubdomainTaken) {
-		t.Fatalf("another account takes the name: %v", err)
-	}
-	free(account, true)
-
-	// Two at once: one gets it.
+	f.state("mine", account, DesiredDeleted)
 	errs := make(chan error, 2)
 	for _, id := range []string{"second", "third"} {
-		go func() { errs <- create(id, account, host) }()
+		go func() { errs <- f.create(id, name, account, host) }()
 	}
-	a, b := <-errs, <-errs
-	if (a == nil) == (b == nil) {
+	if a, b := <-errs, <-errs; (a == nil) == (b == nil) {
 		t.Fatalf("both or neither got the name: %v, %v", a, b)
 	}
-	var live, routes int
-	var owner string
-	if err := f.database.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.tunnels WHERE stable_endpoint='https://'||$1 AND deleted_at IS NULL),
- (SELECT count(*) FROM paperboat.tunnel_routes WHERE match_hostname=$1 AND deleted_at IS NULL),(SELECT resource_id FROM paperboat.managed_hostnames WHERE hostname=$1)`, name).Scan(&live, &routes, &owner); err != nil || live != 1 || routes != 1 || owner == "first_"+f.suffix {
-		t.Fatalf("live tunnels %d, live routes %d, owner %s, %v", live, routes, owner, err)
-	}
-	remove(owner)
+}
 
-	// An address change takes it too, and another account's does not.
-	foreign := f.createTunnel(t, other, otherHost, "tun_back_other_"+f.suffix, "back-other-"+f.suffix)
-	if _, err := f.changeAddress(t, other, foreign.Tunnel.ID, label, foreign.Tunnel.Generation); !errors.Is(err, ErrSubdomainTaken) {
-		t.Fatalf("another account moves to the name: %v", err)
+// A tunnel may have more names under the global domain; they come and go with its routes and with the tunnel.
+func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	other, otherHost := f.addAccount(t, "more")
+	own, extra := f.name("own"), f.name("extra")
+	if err := f.create("many", own, account, host); err != nil {
+		t.Fatal(err)
 	}
-	own := f.createTunnel(t, account, host, "tun_back_own_"+f.suffix, "back-own-"+f.suffix)
-	if check, err := f.repository.CheckAddress(ctx, account, own.Tunnel.ID, label); err != nil || !check.Free {
-		t.Fatalf("the workspace sees its old name free = %+v, %v", check, err)
+	if err := f.create("theirs", f.name("theirs"), other, otherHost); err != nil {
+		t.Fatal(err)
 	}
-	if moved, err := f.changeAddress(t, account, own.Tunnel.ID, label, own.Tunnel.Generation); err != nil || moved.Tunnel.StableEndpoint != "https://"+name {
-		t.Fatalf("the address change = %q, %v", moved.Tunnel.StableEndpoint, err)
+	added, err := f.add("many", "extra", extra, account, host)
+	if err != nil || added.Route.MatchType != "managed" || added.Route.MatchHostname.String != extra {
+		t.Fatalf("another name = %+v, %v", added.Route, err)
 	}
+	for name, want := range map[string]error{extra: ErrSubdomainTaken, own: ErrSubdomainTaken, "admin.tunnels.example.test": ErrSubdomainReserved,
+		"ab.tunnels.example.test": ErrSubdomainInvalid, "deep." + own: ErrForeignHostname, "app.example.test": ErrForeignHostname} {
+		if _, err := f.add("theirs", "no"+testutil.EndpointLabel(testutil.EndpointID(name)), name, other, otherHost); !errors.Is(err, want) {
+			t.Errorf("%s = %v, want %v", name, err, want)
+		}
+	}
+	var held bool
+	has := func(id, name string, want bool) {
+		t.Helper()
+		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_has_name($1,$2))`, id+"_"+f.suffix, name).Scan(&held); err != nil || held != want {
+			t.Fatalf("%s has %s = %v, %v; want %v", id, name, held, err, want)
+		}
+	}
+	has("many", extra, true)
+	has("theirs", extra, false)
+
+	// Expired: all its names are free, and it is extended only with all of them.
+	f.expire("many")
+	has("many", own, false)
+	has("many", extra, false)
+	if err := f.extend("many", account); err != nil {
+		t.Fatalf("extending while the names are free: %v", err)
+	}
+	has("many", extra, true)
+	f.expire("many")
+	f.settle(extra)
+	if _, err := f.add("theirs", "taken", extra, other, otherHost); err != nil {
+		t.Fatal(err)
+	}
+	var gone NameGoneError
+	if err := f.extend("many", account); !errors.As(err, &gone) || gone.Host != extra {
+		t.Fatalf("extending without %s = %v", extra, err)
+	}
+	has("many", own, false) // all or none
+	has("theirs", extra, true)
+
+	// The last route at a name gives it up; the tunnel's own address stays.
+	taken := trk07RouteInput(f.trk07PostgresFixture, other, otherHost, "theirs_"+f.suffix, "rte_taken_"+f.suffix, "taken", extra)
+	taken.OperationID, taken.AuditEventID, taken.IdempotencyKey = "op_drop_"+f.suffix, "aud_drop_"+f.suffix, "drop:"+f.suffix
+	taken.RequestHash, taken.ExpectedGeneration = sha256.Sum256([]byte("drop")), 1
+	if _, err := f.repository.DeleteResourceRoute(t.Context(), taken); err != nil {
+		t.Fatal(err)
+	}
+	has("theirs", extra, false)
+	has("theirs", f.name("theirs"), true)
+	f.free(account, extra, false)
+	f.settle(extra)
+	f.free(account, extra, true)
+}
+
+// Every address of a running tunnel counts as a tunnel, on the global domain and on the workspace's own; the names on the
+// global domain, of paused tunnels too, are at most twice that.
+func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
+	f := &nameFixture{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 3 })
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	refused := func(what string, err error, kind planlimits.Kind, limit, used int) {
+		t.Helper()
+		var l *planlimits.LimitError
+		if !errors.As(err, &l) || l.Kind != kind || l.Limit != limit || l.Used != used {
+			t.Fatalf("%s = %v (%+v), want a refusal of %s at %d of %d", what, err, l, kind, used, limit)
+		}
+	}
+	domain := "count-" + strings.ReplaceAll(f.suffix, "_", "-") + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", domain)
+	bind := func(id, route, hostname, match string) error {
+		key := "dom_" + testutil.EndpointLabel(testutil.EndpointID(hostname)) + f.suffix
+		_, err := f.repository.CreateResourceDomain(t.Context(), DomainRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, AccountID: account, TunnelID: id + "_" + f.suffix,
+			DomainID: key, RouteID: route, Hostname: hostname, MatchType: match, ChallengeReference: "dns-challenge://" + key, DNSTarget: "target.example.test",
+			IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host",
+			RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, Now: f.now})
+		return err
+	}
+	if err := f.create("a", f.name("aaa"), account, host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.add("a", "two", f.name("two"), account, host); err != nil {
+		t.Fatal(err)
+	}
+	path := trk07RouteInput(f.trk07PostgresFixture, account, host, "a_"+f.suffix, "rte_path_"+f.suffix, "path", f.name("two"))
+	path.MatchType, path.PathPrefix = "managed", nullableString("/docs")
+	if _, err := f.repository.CreateResourceRoute(t.Context(), path); err != nil { // the same address
+		t.Fatal(err)
+	}
+	if err := bind("a", DefaultRouteID("a_"+f.suffix), "*."+domain, "one_label_wildcard"); err != nil {
+		t.Fatal(err)
+	}
+	refused("a fourth address on an own domain", bind("a", DefaultRouteID("a_"+f.suffix), domain, "exact"), planlimits.Publications, 3, 3)
+	_, err := f.add("a", "four", f.name("four"), account, host)
+	refused("a fourth address", err, planlimits.Publications, 3, 3)
+	refused("another tunnel", f.create("b", f.name("bbb"), account, host), planlimits.Publications, 3, 3)
+
+	// Paused it does not run, and its two names are still held.
+	f.state("a", account, DesiredPaused)
+	for _, id := range []string{"b", "c", "d"} {
+		if err := f.create(id, f.name(id+id+id), account, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.calls++
+	key := "resume_" + f.suffix
+	_, err = f.repository.Transition(t.Context(), StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: "a_" + f.suffix, AccountID: account, DesiredState: DesiredActive,
+		ExpectedGeneration: f.tunnel("a"), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key})
+	refused("resuming all three", err, planlimits.Publications, 3, 3)
+	if _, err := f.add("a", "six", f.name("six"), account, host); err != nil { // paused: only a name
+		t.Fatal(err)
+	}
+	f.state("d", account, DesiredPaused)
+	refused("a seventh name", f.create("e", f.name("eee"), account, host), planlimits.Names, 6, 6)
+	f.expire("d")
+	if err := f.create("e", f.name("eee"), account, host); err != nil {
+		t.Fatalf("an expired tunnel's name counted: %v", err)
+	}
+	refused("extending into the cap", f.extend("d", account), planlimits.Names, 6, 6)
 }

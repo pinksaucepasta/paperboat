@@ -592,6 +592,14 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainInvalid):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_subdomain", subdomainRule(err), "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainReserved):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "subdomain_taken", subdomainTaken(err), "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPortHostname):

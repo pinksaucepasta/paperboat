@@ -43,7 +43,7 @@ var (
 	ErrOperationInProgress  = tunnelstore.ErrTunnelLeaseOperationInProgress
 	ErrHostnameModeConflict = tunnelstore.ErrHostnameModeConflict
 	ErrRouteConflict        = errors.New("route conflicts with an existing route")
-	ErrForeignHostname      = errors.New("this address is not the tunnel's own. Leave host_match.hostname out for the tunnel's address, or use host_match type exact with a hostname under one of your verified domains")
+	ErrForeignHostname      = errors.New("this address is not under the tunnel's own domain. Leave host_match.hostname out for the tunnel's address, or use host_match type exact with a hostname under one of your verified domains")
 	ErrPathPrefix           = errors.New("path_prefix must start with / and be at most 512 characters, without an empty, . or .. segment, ? or #")
 	ErrDomainConflict       = errors.New("domain binding conflicts with an existing binding")
 	// ErrDomainQuarantined (always with ErrDomainConflict): the domain was removed recently and is held
@@ -439,6 +439,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
+		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Names); err != nil {
+			return err
+		}
 		if err := serviceOriginsTx(ctx, tx, &input, ws.TeamID); err != nil {
 			return err
 		}
@@ -575,10 +578,18 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			return ErrGenerationConflict
 		}
 		// An expired tunnel is not counted, so a new end brings it back like a resume.
-		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
-			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
+		expired := current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now())
+		if input.ExpirySet && expired {
+			if current.DesiredState == DesiredActive {
+				if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
+					return err
+				}
+			}
+			if err := takeBackNamesTx(ctx, tx, current); err != nil {
 				return err
 			}
+		} else if input.Subdomain != nil && expired {
+			return fmt.Errorf("%w: extend an expired tunnel before changing its address", ErrInvalidInput)
 		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).

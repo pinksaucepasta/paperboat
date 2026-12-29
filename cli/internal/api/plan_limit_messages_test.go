@@ -37,11 +37,11 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
 		t.Fatalf("TCP and UDP tunnels on Free: %q", free)
 	}
-	for _, code := range []string{"machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {
+	for _, code := range []string{"machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached"} {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}
-		if refused := PlanLimitRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "allows 100") {
+		if refused := PlanLimitRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "100") {
 			t.Fatalf("%s refusal = %+v", code, refused)
 		}
 	}

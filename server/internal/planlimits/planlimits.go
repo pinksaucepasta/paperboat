@@ -29,6 +29,9 @@ const (
 	BrowserTerminals Kind = "browser_terminals"
 	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes.
 	RawTunnels Kind = "raw_tunnels"
+	// Names are the names on the global tunnel domain that the workspace's tunnels hold, running or paused: at most
+	// twice the tunnels it may run.
+	Names Kind = "tunnel_names"
 )
 
 // Product limit kinds the billing overview reports from package limits (see limits.Limits). Used is
@@ -82,6 +85,8 @@ func (e *LimitError) Code() string {
 		return "tunnel_limit_reached"
 	case RawTunnels:
 		return "raw_tunnels_limit_reached"
+	case Names:
+		return "tunnel_names_limit_reached"
 	default:
 		return "browser_terminal_limit_reached"
 	}
@@ -160,6 +165,42 @@ func lockTx(ctx context.Context, tx *db.Tx, scope Scope, kinds ...Kind) error {
 // takes a transaction-scoped advisory lock per workspace and kind, so concurrent creations in one
 // workspace cannot each claim the last place, whatever locks the caller holds.
 func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
+	return checkTx(ctx, tx, scope, kind, 1, 0)
+}
+
+// CheckNewTunnelTx is CheckTx for a new tunnel with that many addresses.
+func CheckNewTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, addresses int) error {
+	return checkTx(ctx, tx, scope, Publications, addresses, 0)
+}
+
+// CheckNamesTx admits that many more names on the global tunnel domain.
+func CheckNamesTx(ctx context.Context, tx *db.Tx, scope Scope, names int) error {
+	return checkTx(ctx, tx, scope, Names, names, 0)
+}
+
+// WatchAddressesTx is called before a change that may give a tunnel another address; the function it returns, called after
+// it, refuses the change when the tunnel runs and what it added is over the plan's limit.
+func WatchAddressesTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) (check func() error, err error) {
+	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before every other lock of the change, as when a tunnel is made
+		return nil, err
+	}
+	const running = `SELECT ` + tunnelWeight + ` FROM ` + countTunnels + ` AND t.id=$1`
+	var before int
+	err = tx.QueryRow(ctx, running, tunnelID).Scan(&before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return func() error { return nil }, nil // resuming it checks
+	}
+	return func() error {
+		var after int
+		if err := tx.QueryRow(ctx, running, tunnelID).Scan(&after); err != nil || after <= before {
+			return err
+		}
+		return checkTx(ctx, tx, scope, Publications, after-before, after-before)
+	}, err
+}
+
+// checkTx is CheckTx for more than one at once, of which counted are already there.
+func checkTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind, more, counted int) error {
 	set := current.Load()
 	if err := lockTx(ctx, tx, scope, kind); err != nil {
 		return err
@@ -183,27 +224,37 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 			return err
 		}
 		limit = rawTunnelLimit(plan, seats)
-	case kind == Publications:
+	case kind == Publications || kind == Names:
+		if kind == Names && plan == None {
+			return nil // a server without plans
+		}
 		// A workspace on its own edges has no limit here, on any plan. Browser terminals are not exempt: they always go through
 		// Paperboat's edges, so the plan's limit applies to every workspace.
 		own, err := ownEdgesTx(ctx, tx, scope)
 		if err != nil || own {
 			return err
 		}
-		limit = limitFor(kind, plan)
+		limit = limitFor(Publications, plan)
 	default:
 		limit = limitFor(kind, plan)
 	}
-	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), kind)
+	from := kind
+	if kind == Names {
+		from = Publications
+	}
+	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), from)
 	if err != nil {
 		return err
 	}
 	limit, _ = effective(override, overridden, limit)
+	if kind == Names {
+		limit *= 2
+	}
 	used, err := countTx(ctx, tx, scope, kind)
 	if err != nil {
 		return err
 	}
-	if used >= limit {
+	if used -= counted; used+more > limit {
 		return &LimitError{Kind: kind, Plan: plan, Limit: limit, Used: used, BillingURL: set.billingURL}
 	}
 	return nil
@@ -227,7 +278,11 @@ func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID str
 	if err := CheckRawTunnelBackTx(ctx, tx, scope, tunnelID, true); err != nil {
 		return err
 	}
-	return CheckTx(ctx, tx, scope, Publications)
+	var weight int
+	if err := tx.QueryRow(ctx, `SELECT `+tunnelWeight+` FROM tunnels t WHERE t.id=$1`, tunnelID).Scan(&weight); err != nil {
+		return err
+	}
+	return checkTx(ctx, tx, scope, Publications, weight, 0)
 }
 
 // CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
@@ -448,6 +503,12 @@ const (
 	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
 	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
 	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
+	// Every address of a tunnel counts as a tunnel (user rule 2026-12-29), on the global tunnel domain and on people's own ones; a
+	// wildcard is one, and paths at one address are one.
+	tunnelWeight = `greatest(1,(SELECT count(*) FROM (
+  SELECT coalesce(ar.match_hostname,substring(t.stable_endpoint from 9)) FROM tunnel_routes ar WHERE ar.tunnel_id=t.id AND ar.deleted_at IS NULL AND ar.match_type IN ('managed','catch_all') AND ar.protocol NOT IN ('tcp','udp')
+  UNION SELECT ad.hostname FROM tunnel_domains ad WHERE ad.tunnel_id=t.id AND ad.deleted_at IS NULL) address))::int`
+	countNames = `managed_hostnames n JOIN tunnels t ON n.resource_kind='tunnel' AND t.id=n.resource_id JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + standingTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
   WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active' AND ` + liveTunnel
@@ -464,7 +525,9 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		return `(SELECT count(*) FROM ` + countTunnels + ownTunnel + `)`, nil
+		return `(SELECT coalesce(sum(` + tunnelWeight + `),0)::int FROM ` + countTunnels + ownTunnel + `)`, nil
+	case Names:
+		return `(SELECT count(*) FROM ` + countNames + ownTunnel + `)`, nil
 	case RawTunnels:
 		return `(SELECT count(DISTINCT t.id) FROM ` + countRawTunnels + ownTunnel + `)`, nil
 	case BrowserTerminals:

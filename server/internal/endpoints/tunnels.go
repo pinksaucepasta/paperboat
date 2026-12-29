@@ -103,7 +103,7 @@ AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunn
 	// keeps its generation, so the edge keeps admitting and serving the route while it stages the change.
 	if _, err := tx.Exec(ctx, `WITH changed AS (
 INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id)
-SELECT tr.id,e.id,lower(substring(t.stable_endpoint from 9)),tr.protocol,tr.generation,tr.id
+SELECT tr.id,e.id,lower(CASE WHEN tr.match_type='managed' THEN tr.match_hostname ELSE substring(t.stable_endpoint from 9) END),tr.protocol,tr.generation,tr.id
 FROM endpoints e JOIN tunnels t ON t.id=e.tunnel_id JOIN tunnel_routes tr ON tr.tunnel_id=t.id AND tr.desired_state='active' AND tr.deleted_at IS NULL
 WHERE e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,hostname=EXCLUDED.hostname WHERE endpoint_routes.revision<>EXCLUDED.revision OR endpoint_routes.hostname<>EXCLUDED.hostname

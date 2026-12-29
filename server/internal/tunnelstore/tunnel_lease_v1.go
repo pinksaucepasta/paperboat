@@ -338,8 +338,13 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		}
 		// A new temporary tunnel past the plan's active tunnels-and-tunnels limit is refused; a replay
 		// of an existing one (above) never is.
-		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
+		if err := planlimits.CheckNewTunnelTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, 1+len(input.Domains)); err != nil {
 			return err
+		}
+		if input.OwnerSessionKind != "lazy_runtime" { // whose name is its machine's
+			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Names); err != nil {
+				return err
+			}
 		}
 
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
@@ -949,7 +954,7 @@ func failTunnelLeaseCreateOperation(ctx context.Context, q *dbsqlc.Queries, acco
 
 func translateTunnelLeaseCreateError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "tunnels_live_stable_endpoint" || pgErr.ConstraintName == "managed_hostname_reserved") {
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "tunnels_standing_stable_endpoint" || pgErr.ConstraintName == "managed_hostname_reserved") {
 		return ErrEndpointConflict
 	}
 	return translate(err)

@@ -16,11 +16,13 @@ import (
 // CursorKey is deliberately separate from the tunnel list key so a token from
 // one resource family can never be replayed against another family.
 type ResourceConfig struct {
-	CursorKey        []byte
-	Now              func() time.Time
-	NewID            func(prefix string) (string, error)
-	PublicTCPPortMin int32
-	PublicTCPPortMax int32
+	CursorKey []byte
+	// ReservedSubdomains are the labels no tunnel may have as a name (Config.ReservedSubdomains).
+	ReservedSubdomains []string
+	Now                func() time.Time
+	NewID              func(prefix string) (string, error)
+	PublicTCPPortMin   int32
+	PublicTCPPortMax   int32
 }
 
 type ResourceAPI interface {
@@ -183,6 +185,7 @@ type ResourceRepository interface {
 }
 
 type RouteRecord struct {
+	ReservedSubdomains   map[string]struct{}
 	OperationID          string
 	AuditEventID         string
 	AccountID            string

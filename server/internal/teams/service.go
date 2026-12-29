@@ -361,6 +361,12 @@ func DeleteTeamTx(ctx context.Context, tx *db.Tx, team string) error {
 		return err
 	}
 	for _, q := range []string{
+		// Its tunnels on people's own machines, which nobody could open or manage any more; their names are free again.
+		`UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`DELETE FROM endpoints WHERE owner_team_id=$1`,
+		`UPDATE tunnel_routes SET desired_state='deleted',deleted_at=now(),updated_at=now(),generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnel_domains SET deleted_at=now(),updated_at=now(),generation=generation+1 WHERE deleted_at IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnels SET desired_state='deleted',paused_by_plan=false,deleted_at=now(),updated_at=now(),generation=generation+1 WHERE owner_team_id=$1 AND deleted_at IS NULL`,
 		// A node others use goes to one of them, and it leaves the nodes of others. First: its members' relays change with it.
 		`SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='team' AND scope_id=$1`,
 		`SELECT paperboat.selfhost_leave_all_v1('team',$1)`,

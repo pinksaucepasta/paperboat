@@ -11,7 +11,7 @@ import (
 )
 
 // writePlanLimitReached answers a new resource refused past its plan's count limit with the
-// typed code (machine_limit_reached, tunnel_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached),
+// typed code (machine_limit_reached, tunnel_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached, tunnel_names_limit_reached),
 // the limit, the plan and the console Billing page to upgrade from.
 func writePlanLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
 	var limit *planlimits.LimitError
@@ -46,7 +46,9 @@ func planLimitMessage(l *planlimits.LimitError) string {
 	case planlimits.Machines:
 		return fmt.Sprintf("This workspace has reached its plan's limit of %d machines. Remove machines you no longer use, or upgrade your plan.", l.Limit)
 	case planlimits.Publications:
-		return fmt.Sprintf("This workspace has reached its plan's limit of %d active tunnels. Pause or stop one you no longer need, or upgrade your plan.", l.Limit)
+		return fmt.Sprintf("This workspace has reached its plan's limit of %d active tunnels; every address of a tunnel counts as one. Pause or stop one you no longer need, or upgrade your plan.", l.Limit)
+	case planlimits.Names:
+		return fmt.Sprintf("You have %d names reserved. Delete a tunnel you no longer need to add another.", l.Used)
 	case planlimits.RawTunnels:
 		if l.Limit == 0 && l.Plan == planlimits.Free {
 			return RawTunnelsNeedPro

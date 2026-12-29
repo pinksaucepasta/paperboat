@@ -78,7 +78,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 	}
 	billing := billingURL(details)
 	switch code {
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached":
 		return planLimitMessage(code, details, billing)
 	case "update_required":
 		// The server's own refusal names the floor like the CLI's cached-policy check does (cmd/pb/update_policy.go):
@@ -137,7 +137,7 @@ const (
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
 func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached":
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -147,6 +147,12 @@ func PlanLimitRefusal(status int, code string, details map[string]any) *APIError
 func planLimitMessage(code string, details map[string]any, billing string) string {
 	limit, _ := details["limit"].(float64)
 	message := apiErrorMessage(code, http.StatusConflict)
+	if code == "tunnel_names_limit_reached" {
+		if used, _ := details["used"].(float64); used >= 1 && used == float64(int64(used)) {
+			return fmt.Sprintf("You have %d names reserved. Delete a tunnel you no longer need to add another.", int64(used))
+		}
+		return message
+	}
 	plan, _ := details["plan"].(string)
 	if plan == "none" { // a server without billing: its safety ceiling, nothing to upgrade
 		noun := map[string]string{"machine_limit_reached": "machines", "tunnel_limit_reached": "running tunnels", "raw_tunnels_limit_reached": "TCP and UDP tunnels", "browser_terminal_limit_reached": "open browser terminals"}[code]
@@ -162,7 +168,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "tunnel_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Pause or stop one you no longer need, or upgrade.", int64(limit))
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels; every address of a tunnel counts as one. Pause or stop one you no longer need, or upgrade.", int64(limit))
 		case "raw_tunnels_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
@@ -252,6 +258,7 @@ var publicAPIMessages = map[string]string{
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
+	"tunnel_names_limit_reached":      "This workspace has too many names reserved. Delete a tunnel you no longer need to add another.",
 	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Pause or stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb tunnel 3000` (your app's port).",
 	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file or folder always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
