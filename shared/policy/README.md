@@ -191,6 +191,7 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
 | `invalid_repository` | a `config_sync` repository is not a Git URL or absolute path |
 | `invalid_branch` | a `config_sync` branch is not a Git branch name |
+| `invalid_sync` | a `config_sync` rule's `sync` is not `pull_only` |
 | `test_failed` | a test's expectation does not hold; the message says what the policy decides and why |
 
 ## HTTP API

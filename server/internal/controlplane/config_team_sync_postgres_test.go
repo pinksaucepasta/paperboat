@@ -121,17 +121,24 @@ func (f *teamSyncFixture) assignment(environment string) dbsqlc.ControlConfigAss
 	return assignment
 }
 
-// expect checks what is saved, and that the machine's own request for its credential agrees.
-func (f *teamSyncFixture) expect(when, machine string, syncing bool) {
+// syncsFrom is the team whose policy the machine syncs by, "" for none; the machine's own request for its credential agrees.
+func (f *teamSyncFixture) syncsFrom(machine string) string {
 	f.Helper()
 	environment := map[string]string{f.shared: f.sharedEnvironment, f.owned: f.ownedEnvironment}[machine]
-	a := f.assignment(environment)
-	live := a.ID != "" && !a.RevokedAt.Valid && a.ConsentState == "accepted" && a.Source == ConfigSourceTeamPolicy && a.AdoptedTeamID.String == f.team && a.Mode == ConfigModePullOnly && a.AutomaticUpdates && !a.PushRepositoryID.Valid
-	if live != syncing {
-		f.Errorf("%s: syncing %v, want %v: %+v", when, live, syncing, a)
+	a, team := f.assignment(environment), ""
+	if a.ID != "" && !a.RevokedAt.Valid && a.ConsentState == "accepted" && a.Source == ConfigSourceTeamPolicy && a.Mode == ConfigModePullOnly && a.AutomaticUpdates && !a.PushRepositoryID.Valid {
+		team = a.AdoptedTeamID.String
 	}
-	if got := f.eligible(machine, environment); got != syncing {
-		f.Errorf("%s: the machine gets its sync %v, want %v", when, got, syncing)
+	if a.Source == ConfigSourceTeamPolicy && f.eligible(machine, environment) != (team != "") {
+		f.Errorf("the machine gets its sync %v, saved: %+v", team == "", a)
+	}
+	return team
+}
+
+func (f *teamSyncFixture) expect(when, machine string, syncing bool) {
+	f.Helper()
+	if got := f.syncsFrom(machine); got != map[bool]string{true: f.team}[syncing] {
+		f.Errorf("%s: syncs from team %q, want syncing %v", when, got, syncing)
 	}
 }
 
@@ -488,9 +495,7 @@ func TestTeamPolicySyncComesAfterTheOwnersChoice(t *testing.T) {
 // Only the owning team's policy and only a repository that team connected count, and what a person has to fix is said.
 func TestTeamPolicySyncIsTheOwningTeamsAndSaysWhyNot(t *testing.T) {
 	f := newTeamSyncFixture(t)
-	other := f.team + "x"
-	f.exec(`INSERT INTO paperboat.teams (team_id,owner_account,generation) VALUES ($1,$2,1)`, other, f.admin)
-	f.exec(`INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'admin',true)`, other, f.admin)
+	other := f.otherTeam()
 	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncURL, teamSyncOn)
 	f.policy(teamSyncURL, "")
 	f.run()
@@ -530,4 +535,171 @@ func TestTeamPolicySyncIsTheOwningTeamsAndSaysWhyNot(t *testing.T) {
 	if f.expect("fixed", f.owned, true); failure() != "" {
 		t.Errorf("failure = %q", failure())
 	}
+}
+
+// otherTeam is a second team the member is in; its ID sorts after the first one's.
+func (f *teamSyncFixture) otherTeam() string {
+	f.Helper()
+	other := f.team + "x"
+	f.exec(`INSERT INTO paperboat.teams (team_id,owner_account,generation) VALUES ($1,$2,1)`, other, f.admin)
+	f.exec(`INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'admin',true),($1,$3,1,'member',true)`, other, f.admin, f.member)
+	return other
+}
+
+// answerFor answers the request of one team, which has to be there.
+func (f *teamSyncFixture) answerFor(team string, accept bool) {
+	f.Helper()
+	for _, request := range f.requests() {
+		if request.TeamID == team {
+			f.now = f.now.Add(time.Second)
+			if err := f.service.AnswerTeamSync(context.Background(), f.member, request.MachineID, request.RepositoryID, accept); err != nil {
+				f.Fatal(err)
+			}
+			return
+		}
+	}
+	f.Fatalf("team %s does not ask: %+v", team, f.requests())
+}
+
+// A machine syncs from one place. Another team's rule asks its owner and never stops or replaces what runs by itself.
+func TestAnotherTeamsRuleOnlyAsksWhileOneRuns(t *testing.T) {
+	f := newTeamSyncFixture(t)
+	other := f.otherTeam()
+	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, teamSyncOn, f.shared)
+	f.answerFor(other, true)
+	f.run()
+	if got := f.syncsFrom(f.shared); got != other {
+		t.Fatalf("accepted, syncs from %q", got)
+	}
+	f.policy(teamSyncURL, teamSyncOn)
+	for range 2 {
+		f.run()
+		if got := f.syncsFrom(f.shared); got != other {
+			t.Fatalf("another team's rule took it: syncs from %q", got)
+		}
+	}
+	if got := f.requests(); len(got) != 1 || got[0].TeamID != f.team {
+		t.Fatalf("requests = %+v", got)
+	}
+	f.answerFor(f.team, true)
+	f.run()
+	f.expect("switched", f.shared, true)
+	if got := f.requests(); len(got) != 0 {
+		t.Errorf("the team that was left asks again: %+v", got)
+	}
+	f.policy(teamSyncURL, "")
+	f.run()
+	if got := f.syncsFrom(f.shared); got != "" {
+		t.Errorf("the team that was left started again by itself: %q", got)
+	}
+}
+
+func TestADeclinedTeamDoesNotHideAnother(t *testing.T) {
+	f := newTeamSyncFixture(t)
+	other := f.otherTeam()
+	f.policy(teamSyncURL, teamSyncOn)
+	f.answerFor(f.team, false)
+	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, teamSyncOn, f.shared)
+	f.answerFor(other, true)
+	f.run()
+	if got := f.syncsFrom(f.shared); got != other {
+		t.Errorf("syncs from %q", got)
+	}
+	if got := f.requests(); len(got) != 0 {
+		t.Errorf("the declined team asks again: %+v", got)
+	}
+}
+
+// Choosing another repository by hand takes the earlier yes back: after that one is stopped, the owner is asked again.
+func TestOwnChoiceTakesTheAcceptanceBack(t *testing.T) {
+	for name, stop := range map[string]func(*teamSyncFixture, int64) error{
+		"Stop syncing": func(f *teamSyncFixture, version int64) error {
+			_, err := f.service.RemoveConsent(context.Background(), f.member, f.shared, version)
+			return err
+		},
+		"pb config unassign": func(f *teamSyncFixture, version int64) error {
+			return f.service.Clear(context.Background(), f.member, f.shared, version)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTeamSyncFixture(t)
+			f.policy(teamSyncURL, teamSyncOn)
+			f.answerFor(f.team, true)
+			f.run()
+			f.expect("accepted", f.shared, true)
+			own := f.chooseOwn()
+			f.run()
+			if a := f.assignment(f.sharedEnvironment); a.RepositoryID.String != own || a.ConsentState != "accepted" || len(f.requests()) != 0 {
+				t.Fatalf("their own choice: %+v", a)
+			}
+			if err := stop(f, f.assignment(f.sharedEnvironment).Version); err != nil {
+				t.Fatal(err)
+			}
+			f.run()
+			f.expect("stopped", f.shared, false)
+			if got := f.requests(); len(got) != 1 {
+				t.Errorf("requests = %+v", got)
+			}
+		})
+	}
+}
+
+// chooseOwn has the member sync the shared machine from their own repository.
+func (f *teamSyncFixture) chooseOwn() string {
+	f.Helper()
+	ctx := context.Background()
+	own, err := f.service.ConnectRepository(ctx, f.member, "git", "https://git.example.test/me/dotfiles.git", "")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.now = f.now.Add(time.Second)
+	chosen, err := assignConfigTestProjection(f.service, ctx, f.member, f.shared, own.ID, ConfigModePullOnly, "", f.assignment(f.sharedEnvironment).Version)
+	if err != nil {
+		f.Fatal(err)
+	}
+	if _, err := f.service.AcceptConsent(ctx, f.member, f.shared, "warning", chosen.Version); err != nil {
+		f.Fatal(err)
+	}
+	return own.ID
+}
+
+// A team that refuses other repositories still asks before it replaces what the owner runs, and stopping that one is no
+// answer to the team.
+func TestRefusingOthersReplacesTheOwnersSyncOnlyAfterTheirYes(t *testing.T) {
+	f := newTeamSyncFixture(t)
+	own := f.chooseOwn()
+	f.policy(teamSyncURL, teamSyncOn+`,"allow_other_repository":false`)
+	f.run()
+	a := f.assignment(f.sharedEnvironment)
+	if a.RepositoryID.String != own || a.ConsentState != "accepted" || a.RevokedAt.Valid || len(f.requests()) != 1 {
+		t.Fatalf("replaced without their yes: %+v %+v", a, f.requests())
+	}
+	if err := f.service.Clear(context.Background(), f.member, f.shared, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.requests(); len(got) != 1 {
+		t.Errorf("stopping their own sync answered the team: %+v", got)
+	}
+	f.answerFor(f.team, true)
+	f.run()
+	f.expect("accepted", f.shared, true)
+}
+
+// On a machine a team owns only that team's policy counts.
+func TestOnlyTheOwningTeamsPolicyCountsOnItsMachine(t *testing.T) {
+	f := newTeamSyncFixture(t)
+	other := f.otherTeam()
+	refusing := teamSyncOn + `,"allow_other_repository":false`
+	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, refusing, f.owned)
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/me/dotfiles.git"}]}`)
+	f.run()
+	if got := f.syncsFrom(f.owned); got != "" || len(f.requests()) != 0 {
+		t.Errorf("started by %q, asked %+v", got, f.requests())
+	}
+	f.policy(teamSyncURL, teamSyncOn)
+	f.run()
+	f.expect("the owning team's rule", f.owned, true)
+	f.policy(teamSyncURL, "")
+	f.run()
+	f.expect("the owning team's rule is off", f.owned, false)
 }

@@ -354,9 +354,9 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		}
 		rows, err := s.store.Pool().Query(ctx, `SELECT m.id,coalesce((SELECT string_agg(t.tag,' ') FROM paperboat.workspace_policy_tags t JOIN paperboat.workspace_policies w ON w.id=t.policy_id WHERE w.team_id=$1 AND t.machine_id=m.id),''),
  coalesce(r.clone_url,''),coalesce(r.default_branch,''),
- m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND (m.owner_team_id=$1 OR coalesce(s.accepted AND s.team_id=$1,false)) AND coalesce(s.next_attempt_at<=$2,true),
+ m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND coalesce(m.owner_team_id=$1 OR s.accepted AND s.team_id=$1,false) AND coalesce(s.next_attempt_at<=$2,true),
  coalesce(a.source='team_policy' AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND a.consent_state='accepted' AND r.state='active'
-  AND (m.owner_team_id=$1 OR s.accepted AND s.owner_account=m.user_id AND s.repository_id=a.repository_id
+  AND (coalesce(m.owner_team_id=$1,false) OR s.accepted AND s.owner_account=m.user_id AND s.repository_id=a.repository_id
    AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies own WHERE own.owner_account=m.user_id AND position('config_sync' IN own.source)>0))
   AND NOT coalesce(st.error_code='configuration_changed' AND st.assignment_id=a.id AND st.observed_at>a.updated_at,false),false),
  coalesce(s.next_attempt_at,m.created_at)
