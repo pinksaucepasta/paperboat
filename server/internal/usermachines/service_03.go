@@ -104,7 +104,8 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 		return FileTransferDescriptor{}, ErrMachineOffline
 	}
 	var acceptedRequest *teaminbox.Request
-	if destination.UserID != userID {
+	// A team's machine takes files from whoever the team gives them (machineForCapability above); a person approves for their own.
+	if !destination.OwnerTeamID.Valid && destination.UserID != userID {
 		if s.teamInbox == nil || requestID == "" || manifestDigest == "" {
 			return FileTransferDescriptor{}, teaminbox.ErrPending
 		}
