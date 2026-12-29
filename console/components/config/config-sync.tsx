@@ -383,33 +383,39 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   )
   const detail = errorDetail(environment)
   const mine = useOwnMachine(machine)
+  // Nothing syncs on this machine ("Off"): the Start syncing form below needs no gray dot telling it so.
+  const nothingSyncs = state.label === "Off"
   return (
     <div className="flex flex-col gap-10">
-      <div className="flex flex-col gap-1.5">
-        <WithDot
-          capitals
-          before
-          dot={
-            <StatusDot
-              online={state.ok}
-              warn={state.attention}
-              className={state.danger ? "bg-destructive" : undefined}
-            />
-          }
-          className={`text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          <>
-            {state.label}
-            {environment.last_successful_sync_at && (
-              <span className="text-muted-foreground">
-                · last synced <Time iso={environment.last_successful_sync_at} relative />
-              </span>
-            )}
-          </>
-        </WithDot>
-        {detail && <p className="text-sm">{detail}</p>}
-        {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
-      </div>
+      {(!nothingSyncs || detail || actions.length > 0) && (
+        <div className="flex flex-col gap-1.5">
+          {!nothingSyncs && (
+            <WithDot
+              capitals
+              before
+              dot={
+                <StatusDot
+                  online={state.ok}
+                  warn={state.attention}
+                  className={state.danger ? "bg-destructive" : undefined}
+                />
+              }
+              className={`text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              <>
+                {state.label}
+                {environment.last_successful_sync_at && (
+                  <span className="text-muted-foreground">
+                    · last synced <Time iso={environment.last_successful_sync_at} relative />
+                  </span>
+                )}
+              </>
+            </WithDot>
+          )}
+          {detail && <p className="text-sm">{detail}</p>}
+          {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
+        </div>
+      )}
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />

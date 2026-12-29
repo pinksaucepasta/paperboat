@@ -379,10 +379,12 @@ void main() {
         tester,
       ) async {
         await _boot(tester, FakeCore(), size);
-        // 10 single-line links exceed 60% of 740 dp while still fitting under the status bar.
+        // 6 links exceed 60% of 740 dp while still fitting under the status bar: a link row
+        // is at its three-line height, so 8 already reach it and scroll (the long case below,
+        // measured in run 52356239398: 8 links still capped at the full 716 dp).
         unawaited(
           showTerminalLinks(_ctx(tester), [
-            for (var i = 0; i < 10; i++) 'https://example.test/link/$i',
+            for (var i = 0; i < 6; i++) 'https://example.test/link/$i',
           ], (_) async {}),
         );
         await settle(tester);
