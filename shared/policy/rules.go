@@ -211,6 +211,8 @@ func ruleActions(c *collector, team bool, family, p string, allow []string, deny
 			c.add(ep, "team_only", "%q exists only in a team workspace", a)
 		case a == ActionPublishService && family == "machine" && !deny:
 			c.add(ep, "deny_only", "machine managers may publish services already; a rule can only deny publish_service")
+		case a == ActionPublicTunnel && family == "machine" && !deny:
+			c.add(ep, "deny_only", "tunnel_manage allows public tunnels already; a rule can only deny public_tunnel")
 		case a == ActionExitNode && family == "machine" && deny:
 			c.add(ep, "allow_only", "exit_node is allowed by rules only; leave a member out of the allow rule instead")
 		case slices.Contains(valid, a):

@@ -1038,6 +1038,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
         "replay",
         ...(workspace !== "personal" ? ["record", "recording_view"] : []),
         "publish_service",
+        "public_tunnel",
         "exit_node",
       ],
       tunnel: ["inspect", "replay"],

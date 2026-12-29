@@ -38,6 +38,9 @@ const (
 	// ActionExitNode: use the machine as an exit node. The owner of a personal machine may; others need an allow
 	// rule, and a deny rule cannot name it.
 	ActionExitNode = "exit_node"
+	// ActionPublicTunnel: open a tunnel on the machine to everyone. Who has tunnel_manage there may; a deny in the
+	// workspace's policy, or in the personal policy of the machine's owner, takes it away and stops the running ones.
+	ActionPublicTunnel = "public_tunnel"
 )
 
 // MachineCapabilities are the actions that are machine capabilities on the server
@@ -54,9 +57,9 @@ var ResourceActions = []string{ActionInspect, ActionReplay}
 // no role or owner guardrail implies them: recording and replay need an explicit rule.
 var RecordingActions = []string{ActionRecord, ActionRecordingView}
 
-// NetworkActions apply to machine targets and are not part of "*": publish_service is deny-only and exit_node
-// allow-only.
-var NetworkActions = []string{ActionPublishService, ActionExitNode}
+// NetworkActions apply to machine targets and are not part of "*": publish_service and public_tunnel are
+// deny-only and exit_node allow-only.
+var NetworkActions = []string{ActionPublishService, ActionPublicTunnel, ActionExitNode}
 
 // ServiceActions apply to service targets: private_access reaches the service.
 var ServiceActions = []string{ActionPrivateAccess}
@@ -196,7 +199,7 @@ type ConfigSyncRule struct {
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"group:platform\"], [\"user:ana@example.test\", \"role:admin\"]]"`
 	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
-	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
+	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
 	Note  string      `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"Platform team runs CI\"]"`

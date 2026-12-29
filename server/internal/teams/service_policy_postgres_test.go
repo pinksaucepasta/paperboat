@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-// The SQL that enforces service reach, exit_node and publish_service and shared/policy Decide that explains them agree.
+// The SQL that enforces service reach, exit_node, publish_service and public_tunnel and shared/policy Decide that explains them agree.
 func TestServicePolicySQLMatchesGo(t *testing.T) {
 	f := newPolicyFixture(t)
 	nas, lan, app, cam, tv := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team, "pn_cam"+f.team, "pn_tv"+f.team
@@ -42,11 +42,12 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		    {"src": ["%s"], "dst": ["service:db1/nas"], "deny": ["private_access"], "ports": [22]},
 		    {"src": ["role:member"], "dst": ["service:runner/app"], "allow": ["private_access"], "ports": [3000]},
 		    {"src": ["role:member"], "dst": ["machine:runner"], "deny": ["publish_service"]},
-		    {"src": ["%s"], "dst": ["tag:prod"], "deny": ["publish_service"]},
+		    {"src": ["%s"], "dst": ["tag:prod"], "deny": ["publish_service", "public_tunnel"]},
+		    {"src": ["group:ops"], "dst": ["machine:db1"], "deny": ["public_tunnel"]},
 		    {"src": ["%s"], "dst": ["machine:db1", "machine:%s"], "allow": ["exit_node"]}
 		  ]}`, o, a, m, o, a, a, o, web1),
 		fmt.Sprintf(`{"allow_private_access": false, "rules": [{"src": ["*"], "dst": ["service:%s/*", "service:db1/nas"], "allow": ["private_access"]},
-		  {"src": ["role:admin"], "dst": ["machine:*"], "allow": ["exit_node"]}]}`, web1),
+		  {"src": ["role:admin"], "dst": ["machine:*"], "allow": ["exit_node"]}, {"src": ["role:member"], "dst": ["machine:runner"], "deny": ["public_tunnel"]}]}`, web1),
 		fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]},
 		  {"src": ["*"], "dst": ["service:%s/lan"], "deny": ["private_access"], "ports": [22]}]}`, web1),
 		// Addresses of a range: other reaches parts of it, admin all but parts, its publisher all but one, owner nothing.
@@ -108,12 +109,18 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			}
 			for _, machine := range machines {
 				target := policy.Target{Kind: "machine", ID: machine}
-				var exit, denied bool
+				var exit, denied, public bool
 				if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.team_exit_node_allowed($1,$2,$3),paperboat.machine_publish_service_denied($1,$3)`, actor, f.team, machine).Scan(&exit, &denied); err != nil {
 					t.Fatal(err)
 				}
 				if want := c.Decide(actor, target, policy.ActionExitNode, 0).Allowed; exit != want {
 					t.Errorf("policy %d: %s exit %s: SQL %v, Go %v", i, actor, machine, exit, want)
+				}
+				if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.tunnel_public_denied($1,$2,$3)`, actor, f.team, machine).Scan(&public); err != nil {
+					t.Fatal(err)
+				}
+				if got := c.Decide(actor, target, policy.ActionPublicTunnel, 0); public != (got.Reason == "denied_by_rule") {
+					t.Errorf("policy %d: %s public tunnel on %s: SQL denied %v, Go %+v", i, actor, machine, public, got)
 				}
 				if want := c.Decide(actor, target, policy.ActionPublishService, 0).Allowed; denied == want {
 					t.Errorf("policy %d: %s publish %s: SQL denied %v, Go allowed %v", i, actor, machine, denied, want)

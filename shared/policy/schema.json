@@ -15,7 +15,7 @@
       "type": "string"
     },
     "action": {
-      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on tunnels; private_access on services; env_read and env_write on env:team.",
+      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service and public_tunnel (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on tunnels; private_access on services; env_read and env_write on env:team.",
       "enum": [
         "*",
         "terminal",
@@ -29,6 +29,7 @@
         "record",
         "recording_view",
         "publish_service",
+        "public_tunnel",
         "exit_node",
         "env_read",
         "env_write"
@@ -197,7 +198,7 @@
       ],
       "properties": {
         "allow": {
-          "description": "The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node.",
+          "description": "The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel or exit_node.",
           "examples": [
             [
               "terminal",
