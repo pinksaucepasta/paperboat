@@ -144,6 +144,7 @@ try {
       (await button(panel, `Open ${address}`).count()) === 1 &&
       (await button(panel, "Create tunnel").count()) === 0,
     "the panel lists the service's tunnel: its address, copy and open",
+    reads.filter((r) => r.includes("tunnels")).join(", "),
   )
   await picture("service-tunnels")
   await page.setViewportSize({ width: 390, height: 844 })

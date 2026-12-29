@@ -23,7 +23,7 @@ async function step(name, run) {
     console.log(`PASS  ${name}`)
   } catch (error) {
     failed++
-    console.log(`FAIL  ${name}: ${error.message.split("\n")[0]} (at ${page.url()})`)
+    console.log(`FAIL  ${name}: ${error.message.split("\n").slice(0, 4).join(" ")} (at ${page.url()})`)
   }
   await context.close()
 }
@@ -60,7 +60,10 @@ for (const { kind, id, name } of cases) {
     await page.keyboard.press("Escape")
     await page.getByRole("menuitem").first().waitFor({ state: "detached" })
 
-    await address.click({ button: "right" })
+    // The row's context-menu trigger covers the plain address text, so
+    // Playwright's hit test never reaches the cell; a real right-click
+    // still opens the menu (the event bubbles to the trigger).
+    await address.click({ button: "right", force: true })
     await page.getByRole("menuitem", { name: "Details" }).waitFor()
     const contextMenu = await menuItems(page)
     expect(
@@ -89,6 +92,7 @@ for (const { kind, id, name } of cases) {
       (all, tunnelId) =>
         all
           .filter((el) => el.getAttribute("aria-label") !== "Ended")
+          .filter((el) => !el.closest('[data-slot^="sidebar"], header'))
           .filter((el) => !el.closest("dl") || !el.textContent?.includes(tunnelId))
           .map((el) => el.textContent?.trim() || el.getAttribute("aria-label")),
       id,
