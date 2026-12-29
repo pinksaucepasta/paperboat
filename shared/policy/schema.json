@@ -208,7 +208,7 @@
             "tag:ci"
           ],
           "src": [
-            "group:platform"
+            "user:ana@example.test"
           ]
         },
         {
@@ -313,10 +313,10 @@
           "type": "array"
         },
         "src": {
-          "description": "Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
+          "description": "Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
           "examples": [
             [
-              "group:platform"
+              "user:bo@example.test"
             ],
             [
               "user:ana@example.test",
@@ -365,10 +365,9 @@
       "type": "object"
     },
     "subject": {
-      "description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
+      "description": "Who a rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
       "examples": [
         "user:ana@example.test",
-        "group:platform",
         "role:admin",
         "*"
       ],
@@ -477,11 +476,6 @@
   "description": "Who may use what on which machines of one workspace, as rules that allow or deny (the owner of a personal machine always keeps access), with // comments and trailing commas allowed (HuJSON).",
   "examples": [
     {
-      "groups": {
-        "group:platform": [
-          "user:ana@example.test"
-        ]
-      },
       "tags": {
         "tag:ci": [
           "machine:ci-1"
@@ -490,7 +484,7 @@
       "rules": [
         {
           "src": [
-            "group:platform"
+            "user:ana@example.test"
           ],
           "dst": [
             "tag:ci"
@@ -583,7 +577,7 @@
         },
         "type": "array"
       },
-      "description": "Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>.",
+      "description": "Named sets of team members, used as group:<name> in a rule's src, each listing members as user:<email>; a personal workspace refuses this key.",
       "examples": [
         {
           "group:platform": [
@@ -637,7 +631,7 @@
               "tag:ci"
             ],
             "src": [
-              "group:platform"
+              "user:ana@example.test"
             ]
           }
         ]

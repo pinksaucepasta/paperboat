@@ -738,6 +738,7 @@ block_read_bytes
 block_write_bytes
 blocked
 blocked_addresses
+blocked_ports
 blocked_services
 blocks
 body
@@ -2461,6 +2462,7 @@ exchange
 exclusive
 exe
 exec
+exec_accounts
 exec_already_running
 exec_cancel_failed
 exec_canceled
@@ -2785,7 +2787,7 @@ from_segment
 from_sequence
 from_sshd
 from_subscription
-front_desk
+front_desks
 frozen_paths
 fsync
 full
@@ -4864,6 +4866,7 @@ open
 open_abuse_reports
 open_at_login
 open_ports
+open_problems
 open_ssh
 open_streams
 open_to_access_rules
@@ -6242,6 +6245,7 @@ recording_vault_required
 recording_view
 recording_viewer_required
 recording_viewer_vault_required
+recording_workspace_unknown
 recordingcontrol
 recordings
 recordings_unavailable
@@ -7368,6 +7372,7 @@ sign-in
 sign-on
 sign_in
 sign_in_burst
+sign_in_due
 sign_in_expired
 sign_in_locked
 sign_in_per_minute
@@ -7963,6 +7968,7 @@ terminal-capable
 terminal-title
 terminal_access_policy_changed
 terminal_access_required
+terminal_accounts
 terminal_browser_access_policies
 terminal_cleanup_failed
 terminal_closed

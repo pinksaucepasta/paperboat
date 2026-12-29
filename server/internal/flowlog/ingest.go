@@ -135,7 +135,7 @@ func validFlow(f nativeflow.Flow, now time.Time) bool {
 // row is a validated flow with everything the server resolved itself.
 type row struct {
 	workspace, srcAccount, srcEmail, srcMachine, srcMachineName, nodeID string
-	consumer, target                                                    string
+	consumer, service, target                                           string
 }
 
 // Ingest stores one host batch. The machine is the proof's; workspace and source come from server authority rows,
@@ -201,6 +201,11 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			exists := stored.Valid
 			if exists {
 				r.workspace = stored.String // an update keeps the row's workspace (upsert never moves it)
+			}
+			if r.consumer == peerconsumer.PrivateTCP || r.consumer == peerconsumer.PrivateUDP {
+				if r.target, err = namedTarget(func(query string, args ...any) scanner { return tx.QueryRow(ctx, query, args...) }, machine, r.workspace, r.service, r.target); err != nil {
+					return err
+				}
 			}
 			keep, seen := kept[r.workspace]
 			if !seen {
@@ -339,14 +344,9 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 	case source == "exit" || r.consumer == nativeflow.ExitNode:
 		r.consumer, r.target = nativeflow.ExitNode, ""
 	case r.consumer == peerconsumer.PrivateTCP || r.consumer == peerconsumer.PrivateUDP:
-		if source != "lan_service" {
-			service = ""
+		if source == "lan_service" {
+			r.service = service
 		}
-		target, err := namedTarget(func(query string, args ...any) scanner { return tx.QueryRow(ctx, query, args...) }, machine, service, r.target)
-		if err != nil {
-			return r, false, err
-		}
-		r.target = target
 	case kind == "terminal" && (r.consumer == peerconsumer.Terminal || r.consumer == peerconsumer.Exec):
 		r.target = resourceName // the terminal's name, never a command line
 	}
@@ -383,8 +383,8 @@ type scanner interface{ Scan(...any) error }
 
 // namedTarget is what a private connection's row says it reached, from the host's port or host:port: a published app
 // or device (service) by its name and port, an address in a published network as it is, and the machine's own port by
-// its name where it has one. An address that is not of what was published says nothing: whoever asked made it up.
-func namedTarget(query func(string, ...any) scanner, machine, service, target string) (string, error) {
+// its name where it has one, as the row's workspace names them. An address that is not of what was published says nothing: whoever asked made it up.
+func namedTarget(query func(string, ...any) scanner, machine, workspace, service, target string) (string, error) {
 	host, port, err := net.SplitHostPort(target)
 	if err != nil {
 		port = target // the machine's own port
@@ -395,11 +395,11 @@ func namedTarget(query func(string, ...any) scanner, machine, service, target st
 	}
 	var name, kind, published string
 	if service != "" {
-		err = query(`SELECT coalesce(max(name),''),coalesce(max(kind),''),coalesce(max(target),'') FROM machine_port_names WHERE id=$1 AND machine_id=$2`, service, machine).Scan(&name, &kind, &published)
+		err = query(`SELECT coalesce(max(name),''),coalesce(max(kind),''),coalesce(max(target),'') FROM machine_port_names WHERE id=$1 AND machine_id=$2 AND coalesce('team:'||owner_team_id,'personal:'||owner_account_id)=$3`, service, machine, workspace).Scan(&name, &kind, &published)
 	} else {
-		err = query(`SELECT coalesce((SELECT n.name FROM machine_port_names n JOIN user_machines m ON m.id=$1 WHERE n.kind='port' AND n.port=$2
- AND (n.machine_id=m.id OR n.machine_id IS NULL AND coalesce(n.owner_team_id,n.owner_account_id)=coalesce(m.owner_team_id,m.user_id))
- ORDER BY n.machine_id IS NULL,n.scope<>'machine',n.name LIMIT 1),'')`, machine, number).Scan(&name)
+		err = query(`SELECT coalesce((SELECT n.name FROM machine_port_names n WHERE n.kind='port' AND n.port=$2 AND (n.machine_id=$1 OR n.machine_id IS NULL)
+ AND coalesce('team:'||n.owner_team_id,'personal:'||n.owner_account_id)=$3
+ ORDER BY n.machine_id IS NULL,n.scope<>'machine',n.name LIMIT 1),'')`, machine, number, workspace).Scan(&name)
 	}
 	if err != nil {
 		return "", fmt.Errorf("read flow target: %w", err)
@@ -486,6 +486,15 @@ type Refusal struct {
 	Console    bool
 }
 
+// refusalWorkspace is the workspace of a refusal: machine $1, actor $2, reason $3 and the workspace that decided it $4 ("":
+// the one service $5 is of, else the only one of the actor's that can).
+const refusalWorkspace = `SELECT CASE WHEN $3<>'machine_not_in_workspace' AND (d.decided=o.own OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND 'team:'||b.team_id=d.decided)) THEN d.decided ELSE o.own END
+FROM paperboat.user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
+CROSS JOIN LATERAL (SELECT coalesce(nullif($4::text,''),(SELECT coalesce('team:'||n.owner_team_id,'personal:'||n.owner_account_id) FROM paperboat.machine_port_names n WHERE n.id=$5 AND n.machine_id=m.id),
+	CASE WHEN (SELECT count(*) FROM paperboat.team_resource_bindings b JOIN paperboat.team_members t ON t.team_id=b.team_id AND t.account_id=$2 AND t.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active)>1 THEN o.own
+	ELSE (SELECT workspace FROM paperboat.machine_access_decision($2,m.id,'private_access',false,NULL)) END) decided) d
+WHERE m.id=$1 AND m.deleted_at IS NULL`
+
 // RecordDenied writes the flow row of a refusal the server decided: one row an hour for one person asking the same
 // thing from the same place for the same reason, which counts the tries and is final once the hour is over (Prune), so
 // an audit stream gets the whole count. It is in the workspace that decided it; where several of the actor's teams hold
@@ -495,28 +504,32 @@ func (s *Service) RecordDenied(ctx context.Context, in Refusal) error {
 	if !serverReasons[in.Reason] {
 		return nil
 	}
+	var ws string
+	err := s.db.SQL().QueryRowContext(ctx, refusalWorkspace, in.Machine, in.Actor, in.Reason, in.Workspace, in.Service).Scan(&ws)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // the machine is gone
+	}
+	if err != nil {
+		return fmt.Errorf("read refusal workspace: %w", err)
+	}
 	consumer, target := in.Consumer, ""
 	if consumer == "" {
 		consumer = serverConsumer(in.Capability)
 	}
 	if consumer != nativeflow.ExitNode && in.Target != "" {
-		var err error
-		if target, err = namedTarget(func(query string, args ...any) scanner { return s.db.SQL().QueryRowContext(ctx, query, args...) }, in.Machine, in.Service, in.Target); err != nil {
+		if target, err = namedTarget(func(query string, args ...any) scanner { return s.db.SQL().QueryRowContext(ctx, query, args...) }, in.Machine, ws, in.Service, in.Target); err != nil {
 			return err
 		}
 	}
 	console := sql.NullString{String: "Console", Valid: in.Console}
 	// One clock for the row's hour, its start and the hourly cap, and Prune closes by the same.
 	now := s.now()
-	digest := sha256.Sum256([]byte(strings.Join([]string{in.Machine, in.Actor, consumer, in.Reason, in.Workspace, target, in.CLISession, console.String,
+	digest := sha256.Sum256([]byte(strings.Join([]string{in.Machine, in.Actor, consumer, in.Reason, ws, target, in.CLISession, console.String,
 		now.Truncate(time.Hour).Format(time.RFC3339)}, "\x00")))
 	// Past the hourly cap a new refusal is not logged but counted, like the host's rows over its caps.
 	const insert = `WITH c AS (SELECT w.ws,m.id,m.alias,EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)
  OR (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.src_account_id=$3 AND e.path_mode='server' AND e.started_at>$14::timestamptz-interval '1 hour')<$10 room
-FROM user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
-CROSS JOIN LATERAL (SELECT coalesce(nullif($6::text,''),CASE WHEN (SELECT count(*) FROM team_resource_bindings b JOIN team_members t ON t.team_id=b.team_id AND t.account_id=$3 AND t.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active)>1 THEN o.own
-	ELSE (SELECT workspace FROM machine_access_decision($3,m.id,'private_access',false,NULL)) END) decided) d
-CROSS JOIN LATERAL (SELECT CASE WHEN $5<>'machine_not_in_workspace' AND (d.decided=o.own OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND 'team:'||b.team_id=d.decided)) THEN d.decided ELSE o.own END ws) w
+FROM user_machines m CROSS JOIN (SELECT $6::text ws) w
 WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0),
 src AS (SELECT m.id,left(coalesce(m.alias,CASE WHEN s.device_type='app' THEN 'App' END),256) name FROM cli_client_sessions s LEFT JOIN user_machines m ON m.id=s.user_machine_id WHERE s.id=$11 AND s.user_id=$3),
 ins AS (INSERT INTO flow_events AS f(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,src_machine_id,src_machine_name,consumer,target,path_mode,started_at,last_seen,ended_at,outcome,reason)
@@ -529,7 +542,7 @@ SELECT EXISTS(SELECT 1 FROM c WHERE c.room) AND NOT EXISTS(SELECT 1 FROM ins)`
 	key := "s:" + hex.EncodeToString(digest[:])
 	for range maxClosedRows {
 		var closed bool
-		err := s.db.SQL().QueryRowContext(ctx, insert, key, in.Machine, in.Actor, consumer, in.Reason, in.Workspace,
+		err := s.db.SQL().QueryRowContext(ctx, insert, key, in.Machine, in.Actor, consumer, in.Reason, ws,
 			s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds(), maxServerDenialsPerHour, in.CLISession, console, target, now).Scan(&closed)
 		if err != nil {
 			return fmt.Errorf("persist server flow refusal: %w", err)

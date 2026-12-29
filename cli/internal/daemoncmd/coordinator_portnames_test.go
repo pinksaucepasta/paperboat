@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // Server port names route on this computer with nothing configured here: <name>.<machine>.<domain> opens the
@@ -46,7 +47,7 @@ func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T)
 	c.portNames = map[string]api.MachineServicesMachine{"home": {
 		PortNames:     []api.PortName{{Name: "app", Port: 3000}, {Name: "unlisted", Port: 9999}},
 		TopLevelNames: []api.PortName{{Name: "jellyfin", Port: 3000}, {Name: "gateway", Port: 3000}},
-		FrontDesk:     api.FrontDesk{Port: 443, Scheme: "http"}, // a proxy speaking plain http on 443
+		FrontDesks:    []wire.WorkspaceFrontDesk{{FrontDesk: api.FrontDesk{Port: 443, Scheme: "http"}}}, // a proxy speaking plain http on 443
 	}}
 	c.machineAliases = map[string]int{"homelab": 1}
 	peer := &daemonrpc.PeerUpdate{PeerId: "home", Alias: "homelab", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{443, 3000}}

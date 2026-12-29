@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { serviceParts, type ServicePart } from "@/lib/main-servers"
+import { serviceMachines, type ServicePart } from "@/lib/main-servers"
 import { regionState, regionStateLabel } from "@/lib/selfhost"
 import { cn } from "@/lib/utils"
 
@@ -26,7 +26,8 @@ export function Overview() {
   )
 }
 
-const row = "relative flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm"
+const row =
+  "relative flex min-h-12 flex-col justify-center gap-0.5 border-b border-divider py-2 text-sm sm:flex-row sm:items-center sm:gap-3"
 /** A link that opens from anywhere on its row. */
 const whole =
   "min-w-0 rounded-sm font-medium outline-none after:absolute after:inset-0 hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
@@ -61,7 +62,7 @@ type MainServers = Data<"/v1/admin/main-servers">
 function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }) {
   return (
     <li className={row}>
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-col sm:flex-1">
         <WithDot
           capitals
           dot={
@@ -81,27 +82,22 @@ function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }
           </span>
         )}
       </span>
-      {(alwaysState || p.tone !== "ok") && <span className="shrink-0 text-muted-foreground">{p.state}</span>}
+      {(alwaysState || p.tone !== "ok") && (
+        <span className="min-w-0 wrap-anywhere text-muted-foreground sm:max-w-[55%] sm:shrink-0 sm:text-right">
+          {p.state}
+        </span>
+      )}
     </li>
   )
 }
 
-/** The parts of the installation, in fixed order, each with its state and where it runs. */
+/** The machines that run this installation, plus any database or storage elsewhere. */
 function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
   const failed = [status, mains].find((q) => q.isError && !q.data)
-  if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
+  if (failed) return <ErrorBlock what="the servers" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
-  const mailOff = status.data?.configuration?.mail_mode === "off"
-  const mail: Part = {
-    key: "mail",
-    name: "Mail",
-    note: mailOff ? "No mail server is set" : undefined,
-    href: "/settings",
-    state: mailOff ? "Off" : "Running",
-    tone: mailOff ? "later" : "ok",
-  }
   const server: Part = {
     key: "server",
     name: "Server",
@@ -110,16 +106,18 @@ function Service() {
     state: ready ? "Running" : "Not ready",
     tone: ready ? "ok" : "now",
   }
-  const parts: Part[] | undefined = status.data && mains.data ? serviceParts(mains.data, server, mail) : undefined
+  const parts: Part[] | undefined = status.data && mains.data ? serviceMachines(mains.data, server) : undefined
   return (
-    <Panel title="Service">
-      <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
-        {!parts &&
-          [0, 1, 2, 3].map((n) => (
-            <li key={n} className={row}>
-              <Skeleton className="h-4 w-48" />
-            </li>
-          ))}
+    <Panel title="Servers">
+      <ul
+        className={cn("grid border-t border-divider", parts && parts.length > 1 && "sm:grid-cols-2 sm:gap-x-10")}
+        data-service={parts?.length}
+      >
+        {!parts && (
+          <li className={row}>
+            <Skeleton className="h-4 w-48" />
+          </li>
+        )}
         {parts?.map((p) => (
           <PartRow key={p.key} part={p} />
         ))}

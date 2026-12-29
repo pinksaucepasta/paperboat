@@ -190,14 +190,14 @@ func machineRecordingPolicy(identities machineRequestVerifier, s *recordings.Ser
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
 			return
 		}
-		policy, err := s.MachinePolicy(r.Context(), identity.MachineID)
+		policies, err := s.MachinePolicies(r.Context(), identity.MachineID)
 		switch {
 		case errors.Is(err, recordings.ErrMachineGone):
 			writeError(w, r, 403, "machine_identity_invalid", "This machine identity is no longer current.")
 		case err != nil:
 			writeError(w, r, 503, "recordings_unavailable", "The recording policy is unavailable; retry.", err)
 		default:
-			writeJSON(w, http.StatusOK, SuccessResponse{Data: policy})
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: policies})
 		}
 	}
 }

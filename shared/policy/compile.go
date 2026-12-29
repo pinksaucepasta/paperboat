@@ -73,7 +73,12 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	c := &collector{}
 	x := newIndex(inv)
 	checkLimits(c, d, limits)
-	groups := compileGroups(c, d, x)
+	groups := map[string][]string{}
+	if inv.Team {
+		groups = compileGroups(c, d, x)
+	} else if d.Groups != nil {
+		c.add("/groups", "team_only", "groups are a team setting; in a personal workspace there is only you")
+	}
 	tags := compileTags(c, d, x)
 	if d.AllowPrivateAccess != nil && !inv.Team {
 		c.add("/allow_private_access", "team_only", "allow_private_access is a team setting; in a personal workspace it is always on")

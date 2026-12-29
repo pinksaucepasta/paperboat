@@ -216,7 +216,7 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	return old, nil
 }
 
-// listedPages is one inventory's listed machines and which of them each local name means.
+// listedPages is one inventory's listed machines, with the selected workspace's services, and which of them each local name means.
 type listedPages struct {
 	byID  map[string]api.MachineServicesMachine
 	owner map[string]string

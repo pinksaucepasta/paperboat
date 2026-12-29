@@ -290,7 +290,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
         open={Boolean(stopping)}
         onOpenChange={(open) => !open && setStopping(undefined)}
         title={`Stop sharing with ${stopping?.name}?`}
-        description={`Its members can no longer use ${machine.alias}, and what they were allowed to do is forgotten.`}
+        description={`Its members can no longer use ${machine.alias}, what they were allowed to do is forgotten, and the services published on it in this team are removed.`}
         action="Stop sharing"
         pending="Stopping…"
         mutation={{

@@ -470,21 +470,26 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return false, err
 	}
 	final, err := open()
-	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
-		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
-		if createdSessionID != "" {
-			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
-			terminalSessionID, createdSessionID = "", ""
-			createSession.IdempotencyKey = newIdempotencyKey()
-		}
-		releaseInput() // an environment password is typed, not held for the shell
-		releaseInput = func() {}
-	}, func() error {
-		releaseInput()
-		releaseInput = selector.HoldInput()
-		final, err = open()
-		return err
-	})
+	setupClient, setupWorkspace, lookupErr := connectRecordingWorkspace(ctx, backend, createdSessionID, firstNonEmpty(terminalSessionID, sessionRef), err)
+	if lookupErr != nil {
+		err = execCommandFailure{cause: lookupErr, code: 125}
+	} else {
+		err = openRecorded(cobraCommand, setupClient, info.MachineID, setupWorkspace, err, func() {
+			// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
+			if createdSessionID != "" {
+				reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
+				terminalSessionID, createdSessionID = "", ""
+				createSession.IdempotencyKey = newIdempotencyKey()
+			}
+			releaseInput() // an environment password is typed, not held for the shell
+			releaseInput = func() {}
+		}, func() error {
+			releaseInput()
+			releaseInput = selector.HoldInput()
+			final, err = open()
+			return err
+		})
+	}
 	if final {
 		return err
 	}

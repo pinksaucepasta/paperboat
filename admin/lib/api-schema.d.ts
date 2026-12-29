@@ -5627,7 +5627,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The errors customers were shown, newest first
+         * The errors customers were shown, newest first; grouped by program, operation and code when listing all errors
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_support"];
@@ -14356,9 +14356,14 @@ export interface components {
             port_names: components["schemas"]["PortName"][];
             /** @description <name>.<domain> names of listed ports of this machine. They are port_names too. */
             top_level_names: components["schemas"]["PortName"][];
-            front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description The front desks set on the machine, one per workspace of the caller. Without one it is port 80 over http. */
+            front_desks: components["schemas"]["WorkspaceFrontDesk"][];
             /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
-            blocked_services?: string[];
+            blocked_services?: {
+                name: string;
+                /** @description The workspace it was made in: personal or a team. */
+                workspace: string;
+            }[];
             /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
@@ -15643,8 +15648,6 @@ export interface components {
             ownership: string;
             owner_account?: string;
             owner_team_id?: string;
-            /** @description Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key. */
-            recording_team_id?: string;
             id: string;
             environment_id: string;
             alias: string;
@@ -15970,6 +15973,8 @@ export interface components {
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Taken away by a deny, given or not. */
                 blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access. */
+                blocked_ports: string;
             }[];
         };
         TeamMachineAccessChange: {
@@ -16309,6 +16314,8 @@ export interface components {
         PortName: {
             name: string;
             port: number;
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         /** @description Where an unmatched <name>.<machine>.<domain> goes (a reverse proxy). Default port 80 over http. */
         MachineFrontDesk: {
@@ -17610,6 +17617,8 @@ export interface components {
             names?: string[];
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         MDNSService: {
             type: string;
@@ -17897,6 +17906,7 @@ export interface components {
         OperatorSupportReference: {
             support_reference: string;
             owner: components["schemas"]["OperatorPerson"];
+            people?: number;
             /** Format: date-time */
             last_seen: string;
             reports: number;
@@ -18249,6 +18259,8 @@ export interface components {
                 message?: string;
             };
             problems: number;
+            /** @description Open problems reported for this machine, worst first. */
+            open_problems: components["schemas"]["InstallationProblem"][];
         };
         MainServers: {
             machines: components["schemas"]["MainServer"][];
@@ -18517,6 +18529,13 @@ export interface components {
             /** @enum {string} */
             code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
             message: string;
+        };
+        WorkspaceFrontDesk: {
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
+            port: number;
+            /** @enum {string} */
+            scheme: "http" | "https";
         };
     };
     responses: {
@@ -32187,7 +32206,7 @@ export interface operations {
                 account?: string;
                 /** @description A whole support reference or request id */
                 q?: string;
-                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
+                /** @description The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes */
                 related?: string;
             };
             header?: never;

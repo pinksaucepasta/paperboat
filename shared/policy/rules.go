@@ -80,11 +80,7 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 				add(a)
 			}
 		case kind == "group":
-			members, ok := groups[e]
-			if !ok {
-				c.add(ep, "unknown_group", "group %q is not defined in \"groups\"", e)
-			}
-			for _, a := range members {
+			for _, a := range groupMembers(c, x, groups, ep, e) {
 				add(a)
 			}
 		case kind == "role":
@@ -107,14 +103,21 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 // addedBy starts a target that covers the machines a member, or the members of a group, added to the team.
 const addedBy = "added-by:"
 
+// groupMembers are the accounts of group:<name>, which only a team has.
+func groupMembers(c *collector, x *index, groups map[string][]string, p, name string) []string {
+	members, ok := groups[name]
+	if !x.inv.Team {
+		c.add(p, "team_only", "groups are a team setting; in a personal workspace there is only you")
+	} else if !ok {
+		c.add(p, "unknown_group", "group %q is not defined in \"groups\"", name)
+	}
+	return members
+}
+
 // people are the accounts of user:<email> or group:<name>.
 func people(c *collector, x *index, groups map[string][]string, p, who string) []string {
 	if strings.HasPrefix(who, "group:") {
-		members, ok := groups[who]
-		if !ok {
-			c.add(p, "unknown_group", "group %q is not defined in \"groups\"", who)
-		}
-		return members
+		return groupMembers(c, x, groups, p, who)
 	}
 	if a, ok := resolveUser(c, p, x, who, "name user:<email> or group:<name>"); ok {
 		return []string{a}
@@ -128,7 +131,12 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 		c.add(p, "team_only", "added-by targets exist only in a team workspace; use machine:* for all your machines")
 		return nil
 	}
-	accounts := people(c, x, groups, p, who)
+	var accounts []string
+	if a, ok := x.adder(who); ok {
+		accounts = []string{a}
+	} else {
+		accounts = people(c, x, groups, p, who)
+	}
 	for _, m := range x.inv.Machines {
 		if slices.Contains(accounts, m.AddedBy) {
 			ids = append(ids, m.ID)
@@ -139,7 +147,7 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 
 // addedByKey is an added-by: target as it is stored: the account in place of the address, as in Internalize.
 func addedByKey(x *index, target string) string {
-	if a, ok := x.user(strings.TrimPrefix(target, addedBy)); ok {
+	if a, ok := x.adder(strings.TrimPrefix(target, addedBy)); ok {
 		return addedBy + "user:#" + a
 	}
 	return target
@@ -186,7 +194,7 @@ func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p str
 		case "added-by":
 			f = "machine"
 			if groups == nil {
-				c.add(ep, "invalid_target", "a scope does not take %q; name the machines or a tag", e)
+				c.add(ep, "invalid_target", "an API token or a recipe cannot name machines by who added them (%q); name the machines or a tag", e)
 				continue
 			}
 			for _, id := range machinesAddedBy(c, x, groups, ep, name) {

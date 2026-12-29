@@ -9,6 +9,7 @@ import type { components } from "@/lib/api-schema"
 import {
   accessBox,
   accessChange,
+  blockedPorts,
   changeMachineAccess,
   machineAccessOfQuery,
   machineAccessQuery,
@@ -277,6 +278,13 @@ function AccessForm({
                         </Link>
                       </span>
                     )}
+                    {capability.id === "private_access" &&
+                      blockedPorts(entries).map(({ text, count }) => (
+                        <span key={text} className="text-xs text-muted-foreground">
+                          {text} blocked{count === entries.length ? "" : ` for ${count} of ${entries.length}`} by the
+                          machine’s owner
+                        </span>
+                      ))}
                     {capability.id === "private_access" && !team.allow_private_access && (
                       <span className="text-xs text-muted-foreground">
                         The team has not allowed private access yet. An owner or admin turns it on in Settings.

@@ -11190,13 +11190,31 @@
             },
             "description": "<name>.<domain> names of listed ports of this machine. They are port_names too."
           },
-          "front_desk": {
-            "$ref": "#/components/schemas/MachineFrontDesk"
+          "front_desks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceFrontDesk"
+            },
+            "description": "The front desks set on the machine, one per workspace of the caller. Without one it is port 80 over http."
           },
           "blocked_services": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "workspace": {
+                  "type": "string",
+                  "description": "The workspace it was made in: personal or a team."
+                }
+              },
+              "required": [
+                "name",
+                "workspace"
+              ]
             },
             "description": "Names of the machine's host and subnet services an access rule keeps the caller from."
           },
@@ -11231,7 +11249,7 @@
           "udp_services",
           "port_names",
           "top_level_names",
-          "front_desk",
+          "front_desks",
           "lan_services",
           "exit_node"
         ]
@@ -15746,10 +15764,6 @@
           "owner_team_id": {
             "type": "string"
           },
-          "recording_team_id": {
-            "type": "string",
-            "description": "Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key."
-          },
           "id": {
             "type": "string"
           },
@@ -16833,7 +16847,8 @@
                 "account_id",
                 "granted",
                 "policy",
-                "blocked"
+                "blocked",
+                "blocked_ports"
               ],
               "properties": {
                 "account_id": {
@@ -16884,6 +16899,10 @@
                     ]
                   },
                   "description": "Taken away by a deny, given or not."
+                },
+                "blocked_ports": {
+                  "type": "string",
+                  "description": "Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access."
                 }
               }
             }
@@ -18108,11 +18127,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 65535
+          },
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
           }
         },
         "required": [
           "name",
-          "port"
+          "port",
+          "workspace"
         ]
       },
       "MachineFrontDesk": {
@@ -22519,6 +22543,10 @@
               "$ref": "#/components/schemas/SubnetHost"
             },
             "description": "subnet: its hosts that have an address."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
           }
         },
         "required": [
@@ -22526,7 +22554,8 @@
           "name",
           "kind",
           "target",
-          "ports"
+          "ports",
+          "workspace"
         ]
       },
       "MDNSService": {
@@ -23544,6 +23573,10 @@
           },
           "owner": {
             "$ref": "#/components/schemas/OperatorPerson"
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0
           },
           "last_seen": {
             "type": "string",
@@ -24648,7 +24681,8 @@
           "silent",
           "disks",
           "certificates",
-          "problems"
+          "problems",
+          "open_problems"
         ],
         "properties": {
           "machine_id": {
@@ -24778,6 +24812,14 @@
           "problems": {
             "type": "integer",
             "minimum": 0
+          },
+          "open_problems": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Open problems reported for this machine, worst first.",
+            "items": {
+              "$ref": "#/components/schemas/InstallationProblem"
+            }
           }
         }
       },
@@ -25681,6 +25723,33 @@
           "login",
           "code",
           "message"
+        ]
+      },
+      "WorkspaceFrontDesk": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "The workspace it was made in: personal or a team."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "http",
+              "https"
+            ]
+          }
+        },
+        "required": [
+          "workspace",
+          "port",
+          "scheme"
         ]
       }
     },
@@ -51862,7 +51931,7 @@
     "/v1/admin/support": {
       "get": {
         "operationId": "get_v1_admin_support",
-        "summary": "The errors customers were shown, newest first",
+        "summary": "The errors customers were shown, newest first; grouped by program, operation and code when listing all errors",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -51984,7 +52053,7 @@
               "type": "string",
               "maxLength": 128
             },
-            "description": "The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes"
+            "description": "The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes"
           }
         ],
         "security": [

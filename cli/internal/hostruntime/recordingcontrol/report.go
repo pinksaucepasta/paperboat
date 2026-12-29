@@ -27,10 +27,12 @@ type ledger struct {
 	Deleted map[string]string `json:"deleted,omitempty"`
 	// Archived is how many leading segments of each recording need no copy: they are in the team bucket, pruned or personal.
 	Archived map[string]int `json:"archived,omitempty"`
+	// Sessions is the recording scope of each terminal session on the machine (Controller.sessionWorkspace).
+	Sessions map[string]string `json:"sessions,omitempty"`
 }
 
 func openLedger(path string) (*ledger, error) {
-	l := &ledger{path: path, Sent: map[string]string{}, Deleted: map[string]string{}, Archived: map[string]int{}}
+	l := &ledger{path: path, Sent: map[string]string{}, Deleted: map[string]string{}, Archived: map[string]int{}, Sessions: map[string]string{}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return l, nil
@@ -48,6 +50,9 @@ func openLedger(path string) (*ledger, error) {
 	}
 	if l.Archived == nil {
 		l.Archived = map[string]int{}
+	}
+	if l.Sessions == nil {
+		l.Sessions = map[string]string{}
 	}
 	return l, nil
 }
@@ -70,7 +75,7 @@ func started(meta recordings.Meta) wire.Report {
 	if kind == "" {
 		kind = wire.KindTerminal
 	}
-	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
+	return wire.Report{RecordingID: meta.ID, TeamID: meta.TeamID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
 		Kind: kind, NameSealed: meta.NameSealed, CommandSealed: meta.CommandSealed, KeySealed: meta.KeySealed, RunAs: meta.RunAs}
 }
 
@@ -205,23 +210,44 @@ func (c *Controller) report() {
 	}
 }
 
-// prune applies the policy's retention and disk quota. After a team stops recording, the last
-// policy's limits keep applying to the recordings already on the machine.
+// prune applies each workspace's retention and disk quota to its own recordings, and forgets the workspace of sessions
+// that are gone. A workspace that left the machine leaves its recordings here: the first policy's limits apply to them.
 func (c *Controller) prune() {
-	policy := c.config.Policies.Current()
-	if policy.RetentionDays <= 0 || policy.DiskQuotaMB <= 0 {
+	policies := c.config.Policies.Current()
+	metas, err := c.config.Sessions.Recordings()
+	if err != nil || len(policies) == 0 {
 		return
 	}
-	deleted, err := c.config.Sessions.PruneRecordings(time.Duration(policy.RetentionDays)*24*time.Hour, int64(policy.DiskQuotaMB)<<20)
-	if err != nil && len(deleted) == 0 {
-		return
+	var deleted []recordings.Meta
+	seen := map[string]bool{}
+	for _, meta := range metas {
+		if seen[meta.TeamID] {
+			continue
+		}
+		seen[meta.TeamID] = true
+		policy := policies.of(meta.TeamID)
+		if policy.TeamID == "" {
+			policy = policies[0]
+		}
+		if policy.RetentionDays <= 0 || policy.DiskQuotaMB <= 0 {
+			continue
+		}
+		gone, _ := c.config.Sessions.PruneRecordings(meta.TeamID, time.Duration(policy.RetentionDays)*24*time.Hour, int64(policy.DiskQuotaMB)<<20)
+		deleted = append(deleted, gone...)
 	}
 	c.ledger.mu.Lock()
 	defer c.ledger.mu.Unlock()
+	changed := len(deleted) > 0
 	for _, meta := range deleted {
 		c.ledger.Deleted[meta.ID] = meta.EndReason
 	}
-	if len(deleted) > 0 {
+	for id := range c.ledger.Sessions {
+		if _, err := c.config.Sessions.Snapshot(id); errors.Is(err, session.ErrSessionUnknown) {
+			delete(c.ledger.Sessions, id)
+			changed = true
+		}
+	}
+	if changed {
 		_ = c.ledger.save() // unsaved, a restart reports these as deleted for quota
 	}
 }

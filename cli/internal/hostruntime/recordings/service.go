@@ -65,6 +65,9 @@ type Key struct {
 }
 
 type StartRequest struct {
+	// TeamID is the workspace the session was opened in (a team id or wire.PersonalScope): whose key, quota and
+	// retention the recording has.
+	TeamID         string
 	Trigger        string
 	ActorAccountID string
 	Accounts       []string
@@ -80,6 +83,7 @@ type State = wire.State
 // Meta is a recording's plaintext index entry, next to its encrypted segments.
 type Meta struct {
 	ID            string     `json:"id"`
+	TeamID        string     `json:"team_id"` // the workspace it belongs to
 	SessionID     string     `json:"session_id"`
 	Trigger       string     `json:"trigger"`
 	StartedBy     string     `json:"started_by,omitempty"`
@@ -116,7 +120,7 @@ type Service struct {
 	config Config
 	mu     sync.RWMutex
 	active map[string]*recorder // by Meta.Key
-	used   int64                // bytes of every segment on disk, guarded by mu
+	used   map[string]int64     // bytes of every segment on disk by workspace (Meta.TeamID), guarded by mu
 	closed bool
 	// pruneMu serializes deletions, so two prunes never delete (and release) one recording twice.
 	pruneMu sync.Mutex
@@ -141,13 +145,13 @@ func Open(config Config) (*Service, error) {
 	if err := store.EnsurePrivateDirectory(config.Root); err != nil {
 		return nil, fmt.Errorf("prepare the recordings directory: %w", err)
 	}
-	s := &Service{config: config, active: make(map[string]*recorder)}
+	s := &Service{config: config, active: make(map[string]*recorder), used: make(map[string]int64)}
 	metas, err := s.scan(true)
 	if err != nil {
 		return nil, err
 	}
 	for _, meta := range metas {
-		s.used += meta.Bytes
+		s.used[meta.TeamID] += meta.Bytes
 	}
 	return s, nil
 }
@@ -223,7 +227,7 @@ func (s *Service) Prepare(sessionID string, request StartRequest) (*Prepared, er
 }
 
 func (s *Service) prepare(meta Meta, exec *Exec, request StartRequest) (*Prepared, error) {
-	if meta.SessionID == "" || (request.Trigger != TriggerRule && request.Trigger != TriggerManual) || request.Trigger == TriggerManual && request.ActorAccountID == "" || request.Key.Generation < 1 || request.QuotaBytes <= 0 {
+	if meta.SessionID == "" || request.TeamID == "" || (request.Trigger != TriggerRule && request.Trigger != TriggerManual) || request.Trigger == TriggerManual && request.ActorAccountID == "" || request.Key.Generation < 1 || request.QuotaBytes <= 0 {
 		return nil, ErrInvalid
 	}
 	s.mu.RLock()
@@ -244,7 +248,7 @@ func (s *Service) prepare(meta Meta, exec *Exec, request StartRequest) (*Prepare
 	if err != nil {
 		return nil, err
 	}
-	meta.ID, meta.Trigger, meta.StartedBy = "rec_"+id.String(), request.Trigger, request.ActorAccountID
+	meta.ID, meta.TeamID, meta.Trigger, meta.StartedBy = "rec_"+id.String(), request.TeamID, request.Trigger, request.ActorAccountID
 	meta.KeyGeneration, meta.StartedAt = request.Key.Generation, s.config.Now().UTC()
 	p := &Prepared{dataKey: dataKey, team: request.Key, title: request.Title, quota: request.QuotaBytes, meta: meta, exec: exec}
 	for _, account := range request.Accounts {
@@ -466,16 +470,16 @@ func (s *Service) ReadSegment(id string, index uint32) ([]byte, error) {
 	return data, nil
 }
 
-// Prune deletes finished recordings older than retention, then the oldest finished ones while the
-// directory holds more than quotaBytes. It returns what it deleted.
-func (s *Service) Prune(retention time.Duration, quotaBytes int64) ([]Meta, error) {
+// Prune deletes teamID's finished recordings older than retention, then its oldest finished ones while they
+// hold more than quotaBytes. It returns what it deleted. Other workspaces' recordings are never touched.
+func (s *Service) Prune(teamID string, retention time.Duration, quotaBytes int64) ([]Meta, error) {
 	if retention <= 0 || quotaBytes <= 0 {
 		return nil, ErrInvalid
 	}
-	return s.prune(s.config.Now().Add(-retention), quotaBytes, "")
+	return s.prune(teamID, s.config.Now().Add(-retention), quotaBytes, "")
 }
 
-func (s *Service) prune(cutoff time.Time, quotaBytes int64, keep string) ([]Meta, error) {
+func (s *Service) prune(teamID string, cutoff time.Time, quotaBytes int64, keep string) ([]Meta, error) {
 	s.pruneMu.Lock()
 	defer s.pruneMu.Unlock()
 	metas, err := s.scan(false)
@@ -485,12 +489,12 @@ func (s *Service) prune(cutoff time.Time, quotaBytes int64, keep string) ([]Meta
 	sort.Slice(metas, func(i, j int) bool { return metas[i].StartedAt.Before(metas[j].StartedAt) })
 	var deleted []Meta
 	for _, meta := range metas {
-		if meta.EndedAt == nil || meta.ID == keep {
-			continue // still recording
+		if meta.TeamID != teamID || meta.EndedAt == nil || meta.ID == keep {
+			continue // another workspace's, or still recording
 		}
 		// s.mu is never held across disk work: Output takes it on the PTY loop.
 		s.mu.RLock()
-		over := s.used > quotaBytes
+		over := s.used[teamID] > quotaBytes
 		s.mu.RUnlock()
 		reason := ""
 		if meta.EndedAt.Before(cutoff) {
@@ -503,37 +507,37 @@ func (s *Service) prune(cutoff time.Time, quotaBytes int64, keep string) ([]Meta
 		if err := os.RemoveAll(s.dir(meta.ID)); err != nil {
 			return deleted, fmt.Errorf("delete recording %s: %w", meta.ID, err)
 		}
-		s.release(meta.Bytes)
+		s.release(teamID, meta.Bytes)
 		meta.EndReason = reason
 		deleted = append(deleted, meta)
 	}
 	return deleted, nil
 }
 
-// reserve accounts a segment of size bytes against quota, deleting the oldest finished recordings
+// reserve accounts a segment of size bytes against teamID's quota, deleting its oldest finished recordings
 // first when needed; false means the quota is full of the active recordings themselves.
-func (s *Service) reserve(owner string, size, quota int64) bool {
+func (s *Service) reserve(teamID, owner string, size, quota int64) bool {
 	if size > quota {
 		return false
 	}
 	s.mu.Lock()
-	over := s.used+size > quota
+	over := s.used[teamID]+size > quota
 	s.mu.Unlock()
 	if over {
-		_, _ = s.prune(time.Time{}, quota-size, owner)
+		_, _ = s.prune(teamID, time.Time{}, quota-size, owner)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.used+size > quota {
+	if s.used[teamID]+size > quota {
 		return false
 	}
-	s.used += size
+	s.used[teamID] += size
 	return true
 }
 
-func (s *Service) release(size int64) {
+func (s *Service) release(teamID string, size int64) {
 	s.mu.Lock()
-	s.used -= size
+	s.used[teamID] -= size
 	s.mu.Unlock()
 }
 
