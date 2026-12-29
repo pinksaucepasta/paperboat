@@ -31,9 +31,9 @@ type ConfigMachineRuleView struct {
 	signInDue bool
 }
 
-// MachineRule resolves the config_sync rule for one of the user's machines: the policies of the
-// teams the machine is shared into (by team ID), then the owner's personal policy; the first
-// rule whose target is machine:* or one of the machine's tags in that policy wins.
+// MachineRule resolves the config_sync rule for one of the user's machines: the owner's personal policy, then the
+// policies of the teams the machine is shared into (by team ID); the first rule whose target is machine:* or one of the
+// machine's tags in that policy wins. Only a team rule that refuses other repositories comes before the owner's.
 // Prior art: Tailscale policy nodeAttrs (attributes chosen by tag in the policy file).
 func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machineID string) (ConfigMachineRuleView, error) {
 	if _, err := s.ownedMachineEnvironment(ctx, userID, machineID); err != nil {
@@ -59,13 +59,13 @@ WHERE p.owner_account=$1
        WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND t.deleted_at IS NULL AND member.account_id=$1 AND member.active
          AND m.revoked_at IS NULL AND m.deleted_at IS NULL
          AND ((m.owner_team_id IS NULL AND b.owner_account=m.user_id) OR m.owner_team_id=t.team_id) AND team_paid_entitled(t.team_id)))
-ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
+ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 	if err != nil {
 		return ConfigMachineRuleView{}, err
 	}
 	defer rows.Close()
 	view := ConfigMachineRuleView{State: "none", AllowOtherRepository: true}
-	for rows.Next() && !view.Matched {
+	for rows.Next() {
 		var teamID, source, tags string
 		var signInDue bool
 		if err := rows.Scan(&teamID, &source, &tags, &signInDue); err != nil {
@@ -75,9 +75,13 @@ ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 		if len(errs) > 0 {
 			continue // stored policies passed validation; an unparsable one picks nothing
 		}
-		if rule, target, ok := d.ConfigSyncFor(strings.Fields(tags)); ok {
+		rule, target, ok := d.ConfigSyncFor(strings.Fields(tags))
+		if !ok {
+			continue
+		}
+		if allowOther := rule.AllowOtherRepository == nil || *rule.AllowOtherRepository; !view.Matched || view.AllowOtherRepository && !allowOther {
 			view = ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: rule.Branch, State: "connect_on_apply",
-				AllowOtherRepository: rule.AllowOtherRepository == nil || *rule.AllowOtherRepository, signInDue: signInDue}
+				AllowOtherRepository: allowOther, signInDue: signInDue}
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
