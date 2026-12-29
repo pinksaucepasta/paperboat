@@ -106,8 +106,10 @@ not reach the LAN hosts and ranges it publishes: only `service:` rules do. One r
 all machines (also by tag or who added them), all tunnels, all services, or `env:team`.
 
 **Who added a machine:** the member who paired it or shared it, also after it moved to the team. The rule holds from the
-moment a machine joins the team, with no access given by hand, and follows the group when the file changes. Only for teams,
-and not in the scope of an API token or the reach of a recipe. For example:
+moment a machine joins the team, with no access given by hand, and follows the group when the file changes. It goes on
+covering what the team keeps of a person who leaves: `added-by:user:<email>` stays valid as long as a machine they added is in
+the team, and a rule on `added-by:group:<name>` then names them beside the group they are no longer in. Only for teams, and not
+in the scope of an API token or the reach of a recipe. For example:
 
 | Wanted | Lines |
 |---|---|

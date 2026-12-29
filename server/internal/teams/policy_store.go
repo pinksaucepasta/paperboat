@@ -333,6 +333,11 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 	}
+	if w.TeamID != "" {
+		if err = policyLeftTx(ctx, tx, w.TeamID, inv); err != nil {
+			return err
+		}
+	}
 	// Services published on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
@@ -390,6 +395,25 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 		inv.Resources = append(inv.Resources, r)
+	}
+	return rows.Err()
+}
+
+// policyLeftTx adds who added a machine the team owns and is no longer in it: added-by: targets go on naming them.
+func policyLeftTx(ctx context.Context, tx *db.Tx, team string, inv *policy.Inventory) error {
+	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM users u WHERE u.id IN (SELECT m.user_id FROM team_resource_bindings b
+	  JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND m.owner_team_id=$1)
+	 AND NOT EXISTS(SELECT 1 FROM team_members t WHERE t.team_id=$1 AND t.account_id=u.id AND t.active) ORDER BY u.id`, team)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m policy.Member
+		if err := rows.Scan(&m.AccountID, &m.Email); err != nil {
+			return err
+		}
+		inv.Left = append(inv.Left, m)
 	}
 	return rows.Err()
 }
@@ -637,7 +661,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 		metadata["message"] = string(message[:min(len(message), 120)])
 	}
 	edits := policyEdits(external(cur.source, inv), external(next0.source, inv))
-	about := hidePeople(edits, inv.Members)
+	about := hidePeople(edits, slices.Concat(inv.Members, inv.Left))
 	line := audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: w.TeamID,
 		IdempotencyKey: in.actor + ":policy:" + w.TeamID + ":" + fmt.Sprint(next0.version), Metadata: metadata, Targets: about, Changes: edits}
 	if w.TeamID == "" {

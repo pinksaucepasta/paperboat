@@ -128,7 +128,12 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 		c.add(p, "team_only", "added-by targets exist only in a team workspace; use machine:* for all your machines")
 		return nil
 	}
-	accounts := people(c, x, groups, p, who)
+	var accounts []string
+	if a, ok := x.adder(who); ok {
+		accounts = []string{a}
+	} else {
+		accounts = people(c, x, groups, p, who)
+	}
 	for _, m := range x.inv.Machines {
 		if slices.Contains(accounts, m.AddedBy) {
 			ids = append(ids, m.ID)
@@ -139,7 +144,7 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 
 // addedByKey is an added-by: target as it is stored: the account in place of the address, as in Internalize.
 func addedByKey(x *index, target string) string {
-	if a, ok := x.user(strings.TrimPrefix(target, addedBy)); ok {
+	if a, ok := x.adder(strings.TrimPrefix(target, addedBy)); ok {
 		return addedBy + "user:#" + a
 	}
 	return target
@@ -186,7 +191,7 @@ func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p str
 		case "added-by":
 			f = "machine"
 			if groups == nil {
-				c.add(ep, "invalid_target", "a scope does not take %q; name the machines or a tag", e)
+				c.add(ep, "invalid_target", "an API token or a recipe cannot name machines by who added them (%q); name the machines or a tag", e)
 				continue
 			}
 			for _, id := range machinesAddedBy(c, x, groups, ep, name) {
