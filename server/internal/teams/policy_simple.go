@@ -44,7 +44,7 @@ func ApplyMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePo
 		caps = r.Capabilities
 	}
 	rest := kept(MachineCapabilities, func(c string) bool { return !slices.Contains(caps, c) })
-	return changeMachineAccessTx(ctx, tx, cfg, team, actor, r.MachineID, []string{r.AccountID}, caps, rest)
+	return changeMachineAccessTx(ctx, tx, cfg, team, actor, r.MachineID, []string{r.AccountID}, caps, rest, false)
 }
 
 // envActions is the simple view of a team ENV permission ("" removes the member's rule).

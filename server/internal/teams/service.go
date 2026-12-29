@@ -126,6 +126,14 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 				if owner != account {
 					return ErrForbidden
 				}
+			} else if machine, ok := grantedMachine(request); ok { // its owner may be no admin
+				actor, ok := currentMember(t, account)
+				if !ok || t.Deleted {
+					return ErrForbidden
+				}
+				if err := managesMachineAccessTx(ctx, tx, team, account, machine, actor); err != nil {
+					return err
+				}
 			} else if err := replayAuthority(t, out, account, kind, request); err != nil {
 				return err
 			}
@@ -220,6 +228,17 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		return save(ctx, tx, account, op, digest, out)
 	})
 	return out, err
+}
+
+// grantedMachine is the machine whose access request changes.
+func grantedMachine(request any) (string, bool) {
+	switch r := request.(type) {
+	case MachineGrantRequest:
+		return r.MachineID, true
+	case MachineAccessChange:
+		return r.MachineID, true
+	}
+	return "", false
 }
 
 // writeAccounts lists the accounts a team write decides on: the caller and the request's target account. nil means

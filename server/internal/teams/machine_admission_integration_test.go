@@ -197,6 +197,14 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	if got, e := s.AdmissionFor(ctx, member2, team); e != nil || got != AdmissionPending {
 		t.Fatalf("no longer excepted: %q %v", got, e)
 	}
+	for account, want := range map[string]bool{owner: false, member2: true} {
+		var waits bool
+		if err = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			return tx.QueryRow(ctx, `SELECT `+WaitsForApprovalSQL+` FROM teams t WHERE t.team_id=$2`, account, team).Scan(&waits)
+		}); err != nil || waits != want {
+			t.Fatalf("%s waits: %v %v", account, waits, err)
+		}
+	}
 
 	// The enrollment path follows the same rule.
 	m5, m6 := machine("ma_m5", member2), machine("ma_m6", owner)

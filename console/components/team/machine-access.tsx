@@ -266,6 +266,14 @@ function AccessForm({
                         </Link>
                       </span>
                     )}
+                    {box.blocked > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Blocked{box.blocked === entries.length ? "" : ` for ${box.blocked} of ${entries.length}`} by the{" "}
+                        <Link href="/access" className="underline underline-offset-4">
+                          access policy
+                        </Link>
+                      </span>
+                    )}
                     {capability.id === "private_access" && !team.allow_private_access && (
                       <span className="text-xs text-muted-foreground">
                         The team has not allowed private access yet. An owner or admin turns it on in Settings.

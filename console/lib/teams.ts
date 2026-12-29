@@ -325,23 +325,28 @@ export const machineAccessOfQuery = (team: string, machine: string, accounts: st
     staleTime: 0,
   })
 
-export type MachineAccessEntry = Pick<Schemas["TeamMachineAccess"]["items"][number], "granted" | "policy">
+export type MachineAccessEntry = Pick<Schemas["TeamMachineAccess"]["items"][number], "granted" | "policy" | "blocked">
 
 /** The people one access change can be about (the server's limit). */
 export const maximumAccessPeople = 100
 
 /**
  * One action's box for the chosen people: ticked when all of them have it, mixed when only some do, fixed when the
- * policy gives it to all of them. `touched` is what the person ticked (true) or cleared (false).
+ * policy gives it to all of them or takes it from all of them. `touched` is what the person ticked (true) or cleared (false).
  */
 export function accessBox(entries: MachineAccessEntry[], id: MachineCapability, touched: boolean | undefined) {
   const byPolicy = entries.filter((entry) => entry.policy.includes(id)).length
-  const have = entries.filter((entry) => entry.policy.includes(id) || entry.granted.includes(id)).length
-  const fixed = entries.length > 0 && byPolicy === entries.length
+  const blocked = entries.filter((entry) => entry.blocked.includes(id)).length
+  const have = entries.filter(
+    (entry) => entry.policy.includes(id) || (entry.granted.includes(id) && !entry.blocked.includes(id)),
+  ).length
+  const given = entries.length > 0 && byPolicy === entries.length
+  const denied = entries.length > 0 && blocked === entries.length
   return {
     byPolicy,
-    fixed,
-    checked: fixed || (touched ?? (entries.length > 0 && have === entries.length)),
+    blocked,
+    fixed: given || denied,
+    checked: given || (!denied && (touched ?? (entries.length > 0 && have === entries.length))),
     mixed: touched === undefined && have > 0 && have < entries.length,
   }
 }

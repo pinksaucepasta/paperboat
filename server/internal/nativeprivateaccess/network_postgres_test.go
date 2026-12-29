@@ -95,7 +95,13 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	protocol := "tcp"
 	grant := func(actor, kind, service, address string) (Target, error) {
 		_, port, _ := net.SplitHostPort(address)
-		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: service, TargetAddress: address})
+		in := "" // the publisher chose the exit node in Personal, the others in the team
+		if kind == "machine_exit" {
+			if in = team; actor == publisher {
+				in = "personal"
+			}
+		}
+		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: service, TargetAddress: address, Workspace: in})
 	}
 	// The member holds a rule on one service: nothing else of the machine, its own port included.
 	exec(`INSERT INTO paperboat.machine_exit_offers(machine_id,team_id) VALUES($1,NULL),($1,$2)`, machine, team)
@@ -528,6 +534,9 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 			t.Fatalf("chosen in %s it goes out by %s", workspace, by)
 		}
 	}
+	if _, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "exit-anywhere", ResourceKind: "machine_exit", ResourceID: machine, RouteID: "tcp:443", Protocol: "tcp", TargetAddress: "93.184.216.34:443"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an exit request that names no workspace: %v", err)
+	}
 	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1 AND team_id IS NULL`, machine)
 	if _, by := in("personal"); by != "refused" {
 		t.Fatalf("with the Personal offer ended it goes out by %s", by)
@@ -740,7 +749,11 @@ func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
 	resetLogs := func() { exec(`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine) }
 	ask := func(reqCtx context.Context, cli, kind, service, route, addr string) error {
 		proto, _, _ := strings.Cut(route, ":")
-		_, err := resolver.ResolveNativePrivate(reqCtx, Request{AccountID: member, UserID: member, CLIClientSessionID: cli, OperationID: "mt-" + s, ResourceKind: kind, ResourceID: machine, RouteID: route, Protocol: proto, ServiceID: service, TargetAddress: addr})
+		in := ""
+		if kind == "machine_exit" {
+			in = teamB
+		}
+		_, err := resolver.ResolveNativePrivate(reqCtx, Request{Workspace: in, AccountID: member, UserID: member, CLIClientSessionID: cli, OperationID: "mt-" + s, ResourceKind: kind, ResourceID: machine, RouteID: route, Protocol: proto, ServiceID: service, TargetAddress: addr})
 		return err
 	}
 	ownWS, wsA, wsB := "personal:"+owner, "team:"+teamA, "team:"+teamB

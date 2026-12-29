@@ -246,7 +246,7 @@ func (c Compiled) WhatCan(account string) []Access {
 		}
 	}
 	for _, g := range c.Enforced() {
-		if g.Account == account && !(g.Target.Kind == "machine" && slices.Contains(c.x.byMachineID[g.Target.ID].Off, g.Action)) {
+		if g.Account == account && !(g.Target.Kind == "machine" && c.x.byMachineID[g.Target.ID].off(account, g.Action)) {
 			a := c.access(g)
 			a.Except = c.exceptions(account, g.Target, g.Ports)
 			out = append(out, a)

@@ -46,7 +46,8 @@ func admissionFor(ctx context.Context, tx *db.Tx, t Team, actor Member) (string,
 
 // WaitsForApprovalSQL is whether machines that member $1 adds to team t wait for an owner or admin (an owner's or
 // admin's never do): approve_new_machines without the people it excepts.
-const WaitsForApprovalSQL = `(t.approve_new_machines AND NOT EXISTS(SELECT 1 FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
+const WaitsForApprovalSQL = `(t.approve_new_machines AND t.owner_account<>$1
+ AND NOT EXISTS(SELECT 1 FROM team_members a WHERE a.team_id=t.team_id AND a.account_id=$1 AND a.active AND a.role='admin') AND NOT EXISTS(SELECT 1 FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
  WHERE p.team_id=t.team_id AND g.group_name='` + approveExceptGroup + `' AND g.account_id=$1))`
 
 // AdmissionFor tells what adding a machine to the team would do for this account.

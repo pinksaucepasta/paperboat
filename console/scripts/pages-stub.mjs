@@ -1071,6 +1071,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         account_id,
         granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
         policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
+        blocked: [],
       })),
     }
   const empty = scenario === "empty"
@@ -2064,6 +2065,7 @@ function change(method, path, body) {
       state.shares.push({ team: m[1], machine: body.machine_id, pending: m[1] === "platform" })
     return m[1] === "acme" ? team : otherTeam(m[1])
   }
+  if (method === "POST" && path === "teams/acme/machine-access") return team
   if (method === "POST" && path === "teams/acme/actions") {
     const { action, name } = body
     if (action === "rename") team.display_name = team.name = name

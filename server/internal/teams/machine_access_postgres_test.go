@@ -57,13 +57,13 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	}
 	got, err := detail(f.owner, f.other, f.member)
 	if err != nil || !reflect.DeepEqual(got.Items, []MachineAccessEntry{
-		{Granted: []string{"exec"}, Policy: []string{"terminal"}},
-		{AccountID: f.other, Granted: []string{}, Policy: []string{"terminal", "files"}},
-		{AccountID: f.member, Granted: []string{}, Policy: []string{"terminal"}}}) {
+		{Granted: []string{"exec"}, Policy: []string{"terminal"}, Blocked: []string{}},
+		{AccountID: f.other, Granted: []string{}, Policy: []string{"terminal", "files"}, Blocked: []string{}},
+		{AccountID: f.member, Granted: []string{}, Policy: []string{"terminal"}, Blocked: []string{}}}) {
 		t.Fatalf("detail %+v %v", got, err)
 	}
 
-	op := 0
+	op, last := 0, MachineAccessChange{}
 	change := func(actor string, r MachineAccessChange) error {
 		t.Helper()
 		op++
@@ -75,6 +75,7 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 		if r.MachineID == "" {
 			r.MachineID = f.db1
 		}
+		last = r
 		_, err = f.service.ChangeMachineAccess(f.ctx, actor, f.team, r)
 		return err
 	}
@@ -90,7 +91,7 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	for _, item := range got.Items {
 		granted = append(granted, item.Granted)
 	}
-	if err != nil || !reflect.DeepEqual(granted, [][]string{{"files"}, {"files", "managed_ssh"}, {"files"}}) {
+	if err != nil || !reflect.DeepEqual(granted, [][]string{{"files"}, {"files", "managed_ssh"}, {}}) { // who has files through a group keeps it that way only
 		t.Fatalf("granted %v %v", granted, err)
 	}
 	if f.sqlAllowed(f.admin, f.db1, "exec", 0) || !f.sqlAllowed(f.member, f.db1, "managed_ssh", 0) || !f.sqlAllowed(f.member, f.db1, "files", 0) {
@@ -116,6 +117,20 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	}
 	if page, err := f.service.MachineAccessList(f.ctx, f.member, f.team, "", 0); err != nil || *page.Total != 1 || page.Items[0].MachineID != f.web1 || !slices.Equal(page.Items[0].Team, []string{"exec"}) {
 		t.Errorf("a member's own machines: %+v %v", page, err)
+	}
+	// A repeated request of that owner, no admin, answers as the first did.
+	if _, err := f.service.ChangeMachineAccess(f.ctx, f.member, f.team, last); err != nil {
+		t.Errorf("a repeated change by the owner of a shared machine: %v", err)
+	}
+	// The owner's Personal policy denies them: the team's rule does not give it to them, and the dialog says it is blocked.
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,source,digest,version) VALUES($1,'{}','',1) ON CONFLICT DO NOTHING`, f.member)
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+	 SELECT id,0,true,'account',$1,'machine',$2,'exec',int4range(1,65536) FROM paperboat.workspace_policies WHERE owner_account=$1`, f.member, f.web1)
+	if row := access()[f.web1]; f.sqlAllowed(f.member, f.web1, "exec", 0) || slices.Contains(row.Team, "exec") {
+		t.Errorf("the owner's own deny: listed as %+v", row)
+	}
+	if own, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other}); err != nil || !slices.Equal(own.Items[1].Blocked, []string{"exec"}) || len(own.Items[0].Blocked)+len(own.Items[2].Blocked) != 0 {
+		t.Errorf("blocked for its owner only: %+v %v", own, err)
 	}
 	for name, r := range map[string]MachineAccessChange{"nobody named": {MachineID: f.db1, Add: []string{"exec"}}, "nothing named": {MachineID: f.db1, Everyone: true},
 		"given and taken": {MachineID: f.db1, Everyone: true, Add: []string{"exec"}, Remove: []string{"exec"}}, "no such action": {MachineID: f.db1, Everyone: true, Add: []string{"exit_node"}},

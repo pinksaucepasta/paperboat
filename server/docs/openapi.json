@@ -16825,7 +16825,8 @@
               "required": [
                 "account_id",
                 "granted",
-                "policy"
+                "policy",
+                "blocked"
               ],
               "properties": {
                 "account_id": {
@@ -16861,6 +16862,21 @@
                     ]
                   },
                   "description": "Given by other rules of the access policy."
+                },
+                "blocked": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "Taken away by a deny, given or not."
                 }
               }
             }
@@ -28602,7 +28618,7 @@
                   },
                   "workspace": {
                     "type": "string",
-                    "description": "For an exit node: the workspace whose offer is used, personal or a team."
+                    "description": "Required for an exit node: the workspace whose offer is used, personal or a team."
                   },
                   "protocol": {
                     "type": "string",

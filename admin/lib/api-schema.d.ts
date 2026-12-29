@@ -15925,6 +15925,8 @@ export interface components {
                 granted: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Given by other rules of the access policy. */
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Taken away by a deny, given or not. */
+                blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
             }[];
         };
         TeamMachineAccessChange: {
@@ -20026,7 +20028,7 @@ export interface operations {
                     resource_kind: "machine_service";
                     resource_id: string;
                     route_id: string;
-                    /** @description For an exit node: the workspace whose offer is used, personal or a team. */
+                    /** @description Required for an exit node: the workspace whose offer is used, personal or a team. */
                     workspace?: string;
                     /** @enum {string} */
                     protocol: "tcp" | "udp";

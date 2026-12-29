@@ -73,12 +73,12 @@ type Target struct {
 type Request struct {
 	AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string
 	ServiceID, TargetAddress                                                                        string
-	// Workspace is whose offer of the exit node is used, "personal" or a team; "" leaves it to pickAuthority.
+	// Workspace is whose offer of the exit node is used, "personal" or a team: an exit grant names it.
 	Workspace string
 }
 
 // validRequest checks a request's shape: a machine service names neither a service nor a target, a LAN service both,
-// an exit grant a target only, and a LAN or exit target is never loopback, link-local or metadata (mint).
+// an exit grant a target and a workspace, and a LAN or exit target is never loopback, link-local or metadata (mint).
 func validRequest(r Request) bool {
 	switch r.ResourceKind {
 	case "machine_service":
@@ -86,7 +86,7 @@ func validRequest(r Request) bool {
 	case "machine_lan_service":
 		return r.ServiceID != "" && len(r.ServiceID) <= 128 && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
 	case "machine_exit":
-		return r.ServiceID == "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
+		return r.ServiceID == "" && r.Workspace != "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
 	}
 	return false
 }

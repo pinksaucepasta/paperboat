@@ -28,11 +28,13 @@ type MachineAccess struct {
 }
 
 // MachineAccessEntry is what everybody in the team (AccountID empty) or one member may do on a machine: Granted is given
-// there by hand and can be changed there, Policy is given by the policy's other rules.
+// there by hand and can be changed there, Policy is given by the policy's other rules, Blocked is what a deny takes away,
+// granted or not.
 type MachineAccessEntry struct {
 	AccountID string   `json:"account_id"`
 	Granted   []string `json:"granted"`
 	Policy    []string `json:"policy"`
+	Blocked   []string `json:"blocked"`
 }
 
 // MachineAccessDetail is one machine's entries, everybody first.
@@ -75,7 +77,7 @@ func (s *Service) ChangeMachineAccess(ctx context.Context, account, team string,
 		if r.Everyone {
 			accounts = append(accounts, "")
 		}
-		return changeMachineAccessTx(ctx, tx, s.policy, team, account, r.MachineID, accounts, r.Add, r.Remove)
+		return changeMachineAccessTx(ctx, tx, s.policy, team, account, r.MachineID, accounts, r.Add, r.Remove, true)
 	})
 }
 
@@ -98,14 +100,19 @@ func managesMachineAccessTx(ctx context.Context, tx *db.Tx, team, account, machi
 	return nil
 }
 
-// changeMachineAccessTx edits the simple rules of machine for each of accounts ("" is everybody) in one save. The caller
-// has checked rights and the binding.
-func changeMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor, machine string, accounts, add, remove []string) error {
+// changeMachineAccessTx edits the simple rules of machine for each of accounts ("" is everybody) in one save;
+// missing leaves out what an account has through the policy's other rules, so it ends with those. The caller has checked
+// rights and the binding.
+func changeMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor, machine string, accounts, add, remove []string, missing bool) error {
 	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, accounts, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		if !slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == machine }) {
 			return nil, ErrForbidden
 		}
 		d, errs := policy.Parse(ext)
+		if len(errs) > 0 {
+			return nil, &PolicyInvalidError{Errors: errs}
+		}
+		rest, errs := policy.Compile(policy.WithoutSimpleRules(d), inv, policy.Limits{})
 		if len(errs) > 0 {
 			return nil, &PolicyInvalidError{Errors: errs}
 		}
@@ -115,8 +122,12 @@ func changeMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 			if !ok {
 				return nil, ErrForbidden
 			}
-			before := simpleActions(d, subject, target)
-			after := slices.DeleteFunc(slices.Concat(before, add), func(a string) bool { return slices.Contains(remove, a) })
+			before, give := simpleActions(d, subject, target), add
+			if missing {
+				given := givenByPolicy(rest, inv, account, machine)
+				give = kept(add, func(a string) bool { return !slices.Contains(given, a) })
+			}
+			after := slices.DeleteFunc(slices.Concat(before, give), func(a string) bool { return slices.Contains(remove, a) })
 			slices.Sort(after)
 			if after = slices.Compact(after); slices.Equal(before, after) {
 				continue
@@ -193,6 +204,41 @@ func teamActions(c policy.Compiled, inv policy.Inventory, machine string) []stri
 		out = kept(out, func(action string) bool { return slices.Contains(have, action) })
 	}
 	return out
+}
+
+// givenByPolicy are the actions that rest, a policy without its simple rules, gives account ("" is everybody) on
+// machine as a simple rule would: private_access only with every port one opens, or the rest could not be given by hand.
+func givenByPolicy(rest policy.Compiled, inv policy.Inventory, account, machine string) []string {
+	accounts := []string{account}
+	if account == "" {
+		accounts = nil
+		for _, m := range inv.Members {
+			accounts = append(accounts, m.AccountID)
+		}
+	}
+	return kept(MachineCapabilities, func(action string) bool {
+		ports := []int{0}
+		if action == policy.ActionPrivateAccess {
+			ports = []int{80, 443, 1024, 65535} // the ends of the default ports
+		}
+		return !slices.ContainsFunc(accounts, func(account string) bool {
+			return slices.ContainsFunc(ports, func(port int) bool {
+				return !rest.Decide(account, policy.Target{Kind: "machine", ID: machine}, action, port).Allowed
+			})
+		})
+	})
+}
+
+// blockedActions are the machine actions a deny takes from account ("" is everybody) on machine.
+func blockedActions(c policy.Compiled, inv policy.Inventory, account, machine string) []string {
+	return kept(MachineCapabilities, func(action string) bool {
+		for _, m := range inv.Members {
+			if (account == "" || m.AccountID == account) && c.Decide(m.AccountID, policy.Target{Kind: "machine", ID: machine}, action, 0).Reason != "denied_by_rule" {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // MachineAccessList pages who has access to each machine of the team, by machine ID: every machine for who reads the
@@ -278,18 +324,22 @@ func (s *Service) MachineAccess(ctx context.Context, account, team, machine stri
 		if len(inv.Machines) == 0 || !reader && inv.Machines[0].PersonalOwner != account {
 			return ErrForbidden
 		}
+		whole, errs := policy.Compile(d, inv, policy.Limits{})
+		if len(errs) > 0 {
+			return errs
+		}
 		rest, errs := policy.Compile(policy.WithoutSimpleRules(d), inv, policy.Limits{})
 		if len(errs) > 0 {
 			return errs
 		}
 		target := "machine:" + inv.MachineName(machine)
-		out.Items = append(out.Items, MachineAccessEntry{Granted: simpleActions(d, "role:member", target), Policy: teamActions(rest, inv, machine)})
+		out.Items = append(out.Items, MachineAccessEntry{Granted: simpleActions(d, "role:member", target), Policy: givenByPolicy(rest, inv, "", machine), Blocked: blockedActions(whole, inv, "", machine)})
 		for _, id := range accounts {
 			subject, ok := accessSubject(inv, id)
 			if !ok {
 				return ErrNotFound
 			}
-			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Policy: machineActions(rest, id, machine)})
+			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Policy: givenByPolicy(rest, inv, id, machine), Blocked: blockedActions(whole, inv, id, machine)})
 		}
 		return nil
 	})

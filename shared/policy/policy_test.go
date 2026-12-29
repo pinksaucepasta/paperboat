@@ -253,6 +253,13 @@ func TestTeamDecideSeesTheMachinesOwnOff(t *testing.T) {
 	if d := c.Decide("bo", machine("m-web1"), ActionFiles, 0); !d.Allowed {
 		t.Fatalf("a service the machine keeps on follows the team rule: %+v", d)
 	}
+	inv.Machines[2].Off, inv.Machines[2].OwnerOff = nil, []string{ActionTerminal}
+	c = mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["terminal"]}]}`, inv)
+	for _, m := range inv.Members {
+		if d := c.Decide(m.AccountID, machine("m-web1"), ActionTerminal, 0); d.Allowed == (m.AccountID == inv.Machines[2].PersonalOwner) {
+			t.Fatalf("a deny for the owner alone: %s %+v", m.AccountID, d)
+		}
+	}
 }
 
 func TestTeamOwnershipGivesOnlyInspectorRights(t *testing.T) {
