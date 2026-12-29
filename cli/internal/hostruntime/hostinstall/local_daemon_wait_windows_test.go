@@ -23,8 +23,11 @@ func TestWaitWindowsLocalDaemonReadyNamesAMissingDaemon(t *testing.T) {
 	probe, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_, err := adminapi.Call(probe, adminapi.Request{Op: adminapi.OpStatus})
 	cancel()
+	if err == nil {
+		t.Skip("a Paperboat service answers on this computer")
+	}
 	if !errors.Is(err, adminapi.ErrUnavailable) {
-		t.Skipf("a Paperboat service answers on this computer: %v", err)
+		t.Fatalf("probing the Paperboat service failed unexpectedly: %v", err)
 	}
 	started := time.Now()
 	err = waitServiceAnswers(context.Background(), 1500*time.Millisecond)
