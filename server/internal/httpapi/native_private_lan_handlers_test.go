@@ -60,7 +60,8 @@ func TestNativePrivateGrantLANKindsAndDenialCodes(t *testing.T) {
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:22","service_id":"pn_nas","target_address":"127.0.0.1:22"}`,
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:80","service_id":"pn_nas","target_address":"169.254.169.254:80"}`,
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:22","target_address":"192.168.1.10:22"}`,
-		`{` + op + `,"resource_kind":"machine_exit","route_id":"tcp:443","target_address":"10.0.0.1:443"}`,
+		`{` + op + `,"resource_kind":"machine_exit","route_id":"tcp:443","target_address":"10.0.0.1:443","workspace":"personal"}`,
+		`{` + op + `,"resource_kind":"machine_exit","route_id":"tcp:443","target_address":"example.test:443"}`, // whose exit node
 		`{` + op + `,"resource_kind":"machine_service","route_id":"tcp:22","target_address":"192.168.1.10:22"}`,
 		`{` + op + `,"resource_kind":"machine_tunnel","route_id":"tcp:22"}`,
 	} {

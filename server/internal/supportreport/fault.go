@@ -214,7 +214,7 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	} else if status >= 400 && status < 500 && soleExpectedResponseFailure(err, false) {
 		outcome, severity = "rejected", "warning"
 	} else if status >= 500 && soleExpectedResponseFailure(err, true) {
-		severity = "warning"
+		outcome, severity = "rejected", "warning"
 	}
 
 	var reference string

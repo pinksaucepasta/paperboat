@@ -57,7 +57,11 @@ func (r *rewriter) apply(v *hujson.Value) bool {
 	if !ok || l.Kind() != '"' {
 		return true
 	}
-	to, keep := r.fn(l.String(), r.deny)
+	who, adder := strings.CutPrefix(l.String(), addedBy) // added-by:user:<email> names a member as src does
+	to, keep := r.fn(who, r.deny)
+	if adder {
+		to = addedBy + to
+	}
 	if !keep {
 		r.changed = true
 		return false

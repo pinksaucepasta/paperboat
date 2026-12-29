@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
 import type { components } from "./api-schema"
-import { fullestDisk, serviceParts, type ServicePart } from "./main-servers"
+import { fullestDisk, machineProblemState, serviceMachines, type ServicePart } from "./main-servers"
 
 type Machine = components["schemas"]["MainServer"]
+type OpenProblem = Machine["open_problems"][number]
 
 const machine = (over: Partial<Machine> & Pick<Machine, "machine_id" | "name" | "parts">): Machine => ({
   version: "2026.12.24.1",
@@ -10,7 +11,14 @@ const machine = (over: Partial<Machine> & Pick<Machine, "machine_id" | "name" | 
   silent: false,
   disks: [],
   certificates: [],
-  problems: 0,
+  problems: over.open_problems?.length ?? 0,
+  open_problems: [],
+  ...over,
+})
+
+const problem = (over: Partial<OpenProblem> & Pick<OpenProblem, "problem_id" | "title" | "level">): OpenProblem => ({
+  detail: "Machine.",
+  since: "2026-12-29T10:00:00Z",
   ...over,
 })
 
@@ -21,16 +29,6 @@ const serverRow = (over: Partial<ServicePart> = {}): ServicePart => ({
   state: "Running",
   tone: "ok",
   href: "/servers",
-  ...over,
-})
-
-const mailRow = (over: Partial<ServicePart> = {}): ServicePart => ({
-  key: "mail",
-  name: "Mail",
-  note: "No mail server is set",
-  state: "Off",
-  tone: "later",
-  href: "/settings",
   ...over,
 })
 
@@ -45,8 +43,8 @@ test("a machine shows its fullest disk", () => {
   expect(fullestDisk([])).toBe("Unknown")
 })
 
-test("one machine running every part yields one row per part in order", () => {
-  const rows = serviceParts(
+test("one healthy machine running every part yields one row without watcher or node", () => {
+  const rows = serviceMachines(
     {
       machines: [
         machine({
@@ -58,83 +56,166 @@ test("one machine running every part yields one row per part in order", () => {
       elsewhere: [],
     },
     serverRow(),
-    mailRow(),
   )
   expect(rows).toEqual([
-    { key: "server", name: "Server", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    { key: "database", name: "Database", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    { key: "console", name: "Console", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    { key: "admin", name: "Admin panel", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    { key: "storage", name: "File storage", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    mailRow(),
-    { key: "watcher", name: "Watcher", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
+    {
+      key: "m_1",
+      name: "anvit",
+      note: "Server, database, console, admin panel, file storage",
+      state: "Running",
+      tone: "ok",
+      href: "/servers?machine=m_1",
+    },
   ])
 })
 
-test("a silent machine makes all its parts Not answering, and a shared part is bad if one machine is bad", () => {
-  const rows = serviceParts(
+test("a silent machine says Not answering, and watcher-only or node-only machines are omitted", () => {
+  const rows = serviceMachines(
     {
       machines: [
-        machine({ machine_id: "m_ok", name: "alpha", parts: ["server", "watcher"] }),
-        machine({ machine_id: "m_bad", name: "beta", parts: ["database", "watcher"], silent: true }),
+        machine({
+          machine_id: "m_1",
+          name: "anvit",
+          parts: ["server", "database"],
+          silent: true,
+          open_problems: [problem({ problem_id: "p1", title: "anvit disk is 93% full", level: "today" })],
+        }),
+        machine({ machine_id: "m_watch", name: "watch-1", parts: ["watcher"] }),
+        machine({ machine_id: "m_node", name: "edge-1", parts: ["node"] }),
       ],
       elsewhere: [],
     },
     serverRow({ state: "Not ready", tone: "now" }),
-    mailRow({ note: undefined, state: "Running", tone: "ok" }),
   )
   expect(rows).toEqual([
-    { key: "server", name: "Server", note: "alpha", state: "Not ready", tone: "now", href: "/servers?machine=m_ok" },
     {
-      key: "database",
-      name: "Database",
-      note: "beta",
+      key: "m_1",
+      name: "anvit",
+      note: "Server, database",
       state: "Not answering",
       tone: "now",
-      href: "/servers?machine=m_bad",
-    },
-    mailRow({ note: undefined, state: "Running", tone: "ok" }),
-    {
-      key: "watcher",
-      name: "Watcher",
-      note: "alpha, beta",
-      state: "Not answering",
-      tone: "now",
-      href: "/servers?machine=m_bad",
+      href: "/servers?machine=m_1",
     },
   ])
 })
 
-test("parts elsewhere show their address, problems warn, and unknown parts are omitted", () => {
-  const rows = serviceParts(
+test("a machine with one problem shows its title and level", () => {
+  const rows = serviceMachines(
     {
-      machines: [machine({ machine_id: "m_db", name: "db-1", parts: ["database"], problems: 1 })],
+      machines: [
+        machine({
+          machine_id: "m_1",
+          name: "anvit",
+          parts: ["server", "database", "console", "admin", "storage"],
+          open_problems: [problem({ problem_id: "p1", title: "anvit disk is 93% full", level: "today" })],
+        }),
+      ],
+      elsewhere: [],
+    },
+    serverRow(),
+  )
+  expect(rows).toEqual([
+    {
+      key: "m_1",
+      name: "anvit",
+      note: "Server, database, console, admin panel, file storage",
+      state: "anvit disk is 93% full",
+      tone: "today",
+      href: "/servers?machine=m_1",
+    },
+  ])
+})
+
+test("several problems pick the worst level and append how many more", () => {
+  const pLater = problem({ problem_id: "p1", title: "anvit memory is over 85%", level: "later" })
+  const pNow = problem({ problem_id: "p2", title: "Backups are failing", level: "now" })
+  const pToday = problem({ problem_id: "p3", title: "anvit disk is 82% full", level: "today" })
+  expect(machineProblemState([])).toBeUndefined()
+  expect(machineProblemState([pLater, pNow, pToday])).toEqual({
+    state: "Backups are failing, +2 more",
+    tone: "now",
+  })
+  const rows = serviceMachines(
+    {
+      machines: [
+        machine({
+          machine_id: "m_1",
+          name: "anvit",
+          parts: ["server", "database"],
+          open_problems: [pLater, pToday],
+        }),
+      ],
+      elsewhere: [],
+    },
+    serverRow(),
+  )
+  expect(rows[0]?.state).toBe("anvit disk is 82% full, +1 more")
+  expect(rows[0]?.tone).toBe("today")
+})
+
+test("external database and storage keep their own rows and report reachability", () => {
+  const rows = serviceMachines(
+    {
+      machines: [machine({ machine_id: "m_web", name: "web-1", parts: ["console"] })],
       elsewhere: [
         { kind: "database", address: "db.example.test:5432", reachable: true },
         { kind: "storage", address: "s3.example.test", reachable: false },
       ],
     },
     serverRow(),
-    mailRow(),
   )
   expect(rows).toEqual([
     serverRow(),
     {
-      key: "database",
-      name: "Database",
-      note: "db-1, db.example.test:5432",
-      state: "Has a problem",
-      tone: "today",
-      href: "/servers?machine=m_db",
+      key: "m_web",
+      name: "web-1",
+      note: "Console",
+      state: "Running",
+      tone: "ok",
+      href: "/servers?machine=m_web",
     },
     {
-      key: "storage",
+      key: "elsewhere:database",
+      name: "Database",
+      note: "db.example.test:5432",
+      state: "Reachable",
+      tone: "ok",
+      href: "/servers",
+    },
+    {
+      key: "elsewhere:storage",
       name: "File storage",
       note: "s3.example.test",
-      state: "Not answering",
+      state: "Not reachable",
       tone: "now",
       href: "/servers",
     },
-    mailRow(),
+  ])
+})
+
+test("a server that is not ready keeps saying so", () => {
+  const rows = serviceMachines(
+    {
+      machines: [
+        machine({
+          machine_id: "m_1",
+          name: "anvit",
+          parts: ["server", "database"],
+          open_problems: [problem({ problem_id: "p1", title: "anvit disk is 82% full", level: "today" })],
+        }),
+      ],
+      elsewhere: [],
+    },
+    serverRow({ state: "Not ready", tone: "now" }),
+  )
+  expect(rows).toEqual([
+    {
+      key: "m_1",
+      name: "anvit",
+      note: "Server, database",
+      state: "Not ready",
+      tone: "now",
+      href: "/servers?machine=m_1",
+    },
   ])
 })
