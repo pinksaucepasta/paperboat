@@ -2774,8 +2774,6 @@ frame_too_large
 framing
 free
 free_bytes
-free_plan_rate_limited
-free_requests
 freeze
 fresh
 freshness
@@ -5215,6 +5213,7 @@ paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_network_log_days
 paperboat_operator_email
+paperboat_privacy_url
 paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
@@ -5472,11 +5471,8 @@ people
 per
 per-address
 per-process
-per_address
 per_collector_timeout_millis
 per_page
-per_publication
-per_second
 percent
 percentages
 perf

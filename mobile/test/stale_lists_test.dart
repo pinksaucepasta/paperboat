@@ -71,7 +71,7 @@ void main() {
       id: 'm9',
       alias: 'team-host',
       online: true,
-      shared: true,
+      ownerAccount: 'a2',
       canTerminal: true,
       platform: 'linux',
     );

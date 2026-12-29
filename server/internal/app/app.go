@@ -688,11 +688,7 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		edgeControlService.SetUpdateFloors(map[string]controlplane.NodeUpdateFloor{"edge": nodeFloors["edge"], "relay": nodeFloors["relay"]})
 		edgeControlService.SetRelayMetrics(telemetryMetrics)
-		limits := opts.Config.EdgeIngressLimits
-		if site := strings.TrimRight(opts.Config.Mail.SiteURL, "/"); site != "" && !opts.Config.Billing.Limits.NoPlans {
-			limits.FreeRequests.PricingURL = site + "/pricing"
-		}
-		edgeControlService.SetIngressLimits(limits)
+		edgeControlService.SetIngressLimits(opts.Config.EdgeIngressLimits)
 		edgeControlService.SetFairUse(opts.Config.Billing.FairUse)
 		edgeControlService.SetPlanSpeeds(parts.PlanSpeeds)
 	}

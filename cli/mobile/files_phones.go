@@ -53,9 +53,10 @@ func (c *Core) SendFilesToPhone(appID, filesJSON string) (string, error) {
 }
 
 // canHold says a machine can keep files for a phone now: one the account owns (the server refuses a team's), online and
-// receiving files.
-func canHold(m api.UserMachine) bool {
-	return m.OwnerTeamID == "" && !m.Shared && m.Online && m.State == "online" &&
+// receiving files. Own means not team-owned and not another account's (sharedWithYou): the account's own machine
+// shared into a team can hold, as the console's carriers decide (owner_account is its account).
+func canHold(m api.UserMachine, me string) bool {
+	return m.OwnerTeamID == "" && !sharedWithYou(m, me) && m.Online && m.State == "online" &&
 		m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed && !m.PolicyOff("files")
 }
 
@@ -84,7 +85,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	// Bytes already on a machine are resumed there; before that any machine that can hold them will do.
 	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return m.ID == t.holder })
 	if i < 0 || t.committed() == 0 {
-		i = slices.IndexFunc(machines, canHold)
+		i = slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, s.profile.Account.ID) })
 	}
 	if i < 0 {
 		return failure("offline", "Files for "+phone.Alias+" wait on one of your machines, and none is online. Bring one online, then tap Retry.", nil)

@@ -336,7 +336,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 			out = append(out, phoneRow(m, s.profile.MachineID))
 			continue
 		}
-		row := machineRow(m, domain)
+		row := machineRow(m, domain, s.profile.Account.ID)
 		names.show(row)
 		out = append(out, row)
 	}
@@ -419,17 +419,24 @@ func phoneRow(m api.UserMachine, own string) map[string]any {
 	return row
 }
 
+// sharedWithYou is the console's machineOwner "shared" (console/lib/api.ts: machineOwner): not owned by a
+// team and owned by another account than the signed-in one (me). The server's own shared field only means
+// "is in some team", so a person's own machine shared into a team is not shared with them.
+func sharedWithYou(m api.UserMachine, me string) bool {
+	return m.OwnerTeamID == "" && m.OwnerAccount != "" && me != "" && m.OwnerAccount != me
+}
+
 // machineRow is one computer as the app shows it, with its published ports as the gateway names them.
-func machineRow(m api.UserMachine, domain string) map[string]any {
+func machineRow(m api.UserMachine, domain string, me string) map[string]any {
 	row := map[string]any{
-		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
+		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "ownerAccount": m.OwnerAccount,
 		// As the console decides (console/components/terminal/new-terminal.tsx:16 canHostTerminal and
 		// components/files/file-dialogs.tsx:20): the machine is online and runs the host that serves it.
 		"canTerminal": m.Online && m.State == "online" && m.Capabilities.TerminalHost.Configured &&
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
 		"canReceiveFiles": receivesNow(m) && !m.PolicyOff("files"),
 		// A link's files are sent there and served by a tunnel of the person who makes it (console share-dialog.tsx destinationsOf).
-		"canShare": receivesNow(m) && !m.PolicyOff("files") && !m.Shared && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
+		"canShare": receivesNow(m) && !m.PolicyOff("files") && !sharedWithYou(m, me) && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
 		// Offline or starting, but files can wait for it, as the console decides (components/files/file-dialogs.tsx usable).
 		"canReceiveLater": !receivesNow(m) && m.State != "revoked" && m.State != "disconnected" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),

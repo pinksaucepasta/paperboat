@@ -171,7 +171,7 @@ func Client() clientcaps.Caps {
 	return client
 }
 
-// EdgeIngress is the free-tier edge pacing (request and byte rates) every Paperboat edge is sent;
+// EdgeIngress is the edge byte pacing every Paperboat edge is sent;
 // config.EdgeIngressLimits remains the self-hosted override layer.
 func EdgeIngress() edgelimits.IngressLimits { return edgelimits.Default() }
 
