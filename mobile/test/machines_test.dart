@@ -568,13 +568,13 @@ void main() {
     },
   );
 
-  testWidgets('the drawer lists the app pages, Open console and Settings', (
+  testWidgets('the drawer lists the app pages, Console and Settings', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore(), size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    // The app's own pages are destinations of the navigation drawer; Open console and Settings are rows.
+    // The app's own pages are destinations of the navigation drawer; Console and Settings are rows.
     final inDrawer = find.descendant(
       of: find.byType(Drawer),
       matching: find.byWidgetPredicate(
@@ -600,7 +600,7 @@ void main() {
       'Tunnels',
       'Files',
       'Usage',
-      'Open console',
+      'Console',
       'Settings',
     ]);
     for (final heading in ['Configure', 'Workspace']) {
@@ -611,14 +611,14 @@ void main() {
     }
   });
 
-  testWidgets('Open console in the drawer opens the console start page', (
+  testWidgets('Console in the drawer opens the console start page', (
     tester,
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core, size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    await tester.tap(find.text('Open console'));
+    await tester.tap(find.text('Console'));
     await settle(tester);
     expect(core.calls, contains('browser.open https://console.example.test/'));
   });
