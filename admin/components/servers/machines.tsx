@@ -203,7 +203,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
         <Facts
           single
           rows={[
-            ["Runs", runs(m.parts)],
+            ["Runs", runs(m.parts), true],
             ["Address", <Copied key="a" value={m.address} />],
             [
               "Version",

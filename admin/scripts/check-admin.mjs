@@ -1327,12 +1327,22 @@ try {
           !dialogText.includes("Open problems"),
         dialogText.replaceAll("\n", " | "),
       )
+      const fullRuns = "Server, database, console, admin panel, file storage, tunnels and relay, watcher"
       for (const width of [1280, 360]) {
         await p.setViewportSize({ width, height: 800 })
         expect(
           await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth),
           `machine dialog scrolls sideways at ${width}`,
         )
+        const runsCell = await dialog()
+          .locator("dl > div")
+          .filter({ has: p.locator("dt", { hasText: /^Runs$/ }) })
+          .locator("dd > div")
+          .evaluate((el) => ({
+            text: el.textContent,
+            cut: el.scrollWidth > el.clientWidth || getComputedStyle(el).textOverflow === "ellipsis",
+          }))
+        expect(runsCell.text === fullRuns && !runsCell.cut, `Runs at ${width}: ${JSON.stringify(runsCell)}`)
       }
       await snap("server-dialog-problem")
       await p.keyboard.press("Escape")
