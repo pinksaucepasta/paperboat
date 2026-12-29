@@ -73,6 +73,15 @@ func TestInvalidPrivateAccessRowCostsOnlyItself(t *testing.T) {
 					t.Errorf("%s list recorded %d errors, want one that names tunnel_bad: %s", list, n, logs.String())
 				}
 			}
+			// Nothing valid is an error, so the edge and the machines keep what they hold; no rows is an empty list.
+			for _, rows := range []fakeAccessorRows{{bad, badToo}, {}} {
+				repository.queries = rows
+				routes, routesErr := repository.MachineRoutes(t.Context(), "account_1", "machine_1")
+				admissions, admissionsErr := repository.EdgeAdmissions(t.Context(), "edge_1", "epoch_001")
+				if failed := len(rows) != 0; (routesErr != nil) != failed || (admissionsErr != nil) != failed || len(routes)+len(admissions) != 0 {
+					t.Errorf("%d rows, none valid: machine %v, %v; edge %v, %v", len(rows), routes, routesErr, admissions, admissionsErr)
+				}
+			}
 		})
 	}
 }
@@ -122,6 +131,10 @@ func TestExpiredPrivateTunnelLeavesTheOthersListedOnPostgres(t *testing.T) {
 	listed := func(at time.Time, tunnels ...string) {
 		t.Helper()
 		repository.now = func() time.Time { return at }
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+		defer slog.SetDefault(previous)
 		routes, err := repository.MachineRoutes(t.Context(), f.accountID, f.accessorID)
 		if err != nil {
 			t.Errorf("machine routes: %v", err)
@@ -129,6 +142,10 @@ func TestExpiredPrivateTunnelLeavesTheOthersListedOnPostgres(t *testing.T) {
 		admissions, err := repository.EdgeAdmissions(t.Context(), f.nodeID, f.epoch)
 		if err != nil {
 			t.Errorf("edge admissions: %v", err)
+		}
+		// The queries leave an ended tunnel out; it is no invalid row.
+		if strings.Contains(logs.String(), "left out") {
+			t.Errorf("an ended tunnel was read as an invalid row: %s", logs.String())
 		}
 		for list, got := range map[string][]AccessorAdmission{"machine": routes, "edge": admissions} {
 			found := map[string]bool{}

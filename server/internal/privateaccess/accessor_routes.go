@@ -95,6 +95,9 @@ func (r *AccessorRepository) MachineRoutes(ctx context.Context, accountID, machi
 		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
 	}
+	if len(rows) != 0 && len(out) == 0 {
+		return nil, ErrInvalid // not one bad row: an empty list would make the edge and the machines drop what they hold
+	}
 	return out, nil
 }
 
@@ -114,6 +117,9 @@ func (r *AccessorRepository) EdgeAdmissions(ctx context.Context, nodeID, epoch s
 		}
 		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
+	}
+	if len(rows) != 0 && len(out) == 0 {
+		return nil, ErrInvalid // not one bad row: an empty list would make the edge and the machines drop what they hold
 	}
 	return out, nil
 }

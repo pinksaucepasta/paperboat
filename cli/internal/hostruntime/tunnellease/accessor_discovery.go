@@ -171,7 +171,7 @@ func (c *accessorDiscoveryClient) fetchSnapshot(ctx context.Context) ([]accessor
 	admissions := make([]accessorAdmission, 0, len(out.Admissions))
 	for _, admission := range out.Admissions {
 		if validateAccessorAdmission(admission, now) != nil {
-			if admission.ExpiresAt.After(now) { // one that just ended is no error
+			if admission.ExpiresAt.IsZero() || admission.ExpiresAt.After(now) { // one that just ended is no error
 				slog.Error("a private tunnel is left out: its admission is invalid", "tunnel", admission.ResourceID, "route", admission.RouteID)
 			}
 			continue
