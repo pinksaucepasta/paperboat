@@ -18,7 +18,7 @@ import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
-import { ApiError, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { ApiError, operatorAction, useApiQuery, useFeature, type Schemas } from "@/lib/api"
 import { sentence } from "@/lib/customers"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { isVersion } from "@/lib/releases"
@@ -375,6 +375,7 @@ function Steps({ run }: { run: Run }) {
 /** What only people can do once the server is done, to tick off. */
 function After({ run, close }: { run: Run; close: () => void }) {
   const queryClient = useQueryClient()
+  const sells = useFeature("billing")
   const [stored, setStored] = useStored(`emergency-${run.id}`)
   const done = new Set(stored.split("|").filter(Boolean))
   const ownKeys = run.preview.own_keys
@@ -400,7 +401,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
     {
       id: "customers",
       title: "Tell customers",
-      detail: (
+      detail: sells ? (
         <>
           Within 48 hours, by mail from{" "}
           <Link className="underline underline-offset-4" href="/announcements">
@@ -408,6 +409,8 @@ function After({ run, close }: { run: Run; close: () => void }) {
           </Link>
           .
         </>
+      ) : (
+        "Within 48 hours."
       ),
     },
   ]

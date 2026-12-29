@@ -13,15 +13,15 @@ import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 import { useNow } from "@/lib/use-now"
 
 /** The words before the dot of the actions each choice covers (server/internal/audit/catalog.go). */
-const what = (own: boolean): Record<string, string> => ({
+const what = (own: boolean, sells: boolean, publishes: boolean): Record<string, string> => ({
   "user,team,member,invitation": "Users and teams",
   "customer_record.opened": "Customer records opened",
   "machine,ssh,file,terminal,recording": "Machines",
   "tunnel,domain": "Tunnels and domains",
-  "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments",
+  ...(sells && { "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments" }),
   ...(own ? { "hostname,ip": "Blocked addresses" } : { "hostname,ip,abuse_report": "Abuse" }),
   "region,node,server": "Regions and nodes",
-  "release,oldest_version": "Releases",
+  ...(publishes && { "release,oldest_version": "Releases" }),
   "announcement,notice,mail": "Announcements",
   "operator,emergency,signing_key": "Operators and emergency",
 })
@@ -35,6 +35,8 @@ const pickedTime = (picked: string, end = false) => {
 
 export default function AuditPage() {
   const own = useFeature("own_accounts")
+  const sells = useFeature("billing")
+  const publishes = useFeature("releases")
   const [typed, setTyped, about] = useUrlSearch("q")
   const [who, setWho] = useUrlParam("who")
   const [action, setAction] = useUrlParam("what")
@@ -84,7 +86,7 @@ export default function AuditPage() {
               label: "What",
               value: action || undefined,
               onChange: (v) => setAction(v ?? ""),
-              options: what(own),
+              options: what(own, sells, publishes),
             },
             {
               key: "when",
