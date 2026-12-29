@@ -242,6 +242,10 @@ const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
     lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
   })
 })
+const endedLasting = tunnel("e_lasting", "ended-docs", {
+  summary_code: "expired",
+  expires_at: ago(12 * hour),
+})
 const stopped = (row) => row.lease?.endpoint_state === "ended"
 const tunnels = [
   tunnel("t1", "grafana", { route_count: 2 }),
@@ -305,6 +309,11 @@ const leasedRoute = (row) =>
   )
 const routes = [
   route("r1", { type: "managed_exact", hostname: "grafana.tunnel.example.test" }),
+  route(
+    "r_ended",
+    { type: "managed_exact", hostname: "ended-docs.tunnel.example.test" },
+    { tunnel_id: "tunnel_e_lasting" },
+  ),
   route(
     "r2",
     { type: "exact", hostname: "status.example.test" },
@@ -1247,7 +1256,10 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       const groups = {
         live: every.filter(at("live")),
         paused: every.filter(at("paused")),
-        ended: found([...state.temporaries.filter(stopped), ...endedTemporaries], endedTemporaries),
+        ended: found(
+          [...state.temporaries.filter(stopped), ...endedTemporaries, endedLasting],
+          [...endedTemporaries, endedLasting],
+        ),
       }
       const wanted = url.searchParams.get("state")
       return {
@@ -1654,9 +1666,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
   }
   if ((m = path.match(/^tunnels\/([^/]+)$/)))
     return one(
-      [...tunnels, ...state.temporaries, sharedFile, ...endedTemporaries, ...manyTunnels, ...manyTemporaries].find(
-        (row) => row.id === m[1],
-      ),
+      [
+        ...tunnels,
+        ...state.temporaries,
+        sharedFile,
+        ...endedTemporaries,
+        endedLasting,
+        ...manyTunnels,
+        ...manyTemporaries,
+      ].find((row) => row.id === m[1]),
     )
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) {
     const leased = [...state.temporaries, sharedFile].find((row) => row.id === m[1] && row.lease.state !== "stopped")
