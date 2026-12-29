@@ -215,7 +215,7 @@ func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 		return out.String()
 	}
 	node := func(online bool) *localapi.AccountStatus {
-		return &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}}
+		return &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online, Workspaces: []string{"personal"}}}}
 	}
 	if got := line(node(false)); got != "" {
 		t.Fatalf("no exit node selected: %q", got)
