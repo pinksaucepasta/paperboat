@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
@@ -318,6 +319,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, owner)
+	t.Cleanup(mailtest.On(t, database))
 	ordered := issuer.names
 	worker.wc.Mail, issuer.err = testMail, errors.New("order refused")
 	worker.now = func() time.Time { return expires.Add(-13 * 24 * time.Hour).UTC() }
