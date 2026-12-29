@@ -23,7 +23,6 @@ class FilesModel extends ChangeNotifier {
   int get waiting {
     final seen = _settings.filesSeen;
     return requests.length +
-        configRequests.length +
         inbox.where((f) {
           final at = f.receivedAt;
           return at != null && (seen == null || at.isAfter(seen));
@@ -252,7 +251,6 @@ class FilesModel extends ChangeNotifier {
   // Waiting for you, and the transfers between machines the server tracks.
   LoadState requestsState = LoadState.loading;
   List<FileRequest> requests = const [];
-  List<ConfigTeamSyncRequest> configRequests = const [];
   List<ServerTransfer> serverTransfers = const [];
 
   Future<void>? _sharedLoad;
@@ -314,8 +312,6 @@ class FilesModel extends ChangeNotifier {
             serverTransfers = [for (final t in list) t.withFiles(_names[t.id])],
         () {},
       ),
-      // A failed load here keeps what is shown and never hides file requests.
-      read(_core.configTeamRequests, (list) => configRequests = list, () {}),
     ]);
     if (!current()) return;
     notifyListeners();
@@ -371,31 +367,6 @@ class FilesModel extends ChangeNotifier {
     requests = [
       for (final r in requests)
         if (r.id != request.id) r,
-    ];
-    notifyListeners();
-    unawaited(_reloadShared());
-  }
-
-  /// Accepts or declines a team's config sync request; a request that changed meanwhile is re-read.
-  Future<void> answerConfigRequest(
-    ConfigTeamSyncRequest request, {
-    required bool accept,
-  }) async {
-    try {
-      await _core.answerConfigTeamRequest(
-        request.machineId,
-        request.repositoryId,
-        accept: accept,
-      );
-    } catch (_) {
-      await _reloadShared();
-      rethrow;
-    }
-    configRequests = [
-      for (final r in configRequests)
-        if (r.machineId != request.machineId ||
-            r.repositoryId != request.repositoryId)
-          r,
     ];
     notifyListeners();
     unawaited(_reloadShared());
@@ -645,7 +616,6 @@ class FilesModel extends ChangeNotifier {
     _downloads.clear();
     _whenSaved.clear();
     requests = const [];
-    configRequests = const [];
     serverTransfers = const [];
     _names.clear();
     requestsState = LoadState.loading;

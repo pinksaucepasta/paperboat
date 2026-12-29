@@ -109,8 +109,6 @@ func remoteFailure(step string, err error) error {
 			return failure("file_too_large", step+": the file is over 2 GiB, the most Paperboat moves from an Inbox. Copy it from the machine.", err)
 		case "team_inbox_conflict":
 			return failure("conflict", step+": the request changed or was already answered. Refresh and try again.", err)
-		case "version_conflict":
-			return failure("conflict", step+": it changed meanwhile. Refresh and try again.", err)
 		case "team_inbox_expired":
 			return failure("expired", step+": the request expired. Ask the sender to send again.", err)
 		case "team_inbox_revoked", "team_inbox_forbidden":

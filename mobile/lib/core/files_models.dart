@@ -322,43 +322,6 @@ class FileRequest {
   );
 }
 
-/// A team's request to sync its config to one of the person's own machines ("Waiting for you").
-@immutable
-class ConfigTeamSyncRequest {
-  const ConfigTeamSyncRequest({
-    required this.machineId,
-    this.machineName = '',
-    this.teamId = '',
-    this.teamName = '',
-    required this.repositoryId,
-    this.repositoryName = '',
-    this.branch = '',
-    this.changed = false,
-  });
-
-  factory ConfigTeamSyncRequest.fromJson(Json j) => ConfigTeamSyncRequest(
-    machineId: asText(j['machineId']) ?? '',
-    machineName: asText(j['machineName']) ?? '',
-    teamId: asText(j['teamId']) ?? '',
-    teamName: asText(j['teamName']) ?? '',
-    repositoryId: asText(j['repositoryId']) ?? '',
-    repositoryName: asText(j['repositoryName']) ?? '',
-    branch: asText(j['branch']) ?? '',
-    changed: j['changed'] == true,
-  );
-
-  final String machineId;
-  final String machineName;
-  final String teamId;
-  final String teamName;
-  final String repositoryId;
-  final String repositoryName;
-  final String branch;
-  final bool changed;
-
-  String get details => '$machineName · $teamName · $repositoryName';
-}
-
 enum ServerTransferState { sending, paused, failed }
 
 /// A transfer between machines that the server tracks ("Transfers" on the console's Files page).

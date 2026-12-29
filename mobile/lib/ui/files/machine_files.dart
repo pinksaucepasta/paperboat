@@ -29,10 +29,6 @@ class MachineFiles extends StatelessWidget {
             for (final r in files.requests)
               if (r.destinationId == machine.id) r,
           ];
-          final configWaiting = [
-            for (final r in files.configRequests)
-              if (r.machineId == machine.id) r,
-          ];
           final transfers = [
             for (final t in files.transfers)
               if (t.machineId == machine.id) t,
@@ -44,17 +40,10 @@ class MachineFiles extends StatelessWidget {
               slivers: [
                 SliverList.list(
                   children: [
-                    if (waiting.isNotEmpty || configWaiting.isNotEmpty) ...[
+                    if (waiting.isNotEmpty) ...[
                       const SectionHeader('Waiting for you'),
                       for (final r in waiting)
                         RequestRow(key: ValueKey(r.id), request: r),
-                      for (final r in configWaiting)
-                        ConfigRequestRow(
-                          key: ValueKey(
-                            'config:${r.machineId}:${r.repositoryId}',
-                          ),
-                          request: r,
-                        ),
                     ],
                     if (transfers.isNotEmpty) ...[
                       TransfersHeader(files: files),

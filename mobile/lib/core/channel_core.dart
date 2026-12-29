@@ -622,39 +622,6 @@ class ChannelCore implements Core {
       });
 
   @override
-  Future<List<ConfigTeamSyncRequest>> configTeamRequests() async => [
-    for (final r in asJsonList(
-      (await _call('configSync.teamRequests'))['items'],
-    ))
-      ConfigTeamSyncRequest.fromJson(r),
-  ];
-
-  @override
-  Future<void> answerConfigTeamRequest(
-    String machineId,
-    String repositoryId, {
-    required bool accept,
-  }) => _call('configSync.answerTeamRequest', {
-    'machineId': machineId,
-    'repositoryId': repositoryId,
-    'accept': accept,
-  });
-
-  @override
-  Future<({bool syncing, int version})> configSyncStatus(
-    String machineId,
-  ) async {
-    final j = await _call('configSync.status', {'machineId': machineId});
-    return (syncing: j['syncing'] == true, version: asInt(j['version']));
-  }
-
-  @override
-  Future<void> stopConfigSync(String machineId, int expectedVersion) => _call(
-    'configSync.stop',
-    {'machineId': machineId, 'expectedVersion': expectedVersion},
-  );
-
-  @override
   Future<void> teamCancel(String requestId, {String? phoneId}) =>
       _call('teamInbox.cancel', {'requestId': requestId, 'phoneId': ?phoneId});
 
