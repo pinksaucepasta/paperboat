@@ -4,6 +4,7 @@ import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue, useEffect, useEffectEvent, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import {
   discoveredQuery,
   foundSubnets,
@@ -59,7 +60,10 @@ export function ListeningApps({
   const listening = useApiQuery({ ...listeningQuery, enabled: machine.online })
   const found = listening.data?.find((item) => item.machine_id === machine.id)
   const ports = listeningPorts(found?.services ?? [])
-  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
+  const workspace = useWorkspace()?.id
+  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])].filter(
+    (each) => each.workspace === workspace,
+  )
   return (
     <PickList
       title="Running"
@@ -138,14 +142,14 @@ export function OnItsNetwork({
 }) {
   const ws = useWorkspace()?.id ?? ""
   const queryClient = useQueryClient()
-  const result = useApiQuery(discoveredQuery(machine.id))
+  const result = useApiQuery(discoveredQuery(ws, machine.id))
   // What is published already, to show its address here.
   const services = useApiQuery(servicesQuery(ws, machine.id, "", 1)).data?.items ?? []
   const [search, setSearch] = useState("")
   const q = useDeferredValue(search.trim().toLowerCase())
   const scan = useMutation({
     mutationFn: () => scanMachine(machine.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["discovered", machine.id] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.discovered(ws, machine.id) }),
   })
   const startScan = useEffectEvent(() => {
     if (!scanNow || !machine.online) return

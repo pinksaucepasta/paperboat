@@ -148,7 +148,8 @@ new machines (approve_new_machines in its access policy), the machine waits unti
 		Example: `
   pb team machine share acme m_abc123`},
 	"pb team machine unshare": {
-		Long: `Withdraw the team's access to a machine of yours. Its grants end and you stay the owner.
+		Long: `Withdraw the team's access to a machine of yours. Its grants end, the services published on
+it in that team are removed, and you stay the owner.
 ` + teamGenerationNote,
 		Example: `
   pb team machine unshare acme m_abc123`},

@@ -160,7 +160,7 @@ func TestFoundDevicesKeepTheirNamesOnPostgres(t *testing.T) {
 		if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: items}); e != nil {
 			t.Fatal(e)
 		}
-		d, e := f.s.Discovered(f.ctx, f.owner, f.machine)
+		d, e := f.s.Discovered(f.ctx, f.owner, f.personal, f.machine)
 		if e != nil {
 			t.Fatal(e)
 		}

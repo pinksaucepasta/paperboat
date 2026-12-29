@@ -214,10 +214,10 @@ func TestExpectedRetryable503IsPersistedWithoutSentryException(t *testing.T) {
 	finish("failed")
 	fault := CaptureFromContext(ctx, "paperboat-server", "http_tunnels", "http_handler", "edge_admission_unavailable", WithExpectedRetryableStatus(http.StatusServiceUnavailable, syscall.ETIMEDOUT))
 	queued := <-s.queue
-	if fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.Severity != "warning" {
+	if fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.Outcome != "rejected" || fault.Severity != "warning" {
 		t.Fatalf("expected retryable response lost diagnostic metadata: %+v", fault)
 	}
-	if queued.unexpected || queued.record.Reporting != "disabled" || queued.record.Cause != "network_timeout" || queued.record.Severity != "warning" {
+	if queued.unexpected || queued.record.Reporting != "disabled" || queued.record.Cause != "network_timeout" || queued.record.Outcome != "rejected" || queued.record.Severity != "warning" {
 		t.Fatalf("expected retryable response was queued as an exception or lost locally: %+v", queued)
 	}
 	s.process(context.Background(), queued)

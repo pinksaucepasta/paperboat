@@ -13,7 +13,7 @@ import { Page } from "@/components/page"
 import type { RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { operatorAction } from "@/lib/api"
+import { operatorAction, useFeature } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { useUrlParam } from "@/lib/url-state"
@@ -91,15 +91,16 @@ const actionsFor = ({ item }: Row): RowAction[] =>
 
 /** What we told users, wherever they saw it: one list of the console's bell, its banners and our mails. */
 export default function AnnouncementsPage() {
+  const sells = useFeature("billing")
   const [place, setPlace] = useUrlParam("where")
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
   const shown = useAllPages<Announcement>("/v1/admin/announcements", 60_000)
-  const mails = useAllPages<Mail>("/v1/admin/notices", 60_000)
-  const failed = [shown, mails].find((q) => q.isError && !q.data)
+  const mails = useAllPages<Mail>(sells ? "/v1/admin/notices" : null, 60_000)
+  const failed = [shown, ...(sells ? [mails] : [])].find((q) => q.isError && !q.data)
   const rows =
-    shown.data && mails.data
-      ? [...shown.data.map(ofConsole), ...mails.data.map(ofMail)]
+    shown.data && (!sells || mails.data)
+      ? [...shown.data.map(ofConsole), ...(sells && mails.data ? mails.data.map(ofMail) : [])]
           .filter((r) => (!place || r.place === place) && (!state || r.state === state))
           .sort((a, b) => b.at.localeCompare(a.at))
       : undefined
@@ -113,14 +114,14 @@ export default function AnnouncementsPage() {
               label: "Where",
               value: place || undefined,
               onChange: (v) => setPlace(v ?? ""),
-              options: places,
+              options: sells ? places : { notice: places.notice, banner: places.banner },
             },
             {
               key: "state",
               label: "State",
               value: state || undefined,
               onChange: (v) => setState(v ?? ""),
-              options: states,
+              options: sells ? states : Object.fromEntries(Object.entries(states).filter(([key]) => key !== "sent")),
             },
           ]}
         >
