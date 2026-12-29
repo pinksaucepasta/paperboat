@@ -1343,6 +1343,13 @@ try {
     expect((await p.getByRole("menuitemradio", { name: "By mail" }).count()) === 0, "mail is offered")
     await p.getByRole("menuitemradio", { name: "Above every page" }).click()
     expect(await box.evaluate((el) => el.isConnected), "the dialog was replaced")
+    await p.keyboard.press("Escape")
+    await p.getByRole("button", { name: "Filter" }).click()
+    await p.getByRole("menuitem", { name: "State" }).hover()
+    await p.getByRole("menuitemradio", { name: "Shown now" }).waitFor()
+    expect((await p.getByRole("menuitemradio", { name: "Sent" }).count()) === 0, "Sent is offered")
+    await p.keyboard.press("Escape")
+    if (await p.getByRole("menuitem", { name: "State" }).isVisible()) await p.keyboard.press("Escape")
   })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]

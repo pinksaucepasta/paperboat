@@ -121,7 +121,7 @@ export default function AnnouncementsPage() {
               label: "State",
               value: state || undefined,
               onChange: (v) => setState(v ?? ""),
-              options: states,
+              options: sells ? states : Object.fromEntries(Object.entries(states).filter(([key]) => key !== "sent")),
             },
           ]}
         >
