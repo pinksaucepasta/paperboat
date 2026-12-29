@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // sharedTargetFlag reports whether a flag says what the tunnel shares.
@@ -47,6 +48,68 @@ func tunnelService(ctx context.Context, client *api.Client, ref string) (input *
 		device = net.JoinHostPort(service.Target, strconv.Itoa(port))
 	}
 	return &api.TunnelServiceInput{ID: service.ID, Port: port}, fmt.Sprintf("%s://localhost:%d", scheme, port), device, nil
+}
+
+// routeTarget reads what a route leads to: --to, or --service as pb tunnel create takes it. device is as in tunnelService.
+func routeTarget(command *cobra.Command) (origin api.TunnelRouteOrigin, device string, err error) {
+	to, _ := command.Flags().GetString("to")
+	ref, _ := command.Flags().GetString("service")
+	if (to == "") == (ref == "") {
+		return origin, "", localArgumentError("say where the route leads with one of --to, such as http://localhost:3000, or --service, such as nas:443")
+	}
+	var service *api.TunnelServiceInput
+	if ref != "" {
+		client, ctx, err := tunnelClient(command)
+		if err != nil {
+			return origin, "", err
+		}
+		if service, to, device, err = tunnelService(ctx, client, ref); err != nil {
+			return origin, "", err
+		}
+	}
+	if origin.Scheme, origin.Address, err = splitTunnelOrigin(to); err != nil {
+		return origin, "", err
+	}
+	if service != nil {
+		origin.Service = &tunnelv1.RouteService{ID: service.ID, Port: service.Port}
+	}
+	return origin, device, nil
+}
+
+// routeOriginAddress is where an origin is from this machine: a route of a service says only its name.
+func routeOriginAddress(ctx context.Context, client *api.Client, origin api.TunnelRouteOrigin) (string, error) {
+	if origin.Service == nil {
+		return origin.Address, nil
+	}
+	service, err := resolveService(ctx, client, origin.Service.ID)
+	if err != nil {
+		return "", err
+	}
+	host := "localhost"
+	if service.Kind != machineservices.KindPort {
+		host = service.Target
+	}
+	return net.JoinHostPort(host, strconv.Itoa(origin.Service.Port)), nil
+}
+
+// routeOriginFlags is applyTunnelRouteOriginFlags for an origin that may be a service: its certificate is read at address.
+// Like pb tunnel create it asks to trust the certificate of a device newly named, when nobody vouches for it.
+func routeOriginFlags(command *cobra.Command, origin api.TunnelRouteOrigin, address, device string) (api.TunnelRouteOrigin, error) {
+	shown := origin.Address
+	origin.Address = address
+	origin, err := applyTunnelRouteOriginFlags(command, origin)
+	if err != nil {
+		return origin, err
+	}
+	origin.Address = shown
+	if device == "" || origin.Scheme != "https" || origin.TLS.Verification != "system" || command.Flags().Changed("tls-verification") {
+		return origin, nil
+	}
+	pin, err := devicePin(command, device)
+	if err == nil && pin != "" {
+		origin.TLS.Verification, origin.TLS.Pin = "pinned", &pin
+	}
+	return origin, err
 }
 
 func parseTunnelService(ref string) (scheme, name string, port int, err error) {

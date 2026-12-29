@@ -91,7 +91,11 @@ func searchSources(opts Options) []searchSource {
 		page, err := opts.Tunnels.ListTunnels(ctx, tunnelRequestContext(p, s.r), "", s.limit+1)
 		out := []searchItem{}
 		for _, t := range page.Items {
-			out = append(out, searchItem{ID: t.ID, Name: t.Name, Detail: hostOf(t.StableEndpoint), MachineID: t.CreatedByHostID, Address: t.StableEndpoint})
+			item := searchItem{ID: t.ID, Name: t.Name, Detail: hostOf(t.StableEndpoint), MachineID: t.CreatedByHostID, Address: t.StableEndpoint}
+			if t.ExpiresAt != nil && !t.ExpiresAt.After(time.Now()) { // it has ended: nothing to open or copy
+				item.Detail, item.Address = "Ended", ""
+			}
+			out = append(out, item)
 		}
 		return out, err
 	})

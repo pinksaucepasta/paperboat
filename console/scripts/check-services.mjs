@@ -105,6 +105,7 @@ try {
   // Create tunnel opens the normal form for this device: its name stands, its port is typed, and nobody else can open it yet.
   await picture("service-tunnel-button")
   await button(panel, "Create tunnel").click()
+  log(await gone(panel), "the panel closes when the form opens")
   await dialog.getByLabel("Port", { exact: true }).fill("80")
   log(
     (await seen(dialog.getByText("Only me"))) &&
@@ -134,7 +135,89 @@ try {
   await picture("service-tunnel-live")
   await button(dialog, "Done").click()
   await gone(dialog)
-  await closePanel()
+
+  // The panel is back with the tunnel in the place of the button.
+  const address = "https://nas-443.tunnel.example.test"
+  log(
+    (await seen(panel.getByRole("link", { name: address, exact: true }))) &&
+      (await button(panel, `Copy ${address}`).count()) === 1 &&
+      (await button(panel, `Open ${address}`).count()) === 1 &&
+      (await button(panel, "Create tunnel").count()) === 0,
+    "the panel lists the service's tunnel: its address, copy and open",
+    reads.filter((r) => r.includes("tunnels")).join(", "),
+  )
+  await picture("service-tunnels")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await picture("service-tunnels-390")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await panel.getByRole("link", { name: address, exact: true }).click()
+
+  // Another hostname of that tunnel: it starts under the workspace's own domain and leads to the same device.
+  const add = button(page, "Add").first()
+  await add.click()
+  const field = dialog.getByLabel("Address", { exact: true })
+  const port = dialog.getByLabel("Port", { exact: true })
+  const domainIs = (name) => dialog.getByRole("button", { name: `Domain: ${name}` })
+  const sent = () => page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/tunnels/tun1/routes"))
+  log(
+    (await seen(domainIs("dev.example.test"))) &&
+      (await port.inputValue()) === "443" &&
+      (await button(dialog, "Service: nas").count()) === 1 &&
+      (await dialog.getByLabel(/^Path/).count()) === 0,
+    "Add starts under the own domain, at the device and port the tunnel has, without a path",
+  )
+  await picture("hostname-add")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await picture("hostname-add-390")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await field.fill("*")
+  const wildcard = sent()
+  await button(dialog, "Add hostname").click()
+  const all = (await wildcard).postDataJSON()
+  log(
+    all.host_match.hostname === "*.dev.example.test" &&
+      all.origin.preserve_host === true &&
+      all.origin.scheme === "https" &&
+      all.origin.service.port === 443 &&
+      all.origin.tls.verification === "pinned" &&
+      !JSON.stringify(all).includes("192.168."),
+    "a wildcard keeps the visitor's host, the service and its trusted certificate",
+    JSON.stringify(all),
+  )
+  await gone(dialog)
+
+  // The global domain takes a name of one's choice, never a wildcard; the tunnel's own address only with a path.
+  await add.click()
+  await domainIs("dev.example.test").click()
+  await page.getByRole("menuitemradio", { name: "tunnel.example.test", exact: true }).click()
+  await field.fill("*")
+  log(await seen(dialog.getByText("Wildcards work on your own domains only.")), "a wildcard is refused there, with why")
+  await field.fill("taken")
+  log(await seen(dialog.getByText("This name is already taken.")), "a name somebody has is said to be taken")
+  await field.fill("nas-443")
+  log(await seen(dialog.getByText(/^This tunnel already answers at/)), "the tunnel's own address needs a path")
+  await field.fill("")
+  await button(dialog, "Add a path").click()
+  await dialog.getByLabel(/^Path/).fill("/api")
+  log(await seen(dialog.getByText("The tunnel’s own address.")), "with a path it may be the tunnel's own address")
+  await picture("hostname-add-path")
+  await dialog.getByLabel(/^Path/).fill("")
+  await field.fill("jellyfin")
+  await port.fill("8096")
+  log(await seen(dialog.getByText("Available.")), "a free name is said to be free")
+  const named = sent()
+  await button(dialog, "Add hostname").click()
+  const one = (await named).postDataJSON()
+  log(
+    one.host_match.type === "managed_exact" &&
+      one.host_match.hostname === "jellyfin.tunnel.example.test" &&
+      one.origin.scheme === "http" &&
+      one.origin.service.port === 8096,
+    "a name under the global domain is added to the tunnel",
+    JSON.stringify(one),
+  )
+  await gone(dialog)
+  await goto("/?tab=services")
 
   // New service asks for the machine first, then offers what listens there; the address follows every change.
   const chooseMachine = async (name) => {

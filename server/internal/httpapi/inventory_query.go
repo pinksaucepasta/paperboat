@@ -100,12 +100,16 @@ func readCursorInventoryQuery(w http.ResponseWriter, r *http.Request, states []s
 // readMachineIDFilter reads the optional machine_id filter of a list (one machine's terminals, temporary tunnels or
 // tunnels): an exact machine id, at most 128 bytes, no whitespace or NUL.
 func readMachineIDFilter(w http.ResponseWriter, r *http.Request) (string, bool) {
-	machineID := r.URL.Query().Get("machine_id")
-	if !utf8.ValidString(machineID) || len(machineID) > 128 || strings.ContainsAny(machineID, " \t\r\n\x00") {
+	return readIDFilter(w, r, "machine_id")
+}
+
+func readIDFilter(w http.ResponseWriter, r *http.Request, key string) (string, bool) {
+	id := r.URL.Query().Get(key)
+	if !utf8.ValidString(id) || len(id) > 128 || strings.ContainsAny(id, " \t\r\n\x00") {
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), nonnegative offset, and supported inventory filters.")
 		return "", false
 	}
-	return machineID, true
+	return id, true
 }
 
 // cursorList names one list of this request's account in its workspace: its cursor pages no other list.

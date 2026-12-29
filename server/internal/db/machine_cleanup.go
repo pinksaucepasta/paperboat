@@ -83,6 +83,9 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 	machineID := sql.NullString{String: userMachineID, Valid: true}
 	revocationTime := sql.NullTime{Time: now, Valid: true}
 
+	if err := endMachineTunnelsTx(ctx, tx, []string{userMachineID}, now); err != nil {
+		return err
+	}
 	if _, err := queries.RevokeUserMachineE2EEKeys(ctx, dbsqlc.RevokeUserMachineE2EEKeysParams{
 		RevocationTime: now, TargetUserID: userID, TargetMachineID: machineID,
 	}); err != nil {

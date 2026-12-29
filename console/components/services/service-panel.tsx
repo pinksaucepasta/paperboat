@@ -33,14 +33,15 @@ import {
 } from "@/lib/services"
 import { sshName } from "@/lib/ssh-names"
 import { addressTips, computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
+import { isWebAddress, publicationsQuery, tunnelAddress } from "@/lib/tunnels"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { CommandBlock } from "@/components/command-block"
-import { CopyRow, CopyText } from "@/components/copy-button"
+import { CopyButton, CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { ListPager } from "@/components/list-pager"
-import { SearchField, useUrlFilter } from "@/components/list-toolbar"
+import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
@@ -53,7 +54,6 @@ import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { canTunnel } from "@/components/tunnels/machine-choice"
-import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -91,10 +91,13 @@ function usePortCheck(service: Service, ip: string | undefined, device: boolean)
 export function ServicePanel({
   service: listed,
   onPublish,
+  onTunnel,
   back,
 }: {
   service: Service
   onPublish: (draft: PublishDraft) => void
+  /** Opens New tunnel for the service. */
+  onTunnel: (service: Service) => void
   /** The network this device was opened from. */
   back?: { name: string; go: () => void }
 }) {
@@ -118,9 +121,13 @@ export function ServicePanel({
         key={opened.id}
         service={opened}
         onPublish={onPublish}
+        onTunnel={onTunnel}
         back={{ name: service.name, go: () => setPublished("") }}
       />
     )
+  const tunnels = !denied && machine && (
+    <Tunnels service={service} machine={machine} onCreate={() => onTunnel(service)} />
+  )
   const up = host ? { name: service.name, go: () => setHost(null) } : back
   return (
     <>
@@ -194,11 +201,15 @@ export function ServicePanel({
               checking={service.ports_checking}
               machine={alias}
             />
+            {tunnels}
             <Ports service={service} />
             <Wake service={service} offline={offline} />
           </>
         ) : service.kind === "host_port" ? (
-          <Address url={browserUrl(service)} others={others} />
+          <>
+            <Address url={browserUrl(service)} others={others} />
+            {tunnels}
+          </>
         ) : (
           <>
             <Address
@@ -210,27 +221,56 @@ export function ServicePanel({
             {machine?.assigned_ip && (
               <Connect address={machine.assigned_ip} ports={String(service.port)} checking={false} known />
             )}
+            {tunnels}
           </>
         )}
-        {!host && !denied && service.kind !== "subnet" && machine && <TunnelOf service={service} machine={machine} />}
         {!host && !denied && <Access service={service} />}
       </div>
     </>
   )
 }
 
-/** Gives an app or device an address on the internet, from the machine that publishes it. The phone app links to the open form. */
-function TunnelOf({ service, machine }: { service: Service; machine: Machine }) {
-  const [open, setOpen] = useUrlFilter("tunnel", "")
-  if (!canTunnel(machine) && !open) return null
+/** The addresses an app or device has on the internet, from the machine that publishes it; without one, the way to get it. */
+function Tunnels({ service, machine, onCreate }: { service: Service; machine: Machine; onCreate: () => void }) {
+  const ws = useWorkspace()?.id ?? ""
+  const live = useApiQuery({
+    ...publicationsQuery({ workspace: ws, q: "", page: 1, state: "live", service: service.id }),
+    enabled: Boolean(ws),
+  })
+  const items = live.data?.items ?? []
+  if (!items.length && !canTunnel(machine)) return null
   return (
-    <PanelSection title="Tunnel">
-      <div>
-        <Button size="lg" onClick={() => setOpen("1")}>
-          Create tunnel
-        </Button>
-      </div>
-      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen("")} />}
+    <PanelSection
+      title="Tunnels"
+      action={
+        !items.length &&
+        !live.isPending && (
+          <Button variant="outline" size="lg" onClick={onCreate}>
+            Create tunnel
+          </Button>
+        )
+      }
+    >
+      {items.length > 0 && (
+        <ul className="flex flex-col divide-y divide-divider border-y border-divider">
+          {items.map((tunnel) => {
+            const address = tunnelAddress(tunnel)
+            return (
+              <li key={tunnel.id} className="flex min-h-11 items-center gap-1">
+                <Link
+                  href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
+                  title={tunnel.name}
+                  className="-ml-2.5 min-w-0 flex-1 truncate rounded-md py-1.5 pr-2 pl-2.5 font-mono text-code outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+                >
+                  {address || tunnel.name}
+                </Link>
+                {address && <CopyButton value={address} label={`Copy ${address}`} />}
+                {isWebAddress(address) && <OpenLink href={address} />}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </PanelSection>
   )
 }

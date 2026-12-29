@@ -42,7 +42,8 @@ import { computerTitle } from "@/lib/machine-addresses"
 import { HoverTip } from "@/components/hover-tip"
 import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
-import { ConfirmAction, ListToolbar, useUrlFilter } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
+import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { LoadError } from "@/components/load-error"
 import { MachineDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -73,6 +74,9 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const type = Object.hasOwn(serviceTypes, typeText) ? (typeText as ServiceType) : undefined
   const [openId, setOpen] = useUrlFilter("service", "")
   const [publishing, setPublishing] = useShellState<PublishDraft | null>("services/services-view.tsx:publishing", null)
+  // New tunnel for a service. Its panel is closed meanwhile; the phone app links to the open form.
+  const [sharing, setSharing] = useState<Service | null>(null)
+  const [tunnelAsked, tunnelDone] = useUrlRequest("tunnel")
   // A service just published, until the list that is being read again has it.
   const [fresh, setFresh] = useState<Service | null>(null)
   const q = useDeferredValue(search.trim())
@@ -101,6 +105,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   if (fresh && shouldDropFreshService({ freshId: fresh.id, openId, foundInList: Boolean(found), settled }))
     setFresh(null)
   const selected = found ?? (fresh?.id === openId ? fresh : undefined)
+  const shared = sharing ?? (tunnelAsked ? selected : undefined)
+  const sharedBy = useMachine(shared?.machine_id).data
   const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
   const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
@@ -306,7 +312,17 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           onOffered={offeredExit}
         />
       )}
-      <Sheet open={Boolean(selected ?? selectedExit)} onOpenChange={(next) => !next && setOpen("")}>
+      {shared && sharedBy && (
+        <NewTunnelDialog
+          machine={sharedBy}
+          published={shared}
+          onClose={() => {
+            setSharing(null)
+            tunnelDone()
+          }}
+        />
+      )}
+      <Sheet open={Boolean(selected ?? selectedExit) && !shared} onOpenChange={(next) => !next && setOpen("")}>
         <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
           {selected && (
             <ServicePanel
@@ -316,6 +332,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 setOpen("")
                 setPublishing(draft)
               }}
+              onTunnel={setSharing}
             />
           )}
           {selectedExit && <ExitNodePanel key={selectedExit.id} machine={selectedExit} onStopped={() => setOpen("")} />}

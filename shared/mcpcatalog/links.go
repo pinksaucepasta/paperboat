@@ -68,7 +68,7 @@ func linkTools() []Tool {
 			Description: "Give a service on a machine a lasting address. Private by default."},
 			map[string][]string{"access": accessModes}, createTunnel),
 		New(Tool{Name: "tunnel_update", Title: "Change a tunnel", Toolset: "tunnels", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
-			Description: "Pause, resume, extend or rename a tunnel. The people a resumed one is open to can open it again, and access rules that use a new name then apply to it."},
+			Description: "Pause, resume, extend or rename a tunnel; one that has ended cannot be changed. The people a resumed one is open to can open it again, and access rules that use a new name then apply to it."},
 			map[string][]string{"state": {"active", "paused"}}, updateTunnel),
 		New(Tool{Name: "tunnel_delete", Title: "Delete a tunnel", Toolset: "tunnels", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
 			Description: "Stop a temporary tunnel, or delete a lasting one and its address for good; tunnel_update can pause it instead."}, nil, deleteTunnel),

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
@@ -15,6 +16,8 @@ import (
 // owner may start again with the same ones at once.
 func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
+	// Two own domains on one temporary tunnel still count as one running tunnel.
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	account, machine := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	plain := strings.ReplaceAll(f.suffix, "_", "") // a host name takes no underscore
 	base := "leased-" + plain + ".example.test"

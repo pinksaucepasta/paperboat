@@ -32,7 +32,15 @@ export const tunnelKeys = {
 }
 
 type PublicationPage = Omit<Data<"/v1/tunnels">, "items"> & { items: Tunnel[] | null }
-export type PublicationFilters = { workspace: string; q: string; page: number; state: string; machine?: string }
+export type PublicationFilters = {
+  workspace: string
+  q: string
+  page: number
+  state: string
+  machine?: string
+  /** Those that lead to this published app or device, by id. */
+  service?: string
+}
 
 /**
  * One page of the workspace's tunnels, what runs first, searched, filtered and counted by the
@@ -51,6 +59,7 @@ export const publicationsQuery = (options: PublicationFilters) =>
           ...(options.q && { q: options.q }),
           ...(options.state && { state: options.state }),
           ...(options.machine && { machine_id: options.machine }),
+          ...(options.service && { service_id: options.service }),
         },
         options.page,
         signal,
@@ -119,7 +128,7 @@ export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
   lease.state === "expired" ||
   lease.state === "stopped" ||
   lease.state === "owner_disconnected" ||
-  Date.parse(expires_at ?? lease.deadline) < now
+  Date.parse(expires_at ?? lease.deadline) <= now
 
 /** Whether a lasting tunnel's summary says it has ended or lost its machine. */
 export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>
@@ -386,7 +395,9 @@ export type RouteInput = {
   path_prefix: string | null
   origin: {
     scheme: TunnelRoute["origin"]["scheme"]
+    /** Not read with a `service`, whose address the server knows. */
     address: string
+    service?: { id: string; port: number }
     preserve_host: boolean
     host_override?: string | null
     tls?: Partial<NonNullable<TunnelRoute["origin"]["tls"]>>

@@ -4,10 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestTunnelTableSaysWhyThePlanPausedOne(t *testing.T) {
@@ -31,6 +33,34 @@ func TestTunnelTableSaysWhyThePlanPausedOne(t *testing.T) {
 	}
 	if strings.Contains(out.String(), choose) || !strings.Contains(out.String(), "when you upgrade") {
 		t.Fatal(out.String())
+	}
+}
+
+// A tunnel past its end, lasting or temporary, is over: no link to click, and only its details to look at.
+func TestEndedTunnelOffersOnlyItsDetails(t *testing.T) {
+	past := time.Now().Add(-time.Minute)
+	cases := []api.Tunnel{
+		{ID: "tun_1", Name: "web", StableEndpoint: "https://web.example.test", DesiredState: "active", SummaryCode: "ready", ExpiresAt: &past},
+		{ID: "tun_2", Name: "gone", StableEndpoint: "https://gone.example.test", DesiredState: "deleted", SummaryCode: "ready"},
+		{ID: "tun_3", Name: "exp", StableEndpoint: "https://exp.example.test", DesiredState: "active", SummaryCode: "expired"},
+		{ID: "tun_4", Name: "lost", StableEndpoint: "https://lost.example.test", DesiredState: "active", Lease: &tunnelv1.Lease{State: "owner_disconnected"}},
+	}
+	for _, ended := range cases {
+		var out strings.Builder
+		if err := writeTunnelTable(&out, []api.Tunnel{ended}, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); !strings.Contains(got, "ended") || strings.Contains(got, "active") || strings.Contains(got, "https://") {
+			t.Errorf("%s: %s", ended.ID, got)
+		}
+		if items := linkItems(shareLinkOf(ended, "")); len(items) != 1 || items[0].ID != "status" {
+			t.Errorf("%s: %+v", ended.ID, items)
+		}
+	}
+	for _, state := range []string{"expired", "stopped", "owner_disconnected"} {
+		if items := linkItems(shareLink{temporary: true, state: state, url: "https://p.example.test"}); len(items) != 1 || items[0].ID != "status" {
+			t.Errorf("temporary %s: %+v", state, items)
+		}
 	}
 }
 
