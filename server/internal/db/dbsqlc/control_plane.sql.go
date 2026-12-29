@@ -2014,6 +2014,9 @@ WHERE a.environment_id = $1 AND m.id = $2
   AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
+  AND (a.source <> 'team_policy' OR m.owner_team_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM team_config_syncs answer WHERE answer.machine_id=m.id AND answer.accepted AND answer.owner_account=m.user_id
+      AND answer.repository_id=a.repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2069,6 +2072,9 @@ WHERE a.machine_id = $1 AND a.environment_id = $2
   AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
+  AND (a.source <> 'team_policy' OR m.owner_team_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM team_config_syncs answer WHERE answer.machine_id=m.id AND answer.accepted AND answer.owner_account=m.user_id
+      AND answer.repository_id=a.repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 

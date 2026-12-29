@@ -258,6 +258,8 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 		t.Fatalf("changed paths after who added it left: %+v", a)
 	}
 	f.exec(`UPDATE paperboat.users SET status='deleted' WHERE id=$1`, f.member)
+	f.exec(`DELETE FROM paperboat.control_config_repositories WHERE owner_user_id=$1`, f.member) // accountdeletion/erase.go
+	f.run()
 	f.expect("who added it deleted their account", f.owned, true)
 
 	// Another repository moves it; without a plan, without the rule and out of the team it stops. Nothing else ends it.
@@ -323,7 +325,15 @@ func TestTeamPolicyAsksTheOwnerOfTheirOwnMachine(t *testing.T) {
 		t.Errorf("started without an answer: %v", err)
 	}
 
+	f.answer(true)
+	if sync, err = teamSyncOf(ctx, f.store, f.shared); err != nil || sync.state != teamSyncStart {
+		t.Fatalf("accepted: %+v %v", sync, err)
+	}
 	f.answer(false)
+	// A plan that was on its way when the owner said no.
+	if err := f.service.startTeamSync(ctx, f.shared, sync, configsync.Plan{Revision: f.revision, Mode: configsync.ModePullOnly, AutomaticUpdates: true}); !errors.Is(err, ErrAssignmentConflict) {
+		t.Errorf("started after no: %v", err)
+	}
 	f.run()
 	f.expect("declined", f.shared, false)
 	if left := f.requests(); len(left) != 0 {
@@ -336,6 +346,11 @@ func TestTeamPolicyAsksTheOwnerOfTheirOwnMachine(t *testing.T) {
 	f.answer(true)
 	f.run()
 	f.expect("accepted", f.shared, true)
+	f.exec(`UPDATE paperboat.team_config_syncs SET accepted=false WHERE machine_id=$1`, f.shared)
+	if f.eligible(f.shared, f.sharedEnvironment) {
+		t.Error("the server gives out a sync its owner does not accept")
+	}
+	f.exec(`UPDATE paperboat.team_config_syncs SET accepted=true WHERE machine_id=$1`, f.shared)
 	if len(f.requests()) != 0 {
 		t.Error("asked again while it runs")
 	}
@@ -497,6 +512,11 @@ func TestTeamPolicySyncIsTheOwningTeamsAndSaysWhyNot(t *testing.T) {
 	f.run()
 	if f.expect("a repository the team did not connect", f.owned, false); !strings.Contains(failure(), "not connected") {
 		t.Errorf("failure = %q", failure())
+	}
+	f.policy(teamSyncOtherURL, "")
+	f.run()
+	if failure() != "" {
+		t.Errorf("no rule starts it any more, failure = %q", failure())
 	}
 	f.policy(teamSyncURL, teamSyncOn)
 	f.refusal = "config path rule shared:x: outside_home"

@@ -1076,6 +1076,8 @@ func New(opts Options) (*App, error) {
 					return plan, "", controlplane.ErrAssignmentConflict // it is asked again when it is back
 				}
 				return plan, "", err
+			}, func(machineID string, err error) {
+				opts.Logger.Warn("team config sync was not started or stopped", "machine_id", machineID, "error", err)
 			})
 		}), progress),
 		observedWorker(supportService, "worker_config_revocation", configRepositoryAccessService.RevocationWorker(opts.Config.TerminalSessions.WorkerInterval, 25), progress),

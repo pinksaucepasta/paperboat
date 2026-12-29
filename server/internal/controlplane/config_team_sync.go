@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -150,15 +151,16 @@ type TeamSyncRequest struct {
 
 // TeamSyncRequests are the requests that wait for the person's answer.
 func (s *ConfigAssignmentService) TeamSyncRequests(ctx context.Context, userID string) ([]TeamSyncRequest, error) {
-	return teamSyncRequests(ctx, s.store, userID)
+	return teamSyncRequests(ctx, s.store, userID, nil)
 }
 
-func teamSyncRequests(ctx context.Context, store *db.DB, userID string) ([]TeamSyncRequest, error) {
+// teamSyncRequests looks at every machine of the person, or only at the named ones.
+func teamSyncRequests(ctx context.Context, store *db.DB, userID string, only []string) ([]TeamSyncRequest, error) {
 	out := []TeamSyncRequest{}
 	machines, err := queryStrings(ctx, store, `SELECT DISTINCT m.id FROM paperboat.live_user_machines m
  JOIN paperboat.team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=m.id AND b.active
  JOIN paperboat.workspace_policies p ON p.team_id=b.team_id AND `+policyStartsSync+`
- WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY m.id`, userID)
+ WHERE m.user_id=$1 AND m.owner_team_id IS NULL AND ($2::text[] IS NULL OR m.id=ANY($2)) ORDER BY m.id`, userID, only)
 	if err != nil {
 		return nil, err
 	}
@@ -215,8 +217,15 @@ func (s *ConfigAssignmentService) answerTeamSync(ctx context.Context, userID, ma
 		if err := recordTeamSyncAnswer(ctx, tx, userID, machineID, t.rule.TeamID, t.rule.RepositoryID, accept, s.clock().UTC()); err != nil {
 			return err
 		}
-		if !accept && t.live() {
-			return s.stopTeamSyncTx(ctx, tx, userID, t.assignment)
+		if !accept {
+			// Read here, behind the answer: a start that ran at the same time is stopped too.
+			current, err := tx.Queries().GetControlConfigAssignment(ctx, t.environmentID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if t.assignment = current; t.live() {
+				return s.stopTeamSyncTx(ctx, tx, userID, current)
+			}
 		}
 		event := "config.sync_allowed"
 		if !accept {
@@ -296,25 +305,23 @@ func revokeEnvironmentConfigTx(ctx context.Context, tx *db.Tx, environmentID str
 type TeamSyncPlanner func(ctx context.Context, account, machineID string, request configsync.PlanRequest) (plan configsync.Plan, refusal string, err error)
 
 // ReconcileTeamSyncs starts what the policies of teams want started and stops what they no longer do. One machine's
-// failure is kept for its status and never holds up the others.
-func (s *ConfigAssignmentService) ReconcileTeamSyncs(ctx context.Context, access *ConfigRepositoryAccessService, plan TeamSyncPlanner) error {
+// failure goes to failed and never holds up the others: that machine is tried again after teamSyncRetry.
+func (s *ConfigAssignmentService) ReconcileTeamSyncs(ctx context.Context, access *ConfigRepositoryAccessService, plan TeamSyncPlanner, failed func(machineID string, err error)) error {
 	machines, err := s.unsettledTeamSyncs(ctx)
 	if err != nil {
 		return err
 	}
-	failures := make([]error, len(machines))
 	group := errgroup.Group{}
 	group.SetLimit(teamSyncsAtOnce)
-	for i, machine := range machines {
+	for _, machine := range machines {
 		group.Go(func() error {
 			if err := s.reconcileTeamSync(ctx, access, plan, machine); err != nil && !errors.Is(err, ErrAssignmentConflict) && !errors.Is(err, ErrAssignmentForbidden) {
-				failures[i] = fmt.Errorf("machine %s: %w", machine, err)
+				failed(machine, err)
 			}
 			return nil
 		})
 	}
-	_ = group.Wait()
-	return errors.Join(failures...)
+	return group.Wait()
 }
 
 // unsettledTeamSyncs are the machines to look at: due, online ones a policy may start, and running ones it may no longer
@@ -329,8 +336,12 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 	if err != nil {
 		return nil, err
 	}
-	var start []string
-	settled := []string{}
+	type due struct {
+		id string
+		at time.Time
+	}
+	var start []due
+	settled, wanted := []string{}, []string{}
 	for _, p := range policies {
 		document, errs := policy.Parse([]byte(p.Source))
 		if len(errs) > 0 {
@@ -339,18 +350,20 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		type machine struct {
 			ID, Tags, URL, Branch string
 			Due, Settled          bool
+			At                    time.Time
 		}
 		rows, err := s.store.Pool().Query(ctx, `SELECT m.id,coalesce((SELECT string_agg(t.tag,' ') FROM paperboat.workspace_policy_tags t JOIN paperboat.workspace_policies w ON w.id=t.policy_id WHERE w.team_id=$1 AND t.machine_id=m.id),''),
  coalesce(r.clone_url,''),coalesce(r.default_branch,''),
- m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND (m.owner_team_id=$1 OR coalesce(s.accepted,false)) AND coalesce(s.next_attempt_at<=$2,true),
+ m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND (m.owner_team_id=$1 OR coalesce(s.accepted AND s.team_id=$1,false)) AND coalesce(s.next_attempt_at<=$2,true),
  coalesce(a.source='team_policy' AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND a.consent_state='accepted' AND r.state='active'
   AND (m.owner_team_id=$1 OR s.accepted AND s.owner_account=m.user_id AND s.repository_id=a.repository_id
    AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies own WHERE own.owner_account=m.user_id AND position('config_sync' IN own.source)>0))
-  AND NOT coalesce(st.error_code='configuration_changed' AND st.assignment_id=a.id AND st.observed_at>a.updated_at,false),false)
+  AND NOT coalesce(st.error_code='configuration_changed' AND st.assignment_id=a.id AND st.observed_at>a.updated_at,false),false),
+ coalesce(s.next_attempt_at,m.created_at)
  FROM paperboat.team_resource_bindings b JOIN paperboat.live_user_machines m ON m.id=b.resource_id
  LEFT JOIN paperboat.control_config_assignments a ON a.machine_id=m.id LEFT JOIN paperboat.control_config_repositories r ON r.id=a.repository_id
  LEFT JOIN paperboat.control_config_sync_statuses st ON st.environment_id=m.environment_id LEFT JOIN paperboat.team_config_syncs s ON s.machine_id=m.id
- WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY s.next_attempt_at NULLS FIRST,m.id`, p.TeamID, s.clock().UTC())
+ WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active`, p.TeamID, s.clock().UTC())
 		if err != nil {
 			return nil, err
 		}
@@ -363,6 +376,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 			if !ok || rule.Sync == "" {
 				continue
 			}
+			wanted = append(wanted, m.ID)
 			branch := rule.Branch
 			if branch == "" {
 				branch = "main"
@@ -370,18 +384,24 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 			if m.Settled && branch == m.Branch && repositoryAddress(rule.Repository) == repositoryAddress(m.URL) {
 				settled = append(settled, m.ID)
 			} else if m.Due {
-				start = append(start, m.ID)
+				start = append(start, due{m.ID, m.At})
 			}
 		}
 	}
+	// What kept a sync from starting says nothing where no rule starts one any more.
+	if _, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure='' WHERE failure<>'' AND NOT (machine_id=ANY($1::text[]))`, wanted); err != nil {
+		return nil, err
+	}
+	// Longest waiting first, whatever the team, so no team's machines keep the others out.
+	slices.SortFunc(start, func(a, b due) int { return cmp.Or(a.at.Compare(b.at), strings.Compare(a.id, b.id)) })
 	// Stops come first: they need no machine and take something away.
 	out, err := queryStrings(ctx, s.store, `SELECT machine_id FROM paperboat.control_config_assignments WHERE source='team_policy' AND revoked_at IS NULL AND NOT (machine_id=ANY($1::text[])) ORDER BY machine_id`, settled)
 	if err != nil {
 		return nil, err
 	}
 	for _, machine := range start[:min(len(start), teamSyncsPerIteration)] {
-		if !slices.Contains(out, machine) {
-			out = append(out, machine)
+		if !slices.Contains(out, machine.id) {
+			out = append(out, machine.id)
 		}
 	}
 	return out, nil
@@ -395,13 +415,11 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 	switch t.state {
 	case teamSyncStop:
 		return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.stopTeamSyncTx(ctx, tx, "", t.assignment) })
-	case teamSyncMissing:
-		if !t.teamOwned {
-			return nil
-		}
-	case teamSyncStart:
-	default:
-		return nil
+	case teamSyncStart, teamSyncMissing:
+	default: // nothing to do now: others go first the next time
+		_, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure=CASE WHEN $4 THEN '' ELSE failure END,next_attempt_at=greatest(next_attempt_at,$2) WHERE machine_id=$1 AND next_attempt_at<=$3`,
+			machineID, s.clock().UTC().Add(teamSyncRetry), s.clock().UTC(), t.state == teamSyncNone)
+		return err
 	}
 	if claimed, err := s.claimTeamSync(ctx, machineID, t); err != nil || !claimed {
 		return err
@@ -473,6 +491,14 @@ func (s *ConfigAssignmentService) startTeamSync(ctx context.Context, machineID s
 		return err
 	}
 	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// Held until the end: an owner who says no at this moment either comes first, or finds it started and stops it.
+		tag, err := tx.Exec(ctx, `UPDATE team_config_syncs SET failure='' WHERE machine_id=$1 AND ($2 OR accepted AND owner_account=$3 AND repository_id=$4)`, machineID, t.teamOwned, t.userID, t.rule.RepositoryID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrAssignmentConflict
+		}
 		started, err := s.saveAssignmentTx(ctx, tx, "", dbsqlc.SetControlConfigAssignmentParams{
 			AssignmentID: id, EnvironmentID: t.environmentID, RepositoryID: sql.NullString{String: t.rule.RepositoryID, Valid: true}, Mode: ConfigModePullOnly, ConsentState: "pending",
 			WarningRevision: sql.NullString{String: s.warningRevision, Valid: true}, AutomaticUpdates: true, ExpectedVersion: t.assignment.Version, Now: s.clock().UTC(), PathRules: rules,
@@ -487,8 +513,7 @@ func (s *ConfigAssignmentService) startTeamSync(ctx context.Context, machineID s
 			ExpectedVersion: started.Version, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}}); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE team_config_syncs SET failure='' WHERE machine_id=$1`, machineID)
-		return err
+		return nil
 	})
 }
 

@@ -286,7 +286,7 @@ func (s *ConfigStatusService) addTeamSyncs(ctx context.Context, userID string, i
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	requests, err := teamSyncRequests(ctx, s.store, userID)
+	requests, err := teamSyncRequests(ctx, s.store, userID, ids)
 	if err != nil {
 		return err
 	}
