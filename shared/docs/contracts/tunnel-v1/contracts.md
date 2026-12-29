@@ -26,7 +26,9 @@ paperboat-web give each consumer the same declaration.
   target, is bound to an owner machine and owner session, is never restored after reboot, and
   may request up to eight normalized exact, apex, or one-label wildcard domain aliases. A
   tunnel's stable identity is not a connector session.
-- A `route` maps protocol, hostname and optional path to an origin.
+- A `route` maps protocol, hostname and optional path to an origin. An origin with a `service` (id and port) is an app or
+  device the tunnel's machine publishes: the server fills in and follows its address, the route serves only while the tunnel's
+  owner reaches it, and every read says its name and port (`home:80`) as the address.
 - A public `tls` route uses an exact managed hostname, a `tcp` origin, and the
   server-owned shared TCP443 listener (`listener_tls_443`, port `443`). A canonical
   hostname has one mode across HTTP routes and domain aliases; conflicting
