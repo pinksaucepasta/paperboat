@@ -63,6 +63,7 @@ export function EditDialog({ existing, ...control }: { existing: Announcement } 
 
 /** The fields of an announcement in the console, and what they send. */
 function useConsole(kind: Announcement["kind"], start?: Start, existing?: Announcement): Announcing {
+  const sells = useFeature("billing")
   const [title, setTitle] = useState(start?.title ?? "")
   const [body, setBody] = useState(start?.body ?? "")
   const [link, setLink] = useState(start?.link_url ?? "")
@@ -113,9 +114,11 @@ function useConsole(kind: Announcement["kind"], start?: Start, existing?: Announ
           value={link}
           onChange={setLink}
           maxLength={512}
-          placeholder="https://example.com or /billing"
+          placeholder={sells ? "https://example.com or /billing" : "https://example.com"}
           wrong={!linkOk}
-          hint={linkOk ? undefined : "Use an https address or a page of the console, such as /billing."}
+          hint={
+            linkOk ? undefined : `Use an https address or a page of the console${sells ? ", such as /billing" : ""}.`
+          }
         />
         {kind === "banner" && (
           <>

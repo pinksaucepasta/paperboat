@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
@@ -2460,6 +2461,7 @@ exchange
 exclusive
 exe
 exec
+exec_accounts
 exec_already_running
 exec_cancel_failed
 exec_canceled
@@ -2495,6 +2497,7 @@ exit_node
 exit_node_offered
 exit_node_use
 exit_status
+exit_workspaces
 exited
 exited_at
 exitnode
@@ -2783,7 +2786,7 @@ from_segment
 from_sequence
 from_sshd
 from_subscription
-front_desk
+front_desks
 frozen_paths
 fsync
 full
@@ -4004,7 +4007,9 @@ machine-name
 machine-scope
 machine-wide
 machine_access
+machine_access_change
 machine_access_denied_audit_failed
+machine_access_detail
 machine_access_sessions
 machine_alias
 machine_ambiguous
@@ -4859,6 +4864,7 @@ open
 open_abuse_reports
 open_at_login
 open_ports
+open_problems
 open_ssh
 open_streams
 open_to_access_rules
@@ -6236,6 +6242,7 @@ recording_vault_required
 recording_view
 recording_viewer_required
 recording_viewer_vault_required
+recording_workspace_unknown
 recordingcontrol
 recordings
 recordings_unavailable
@@ -7954,6 +7961,7 @@ terminal-capable
 terminal-title
 terminal_access_policy_changed
 terminal_access_required
+terminal_accounts
 terminal_browser_access_policies
 terminal_cleanup_failed
 terminal_closed

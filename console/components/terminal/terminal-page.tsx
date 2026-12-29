@@ -335,7 +335,7 @@ export function TerminalRoom({
     targetPlatform: target?.platform,
   })
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
-  const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
+  const recordingWorkspace = recordingWorkspaceFor(session, me?.id)
   // The last recording made here, which the closed terminal offers to play.
   const [recordingId, setRecordingId] = useState<string>()
   if (connection.recording && connection.recording.id !== recordingId) setRecordingId(connection.recording.id)

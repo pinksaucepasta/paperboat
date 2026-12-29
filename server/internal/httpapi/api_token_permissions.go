@@ -80,10 +80,11 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 		Read: []string{
 			"GET /v1/workspaces/{ws}/policy", "GET /v1/workspaces/{ws}/policy/versions", "POST /v1/workspaces/{ws}/policy/validate",
 			"POST /v1/workspaces/{ws}/policy/explain", "GET /v1/workspaces/{ws}/tags", "GET /v1/teams/{team_id}/grants",
+			"GET /v1/teams/{team_id}/machine-access", "GET /v1/teams/{team_id}/machine-access/{machine_id}",
 		},
 		Change: []string{
 			"PUT /v1/workspaces/{ws}/policy", "POST /v1/workspaces/{ws}/policy/restore", "PUT /v1/workspaces/{ws}/machines/{machine}/tags",
-			"POST /v1/teams/{team_id}/grants", "POST /v1/teams/{team_id}/machine-grants",
+			"POST /v1/teams/{team_id}/grants", "POST /v1/teams/{team_id}/machine-grants", "POST /v1/teams/{team_id}/machine-access",
 		},
 	},
 	"members": {

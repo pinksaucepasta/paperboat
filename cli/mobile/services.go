@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -200,9 +201,9 @@ func (c *Core) servicesList(a arguments) (any, error) {
 	for _, service := range services {
 		rows = append(rows, serviceRow(service, machine, listings, names))
 	}
-	if machine.ExitNodeOffered {
+	if w, _ := s.selected(); machine.ExitOfferedIn(cmp.Or(w.ID, "personal")) {
 		command := "pb exit use " + machine.Alias
-		if w, _ := s.selected(); w.Kind == "team" {
+		if w.Kind == "team" {
 			command += " --workspace " + w.ID
 		}
 		rows = append(rows, map[string]any{"id": "exit:" + machine.ID, "kind": "exit", "name": machine.Alias, "command": command})

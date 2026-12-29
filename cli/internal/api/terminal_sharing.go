@@ -66,6 +66,7 @@ type SharedTerminalSession struct {
 		Reason            string `json:"reason"`
 	} `json:"target"`
 	OwnerAccount string `json:"owner_account"`
+	OwnerTeamID  string `json:"owner_team_id"` // the team it was opened in; empty: Personal
 	CanManage    bool   `json:"can_manage"`
 	Role         string `json:"role"`
 	Sharing      struct {

@@ -125,7 +125,7 @@ func localNames(machines []api.UserMachine, services []api.MachineServicesMachin
 			owner[strings.ToLower(m.Alias)] = m.ID
 		}
 	}
-	names = slices.AppendSeq(names, slices.Values(lanroute.ShortNames(services, lanroute.Names(services, owner, map[string]bool(nil), ""), owner, map[string]bool(nil))))
+	names = slices.AppendSeq(names, slices.Values(lanroute.ShortNames(services, lanroute.Names(services, owner, map[string]bool(nil)), owner, map[string]bool(nil))))
 	slices.Sort(names)
 	return slices.Compact(names)
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -303,20 +304,21 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 	var rows pgx.Rows
 	var err error
 	if w.TeamID != "" {
-		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
-		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
-		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c))
+		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off) or for its owner.
+		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,m.user_id,
+		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c)),
+		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies(m.user_id,m.id,c))
 		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID,
 			append(slices.Clone(policy.MachineCapabilities), policy.ActionPublishService))
 	} else {
-		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
+		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,user_id,'{}'::text[],'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var m policy.Machine
-		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.Off); err != nil {
+		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.AddedBy, &m.Off, &m.OwnerOff); err != nil {
 			rows.Close()
 			return err
 		}
@@ -331,13 +333,13 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 	}
-	// Services published on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
+	// Services the workspace publishes on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
-		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.owner_team_id=b.team_id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
 	} else {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
-		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.owner_account_id=$1 AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
 		return err
@@ -410,6 +412,10 @@ func policyAppsTx(ctx context.Context, tx *db.Tx, owner string, inv *policy.Inve
 	return rows.Err()
 }
 
+// approveExceptGroup holds the accounts of approve_new_machines' except among the policy's stored groups; no group of a
+// file can have this name.
+const approveExceptGroup = "approve_new_machines:except"
+
 // storeRowsTx replaces the enforcement rows of a policy. A service: rule also stores what the service was then.
 func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv policy.Inventory) error {
 	services := map[string]policy.Service{}
@@ -434,7 +440,9 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv 
 			}
 		}
 	}
-	for name, accounts := range s.Groups {
+	groups := maps.Clone(s.Groups)
+	groups[approveExceptGroup] = s.ApproveExcept
+	for name, accounts := range groups {
 		for _, a := range accounts {
 			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_groups(policy_id,group_name,account_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, id, name, a); err != nil {
 				return err

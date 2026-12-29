@@ -5,14 +5,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
-import { SimpleSelect } from "@/components/select"
+import { MemberPicker } from "@/components/member-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldTitle } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
 
@@ -112,19 +112,14 @@ function GiveAccess({
           }}
         >
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="resource-access-member">Member</FieldLabel>
-            <SimpleSelect
-              id="resource-access-member"
-              name="member"
-              value={account || null}
+            <FieldTitle>Member</FieldTitle>
+            <MemberPicker
+              team={team.team_id}
+              value={names.get(account) ?? account}
               placeholder="Choose a member"
-              onValueChange={setAccount}
-              options={team.members
-                .filter((member) => member.active)
-                .map((member) => ({
-                  value: member.account_id,
-                  label: names.get(member.account_id) ?? member.account_id,
-                }))}
+              name={(member) => names.get(member.account_id) ?? member.account_id}
+              chosen={(member) => member.account_id === account}
+              onPick={(member) => setAccount(member.account_id)}
             />
           </Field>
           <ul className="flex flex-col gap-2.5">

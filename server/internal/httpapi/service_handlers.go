@@ -278,7 +278,7 @@ func machineDiscovered(s *machineservices.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		out, e := s.Discovered(r.Context(), actor, r.PathValue("machine_id"))
+		out, e := s.Discovered(r.Context(), actor, serviceWorkspace(r), r.PathValue("machine_id"))
 		if e != nil {
 			serviceError(w, r, e)
 			return
@@ -287,7 +287,8 @@ func machineDiscovered(s *machineservices.Service) http.HandlerFunc {
 	}
 }
 
-// machineExitNode serves GET and PUT /v1/machines/{machine_id}/exit-node (machine managers).
+// machineExitNode serves GET and PUT /v1/machines/{machine_id}/exit-node (machine managers) for the selected workspace; with
+// none selected, for the one the machine lives in.
 func machineExitNode(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := servicePrincipal(w, r)
@@ -295,18 +296,19 @@ func machineExitNode(s *machineservices.Service) http.HandlerFunc {
 			return
 		}
 		machine := r.PathValue("machine_id")
+		scope, _ := workspace.FromContext(r.Context())
 		if r.Method == http.MethodPut {
 			var in wire.ExitNode
 			if !decodeServiceBody(r, &in) {
 				serviceError(w, r, wire.ErrInvalid)
 				return
 			}
-			if e := s.SetExitNode(r.Context(), actor, machine, in.Offered); e != nil {
+			if e := s.SetExitNode(r.Context(), actor, scope, machine, in.Offered); e != nil {
 				serviceError(w, r, e)
 				return
 			}
 		}
-		offered, e := s.ExitNodeOffered(r.Context(), actor, machine)
+		offered, e := s.ExitNodeOffered(r.Context(), actor, scope, machine)
 		if e != nil {
 			serviceError(w, r, e)
 			return
@@ -415,12 +417,12 @@ func machineFrontDesk(s *machineservices.Service) http.HandlerFunc {
 				writeError(w, r, 400, "invalid", "A front desk is a port (1-65535) and a scheme, http or https.")
 				return
 			}
-			if e := s.SetFrontDesk(r.Context(), actor, machine, in); e != nil {
+			if e := s.SetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine, in); e != nil {
 				serviceError(w, r, e)
 				return
 			}
 		}
-		desk, e := s.GetFrontDesk(r.Context(), actor, machine)
+		desk, e := s.GetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine)
 		if e != nil {
 			serviceError(w, r, e)
 			return

@@ -48,6 +48,7 @@ const machine = (machine_id, name, parts, used, extra = {}) => ({
   disks: disks(used),
   certificates: [{ name: "api.boat.example.test", expires_at: ahead(61 * day) }],
   problems: 0,
+  open_problems: [],
   ...extra,
 })
 

@@ -171,7 +171,7 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	connection, initialUncertain, err := start()
 	if refusal := execRecordingRefusal(err); wire.SetupRefusal(refusal) {
-		refusal, setupErr := setUpRecording(cobraCommand, client, machine.ID, refusal, func() (string, error) {
+		refusal, setupErr := setUpRecording(cobraCommand, client, machine.ID, client.Workspace(), refusal, func() (string, error) {
 			// The refused operation is over: its id keeps that answer on the machine.
 			releaseOperationCredentials(c.Context, d, machine.ID, request.OperationID, "exec")
 			request.OperationID = newExecOperationID()
