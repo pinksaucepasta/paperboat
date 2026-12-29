@@ -378,6 +378,24 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	return unbindMachineTx(ctx, tx, team, r.MachineID)
 }
 
+// UnshareMachineTx removes a shared Personal machine from team, ending its team terminal grants
+// and pending requests, advancing the team generation, and forgetting it in the team policy.
+func UnshareMachineTx(ctx context.Context, tx *db.Tx, team, machine string) error {
+	if !validID(team) || !validID(machine) {
+		return ErrInvalid
+	}
+	if _, err := tx.Exec(ctx, `UPDATE team_terminal_session_grants g SET active=false,generation=g.generation+1 FROM user_machine_terminal_sessions s WHERE g.team_id=$2 AND g.terminal_session_id=s.id AND s.user_machine_id=$1 AND g.active`, machine, team); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM team_machine_requests WHERE team_id=$1 AND machine_id=$2`, team, machine); err != nil {
+		return err
+	}
+	if err := advance(ctx, tx, team); err != nil {
+		return err
+	}
+	return unbindMachineTx(ctx, tx, team, machine)
+}
+
 // ShareEnrolledMachineTx puts a machine its owner just enrolled into one of the owner's teams, the
 // way the team's share action would: right away, or as a request an owner or admin must accept when
 // the team asks for approval. It runs inside the enrollment transaction so a machine never enrolls
