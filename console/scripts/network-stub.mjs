@@ -227,6 +227,7 @@ export async function startNetworkStub() {
   const sharedDevice = (path) => ({
     ...answerFor(path),
     id: "tun1",
+    created_by_host_id: "m1",
     name: state.tunnel.sent.name,
     access_mode: "private",
     desired_state: "active",
@@ -240,9 +241,12 @@ export async function startNetworkStub() {
     tunnel_id: "tun1",
     protocol: "http",
     desired_state: "active",
+    host_match: { type: "managed_exact", hostname: "nas-443.tunnel.example.test" },
+    path_prefix: null,
     origin: {
       scheme: "https",
-      address: "192.168.1.20:443",
+      address: "nas:443",
+      service: { id: "svc2", name: "nas", port: 443 },
       preserve_host: true,
       tls: { verification: state.tunnel.pin ? "pinned" : "system", pin: state.tunnel.pin || undefined },
     },
@@ -478,9 +482,19 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
+      if (path === "tunnels" && url.searchParams.has("service_id")) {
+        const items = state.tunnel?.sent.service?.id === url.searchParams.get("service_id") ? [sharedDevice(path)] : []
+        return ok(response, { items, total: items.length, pagination: page(items.length) })
+      }
+      if (path === "tunnels/tun1/subdomain-availability") {
+        const subdomain = url.searchParams.get("subdomain")
+        const available = subdomain !== "taken"
+        return ok(response, { subdomain, available, ...(!available && { message: "This name is already taken." }) })
+      }
+      if (state.tunnel && path === "tunnels/tun1/domains") return ok(response, { items: [] })
       if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
       if (state.tunnel && path === "tunnels/tun1/routes")
-        return ok(response, { ...answerFor(path), items: [deviceRoute()] })
+        return ok(response, { ...answerFor(path), items: [deviceRoute(), ...(state.tunnel.routes ?? [])] })
       if (state.tunnel && path === "tunnels/tun1/status")
         return ok(response, {
           ...answerFor(path),
@@ -503,6 +517,13 @@ export async function startNetworkStub() {
       state.tunnel = { sent: await read(request), pin: "" }
       return ok(response, sharedDevice("tunnels/tun1"), 201)
     }
+    if (method === "POST" && path === "tunnels/tun1/routes") {
+      const sent = await read(request)
+      state.tunnel.routes = [...(state.tunnel.routes ?? []), { ...deviceRoute(), ...sent, id: `rte${++state.counter}` }]
+      return ok(response, state.tunnel.routes.at(-1), 201)
+    }
+    if (method === "POST" && path === "tunnels/tun1/domains")
+      return ok(response, { ...answerFor("tunnels/tun1/domains"), ...(await read(request)) }, 201)
     if (method === "PATCH" && path === "tunnels/tun1/routes/rte1") {
       const { origin } = await read(request)
       if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")

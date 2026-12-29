@@ -11,6 +11,14 @@ import { join, resolve } from "node:path";
 
 const self = new URL(import.meta.url).pathname;
 const looks = ["light-1280", "dark-1280", "light-360", "dark-360"];
+const wideTitles = [
+  "logs-network",
+  "service-panel",
+  "service-panel-tunnel",
+  "service-new-tunnel",
+  "tunnel-add-hostname",
+  "tunnel-add-hostname-path",
+];
 const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
 const takes = ["before", "again", "after"];
 
@@ -19,7 +27,9 @@ async function compare(before, after, out) {
   const now = String(Date.now());
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
   const activeLooks =
-    only && extraNetworkLooks.some((look) => only.test(`console-logs-network-${look}`))
+    only && extraNetworkLooks.some((look) =>
+      wideTitles.some((title) => only.test(`console-${title}-${look}`)),
+    )
       ? [...looks, ...extraNetworkLooks]
       : looks;
   const jobs = activeLooks.flatMap((look) => takes.map((take) => ({ look, take })));
@@ -373,7 +383,7 @@ async function shoot(tree, look, out, port) {
     workspace,
     server,
     scenario = "rows",
-  ] of onlyNetwork ? consolePages.filter(([t]) => t === "logs-network") : consolePages)
+  ] of onlyNetwork ? consolePages.filter(([t]) => wideTitles.includes(t)) : consolePages)
     await photograph(`console-${title}`, {
       origin: origins.console,
       path,
@@ -536,6 +546,34 @@ const lists = [
   ["tunnels-nothing-found", "/tunnels?q=zzz"],
   ["tunnel", "/tunnels/tunnel_t1"],
   ["tunnel-paused-by-plan", "/tunnels/tunnel_t7"],
+  ["tunnel-add-hostname", "/tunnels/tunnel_t1", opened("Add")],
+  [
+    "tunnel-add-hostname-path",
+    "/tunnels/tunnel_t1",
+    async (page) => {
+      await opened("Add")(page);
+      const path = page.getByRole("button", { name: "Add a path" });
+      if (await path.count()) await path.click(); // a commit without the button always shows the field
+    },
+  ],
+  [
+    "service-panel",
+    "/?tab=services&service=svc2",
+    (page) => page.getByText("Create tunnel").waitFor(),
+  ],
+  [
+    "service-panel-tunnel",
+    "/?tab=services&service=svc1",
+    (page) => page.getByRole("dialog").waitFor(),
+  ],
+  [
+    "service-new-tunnel",
+    "/?tab=services&service=svc2",
+    async (page) => {
+      await page.getByRole("button", { name: "Create tunnel" }).click();
+      await page.getByText("Who can open it").waitFor();
+    },
+  ],
   ["tunnel-requests", "/tunnels/tunnel_t1/inspect"],
   [
     "tunnel-request",
