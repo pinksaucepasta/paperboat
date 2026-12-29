@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -146,11 +147,19 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 	teamA, teamB := "invrcp-a-"+strings.TrimPrefix(user, "cursor_user_"), "invrcp-b-"+strings.TrimPrefix(user, "cursor_user_")
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,display_name,generation) VALUES($1,$3,'A',1),($2,$3,'B',1)`, teamA, teamB, user)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$3,1,'admin',true),($2,$3,1,'admin',true)`, teamA, teamB, user)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour'),('team:'||$2,$2,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, teamA, teamB)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$3,$4,true),($2,'machine',$3,$4,true),($1,'machine',$5,$4,true),($2,'machine',$5,$4,true)`, teamA, teamB, user+"_m3", user, user+"_m2")
+	for _, tm := range []string{teamA, teamB} {
+		for _, m := range []string{user + "_m2", user + "_m3"} {
+			teamstest.SetMachineAccess(t, store, tm, m, "", "terminal")
+		}
+	}
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'team-a-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_team_recipe", user, teamA)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m2", user+"_team_recipe")
 	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.workspace_policies WHERE team_id IN ($1,$2)`, teamA, teamB)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE team_id IN ($1,$2)`, teamA, teamB)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE team_id IN ($1,$2)`, teamA, teamB)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.recipes WHERE id=$1`, user+"_team_recipe")
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE team_id IN ($1,$2)`, teamA, teamB)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id IN ($1,$2)`, teamA, teamB)
