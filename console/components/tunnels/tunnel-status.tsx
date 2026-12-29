@@ -1,7 +1,7 @@
 "use client"
 
 import { HoverTip } from "@/components/hover-tip"
-import { ended, isTemporary, isTunnelEnded, type Tunnel } from "@/lib/tunnels"
+import { ended, isTemporary, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
 import { StatusDot } from "@/components/status-dot"
 
@@ -10,7 +10,8 @@ export const isOver = (tunnel: Tunnel, now: number) =>
   isTemporary(tunnel)
     ? ended(tunnel, now)
     : tunnel.desired_state === "deleted" ||
-      isTunnelEnded(tunnel) ||
+      tunnel.summary_code === "expired" ||
+      tunnel.summary_code === "tunnel_expired" ||
       (Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) <= now)
 
 /** When an ended tunnel did: a temporary one at its last renewal, a lasting one at its end. */

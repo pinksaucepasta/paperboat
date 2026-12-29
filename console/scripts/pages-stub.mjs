@@ -284,6 +284,10 @@ const tunnels = [
       }),
     }),
   ),
+  tunnel("t9", "offline-app", {
+    created_by_host_id: "m4",
+    summary_code: "owner_disconnected",
+  }),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -313,6 +317,11 @@ const routes = [
     "r_ended",
     { type: "managed_exact", hostname: "ended-docs.tunnel.example.test" },
     { tunnel_id: "tunnel_e_lasting" },
+  ),
+  route(
+    "r_offline",
+    { type: "managed_exact", hostname: "offline-app.tunnel.example.test" },
+    { tunnel_id: "tunnel_t9" },
   ),
   route(
     "r2",

@@ -1,5 +1,6 @@
 // Browser check: ended tunnels, both lasting and temporary, offer only Details and show no live link, copy button,
-// action button or Danger zone; search offers nothing to copy for them. Against scripts/pages-stub.mjs:
+// action button or Danger zone; an offline lasting tunnel keeps its link, full menu, Pause and Danger zone; search
+// offers nothing to copy for ended ones. Against scripts/pages-stub.mjs:
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-ended-tunnels.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
@@ -134,6 +135,49 @@ await step("search offers nothing to copy for ended lasting or temporary tunnels
   expect(
     (await page.getByRole("option", { name: /ended-reef-0/ }).count()) === 0,
     "ended temporary tunnel offered to copy",
+  )
+})
+
+const offline = { id: "tunnel_t9", name: "offline-app", host: "offline-app.tunnel.example.test" }
+const offlineMenu = ["Open in browser", "Copy address", "Details", "See requests", "Rename", "Pause", "Delete tunnel"]
+
+await step("offline lasting tunnel: Live row keeps copyable address and full menu", async (page) => {
+  await page.goto(`${origin}/tunnels`)
+  const row = page.locator("main tbody tr").filter({ has: page.getByRole("link", { name: offline.name, exact: true }) })
+  await row.waitFor()
+  const links = await row.locator("a").evaluateAll((all) => all.map((el) => el.getAttribute("href")))
+  expect(JSON.stringify(links) === JSON.stringify([`/tunnels/${offline.id}`]), `row links: ${JSON.stringify(links)}`)
+  const address = row.locator("td").nth(1)
+  expect((await address.getByRole("button", { name: `Copy ${offline.host}` }).count()) === 1, "missing copy button")
+
+  await row.getByRole("button", { name: `Actions for ${offline.name}` }).click()
+  await page.getByRole("menuitem", { name: "Details" }).waitFor()
+  const dropdown = await menuItems(page)
+  expect(JSON.stringify(dropdown) === JSON.stringify(offlineMenu), `row menu: ${JSON.stringify(dropdown)}`)
+  await page.keyboard.press("Escape")
+  await page.getByRole("menuitem").first().waitFor({ state: "detached" })
+
+  await address.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Details" }).waitFor()
+  const contextMenu = await menuItems(page)
+  expect(
+    JSON.stringify(contextMenu) === JSON.stringify(offlineMenu),
+    `right-click menu: ${JSON.stringify(contextMenu)}`,
+  )
+  await page.keyboard.press("Escape")
+})
+
+await step("offline lasting tunnel: page keeps live link, Pause and Danger zone", async (page) => {
+  await page.goto(`${origin}/tunnels/${offline.id}`)
+  const main = page.locator("main").first()
+  await main.locator("dl").getByText(offline.id, { exact: true }).waitFor()
+  const header = main.locator("[data-link-header]")
+  const liveLink = header.getByRole("link", { name: offline.host, exact: true })
+  expect((await liveLink.getAttribute("href")) === `https://${offline.host}`, "missing live link")
+  expect((await header.getByRole("button", { name: "Pause", exact: true }).count()) === 1, "missing Pause button")
+  expect(
+    (await main.locator("[data-danger-zone]").getByRole("button", { name: "Delete", exact: true }).count()) === 1,
+    "missing Danger zone",
   )
 })
 
