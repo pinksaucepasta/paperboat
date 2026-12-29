@@ -37953,6 +37953,18 @@
       }
     },
     "/v1/transfer-destination-default": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "query",
+          "required": false,
+          "description": "Selected Personal or canonical team workspace; defaults to Personal when omitted.",
+          "schema": {
+            "type": "string",
+            "maxLength": 63
+          }
+        }
+      ],
       "get": {
         "summary": "Get the user's default transfer destination",
         "security": [
@@ -43012,7 +43024,7 @@
             "name": "workspace",
             "in": "query",
             "required": false,
-            "description": "Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access.",
+            "description": "Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. Filters the list to that workspace (Personal: requests without a team); omit to list across workspaces.",
             "schema": {
               "type": "string",
               "maxLength": 63

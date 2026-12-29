@@ -87,15 +87,12 @@ type Config struct {
 	RevocationCheckInterval time.Duration
 	// AddressAllowed, when set, applies the owner's IP allow/deny lists for a host to the client address.
 	AddressAllowed func(host, address string) bool
-	// RequestLimited, when set with FreeRequests, reports a host a Free account owns: its requests meet the Free request rates.
-	RequestLimited func(host string) bool
 	// RouteListed reports a public route whose owner saved a list of people (any plan): every request needs one of them
 	// signed in, or an access key. An empty routeID asks for any route of the host.
 	RouteListed func(host, routeID string) bool
 	// NavigationGated reports a public host on the Free plan: every request needs a sign-in through BrowserAccess, or an
 	// access key.
 	NavigationGated func(host string) bool
-	FreeRequests    *FreeRequestLimits
 }
 
 type routeMatchContextKey struct{}
@@ -679,13 +676,6 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.config.AddressAllowed != nil && !p.config.AddressAllowed(name, p.clientIP(r)) {
 		writeIPRestricted(w, r)
 		return
-	}
-	if p.config.FreeRequests != nil && p.config.RequestLimited != nil && p.config.RequestLimited(name) {
-		if rates := p.config.FreeRequests.over(name, p.clientIP(r)); rates != nil {
-			edgetelemetry.NoteRefusal(name)
-			writeFreeRequestLimited(w, r, rates)
-			return
-		}
 	}
 	if r.ContentLength > p.config.MaxBodyBytes {
 		w.Header().Set("X-Paperboat-Error", "request_body_too_large")

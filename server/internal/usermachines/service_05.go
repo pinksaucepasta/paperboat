@@ -438,6 +438,15 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		ownerTeamID := sql.NullString{}
+		if scoped && scope.TeamID != "" {
+			ownerTeamID = sql.NullString{String: scope.TeamID, Valid: true}
+		} else if !scoped {
+			ownerTeamID = lockedMachine.OwnerTeamID
+			if err := launchTeamTx(ctx, tx, userID, ownerTeamID); err != nil {
+				return err
+			}
+		}
 		sessionName := requestedName
 		for attempts := 0; attempts < 32; attempts++ {
 			if requestedName == "" {
@@ -445,23 +454,14 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 				if err != nil {
 					return err
 				}
-				// Skip every retained handle for this owner, including closed sessions. Two terminals opened at once on
-				// two machines cannot take the same one: the transaction is serializable.
+				// Skip every retained handle for this owner in this workspace, including closed sessions. Two terminals
+				// opened at once on two machines cannot take the same one: the transaction is serializable.
 				var used bool
-				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_terminal_sessions WHERE owner_account=$1 AND lower(name)=lower($2))`, userID, sessionName).Scan(&used); err != nil {
+				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_terminal_sessions WHERE owner_account=$1 AND owner_team_id IS NOT DISTINCT FROM $2::text AND lower(name)=lower($3))`, userID, ownerTeamID, sessionName).Scan(&used); err != nil {
 					return err
 				}
 				if used {
 					continue
-				}
-			}
-			ownerTeamID := sql.NullString{}
-			if scoped && scope.TeamID != "" {
-				ownerTeamID = sql.NullString{String: scope.TeamID, Valid: true}
-			} else if !scoped {
-				ownerTeamID = lockedMachine.OwnerTeamID
-				if err := launchTeamTx(ctx, tx, userID, ownerTeamID); err != nil {
-					return err
 				}
 			}
 			created, createErr := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: id, UserMachineID: userMachineID, Name: sessionName, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}})

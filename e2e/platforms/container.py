@@ -578,7 +578,7 @@ class ContainerDevice(PosixDevice):
             return [f'container {self.container} on {self.host.alias}']
         return []
 
-    INSIDE = ('for p in /usr/local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
+    INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb /home/*/.local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
               'for d in /usr/lib/paperboat /var/lib/paperboat /etc/paperboat /etc/profile.d/paperboat-env.sh /etc/fish/conf.d/paperboat-env.fish /run/paperboat /run/paperboat-machineguard /root/.config/paperboat '
               '/root/.local/state/paperboat /home/*/.config/paperboat /home/*/.local/state/paperboat '
               # an ordinary user's sockets: $XDG_RUNTIME_DIR/paperboat (by default under /run/user), else /tmp/paperboat-<uid>

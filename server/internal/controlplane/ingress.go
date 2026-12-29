@@ -465,10 +465,6 @@ WHERE r.id = ANY($1::text[])`, routes)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	free, err := freeOwnedRoutes(ctx, store, routes)
-	if err != nil {
-		return nil, err
-	}
 	marks, err := publicLinkMarks(ctx, store, routes)
 	if err != nil {
 		return nil, err
@@ -482,11 +478,10 @@ WHERE r.id = ANY($1::text[])`, routes)
 		if marks[key].listed && d.Binding.Audience == "public" {
 			listed = []string{d.Binding.RouteID}
 		}
-		if !ok && !free[key] && !navigation && listed == nil {
+		if !ok && !navigation && listed == nil {
 			continue
 		}
 		if i, dup := seen[d.Binding.Hostname]; dup {
-			rules[i].FreeRequests = rules[i].FreeRequests || free[key]
 			rules[i].NavigationGated = rules[i].NavigationGated || navigation
 			if listed != nil && !slices.Contains(rules[i].ListedRoutes, listed[0]) {
 				rules[i].ListedRoutes = append(rules[i].ListedRoutes, listed[0])
@@ -494,7 +489,7 @@ WHERE r.id = ANY($1::text[])`, routes)
 			continue
 		}
 		seen[d.Binding.Hostname] = len(rules)
-		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, FreeRequests: free[key], NavigationGated: navigation, ListedRoutes: listed})
+		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, NavigationGated: navigation, ListedRoutes: listed})
 	}
 	return rules, nil
 }
@@ -523,26 +518,4 @@ WHERE r.id = ANY($1::text[]) AND r.protocol='http' AND t.access_mode='public'`, 
 		marks[id] = m
 	}
 	return marks, rows.Err()
-}
-
-// freeOwnedRoutes picks, from the routes of an edge's decisions, those a Free account owns: not owned by a team, and the
-// owner has no paid personal plan (the plan test of planlimits.planTx).
-// The edge applies the Free request rates to exactly these (edgelimits.FreeRequests).
-func freeOwnedRoutes(ctx context.Context, store *db.DB, routes []string) (map[string]bool, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($1::text[]) AND t.owner_team_id IS NULL AND coalesce((SELECT w.product_code FROM billing_workspaces w
- WHERE w.user_id=t.account_id AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') NOT LIKE 'pro-%'`, routes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	free := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		free[id] = true
-	}
-	return free, rows.Err()
 }

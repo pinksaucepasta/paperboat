@@ -694,18 +694,25 @@ func (c *Core) askInboxSends(parent context.Context, s *session, machineID strin
 	return rows, nil
 }
 
-// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you").
+// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"),
+// across all workspaces so nothing waiting for the person is hidden by the selected workspace.
 func (c *Core) teamInboxRequests(arguments) (any, error) {
-	client, ctx, cancel, done, err := c.listClient()
+	s, err := c.currentSession()
 	if err != nil {
 		return nil, err
 	}
+	_, scope := s.selected()
+	client, err := c.unscopedClient(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, 0)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
 	}
-	if err := done(); err != nil {
+	if err := c.stillCurrent(s, scope); err != nil {
 		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(requests))

@@ -370,7 +370,7 @@ void main() {
   ) async {
     final core = FakeCore()
       ..onMachines = () async => MachineList([
-        const Machine(id: 's1', alias: 'build', shared: true),
+        const Machine(id: 's1', alias: 'build', ownerAccount: 'a2'),
         const Machine(id: 'b', alias: 'Zed'),
         const Machine(id: 'a', alias: 'alpha'),
       ]);
@@ -381,6 +381,44 @@ void main() {
     expect(top('Shared with you'), lessThan(top('build')));
     expect(find.text('Your machines'), findsOneWidget);
   });
+
+  testWidgets(
+    'my machine shared into a team sits with mine in Personal, another’s under Shared with you',
+    (tester) async {
+      // Signed in as a1 (FakeCore's ada). The row the core sends for my machine that is in a team: mine as
+      // owner, no team owns it — in Personal the server's shared said only "in some team".
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          const Machine(id: 's1', alias: 'build', ownerAccount: 'a2'),
+          const Machine(id: 't1', alias: 'shared-in', ownerAccount: 'a1'),
+          const Machine(id: 'b', alias: 'Zed', ownerAccount: 'a1'),
+        ]);
+      await pumpApp(tester, core);
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('shared-in'), lessThan(top('Shared with you')));
+      expect(top('Zed'), lessThan(top('Shared with you')));
+      expect(top('Shared with you'), lessThan(top('build')));
+      expect(find.text('Your machines'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'in the team, my shared machine is mine, a teammate’s is shared with you, a team’s is the team’s',
+    (tester) async {
+      final core = FakeCore()
+        ..workspaceCurrent = acme.id
+        ..onMachines = () async => MachineList([
+          const Machine(id: 's1', alias: 'build', ownerAccount: 'a2'),
+          const Machine(id: 't1', alias: 'shared-in', ownerAccount: 'a1'),
+          const Machine(id: 'g1', alias: 'teambox', teamOwned: true),
+        ]);
+      await pumpApp(tester, core);
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('shared-in'), lessThan(top('Shared with you')));
+      expect(top('teambox'), lessThan(top('Shared with you')));
+      expect(top('Shared with you'), lessThan(top('build')));
+    },
+  );
 
   testWidgets('a long list has status filters and a count', (tester) async {
     final core = FakeCore()
@@ -568,13 +606,13 @@ void main() {
     },
   );
 
-  testWidgets('the drawer lists the app pages, Open console and Settings', (
+  testWidgets('the drawer lists the app pages, Console and Settings', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore(), size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    // The app's own pages are destinations of the navigation drawer; Open console and Settings are rows.
+    // The app's own pages are destinations of the navigation drawer; Console and Settings are rows.
     final inDrawer = find.descendant(
       of: find.byType(Drawer),
       matching: find.byWidgetPredicate(
@@ -600,7 +638,7 @@ void main() {
       'Tunnels',
       'Files',
       'Usage',
-      'Open console',
+      'Console',
       'Settings',
     ]);
     for (final heading in ['Configure', 'Workspace']) {
@@ -611,14 +649,14 @@ void main() {
     }
   });
 
-  testWidgets('Open console in the drawer opens the console start page', (
+  testWidgets('Console in the drawer opens the console start page', (
     tester,
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core, size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    await tester.tap(find.text('Open console'));
+    await tester.tap(find.text('Console'));
     await settle(tester);
     expect(core.calls, contains('browser.open https://console.example.test/'));
   });
@@ -1019,6 +1057,67 @@ void main() {
       expect(find.text('1.4.2'), findsOneWidget);
       expect(find.text('You'), findsOneWidget);
       expect(find.text('m1'), findsOneWidget);
+    });
+
+    testWidgets('the Owner line is You for my machine shared into a team', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          const Machine(
+            id: 'm1',
+            alias: 'nas',
+            online: true,
+            platform: 'linux',
+            ownerAccount: 'a1',
+          ),
+        ]);
+      await openDetails(tester, core);
+      await tester.tap(find.byTooltip('Details'));
+      await settle(tester);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('Shared with you'), findsNothing);
+    });
+
+    testWidgets(
+      'the Owner line is Shared with you for another account’s machine',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async => MachineList([
+            const Machine(
+              id: 'm1',
+              alias: 'nas',
+              online: true,
+              platform: 'linux',
+              ownerAccount: 'a2',
+            ),
+          ]);
+        await openDetails(tester, core);
+        await tester.tap(find.byTooltip('Details'));
+        await settle(tester);
+        expect(find.text('Shared with you'), findsOneWidget);
+        expect(find.text('You'), findsNothing);
+      },
+    );
+
+    testWidgets('the Owner line is the team’s name for a team’s machine', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..workspaceCurrent = acme.id
+        ..onMachines = () async => MachineList([
+          const Machine(
+            id: 'm1',
+            alias: 'nas',
+            online: true,
+            platform: 'linux',
+            teamOwned: true,
+          ),
+        ]);
+      await openDetails(tester, core);
+      await tester.tap(find.byTooltip('Details'));
+      await settle(tester);
+      expect(find.text('Acme'), findsOneWidget);
     });
 
     testWidgets('every tab shows its whole label, count included, on a phone', (
@@ -1697,7 +1796,7 @@ void main() {
       final core = FakeCore()
         ..onMachines = () async => MachineList([
           nas,
-          const Machine(id: 's1', alias: 'build', shared: true),
+          const Machine(id: 's1', alias: 'build', ownerAccount: 'a2'),
         ]);
       await pumpApp(tester, core);
       await tester.pump(const Duration(seconds: 31));

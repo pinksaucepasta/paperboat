@@ -35,7 +35,11 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
-    machines = MachinesModel(core, () => workspace.current?.id);
+    machines = MachinesModel(
+      core,
+      () => workspace.current?.id,
+      () => session.account?.id,
+    );
     cert = CertModel(core);
     machines.addListener(_domainChanged);
     terminals = TerminalHub(core);

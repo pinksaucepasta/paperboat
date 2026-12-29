@@ -269,8 +269,15 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
  AND ($3='' OR $3='transfer' AND ` + inTransfer + ` OR ` + effectiveStatus + `=$3)
  AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
  AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + RecipientSSODue
-	pin, pinned := workspace.Pinned(ctx)
-	args := []any{account, q, state, owner, pinned, pin.TeamID}
+	scope, filtered := workspace.Pinned(ctx)
+	if !filtered {
+		scope, filtered = workspace.FromContext(ctx)
+	}
+	teamFilter := scope.TeamID
+	if filtered && teamFilter == "" {
+		teamFilter = recording.PersonalScope(account)
+	}
+	args := []any{account, q, state, owner, filtered, teamFilter}
 	// Count and rows must describe one inventory snapshot even while requests
 	// are created or decided.
 	tx, err := s.db.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})

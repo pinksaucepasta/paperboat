@@ -65,7 +65,7 @@ class AppDrawer extends StatelessWidget {
     );
   }
 
-  /// The label style the destinations get from the drawer theme, so every row reads alike: Open console and Settings
+  /// The label style the destinations get from the drawer theme, so every row reads alike: Console and Settings
   /// are ListTiles, whose own title is larger and lighter.
   TextStyle? _rowStyle(BuildContext context) {
     final theme = Theme.of(context);
@@ -113,7 +113,7 @@ class AppDrawer extends StatelessWidget {
             _inset(
               ListTile(
                 leading: const Icon(Icons.language),
-                title: const Text('Open console'),
+                title: const Text('Console'),
                 titleTextStyle: _rowStyle(context),
                 minTileHeight: 56,
                 horizontalTitleGap:

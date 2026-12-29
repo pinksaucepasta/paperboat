@@ -228,7 +228,7 @@ void main() {
     expect(find.text(ssoFirst), findsOneWidget);
     expect(inSheet, findsOneWidget);
 
-    // The drawer's own Open console row is behind the sheet; this one is the sheet's.
+    // The drawer's own Console row is behind the sheet; this one is the sheet's.
     await tester.tap(row('Open console'));
     await settle(tester);
     expect(core.calls, contains('browser.open ${core.consoleAddress}/'));
@@ -242,7 +242,7 @@ void main() {
     await openSwitcher(tester);
     await choose(tester, 'Acme');
     expect(find.text('That team no longer exists.'), findsOneWidget);
-    // Not in the sheet: the drawer's Open console row behind it is another thing.
+    // Not in the sheet: the drawer's Console row behind it is another thing.
     expect(row('Open console'), findsNothing);
     // The list is usable again.
     expect(row('Acme'), findsOneWidget);

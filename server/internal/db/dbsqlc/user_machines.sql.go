@@ -521,11 +521,17 @@ func (q *Queries) ClearTerminalSessionTransferDestination(ctx context.Context, a
 }
 
 const clearUserTransferDestinationDefault = `-- name: ClearUserTransferDestinationDefault :execrows
-DELETE FROM user_transfer_destination_defaults WHERE user_id = $1
+DELETE FROM user_transfer_destination_defaults
+WHERE user_id = $1 AND workspace_team_id = $2
 `
 
-func (q *Queries) ClearUserTransferDestinationDefault(ctx context.Context, userID string) (int64, error) {
-	result, err := q.db.Exec(ctx, clearUserTransferDestinationDefault, userID)
+type ClearUserTransferDestinationDefaultParams struct {
+	UserID          string
+	WorkspaceTeamID string
+}
+
+func (q *Queries) ClearUserTransferDestinationDefault(ctx context.Context, arg ClearUserTransferDestinationDefaultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID)
 	if err != nil {
 		return 0, err
 	}
@@ -3846,12 +3852,21 @@ const getUserTransferDestinationDefault = `-- name: GetUserTransferDestinationDe
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.exit_node_offered, m.presence_server, m.owned_since FROM user_transfer_destination_defaults d
 JOIN user_machines m ON m.id = d.machine_id
 WHERE d.user_id = $1
+  AND d.workspace_team_id = $2
   AND m.user_id = d.user_id
   AND m.deleted_at IS NULL
+  AND ((d.workspace_team_id = '' AND m.owner_team_id IS NULL)
+    OR (d.workspace_team_id <> '' AND (m.owner_team_id = d.workspace_team_id
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = d.workspace_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
 `
 
-func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, userID string) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, getUserTransferDestinationDefault, userID)
+type GetUserTransferDestinationDefaultParams struct {
+	UserID          string
+	WorkspaceTeamID string
+}
+
+func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, arg GetUserTransferDestinationDefaultParams) (UserMachine, error) {
+	row := q.db.QueryRow(ctx, getUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID)
 	var i UserMachine
 	err := row.Scan(
 		&i.ID,
@@ -6601,28 +6616,32 @@ func (q *Queries) SetUserMachineRoute(ctx context.Context, arg SetUserMachineRou
 }
 
 const setUserTransferDestinationDefault = `-- name: SetUserTransferDestinationDefault :one
-INSERT INTO user_transfer_destination_defaults (user_id, machine_id)
-SELECT $1, m.id FROM user_machines m
-WHERE m.id = $2
+INSERT INTO user_transfer_destination_defaults (user_id, workspace_team_id, machine_id)
+SELECT $1, $2, m.id FROM user_machines m
+WHERE m.id = $3
   AND m.user_id = $1
   AND m.deleted_at IS NULL
   AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
   AND m.seat_state = 'occupied'
   AND m.online
-ON CONFLICT (user_id) DO UPDATE
+  AND (($2::text = '' AND m.owner_team_id IS NULL)
+    OR ($2::text <> '' AND (m.owner_team_id = $2::text
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = $2::text AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
+ON CONFLICT (user_id, workspace_team_id) DO UPDATE
 SET machine_id = EXCLUDED.machine_id,
     version = user_transfer_destination_defaults.version + 1,
     updated_at = now()
-RETURNING user_id, machine_id, version, created_at, updated_at
+RETURNING user_id, machine_id, version, created_at, updated_at, workspace_team_id
 `
 
 type SetUserTransferDestinationDefaultParams struct {
-	UserID    string
-	MachineID string
+	UserID          string
+	WorkspaceTeamID string
+	MachineID       string
 }
 
 func (q *Queries) SetUserTransferDestinationDefault(ctx context.Context, arg SetUserTransferDestinationDefaultParams) (UserTransferDestinationDefault, error) {
-	row := q.db.QueryRow(ctx, setUserTransferDestinationDefault, arg.UserID, arg.MachineID)
+	row := q.db.QueryRow(ctx, setUserTransferDestinationDefault, arg.UserID, arg.WorkspaceTeamID, arg.MachineID)
 	var i UserTransferDestinationDefault
 	err := row.Scan(
 		&i.UserID,
@@ -6630,6 +6649,7 @@ func (q *Queries) SetUserTransferDestinationDefault(ctx context.Context, arg Set
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkspaceTeamID,
 	)
 	return i, err
 }

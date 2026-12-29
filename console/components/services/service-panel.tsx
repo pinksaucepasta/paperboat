@@ -854,6 +854,18 @@ function SubnetHostDetail({
         machine={service.machine_alias}
         without={sshByIp ? 22 : undefined}
       />
+      {host.ports && (
+        <PanelSection title="Ports">
+          <div className="flex flex-wrap gap-1.5">
+            {portEntries(host.ports).map((entry) => (
+              <Badge key={entry} variant="outline" className="h-6 font-mono text-code font-normal">
+                {entry}
+              </Badge>
+            ))}
+            {host.ports_more && <span className="self-center text-muted-foreground">and more</span>}
+          </div>
+        </PanelSection>
+      )}
       <PanelSection title="SSH">
         <CommandBlock command={`ssh user@${sshName(hostName(service, host.ip), config)}`} />
         {sshByIp && <CommandBlock command={`ssh user@${sshByIp}`} />}
