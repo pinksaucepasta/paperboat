@@ -1,15 +1,15 @@
 ## pb send list
 
-List sends that wait for a machine or phone, or with --on the file transfers to one
+List sends that wait for a machine or app, or with --on the file transfers to one
 
 ### Synopsis
 
-List your sends that wait for an offline machine, an approval or a phone that has not collected them, where they are kept and what
+List your sends that wait for an offline machine, an approval or an app machine that has not collected them, where they are kept and what
 they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb send list [flags]
@@ -34,15 +34,6 @@ pb send list [flags]
       --q string         filter by file basename or transfer ID
       --session string   terminal session ID for destination context
       --state string     filter by transfer state
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

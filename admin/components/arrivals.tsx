@@ -38,6 +38,7 @@ export function AdminLink() {
       says={({ kind }) => ({
         title: kind === "first_admin" ? "Create the first admin" : "Admin sign-in",
         action: "Continue",
+        pending: "Continuing…",
       })}
       nameField={{ maxLength: 80 }}
     />

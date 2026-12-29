@@ -279,10 +279,10 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 		err := containers.EnsureImage(pull, image, login)
 		cancel()
 		if errors.Is(err, containers.ErrRegistryLogin) {
-			return withMessage(fmt.Sprintf("the image registry refused %s and %s; correct them in %s, nothing was changed", installation.RegistryUser, installation.RegistryToken, settingsPath), err)
+			return withMessage(fmt.Sprintf("the image registry refused %s and %s; correct them in %s and run pbh apply again, nothing was changed", installation.RegistryUser, installation.RegistryToken, settingsPath), err)
 		}
 		if err != nil {
-			return fmt.Errorf("%w: %w", commandError("image "+image+" is not available; check network access to the registry and rerun, nothing was changed"), err)
+			return fmt.Errorf("%w: %w", commandError("could not download the image "+image+"; check network access to the registry and run pbh apply again, nothing was changed"), err)
 		}
 	}
 	return nil
@@ -337,9 +337,9 @@ func portFree(address string) error {
 	}
 	port := strings.TrimPrefix(address, ":")
 	if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
-		return commandError(fmt.Sprintf("port %s is taken by %s. Stop that program or use another machine, then run pbh apply", port, portHolder(port)))
+		return commandError(fmt.Sprintf("port %s is already used by %s. Stop that program or use another machine, then run pbh apply", port, portHolder(port)))
 	}
-	return commandError(fmt.Sprintf("port %s is in use: stop what holds it (ss -ltnp), then run pbh apply", port))
+	return commandError(fmt.Sprintf("port %s is already in use. Stop the program that uses it, then run pbh apply", port))
 }
 
 var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
@@ -376,8 +376,8 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 			case "failed":
 				return false, commandError("the " + what + " did not start: " + status.Detail + " (" + logs + " shows more)")
 			case "migrate_failed":
-				return true, commandError("the new server serves every request, but its post-deployment migrations did not run: " + status.Detail +
-					". Nothing was rolled back (the previous server would not read the schema); fix forward with a new build")
+				return true, commandError("the new server serves every request, but its database update after the start did not finish: " + status.Detail +
+					". Nothing was rolled back; update to a newer release")
 			case "upgrading":
 				if status.Detail != said {
 					said = status.Detail

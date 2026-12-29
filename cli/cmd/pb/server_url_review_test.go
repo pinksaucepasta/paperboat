@@ -58,7 +58,7 @@ func TestFreshPairRefusesABadServerBeforeIdentity(t *testing.T) {
 		_, _ = w.Write([]byte("<!doctype html><html></html>"))
 	}))
 	defer console.Close()
-	for server, want := range map[string]string{"not-a-url": "invalid Paperboat server URL", "   ": noServerURLMessage, console.URL: "HTTP 200"} {
+	for server, want := range map[string]string{"not-a-url": "invalid Paperboat server URL", "   ": noServerURLMessage, console.URL: "Paperboat API server"} {
 		stateRoot := filepath.Join(t.TempDir(), "Paperboat", "runtime")
 		command := pairCommand()
 		command.PersistentFlags().String("server", "", "") // the root command's flag

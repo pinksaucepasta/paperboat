@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/netip"
 	"os"
 	"os/user"
 	"runtime"
@@ -13,27 +12,24 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// doctorSSHSourcesCheck reports managed SSH source addresses this computer cannot connect from. The host bridge
+// doctorSSHSourcesCheck reports a Mac whose machine guard cannot give managed SSH its source addresses. The host bridge
 // reaches sshd from one loopback address per user (wire.LoopbackSource), so one user's failed logins (OpenSSH 9.8+
-// PerSourcePenalties) never block the others; macOS routes only the addresses its machine guard aliases, and without
-// them the bridge connects from the shared 127.0.0.1.
-func doctorSSHSourcesCheck(bindable func(netip.Addr) bool) doctorpkg.Check {
-	sources := wire.LoopbackSources()
-	missing := 0
-	for _, source := range sources {
-		if !bindable(source) {
-			missing++
-		}
-	}
+// PerSourcePenalties) never block the others; macOS routes only the addresses its machine guard adds, while a user is
+// connected. guardErr: no guard answers, and the bridge connects from the shared 127.0.0.1. addErr: it could not add one.
+func doctorSSHSourcesCheck(guardErr, addErr error) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "local", Code: "managed_ssh_sources", Status: doctorpkg.StatusPass, Summary: "Managed SSH reaches this computer's sshd from a separate loopback address for each user."}
-	if missing > 0 {
-		check.Status = doctorpkg.StatusWarning
-		check.Summary = fmt.Sprintf("%d of %d managed SSH source addresses are missing (the machine guard adds them), so managed SSH from every user shares 127.0.0.1: one user's failed SSH logins can make sshd refuse everyone's managed SSH to this computer for up to 10 minutes.", missing, len(sources))
-		check.Recovery, check.Fix = "Run `pb daemon restart`; the machine guard inside the Paperboat service adds them.", "pb daemon restart"
+	switch {
+	case guardErr != nil:
+		check.Summary = "The machine guard, which adds a separate loopback address for each managed SSH user, does not answer, so managed SSH from every user shares 127.0.0.1: one user's failed SSH logins can make sshd refuse everyone's managed SSH to this computer for up to 10 minutes."
+	case addErr != nil:
+		check.Summary = fmt.Sprintf("The machine guard could not add a managed SSH source address, so managed SSH to this computer fails: %v.", addErr)
+	default:
+		return check
 	}
+	check.Status = doctorpkg.StatusWarning
+	check.Recovery, check.Fix = "Run `pb daemon restart`; the machine guard inside the Paperboat service adds the addresses.", "pb daemon restart"
 	return check
 }
 

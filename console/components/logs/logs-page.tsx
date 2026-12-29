@@ -118,11 +118,17 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       setFilters(next)
     },
   }
+  const [reading, setReading] = useState(false)
   const activity = useInfiniteQuery({
     ...activityQuery(place.scope),
     enabled: Boolean(workspace) && view === "activity",
+    ...(reading && { refetchInterval: false, refetchOnWindowFocus: false }),
   })
-  const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: Boolean(workspace) && view === "network" })
+  const flows = useInfiniteQuery({
+    ...flowsQuery(place.scope),
+    enabled: Boolean(workspace) && view === "network",
+    ...(reading && { refetchInterval: false, refetchOnWindowFocus: false }),
+  })
   // A plan without flow logs has nothing to export (the Network view shows the upgrade instead).
   const noFlowPlan = view === "network" && flows.error instanceof ApiError && flows.error.code === "plan_required"
   const retention = (view === "network" ? flows : activity).data?.pages[0]?.retention_days
@@ -140,7 +146,15 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
           You see what you did and what happened on your own machines. Owners, admins and auditors see everything.
         </p>
       )}
-      <PageTabs label="Logs" tabs={tabs} value={view} onChange={(next) => setFilters(switchView(filters, next))} />
+      <PageTabs
+        label="Logs"
+        tabs={tabs}
+        value={view}
+        onChange={(next) => {
+          setReading(false)
+          setFilters(switchView(filters, next))
+        }}
+      />
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
         {view !== "streaming" && !noFlowPlan && (
           <ListToolbar
@@ -169,8 +183,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
             )}
           </ListToolbar>
         )}
-        {view === "activity" && <ActivityLog place={place} query={activity} />}
-        {view === "network" && <NetworkLog place={place} query={flows} />}
+        {view === "activity" && <ActivityLog place={place} query={activity} onReadingChange={setReading} />}
+        {view === "network" && <NetworkLog place={place} query={flows} onReadingChange={setReading} />}
         {view === "streaming" && workspace && (
           <AuditStreams team={workspace.id} canConfigure={workspace.role !== "auditor"} />
         )}

@@ -2,19 +2,20 @@ package daemoncmd
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// maxPortRanges bounds one service's port set (CONTRACT §1: ≤32 ranges).
-const maxPortRanges = 32
+// maxPortRanges bounds one service's port set (CONTRACT §1).
+const maxPortRanges = wire.MaxPortRanges
 
 // portSet is a published LAN service's known ports: sorted, merged, non-adjacent ranges; empty is "no ports yet".
 type portSet [][2]uint16
 
-var errPortSet = errors.New(`a service port set is ports and ranges like "22,80,8000-8100" (at most 32)`)
+var errPortSet = errors.New(`a service port set is ports and ranges like "22,80,8000-8100" (at most 128 ranges)`)
 
 // parseServicePorts reads a service's canonical port set, TCP and UDP ("22,80,8000-8100,53/udp").
 func parseServicePorts(value string) (tcp, udp portSet, err error) {
@@ -75,4 +76,22 @@ func (s portSet) ports(limit int) []int {
 		}
 	}
 	return ports
+}
+
+// listened is the ports to listen on when the set holds more than limit: web ports first, then the lowest.
+func (s portSet) listened(limit int) []int {
+	out := s.ports(65535)
+	if len(out) <= limit {
+		return out
+	}
+	web := func(port int) int {
+		if slices.Contains(wire.WebPorts, port) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(a, b int) int { return web(a) - web(b) })
+	out = out[:limit]
+	slices.Sort(out)
+	return out
 }

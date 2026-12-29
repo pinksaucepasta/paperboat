@@ -172,6 +172,11 @@ func (s *Service) PutValues(ctx context.Context, actor string, ws workspace.Scop
 		if err := publishVaultTx(ctx, tx, v.id); err != nil {
 			return err
 		}
+		// The values are sealed by the client: the server knows that they changed, not which names.
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "vault.values_changed",
+			ResourceType: "environment_vault", ResourceID: v.id, Metadata: map[string]any{"workspace": ws.ID, "name": name}}); err != nil {
+			return err
+		}
 		out, err = vaultTx(ctx, tx, actor, ws, name, false)
 		return err
 	})

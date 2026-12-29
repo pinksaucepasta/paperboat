@@ -70,7 +70,7 @@ func TestTunnelErrorKeepsPureWorkspaceDenialAndReportsMixedFailure(t *testing.T)
 	}
 
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	_, targetErr := publicationdns.Target("https://operator:"+privateCanary+"@bad host.example/tunnel", "")
+	_, targetErr := publicationdns.Target("https://operator:" + privateCanary + "@bad host.example/tunnel")
 	if targetErr == nil {
 		t.Fatal("malformed publication endpoint was accepted")
 	}

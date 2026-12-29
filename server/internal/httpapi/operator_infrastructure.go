@@ -17,8 +17,7 @@ type operatorRegionInput struct {
 	DisplayName string `json:"display_name,omitempty"`
 }
 type operatorNodeInput struct {
-	Revision int64  `json:"revision"`
-	Site     string `json:"site,omitempty"`
+	Revision int64 `json:"revision"`
 }
 
 func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
@@ -28,7 +27,7 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 	}
 	for _, kind := range []string{"regions", "nodes"} {
 		mux.Handle("GET /v1/admin/"+kind, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
+			limit, ok := operatorPageLimit(w, r)
 			if !ok {
 				return
 			}
@@ -36,9 +35,9 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 			var out any
 			var err error
 			if kind == "regions" {
-				out, err = service.ListRegions(r.Context(), p.User.ID, r.URL.Query().Get("after"), limit)
+				out, err = service.ListRegions(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), limit)
 			} else {
-				out, err = service.ListNodes(r.Context(), p.User.ID, r.URL.Query().Get("region"), r.URL.Query().Get("after"), limit)
+				out, err = service.ListNodes(r.Context(), p.User.ID, r.URL.Query().Get("region"), r.URL.Query().Get("cursor"), limit)
 			}
 			if err != nil {
 				operatorInfrastructureError(w, r, err)
@@ -76,23 +75,15 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 		}
 		writeJSON(w, 200, SuccessResponse{Data: out})
 	})))
-	for _, action := range []string{"drain", "drain-move", "resume", "retire", "verify-ingress", "site"} {
+	for _, action := range []string{"drain", "drain-move", "resume", "retire", "verify-ingress"} {
 		mux.Handle("POST /v1/admin/nodes/{node_id}/"+action, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var in operatorNodeInput
 			r.Body = http.MaxBytesReader(w, r.Body, 8192)
 			if !decodeStrictJSON(w, r, &in) {
 				return
 			}
-			if action == "site" && in.Revision != 0 {
-				writeError(w, r, 400, "invalid_request", "Only site is accepted for this node action.")
-				return
-			}
-			if action != "site" && in.Site != "" {
-				writeError(w, r, 400, "invalid_request", "Only revision is accepted for this node action.")
-				return
-			}
 			p, _ := principalFromContext(r.Context())
-			out, err := service.MutateNode(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), operatorinfra.NodeMutation{Action: action, NodeID: r.PathValue("node_id"), Revision: in.Revision, Site: in.Site, Reason: r.Header.Get("Operator-Reason")})
+			out, err := service.MutateNode(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), operatorinfra.NodeMutation{Action: action, NodeID: r.PathValue("node_id"), Revision: in.Revision, Reason: r.Header.Get("Operator-Reason")})
 			if err != nil {
 				operatorInfrastructureError(w, r, err)
 				return

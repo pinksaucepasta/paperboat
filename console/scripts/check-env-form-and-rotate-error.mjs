@@ -39,7 +39,7 @@ const browser = await chromium.launch({ executablePath })
 const context = await browser.newContext({ storageState: state, viewport: { width: 1280, height: 1000 } })
 const page = await context.newPage()
 const button = (name) => page.getByRole("button", { name, exact: true })
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 const noVault = { json: { data: { issuer: "https://issuer.example.test", vault: null } } }
 
@@ -112,7 +112,7 @@ try {
     await page
       .getByText("Encryption key", { exact: true })
       .locator("xpath=ancestor::div[contains(@class,'border-b')][1]")
-      .getByRole("button", { name: "Replace…" })
+      .getByRole("button", { name: "Replace" })
       .click()
     const dialog = page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]")
     await page.locator("#confirm-name").fill("ROTATE ENV")

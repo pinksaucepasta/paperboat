@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -328,4 +329,25 @@ func TestCovR3Win17MachineEnvironmentUnsetWindows(t *testing.T) {
 	}
 	covR3win17AssertAbsent(t, m, first)
 	covR3win17AssertAbsent(t, m, second)
+}
+
+// Restored from before 9225c39ade with sendMessageTimeout pointed at a missing
+// DLL so the test fails if the expired-deadline guard is removed instead of
+// returning vacuously when no window hangs.
+func TestCovR3Win17BroadcastEnvironmentChangeExpiredDeadline(t *testing.T) {
+	old := sendMessageTimeout
+	sendMessageTimeout = windows.NewLazyDLL("paperboat-must-not-be-called.dll").NewProc("NeverCalled")
+	t.Cleanup(func() { sendMessageTimeout = old })
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("broadcastEnvironmentChange called sendMessageTimeout with an expired deadline: %v", r)
+		}
+	}()
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Minute))
+	defer cancel()
+	start := time.Now()
+	broadcastEnvironmentChange(ctx)
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("broadcast with an expired deadline took %s, want an immediate return", took)
+	}
 }

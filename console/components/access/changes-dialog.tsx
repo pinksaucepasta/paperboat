@@ -127,6 +127,9 @@ export function ChangesDialog({
           </ul>
         ) : null}
         <DialogFooter>
+          <Button type="button" size="lg" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
           {conflict ? (
             <Button
               size="lg"

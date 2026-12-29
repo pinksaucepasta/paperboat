@@ -610,7 +610,7 @@ func writeTunnelReplayResult(command *cobra.Command, result inspectorReplayResul
 	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(result)
 	}
-	summary := "Replay " + result.OperationID + " -> origin responded " + strconv.Itoa(result.ResponseStatus)
+	summary := "Replay " + result.OperationID + ": origin responded " + strconv.Itoa(result.ResponseStatus)
 	if result.ResponseStatus == 0 {
 		summary = "Replay outcome is unknown"
 	}
@@ -621,7 +621,7 @@ func writeTunnelReplayResult(command *cobra.Command, result inspectorReplayResul
 		"Idempotency key: " + key + " (reuse it to recover this outcome; never retry with a new key after an ambiguous result)",
 	}
 	if !result.StartedAt.IsZero() {
-		lines = append(lines, "Time: "+result.StartedAt.Local().Format(time.RFC3339)+" -> "+result.FinishedAt.Local().Format(time.RFC3339))
+		lines = append(lines, "Time: "+result.StartedAt.Local().Format(time.RFC3339)+" to "+result.FinishedAt.Local().Format(time.RFC3339))
 	}
 	if result.ReplayRecordID != "" {
 		lines = append(lines, "Replay response stored as "+result.ReplayRecordID)

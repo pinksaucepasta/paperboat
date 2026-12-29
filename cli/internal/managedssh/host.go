@@ -6,13 +6,12 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -23,6 +22,8 @@ var (
 	ErrSSHAccessRevoked = errors.New("managed SSH access to this machine was revoked")
 	// ErrSSHOwnerUntrusted refuses a stream while the login user has not signed in, so no account is trusted (Windows).
 	ErrSSHOwnerUntrusted = errors.New("managed SSH on this machine waits for its Paperboat user to sign in with pb login")
+	// ErrSSHSourceUnavailable ends a stream whose account's source address the machine guard could not add (macOS).
+	ErrSSHSourceUnavailable = errors.New("the machine guard could not add the managed SSH source address")
 	// ErrSSHSessionsOpen refuses retiring a host or source while SSH sessions it accepted are still open.
 	ErrSSHSessionsOpen = errors.New("managed SSH sessions are still open")
 )
@@ -45,6 +46,8 @@ type HostConfig struct {
 	// sshd refuses that user (macOS Remote Login restricted to other users), so the stream is refused with the reason
 	// instead of failing as a bare "Connection closed". A stream that names no user is never refused here: sshd decides.
 	LoginDenied func(user string) bool
+	// Sources has the bridge's source address on this computer while a session uses it (macOS); nil: all of 127/8 routes.
+	Sources *SourceKeeper
 }
 
 // Host owns the bounded runtime boundary between an authorized Paperboat SSH
@@ -140,12 +143,12 @@ func (h *Host) ReconcileSourceTarget(ctx context.Context, generation uint64, por
 }
 
 // BridgeOnly reports whether the bridge reaches sshd only from wire.LoopbackSources, so sshd can refuse managed
-// certificates from every other address. It does not where sshd answers only on ::1, or on a Mac without the machine
-// guard's aliases (dialSSHD then connects from 127.0.0.1).
+// certificates from every other address. It does not where sshd answers only on ::1, or on a Mac whose machine guard
+// does not answer (dialSSHD then connects from 127.0.0.1).
 func (h *Host) BridgeOnly() bool {
 	target, ok := h.Target()
 	return ok && target.Readiness.Target.Host == "127.0.0.1" &&
-		(runtime.GOOS != "darwin" || !slices.ContainsFunc(wire.LoopbackSources(), func(source netip.Addr) bool { return !SourceBindable(source) }))
+		(h.config.Sources == nil || h.config.Sources.Available(context.Background()))
 }
 
 // SourceBindable reports whether this computer can connect from the loopback address.
@@ -466,8 +469,15 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 	}
 	loopback := target.Readiness.Target
 	loopback.Source = wire.LoopbackSource(peer.AccountID)
-	result, bridgeErr := BridgeSSH(bridgeCtx, answer, loopback, h.config.DialTimeout)
-	if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
+	var result BridgeResult
+	release, bridgeErr := h.holdSource(bridgeCtx, loopback)
+	if bridgeErr == nil {
+		result, bridgeErr = BridgeSSH(bridgeCtx, answer, loopback, h.config.DialTimeout)
+		release()
+	}
+	if errors.Is(bridgeErr, ErrSSHSourceUnavailable) {
+		answer.refuse(RefusedUnavailable)
+	} else if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
 		answer.refuse(RefusedServerUnreachable)
 	} else if bridgeCtx.Err() != nil {
 		// Cut short before sshd answered (Disable, a revocation, the caller gone): a client that does not read must not
@@ -480,6 +490,28 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 		h.end(peer, generation, sessionID, sessionOutcome(flow, bridgeCtx, bridgeErr), result)
 	}
 	return result, bridgeErr
+}
+
+// holdSource has the target's source address on this computer until release. A guard that answers but cannot add it ends
+// the stream: sshd takes managed certificates only from that address then (BridgeOnly). With no guard at all dialSSHD
+// connects from 127.0.0.1 and says so.
+func (h *Host) holdSource(ctx context.Context, target LoopbackTarget) (release func(), err error) {
+	if h.config.Sources == nil || target.Host != "127.0.0.1" {
+		return func() {}, nil
+	}
+	holdCtx, cancel := context.WithTimeout(ctx, h.config.DialTimeout)
+	defer cancel()
+	if release, err = h.config.Sources.Hold(holdCtx, target.Source); err == nil {
+		return release, nil
+	}
+	if ctx.Err() != nil {
+		return nil, managedSSHContextError(ctx)
+	}
+	if !h.config.Sources.Available(ctx) {
+		return func() {}, nil
+	}
+	diagnosticlog.TryWarn("managed SSH refused a session: the machine guard could not add its source address; run pb doctor", "source", target.Source.String(), "error", err)
+	return nil, managedSSHFailure("target_connect", ErrSSHSourceUnavailable, err)
 }
 
 // sessionOutcome says how a served session ended: revoked when Disable cut it, closed when it ran to its end or

@@ -30,7 +30,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 			"PUT /v1/machines/{machine_id}/front-desk", "POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/approve",
 			"POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/reject", "PUT /v1/machines/{machine_id}/private-access-policy",
 			"PUT /v1/machines/{machine_id}/ssh-target", "POST /v1/services", "PATCH /v1/services/{service_id}", "DELETE /v1/services/{service_id}",
-			"POST /v1/services/{service_id}/hosts", "POST /v1/services/{service_id}/wake", "POST /v1/teams/{team_id}/machines",
+			"POST /v1/services/{service_id}/hosts", "POST /v1/services/{service_id}/wake", "POST /v1/services/{service_id}/check", "POST /v1/teams/{team_id}/machines",
 		},
 	},
 	"tunnels": {
@@ -98,7 +98,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 	"regions_domains": {
 		Read:   []string{"GET /v1/edges", "GET /v1/edges/pair", "GET /v1/regions/own", "GET /v1/relays", "GET /v1/domains", "GET /v1/domains/{domain_id}"},
-		Change: []string{"PUT /v1/edges/pair", "POST /v1/domains", "DELETE /v1/domains/{domain_id}", "POST /v1/domains/{domain_id}/check"},
+		Change: []string{"PUT /v1/edges/pair", "POST /v1/edges/pair/preview", "POST /v1/domains", "DELETE /v1/domains/{domain_id}", "POST /v1/domains/{domain_id}/check"},
 	},
 }
 

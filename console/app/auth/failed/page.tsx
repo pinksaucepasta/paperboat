@@ -12,11 +12,11 @@ export const metadata: Metadata = { title: "Sign-in failed" }
 const refusals: Record<string, { title: string; text: string }> = {
   account_banned: {
     title: "This account can’t sign in",
-    text: "Paperboat has disabled this account. If you think this is a mistake, contact support.",
+    text: "This account has been disabled. If you think this is a mistake, contact support.",
   },
   ip_blocked: {
     title: "Sign-in isn’t available from this network",
-    text: "Paperboat blocked sign-in from this network. Try another network, or contact support.",
+    text: "Sign-in from this network was blocked. Try another network, or contact support.",
   },
 }
 

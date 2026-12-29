@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,22 +14,11 @@ import (
 // totalCap bounds every list total: past it the panel shows "100000+" instead of the query scanning a whole table.
 const totalCap = 100000
 
-// Counted is embedded in every list page so the panel can show "a–b of N" and real page controls.
-type Counted struct {
-	Total       int64 `json:"total"`
-	TotalCapped bool  `json:"total_capped,omitempty"`
-}
-
 // countRows counts the rows `from` (a FROM clause with its WHERE) returns, stopping at totalCap.
-func countRows(ctx context.Context, tx *db.Tx, from string, args ...any) (Counted, error) {
-	var n int64
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+from+` LIMIT `+strconv.Itoa(totalCap+1)+`) c`, args...).Scan(&n); err != nil {
-		return Counted{}, err
-	}
-	return counted(n), nil
+func countRows(ctx context.Context, tx *db.Tx, from string, args ...any) (total int, capped bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+from+` LIMIT `+strconv.Itoa(totalCap+1)+`) c`, args...).Scan(&total)
+	return min(total, totalCap), total > totalCap, err
 }
-
-func counted(n int64) Counted { return Counted{Total: min(n, totalCap), TotalCapped: n > totalCap} }
 
 // rowSet is the rows a list is about: a FROM clause that ends in its WHERE, and the values it names. Only the filters that
 // are set become conditions, so each one can use its index.
@@ -55,49 +45,48 @@ func (r *rowSet) search(word string, columns ...string) {
 }
 
 // newest reads one page of a list, newest first: the rows of `rows` by the columns (at, id), after the row the cursor
-// names. Only the page's own rows are then read in full: `columns` is a select list and its FROM over p (id, at), so what
-// is counted or joined for a row costs one page, not the table. fields are the places the row's id and `columns`
+// of list names. Only the page's own rows are then read in full: `columns` is a select list and its FROM over p (id, at),
+// so what is counted or joined for a row costs one page, not the table. fields are the places the row's id and `columns`
 // are read into, the id first.
-func newest[T any](ctx context.Context, tx *db.Tx, rows rowSet, at, id, columns, after string, limit int, fields func(*T) []any) (_ Counted, items []T, next string, err error) {
-	total, err := countRows(ctx, tx, rows.from, rows.args...)
+func newest[T any](ctx context.Context, tx *db.Tx, rows rowSet, list paging.List, at, id, columns, after string, limit int, fields func(*T) []any) (page paging.Page[T], err error) {
+	total, capped, err := countRows(ctx, tx, rows.from, rows.args...)
 	if err != nil {
-		return total, nil, "", err
+		return page, err
 	}
-	if after != "" {
-		before, beforeID, ok := parseCursor(after)
-		if !ok {
-			return total, nil, "", ErrInvalid
+	position, err := list.Position(after, 2)
+	if err != nil {
+		return page, ErrInvalid
+	}
+	if position != nil {
+		micros, err := strconv.ParseInt(position[0], 10, 64)
+		if err != nil || position[1] == "" {
+			return page, ErrInvalid
 		}
-		rows.from += ` AND (` + at + `,` + id + `)<(` + rows.arg(before) + `,` + rows.arg(beforeID) + `)`
+		rows.from += ` AND (` + at + `,` + id + `)<(` + rows.arg(time.UnixMicro(micros).UTC()) + `,` + rows.arg(position[1]) + `)`
 	}
 	found, err := tx.Query(ctx, `WITH p AS MATERIALIZED (SELECT `+id+` AS id,`+at+` AS at FROM `+rows.from+
 		` ORDER BY `+at+` DESC,`+id+` DESC LIMIT `+strconv.Itoa(limit+1)+`) SELECT p.at,p.id,`+columns+` ORDER BY p.at DESC,p.id DESC`, rows.args...)
 	if err != nil {
-		return total, nil, "", err
+		return page, err
 	}
 	defer func() { err = closeRowsError(found, err) }()
-	items = make([]T, 0, limit)
-	var last string
+	page = paging.New(make([]T, 0, limit))
+	page.Total, page.TotalCapped = &total, capped
+	var last []string
 	for found.Next() {
 		var v T
 		var rowAt time.Time
 		into := fields(&v)
 		if err = found.Scan(append([]any{&rowAt}, into...)...); err != nil {
-			return total, nil, "", err
+			return page, err
 		}
-		if len(items) == limit {
-			return total, items, last, nil
+		if len(page.Items) == limit {
+			page.NextCursor = list.Cursor(last...)
+			return page, nil
 		}
-		items, last = append(items, v), strconv.FormatInt(rowAt.UnixMicro(), 10)+"."+*into[0].(*string)
+		page.Items, last = append(page.Items, v), []string{strconv.FormatInt(rowAt.UnixMicro(), 10), *into[0].(*string)}
 	}
-	return total, items, "", nil
-}
-
-// parseCursor reads "<microseconds>.<id>", the last row of the page before.
-func parseCursor(cursor string) (time.Time, string, bool) {
-	at, id, ok := strings.Cut(cursor, ".")
-	micros, err := strconv.ParseInt(at, 10, 64)
-	return time.UnixMicro(micros).UTC(), id, ok && err == nil && id != ""
+	return page, nil
 }
 
 // parseFilter reads the url-encoded filter target the handler builds from the query string. Unknown keys and

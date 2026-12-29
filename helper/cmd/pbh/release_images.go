@@ -20,7 +20,7 @@ func releaseImages(images map[string]*string) error {
 	missing := false
 	for part, image := range images {
 		if *image != "" && !containers.Pinned(*image) {
-			return commandError(fmt.Sprintf("the %s image %s is named by a tag, which can be moved. Name its content: NAME@sha256:… (docker buildx imagetools inspect NAME:TAG shows it), or for an image that is only on this machine its ID (docker image inspect --format '{{.Id}}' NAME:TAG)", part, *image))
+			return commandError(fmt.Sprintf("the %s image %s is named by a tag, which can be moved. Name its content: NAME@sha256:DIGEST (sudo docker buildx imagetools inspect %s shows it), or for an image that is only on this machine its ID (sudo docker image inspect --format '{{.Id}}' %s)", part, *image, *image, *image))
 		}
 		missing = missing || *image == ""
 	}

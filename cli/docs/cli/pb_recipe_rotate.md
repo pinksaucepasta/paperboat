@@ -10,7 +10,7 @@ script it prints a confirmation code; run it again with --confirm <code>, which
 applies exactly the version that was shown. The new token is printed once:
 replace PB_RECIPE everywhere the old one is stored.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recipe rotate <name> [flags]
@@ -29,15 +29,6 @@ pb recipe rotate <name> [flags]
       --confirm string   the confirmation code a script got from the run without --confirm
   -h, --help             help for rotate
       --json             print JSON (the new token included, once)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

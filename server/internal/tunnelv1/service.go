@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -28,6 +30,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var tunnelNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
@@ -129,6 +133,9 @@ func newEndpointBuilder(baseURL string, random io.Reader) (EndpointBuilder, erro
 
 // ValidateCreateRequest checks a create request's own fields before a machine is asked to make it.
 func ValidateCreateRequest(input CreateTunnelRequest) error {
+	if err := input.atService(); err != nil {
+		return err
+	}
 	if _, err := validateTunnelName(input.Name); err != nil {
 		return err
 	}
@@ -145,6 +152,15 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 		if _, err := normalizeOriginRequest(*input.UDPOrigin); err != nil {
 			return err
 		}
+		if err := checkTargetHere("udp", "udp", input.UDPOrigin.Address); err != nil {
+			return err
+		}
+	}
+	accessMode := strings.ToLower(strings.TrimSpace(input.AccessMode))
+	if accessMode != "" || origin.Scheme != "tcp" { // the default access is known only when the machine creates it
+		if err := checkTargetHere(createProtocol(accessMode, origin.Scheme), origin.Scheme, origin.Address); err != nil {
+			return err
+		}
 	}
 	return checkAddressChoice(input, origin.Scheme)
 }
@@ -159,6 +175,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 	}
 	name, err := validateTunnelName(input.Name)
 	if err != nil {
+		return MutationResult{}, err
+	}
+	if err := input.atService(); err != nil {
 		return MutationResult{}, err
 	}
 	if strings.TrimSpace(input.AccessMode) == "" {
@@ -247,9 +266,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Service: input.Service, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
+			ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
@@ -302,8 +321,8 @@ func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestCont
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelPage{}, err
 	}
-	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
-		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > paging.MaximumLimit {
+		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, paging.MaximumLimit)
 	}
 	var after *ListPosition
 	if strings.TrimSpace(rawCursor) != "" {
@@ -407,6 +426,9 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 		if facts.NavigationGated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
+		if views[i].PausedByPlan {
+			views[i].UpgradeURL = planlimits.BillingURL()
+		}
 		if change, ok := facts.AddressChanges[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}
@@ -490,7 +512,7 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 		OperationID: operationID, AuditEventID: auditID, TunnelID: tunnelID, AccountID: request.Actor.AccountID,
 		Name: input.Name, AccessMode: input.AccessMode, Subdomain: input.Subdomain, AddressPolicy: s.addressPolicy, ExpiresAt: input.ExpiresAt, ExpirySet: input.ExpirySet,
 		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
+		ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
 		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: now,
 	})
 	if err != nil {
@@ -538,7 +560,7 @@ func (s *Service) transition(ctx context.Context, request tunnelapi.RequestConte
 	result, err := s.repository.Transition(ctx, StateRecord{
 		OperationID: operationID, AuditEventID: auditID, TunnelID: tunnelID, AccountID: request.Actor.AccountID,
 		DesiredState: desiredState, ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey,
-		RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 	})
 	if err != nil {
@@ -564,7 +586,15 @@ func (s *Service) Status(ctx context.Context, request tunnelapi.RequestContext, 
 		return HealthView{}, err
 	}
 	now := s.now().UTC()
-	view := projectHealth(tunnel, request.CorrelationID, now)
+	var protocols []string
+	if tunnel.PausedByPlan {
+		found, err := s.repository.ViewFacts(ctx, []string{tunnel.AccountID}, []string{tunnel.ID})
+		if err != nil {
+			return HealthView{}, err
+		}
+		protocols = found.Targets[tunnel.ID].Protocols
+	}
+	view := projectHealth(tunnel, protocols, request.CorrelationID, now)
 	facts, err := s.repository.HealthFacts(ctx, request.Actor.AccountID, tunnelID, now)
 	if err != nil {
 		return HealthView{}, err
@@ -616,6 +646,11 @@ func (s *Service) ReconcileExpired(ctx context.Context, input ExpiryReconcileReq
 	return results, nil
 }
 
+// FollowServices points the tunnels of published services at the address their service has now: see SQLRepository.FollowServices.
+func (s *Service) FollowServices(ctx context.Context, actorID string) error {
+	return s.repository.FollowServices(ctx, actorID)
+}
+
 // SettleAddressMoves finishes (or undoes) the address changes in progress: see SQLRepository.SettleAddressMoves.
 func (s *Service) SettleAddressMoves(ctx context.Context, input ExpiryReconcileRequest) error {
 	if input.Limit == 0 {
@@ -663,6 +698,7 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
+		PausedByPlan: row.PausedByPlan,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()
@@ -671,7 +707,8 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 	return view
 }
 
-func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) HealthView {
+// projectHealth describes the tunnel; protocols are its routes', needed only for one its plan paused.
+func projectHealth(tunnel dbsqlc.Tunnel, protocols []string, correlationID string, now time.Time) HealthView {
 	if correlationID == "" {
 		correlationID = "cor_unknown"
 	}
@@ -717,8 +754,22 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		summary = "Tunnel is paused; existing identity and routes are preserved."
 		retrying = false
 		repairAction = "Resume the tunnel when it should accept new traffic."
+		if tunnel.PausedByPlan {
+			summary = "Paused: over the Free plan's limit."
+			repairAction = "It starts again by itself when you upgrade."
+			if tunnelshared.RunsOnFree(protocols) {
+				repairAction += " To run it on Free, pause another tunnel and resume this one."
+			}
+		}
 		dimensions.Edge = HealthDimension{Status: "degraded", Code: "traffic_paused"}
 		dimensions.Route = HealthDimension{Status: "degraded", Code: "route_paused"}
+	} else if tunnel.SummaryCode == serviceUnavailable {
+		overallCode = serviceUnavailable
+		summary = "This tunnel is closed: the app or device it opens is no longer published, or a rule keeps its owner from it."
+		retrying = false
+		repairAction = "When a rule closed it, the tunnel comes back with the access. For an app or device published again, create a new tunnel and delete this one."
+		dimensions.Route = HealthDimension{Status: "down", Code: serviceUnavailable}
+		dimensions.Origin = HealthDimension{Status: "not_applicable", Code: "origin_not_reached"}
 	} else if tunnel.SummaryCode == "custom_domain_required" {
 		overallCode = "custom_domain_required"
 		summary = "The self-hosted tunnel needs a verified custom domain before it can accept traffic."
@@ -793,6 +844,29 @@ func normalizeAccessMode(value string) (string, error) {
 	return value, nil
 }
 
+// ErrTargetBlocked is a target no tunnel opens (lanaddr.TunnelBlocked); the text is for the person who asked for it.
+var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud metadata, link-local, multicast and reserved addresses are never opened. Use the app's own address, such as localhost:3000.")
+
+// ErrTargetElsewhere is a target on another device, which only a private TCP tunnel reaches: every edge refuses the others
+// (connectorprotocol.IngressBinding.Validate). The text is for the person who asked for it.
+var ErrTargetElsewhere = errors.New("A tunnel can only point at an app on the machine itself, such as localhost:3000.")
+
+// checkTargetHere is for an address somebody typed; a service's is the server's own (serviceOriginsTx).
+func checkTargetHere(protocol, scheme, address string) error {
+	if protocol == "private_tcp" || scheme == "unix" || scheme == "file" || wire.OriginHostIsLoopback(address) {
+		return nil
+	}
+	return ErrTargetElsewhere
+}
+
+// createProtocol is the route protocol createInitialRoute gives a new tunnel, as far as checkTargetHere asks.
+func createProtocol(accessMode, scheme string) string {
+	if accessMode == AccessPrivate && scheme == "tcp" {
+		return "private_tcp"
+	}
+	return scheme
+}
+
 func validateOriginRequest(origin OriginRequest) error {
 	if len(origin.Address) == 0 || len(origin.Address) > 512 || origin.Address != strings.TrimSpace(origin.Address) || strings.ContainsAny(origin.Address, "\r\n\t\x00") {
 		return fmt.Errorf("%w: origin.address is not canonical", ErrInvalidInput)
@@ -802,12 +876,19 @@ func validateOriginRequest(origin OriginRequest) error {
 		if err := validateHostPort(origin.Address); err != nil {
 			return fmt.Errorf("%w: origin.address: %v", ErrInvalidInput, err)
 		}
+		// A name is checked by the machine, at every connection.
+		if ip, err := netip.ParseAddr(wire.OriginHost(origin.Address)); err == nil && lanaddr.TunnelBlocked(ip) {
+			return ErrTargetBlocked
+		}
 	case "unix":
 		if !strings.HasPrefix(origin.Address, "/") || path.Clean(origin.Address) != origin.Address {
 			return fmt.Errorf("%w: origin.address must be a clean absolute Unix socket path", ErrInvalidInput)
 		}
 	default:
 		return fmt.Errorf("%w: origin.scheme %q is not supported by tunnel v1 route persistence", ErrInvalidInput, origin.Scheme)
+	}
+	if origin.TLSPin != "" && (origin.Scheme != "https" || !wire.ValidOriginTLSPin(origin.TLSPin)) {
+		return fmt.Errorf("%w: origin.tls_pin is sha256: and 64 hex digits, for an https origin", ErrInvalidInput)
 	}
 	if origin.HostOverride != nil {
 		if err := validateHostOnly(*origin.HostOverride); err != nil {
@@ -931,21 +1012,12 @@ func randomID(prefix string) (string, error) {
 
 func randomEndpointID() (string, error) { return randomID("endpoint") }
 
+// auditActorType: what pb asks for on a machine is its person's doing (SourceMachineID says where), not the machine's.
 func auditActorType(actor tunnelapi.Actor) string {
-	if strings.TrimSpace(actor.HostID) != "" {
-		return "host"
-	}
 	if actor.Role == "system_worker" {
 		return "system"
 	}
 	return "user"
-}
-
-func auditActorIDForActor(actor tunnelapi.Actor) string {
-	if strings.TrimSpace(actor.HostID) != "" {
-		return actor.HostID
-	}
-	return actor.ActorID
 }
 
 type requestContextIDFailure struct{ cause error }

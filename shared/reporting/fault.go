@@ -6,7 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -241,7 +241,7 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	fault.SupportReference = reference
 	fault.CorrelationID = reference
 	if pc, file, line, ok := runtime.Caller(2); ok {
-		fault.SourceFile = safeSourceFile(filepath.Base(file))
+		fault.SourceFile = SafeSourceFile(file)
 		fault.SourceLine = line
 		if function := runtime.FuncForPC(pc); function != nil {
 			fault.SourceFunction = safeSourceFunction(function.Name())
@@ -525,16 +525,86 @@ func validSourceFunction(value string) bool {
 	return value != "" && len(value) <= 64 && safeSourceFunction(value) == value
 }
 
-func safeSourceFile(value string) string {
-	if value == "" || len(value) > 128 || value != filepath.Base(value) {
+const (
+	repoModulePrefix = "github.com/pinksaucepasta/paperboat/"
+	maxSourceFile    = 128
+)
+
+// SafeSourceFile keeps a -trimpath source path without exposing a local machine path.
+// Paths in this repository lose the module prefix ("server/internal/httpapi/errors.go"); other
+// relative module paths are kept (with any @version suffix dropped). An absolute path, a path
+// with traversal ("..") or empty/dot segments, a path longer than maxSourceFile, or anything
+// outside safe characters falls back to the sanitized base name.
+func SafeSourceFile(value string) string {
+	if value == "" {
 		return ""
 	}
-	for _, r := range value {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
-			return ""
+	value = strings.ReplaceAll(value, "\\", "/")
+	if strings.HasPrefix(value, "/") || hasDrivePrefix(value) {
+		return safeFileBase(value)
+	}
+	value = strings.TrimPrefix(value, repoModulePrefix)
+	segments := strings.Split(value, "/")
+	clean := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		if at := strings.IndexByte(seg, '@'); at >= 0 {
+			seg = seg[:at]
+		}
+		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "..") || !safeSourceSegment(seg) {
+			return safeFileBase(value)
+		}
+		clean = append(clean, seg)
+	}
+	out := strings.Join(clean, "/")
+	if len(out) > maxSourceFile {
+		return safeFileBase(value)
+	}
+	return out
+}
+
+// ValidSourceFile reports whether value is non-empty, canonical and accepted by SafeSourceFile.
+func ValidSourceFile(value string) bool {
+	return value != "" && SafeSourceFile(value) == value
+}
+
+func hasDrivePrefix(value string) bool {
+	return len(value) >= 2 && (value[0] >= 'a' && value[0] <= 'z' || value[0] >= 'A' && value[0] <= 'Z') && value[1] == ':'
+}
+
+func isSourceFileChar(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.'
+}
+
+func safeSourceSegment(seg string) bool {
+	for _, r := range seg {
+		if !isSourceFileChar(r) {
+			return false
 		}
 	}
-	return value
+	return true
+}
+
+func safeFileBase(value string) string {
+	if hasDrivePrefix(value) {
+		value = value[2:]
+	}
+	if strings.HasSuffix(value, "/") {
+		return ""
+	}
+	base := path.Base(value)
+	if base == "" || base == "." || base == ".." || base == "/" || strings.Contains(base, "..") {
+		return ""
+	}
+	var out strings.Builder
+	for _, r := range base {
+		if isSourceFileChar(r) {
+			out.WriteRune(r)
+		}
+		if out.Len() >= maxSourceFile {
+			break
+		}
+	}
+	return out.String()
 }
 
 func addFaultTags(tags map[string]string, fault Fault) {

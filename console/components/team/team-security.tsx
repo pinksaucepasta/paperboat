@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { ArrowSquareOutIcon, CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -21,7 +21,7 @@ import {
 } from "@/lib/identity"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Row, Section, SettingRow } from "@/components/section"
 import {
   AlertDialog,
@@ -45,7 +45,15 @@ import { ErrorMessage } from "@/components/error-reference"
  * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
  * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
  */
-export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
+export function TeamSecurity({
+  team,
+  names,
+  canManageBilling,
+}: {
+  team: Team
+  names: Map<string, string>
+  canManageBilling: boolean
+}) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError)
@@ -54,9 +62,13 @@ export function TeamSecurity({ team, names }: { team: Team; names: Map<string, s
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
       {what} needs the {addon} add-on.{" "}
-      <Link href="/billing" className="text-foreground underline underline-offset-4">
-        Add it in Billing
-      </Link>
+      {canManageBilling ? (
+        <Link href="/billing" className="text-foreground underline underline-offset-4">
+          Add it in Billing
+        </Link>
+      ) : (
+        "Ask the owner or a billing admin to add it in Billing."
+      )}
     </p>
   )
   return (
@@ -98,7 +110,7 @@ function PortalButton({ team, intent, children }: { team: Team; intent: PortalIn
       )}
       <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate(intent)}>
         {children}
-        <ArrowSquareOutIcon data-icon="inline-end" />
+        <ArrowSquareOutIcon data-icon="inline-start" />
       </Button>
     </span>
   )
@@ -143,10 +155,9 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
           <Row
             key={domain.domain}
             label={
-              <span className="flex items-center gap-2">
+              <WithDot dot={ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online />} />}>
                 {domain.domain}
-                {ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online letters="small" />} />}
-              </span>
+              </WithDot>
             }
           >
             {!ready(domain.state) && <State ok={false}>{domainStates[domain.state] ?? "Not verified"}</State>}
@@ -241,13 +252,18 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
         {sso.connections.length ? (
           <span className="flex flex-wrap items-center gap-x-3">
             {sso.connections.map((connection, index) => (
-              <span key={index} className="flex items-center gap-2">
+              <WithDot
+                capitals
+                key={index}
+                dot={
+                  <HoverTip
+                    label={connection.state === "active" ? "Active" : "Not active"}
+                    content={<StatusDot online={connection.state === "active"} />}
+                  />
+                }
+              >
                 {providerName(connection.type)}
-                <HoverTip
-                  label={connection.state === "active" ? "Active" : "Not active"}
-                  content={<StatusDot online={connection.state === "active"} />}
-                />
-              </span>
+              </WithDot>
             ))}
           </span>
         ) : (
@@ -269,19 +285,15 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
         onChange={(jit) => change.mutate({ jit })}
       />
       <Row label="Session length" htmlFor="sso-session">
-        <NativeSelect
+        <SimpleSelect
           id="sso-session"
+          name="session_seconds"
           className="w-40 shrink-0"
-          value={sso.session_seconds}
+          value={String(sso.session_seconds)}
           disabled={!identity.can_manage || change.isPending}
-          onChange={(event) => change.mutate({ session_seconds: Number(event.target.value) })}
-        >
-          {sessions.map((seconds) => (
-            <option key={seconds} value={seconds}>
-              {sessionLabel(seconds)}
-            </option>
-          ))}
-        </NativeSelect>
+          onValueChange={(next) => change.mutate({ session_seconds: Number(next) })}
+          options={sessions.map((seconds) => ({ value: String(seconds), label: sessionLabel(seconds) }))}
+        />
       </Row>
       {failed && (
         <p className="py-2 text-sm text-destructive">
@@ -359,27 +371,22 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
-          <NativeSelect
+          <SimpleSelect
             aria-label="Exempt a member"
             className="w-48 shrink-0"
-            value=""
+            value={null}
+            placeholder="Add a member"
             disabled={change.isPending}
-            onChange={(event) => event.target.value && change.mutate({ account: event.target.value, on: true })}
-          >
-            <option value="">Add a member…</option>
-            {others.map((member) => (
-              <option key={member.account_id} value={member.account_id}>
-                {name(member.account_id)}
-              </option>
-            ))}
-          </NativeSelect>
+            onValueChange={(next) => change.mutate({ account: next, on: true })}
+            options={others.map((member) => ({ value: member.account_id, label: name(member.account_id) }))}
+          />
         )}
       </div>
       {exempt.map((account) => (
         <div key={account} className="flex items-center justify-between gap-4 pl-1">
           <span>{name(account)}</span>
           {identity.can_manage && (
-            <Button variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
+            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
               Remove
             </Button>
           )}
@@ -427,11 +434,17 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
         <>
           <Row label="Directory">
             <span className="flex items-center gap-2">
-              {providerName(directory.directory.type)}
-              <HoverTip
-                label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
-                content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
-              />
+              <WithDot
+                capitals
+                dot={
+                  <HoverTip
+                    label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
+                    content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
+                  />
+                }
+              >
+                {providerName(directory.directory.type)}
+              </WithDot>
               · {directory.users} {directory.users === 1 ? "person" : "people"}
             </span>
           </Row>
@@ -449,25 +462,22 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
           {directory.groups.length ? (
             directory.groups.map((group) => (
               <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
-                <NativeSelect
+                <SimpleSelect
                   id={`group-${group.id}`}
                   className="w-40 shrink-0"
-                  value={group.role}
+                  value={group.role || "none"}
                   disabled={!identity.can_manage || change.isPending}
-                  onChange={(event) =>
+                  onValueChange={(next) =>
                     change.mutate({
-                      roles: { ...current, [group.id]: event.target.value },
+                      roles: { ...current, [group.id]: next === "none" ? "" : next },
                       mappedOnly: directory.mapped_only,
                     })
                   }
-                >
-                  <option value="">No role</option>
-                  {groupRoles.map((role) => (
-                    <option key={role} value={role}>
-                      {roleLabels[role]}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={[
+                    { value: "none", label: "No role" },
+                    ...groupRoles.map((role) => ({ value: role, label: roleLabels[role] })),
+                  ]}
+                />
               </Row>
             ))
           ) : (

@@ -2,7 +2,8 @@
 // tunnels, and console browser terminals. Free and Pro limit a personal
 // workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
 // Only live things count, existing ones keep working when a workspace is over, and only a new
-// one is refused, inside the transaction that creates it.
+// one is refused, inside the transaction that creates it. The one exception is a personal workspace whose Pro ends: its
+// tunnels are made to fit Free (tunnels.go, server/ee/billing/tunnel_limits.go).
 package planlimits
 
 import (
@@ -145,12 +146,22 @@ func InTxHolding(ctx context.Context, store *db.DB, scope Scope, kind Kind, fn f
 	return store.InTxUnderSessionLock(ctx, lockKey(scope, kind), lockSeed, fn)
 }
 
+// lockTx takes the workspace's lock of each kind until the transaction ends.
+func lockTx(ctx context.Context, tx *db.Tx, scope Scope, kinds ...Kind) error {
+	for _, kind := range kinds {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CheckTx refuses one more resource of kind when the scope's plan limit is already met. It
 // takes a transaction-scoped advisory lock per workspace and kind, so concurrent creations in one
 // workspace cannot each claim the last place, whatever locks the caller holds.
 func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	set := current.Load()
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+	if err := lockTx(ctx, tx, scope, kind); err != nil {
 		return err
 	}
 	plan, err := planTx(ctx, tx, scope)
@@ -205,6 +216,18 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 		return err
 	}
 	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// CheckTunnelBackTx admits a tunnel that runs again: a paused one resumed, or an expired one given a new end. Neither is counted
+// until then. A refusal for its TCP or UDP ports goes first, since stopping another tunnel would not help it.
+func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
+	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before the lock of RawTunnels, as when a tunnel is made
+		return err
+	}
+	if err := CheckRawTunnelBackTx(ctx, tx, scope, tunnelID, true); err != nil {
+		return err
+	}
+	return CheckTx(ctx, tx, scope, Publications)
 }
 
 // CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
@@ -417,13 +440,14 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
-// What counts, as a FROM clause with its WHERE. Live only (user rule): a tunnel counts while it serves from a live machine. A
-// stopped, expired or deleted one never counts, nor a temporary one whose lease ended, nor one whose machine is offline or
-// revoked.
+// What counts, as a FROM clause with its WHERE. A tunnel counts while it is on (user rule 2026-12-26): a paused, expired or
+// deleted one does not, nor a temporary one whose lease ended, nor one whose machine was removed for good. Whether its machine
+// is online plays no part.
 const (
-	liveMachine  = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
-	liveTunnel   = `t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND ` + liveMachine
-	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
+	// A tunnel that has not ended: it is on or paused.
+	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
+	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
   WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active' AND ` + liveTunnel

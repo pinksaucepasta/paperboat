@@ -10,17 +10,14 @@ pb-update - Update pb to the version your server runs
 
 
 .SH DESCRIPTION
-Update pb to the version your server runs
-
-.PP
 Go up to the version of pb your server runs, now. The files are the signed Paperboat release, never the server's own. The Paperboat service confirms the new version is healthy and rolls back if not. pb update status shows the installed version, the last update and the schedule; pb update settings changes the schedule. pb never goes to an older version by itself: --to-server-version does it after a question (--yes skips it), only between versions that keep their data in the same format. --from PATH installs from a local file (never a URL) and needs an administrator; root must own the file and no other account may write it. An official .pb-update bundle (pb update bundle) is verified by its signed release metadata, like a download, and a release its publisher paused or withdrew is refused. A plain pb build has no such proof: on Linux and macOS it is trusted only because of that ownership, and Windows also checks its signature. With --from, --force also installs a release or build that is not newer or, on Windows, an unsigned build; it never skips a bundle's signed checks.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--force\fP[=false]
+\fB--force\fP
 	with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)
 
 .PP
@@ -28,37 +25,20 @@ JSON output is supported with --json.
 	install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for update
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--to-server-version\fP[=false]
+\fB--to-server-version\fP
 	go to the version your server runs, also when it is older than this one (asks first)
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask before ending open connections or going to an older version
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

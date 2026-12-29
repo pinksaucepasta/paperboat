@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.CorePlugin
 import cloud.paperboat.app.core.NetworkWatcher
 import cloud.paperboat.app.notify.Notices
@@ -47,6 +48,7 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         Notices.appVisible = true
+        CoreHolder.foreground(true) // a core the VPN or a push opened thinks it is off screen
         Notices.cancelAccount(this) // the app shows sign-in itself
     }
 

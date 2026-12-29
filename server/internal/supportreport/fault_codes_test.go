@@ -19,6 +19,39 @@ var codeArgs = map[string][]int{
 
 func codeName(name string) bool { return name == "code" || strings.HasSuffix(name, "Code") }
 
+// packageStrings reads the string constants of the packages under patterns, as "package.Name".
+func packageStrings(t *testing.T, fset *token.FileSet, patterns ...string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, pattern := range patterns {
+		files, err := filepath.Glob(pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: %v %v", pattern, files, err)
+		}
+		for _, name := range files {
+			file, err := parser.ParseFile(fset, name, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, decl := range file.Decls {
+				gen, ok := decl.(*ast.GenDecl)
+				if !ok || gen.Tok != token.CONST {
+					continue
+				}
+				for _, spec := range gen.Specs {
+					value := spec.(*ast.ValueSpec)
+					for i := range min(len(value.Names), len(value.Values)) {
+						if lit, ok := value.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+							out[file.Name.Name+"."+value.Names[i].Name], _ = strconv.Unquote(lit.Value)
+						}
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
 // ProjectFault turns a code missing from knownFaultCodes into internal_error, so a specific 503 such as
 // machine_unreachable was reported as a bug in prod, and the golden run of 2026-12-17 recorded 38 expected 400s
 // (device-flow authorization_pending, force_confirmation_required) as internal_error. Every code httpapi writes
@@ -41,7 +74,7 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 	files = append(files, extension...)
 	fset := token.NewFileSet()
 	var parsed []*ast.File
-	constants := map[string]string{}
+	constants := packageStrings(t, fset, "../*/*.go", "../../../shared/*/*.go")
 	args := map[string][]int{}
 	for name, indexes := range codeArgs {
 		args[name] = indexes
@@ -95,6 +128,10 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 			}
 		case *ast.Ident:
 			code = constants[arg.Name]
+		case *ast.SelectorExpr: // recording.ErrorShareEnded, signin.ErrWrongCode
+			if pkg, ok := arg.X.(*ast.Ident); ok {
+				code = constants[pkg.Name+"."+arg.Sel.Name]
+			}
 		}
 		if code == "" {
 			return
@@ -134,6 +171,14 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 				}
 				pairs(names, n.Values)
 			case *ast.CompositeLit:
+				if table, ok := n.Type.(*ast.MapType); ok { // signInRefusals: a table keyed by the error, whose text is the code
+					if key, ok := table.Key.(*ast.SelectorExpr); ok && key.Sel.Name == "Error" {
+						for _, element := range n.Elts {
+							check(element.(*ast.KeyValueExpr).Key)
+						}
+					}
+					return true
+				}
 				typeName := ""
 				switch typ := n.Type.(type) {
 				case *ast.Ident:

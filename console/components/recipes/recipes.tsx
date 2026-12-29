@@ -5,8 +5,11 @@ import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { managesWorkspace, useWorkspace } from "@/lib/api"
-import { recipesQuery, templates, type Recipe } from "@/lib/recipes"
+import { listPageSize } from "@/lib/offset-page"
+import { recipesPageQuery, templates, type Recipe } from "@/lib/recipes"
+import { usePageParam } from "@/lib/use-page-param"
 import { sections } from "@/lib/sections"
+import { ListPager } from "@/components/list-pager"
 import { LoadError } from "@/components/load-error"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
 import { RowMenus } from "@/components/row-menus"
@@ -24,7 +27,8 @@ const base = sections.recipes.href
 export function Recipes() {
   const workspace = useWorkspace()
   const now = useNow(60_000)
-  const list = useQuery(recipesQuery(workspace?.id ?? ""))
+  const pages = usePageParam(workspace?.id ?? "")
+  const list = useQuery(recipesPageQuery(workspace?.id ?? "", pages.page))
   const create = managesWorkspace(workspace) && (
     <Button size="lg" nativeButton={false} render={<Link href={`${base}/new`} />}>
       <PlusIcon data-icon="inline-start" />
@@ -32,12 +36,12 @@ export function Recipes() {
     </Button>
   )
   if (list.isError) return <LoadError what="recipes" error={list.error} retry={() => list.refetch()} />
-  if (list.data?.length === 0) return <NoRecipes action={create} />
+  if (list.data?.total === 0) return <NoRecipes action={create} />
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading title="Recipes" action={create} />
       <Table
-        items={workspace && list.data}
+        items={workspace && list.data?.items}
         rowKey={(recipe) => recipe.id}
         rowProps={(recipe) => ({ "data-recipe": recipe.name })}
         menu={(recipe, draw) =>
@@ -97,6 +101,7 @@ export function Recipes() {
           },
         ]}
       />
+      {list.data && <ListPager page={list.data.page} size={listPageSize} total={list.data.total} go={pages.go} />}
     </section>
   )
 }

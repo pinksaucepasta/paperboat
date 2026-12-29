@@ -299,10 +299,8 @@ class WorkspaceTile extends StatelessWidget {
           trailing: const Icon(Icons.unfold_more),
           shape: const StadiumBorder(),
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          // It carries the accounts too, so it opens taller than a plain list sheet.
           onTap: () => showListSheet<void>(
             context,
-            initialSize: 0.9,
             builder: (_, controller) => _WorkspaceSheet(models, controller),
           ),
         );
@@ -442,80 +440,77 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     final cs = Theme.of(context).colorScheme;
     final body = Theme.of(context).textTheme.bodyMedium;
     final model = widget.models.workspace;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ListenableBuilder(
-        listenable: model,
-        builder: (context, _) {
-          final needle = _q.trim().toLowerCase();
-          final shown = [
-            for (final w in model.items)
-              if (w.name.toLowerCase().contains(needle)) w,
-          ];
-          final loading =
-              model.state == LoadState.loading && model.items.isEmpty;
-          return CustomScrollView(
-            controller: widget.controller,
-            slivers: [
-              SliverList.list(
+    return ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        final needle = _q.trim().toLowerCase();
+        final shown = [
+          for (final w in model.items)
+            if (w.name.toLowerCase().contains(needle)) w,
+        ];
+        final loading = model.state == LoadState.loading && model.items.isEmpty;
+        return CustomScrollView(
+          controller: widget.controller,
+          shrinkWrap: true,
+          slivers: [
+            SliverList.list(
+              children: [
+                _heading('Workspaces'),
+                if (model.items.length > _searchAbove)
+                  SearchField(
+                    hint: 'Search workspaces',
+                    onChanged: (v) => setState(() => _q = v),
+                  ),
+                if (_busy != null || loading) const LinearProgressIndicator(),
+                if (_error != null) _errorRow(body, cs),
+                if (model.state == LoadState.failed && model.items.isEmpty)
+                  LoadError(
+                    what: 'workspaces',
+                    message: model.error,
+                    onRetry: () => unawaited(model.load()),
+                  ),
+                if (shown.isEmpty && needle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(Space.x6),
+                    child: Text(
+                      'No workspace matches “$_q”',
+                      textAlign: TextAlign.center,
+                      style: body?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+            SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) => _row(shown[i]),
+            ),
+            SliverPadding(
+              padding: Space.list(context),
+              sliver: SliverList.list(
                 children: [
-                  _heading('Workspaces'),
-                  if (model.items.length > _searchAbove)
-                    SearchField(
-                      hint: 'Search workspaces',
-                      onChanged: (v) => setState(() => _q = v),
+                  const Divider(),
+                  _heading('Accounts'),
+                  for (final a in _accounts)
+                    _AccountRow(
+                      a,
+                      enabled: _busy == null,
+                      onTap: a.current ? null : () => _account(a.id),
                     ),
-                  if (_busy != null || loading) const LinearProgressIndicator(),
-                  if (_error != null) _errorRow(body, cs),
-                  if (model.state == LoadState.failed && model.items.isEmpty)
-                    LoadError(
-                      what: 'workspaces',
-                      message: model.error,
-                      onRetry: () => unawaited(model.load()),
+                  ListTile(
+                    enabled: _busy == null,
+                    leading: const Icon(Icons.person_add_alt),
+                    title: const Text('Add account'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: Space.x4,
                     ),
-                  if (shown.isEmpty && needle.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(Space.x6),
-                      child: Text(
-                        'No workspace matches “$_q”',
-                        textAlign: TextAlign.center,
-                        style: body?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ),
+                    onTap: () => _account(''),
+                  ),
                 ],
               ),
-              SliverList.builder(
-                itemCount: shown.length,
-                itemBuilder: (context, i) => _row(shown[i]),
-              ),
-              SliverPadding(
-                padding: Space.list(context),
-                sliver: SliverList.list(
-                  children: [
-                    const Divider(),
-                    _heading('Accounts'),
-                    for (final a in _accounts)
-                      _AccountRow(
-                        a,
-                        enabled: _busy == null,
-                        onTap: a.current ? null : () => _account(a.id),
-                      ),
-                    ListTile(
-                      enabled: _busy == null,
-                      leading: const Icon(Icons.person_add_alt),
-                      title: const Text('Add account'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: Space.x4,
-                      ),
-                      onTap: () => _account(''),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

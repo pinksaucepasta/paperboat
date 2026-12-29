@@ -531,8 +531,16 @@ void main() {
     final handle = tester.ensureSemantics();
     final models = await openTerminal(tester);
     // Not the extra-keys row: its keys are Termux's size (37.5 dp rows, activity_termux.xml:101), a deliberate choice so
-    // the terminal keeps the screen. Every other control stays at 48 dp.
+    // the terminal keeps the screen. The tab bar is 36 dp high for the same reason; a phone on its side hides it, and every
+    // other control stays at 48 dp.
     models.terminalPrefs.setExtraKeys([]);
+    await settle(tester);
+    expect(
+      tester.getSize(find.byTooltip('New terminal')).height,
+      lessThanOrEqualTo(36),
+    );
+    tester.view.physicalSize =
+        const Size(800, 360) * tester.view.devicePixelRatio;
     await settle(tester);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     handle.dispose();

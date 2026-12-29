@@ -9,13 +9,10 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
-	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,6 +25,7 @@ var darwinPlatform struct {
 	aliases  map[string]bool
 	retiring bool            // darwinRetireLater is scheduled
 	active   map[string]bool // addresses the last applied policy serves
+	sources  map[string]bool // managed SSH source addresses in use (applySSHSources)
 	applied  string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
 	// pfGeneration as it was before the last whole check that found the policy intact; "" when none did since an apply.
 	verified   string
@@ -199,14 +197,15 @@ func darwinAnchorRules(ctx context.Context) (string, error) {
 	return pfNoise.ReplaceAllString(string(filter)+"\x00"+string(nat), ""), nil
 }
 
-// darwinServedAddresses is every address the policy needs on lo0: the leases' and the managed SSH sources'.
+// darwinServedAddresses is every address the policy needs on lo0: the leases' and the managed SSH sources' in use. It
+// requires darwinPlatform's lock.
 func darwinServedAddresses(leases []*guardedLease) []string {
 	var addresses []string
 	for _, lease := range leases {
 		addresses = append(addresses, lease.ip)
 	}
-	for _, source := range wire.LoopbackSources() {
-		addresses = append(addresses, source.String())
+	for source := range darwinPlatform.sources {
+		addresses = append(addresses, source)
 	}
 	return addresses
 }
@@ -289,7 +288,7 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 	for _, lease := range leases {
 		active[lease.ip] = true
 	}
-	if err = darwinEnsureSSHSourcesLocked(ctx, active); err != nil {
+	if err = darwinEnsureSSHSourcesLocked(ctx, darwinPlatform.sources, active); err != nil {
 		return darwinStep("add the managed SSH source addresses", err)
 	}
 	if err = darwinRestoreLeaseAliasesLocked(ctx, leases); err != nil {
@@ -395,42 +394,6 @@ func darwinRemoveAlias(ctx context.Context, address string) error {
 	}
 	_, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "-alias", address)
 	return err
-}
-
-// darwinEnsureSSHSourcesLocked aliases every managed SSH source address (wire.LoopbackSources) on lo0 with one
-// ifconfig read, and marks them active: macOS routes only aliased 127/8 addresses, and the user's carrier binds them
-// to reach sshd from one address per user.
-func darwinEnsureSSHSourcesLocked(ctx context.Context, active map[string]bool) error {
-	output, err := darwinRun(ctx, "", "/sbin/ifconfig", "lo0")
-	if err != nil {
-		return err
-	}
-	present := map[string]bool{}
-	for _, line := range strings.Split(string(output), "\n") {
-		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "inet" {
-			present[fields[1]] = true
-		}
-	}
-	for _, source := range wire.LoopbackSources() {
-		address := source.String()
-		active[address] = true
-		if present[address] {
-			continue // ours from an earlier apply, or another owner's: either way it routes
-		}
-		darwinPlatform.aliases[address] = true
-		if err := darwinSaveAliases(); err != nil {
-			return err
-		}
-		if _, err := darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", address, "netmask", "255.255.255.255"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func sshSourceAddress(address string) bool {
-	parsed, err := netip.ParseAddr(address)
-	return err == nil && slices.Contains(wire.LoopbackSources(), parsed)
 }
 
 func darwinStep(step string, err error) error {

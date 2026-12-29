@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"time"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -102,8 +103,8 @@ SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.gen
  publication.hostname,CASE WHEN r.protocol IN ('tcp','udp','tls') THEN '' ELSE COALESCE(r.path_prefix,'/') END,r.origin_scheme,r.origin_address,
  r.tls_verification,COALESCE(r.tls_server_name,''),COALESCE(r.tls_ca,''),COALESCE(r.mtls_credential_reference,''),COALESCE(r.tls_pin,''),
  COALESCE(r.public_tcp_listener_id,''),COALESCE(r.public_tcp_port,0),
- CASE WHEN r.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region,'') ELSE '' END,
- r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,
+ CASE WHEN r.protocol IN ('tcp','udp') THEN paperboat.edge_entry_v1($2,t.account_id,t.owner_team_id,t.entry_region) ELSE '' END,
+ r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,COALESCE(r.service_id,''),
  publication.publication_id,publication.publication_generation,
  x.edge_node_id,x.edge_process_epoch,(c.admission->'binding'->>'connector_id'),c.session_id,c.process_generation,
  (c.admission->'binding'->>'config_generation')::bigint,c.generation,viewer_policy.viewer_policy_generation,
@@ -134,6 +135,7 @@ JOIN LATERAL (
  -- (tunnelv1.SettleAddressMoves); like the route's snapshot binding of the same name, it sits under the platform wildcard.
  SELECT h.hostname,'mv'||substr(md5(h.hostname),1,24),r.generation FROM tunnel_address_holds h
  WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed'
+  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
 ) publication ON true
 JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id
  AND ra.edge_process_epoch=x.edge_process_epoch
@@ -155,6 +157,8 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  AND ra.route_id IN (SELECT route_id FROM valid_carrier)
  AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
+ -- A tunnel of a published service serves while the service is there and the tunnel's owner reaches it.
+ AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,ra.machine_id,r.origin_address))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4
@@ -169,10 +173,9 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  AND m.seat_state='occupied' AND m.public_identity_key=ra.public_identity_key
  AND identity.issued_at<=$1 AND identity.expires_at>$1
  AND node.registry_expires_at>$1 AND node.roles @> ARRAY['edge']::text[]
- -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
+ -- A managed-only account eligible on this edge is node_route_eligible by
  -- its definition; anything else takes the full check.
- AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
-   AND NOT EXISTS(SELECT 1 FROM selfhost_placements sp WHERE sp.resource_kind='tunnel' AND sp.resource_id=t.id))
+ AND (EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
   OR paperboat.node_route_eligible(node.id,t.account_id,r.id))
  -- A draining edge keeps serving the routes it already holds until its drain deadline (nodedrain.go); new placement
  -- avoids it elsewhere. Same gate as the canonical route snapshot (control_plane.sql) and endpoints/edge.go.
@@ -253,7 +256,7 @@ func (s SQLIngressSource) scanIngressRows(ctx context.Context, now time.Time, qu
 		var d wire.IngressDecision
 		var routeCA string
 		b := &d.Binding
-		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Entry, &b.Protocol, &b.IdleTimeoutMS, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
+		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Entry, &b.Protocol, &b.IdleTimeoutMS, &b.ServiceID, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
 			return nil, err
 		}
 		b.TLSCASHA256 = wire.OriginCAFingerprint(routeCA) // the agent checks the CA it has against the one authorized
@@ -300,14 +303,14 @@ func completeIngressProjection(d *wire.IngressDecision, now time.Time) error {
 		if err != nil {
 			return wire.ErrIngressDenied
 		}
-		if host == "localhost" {
+		if strings.EqualFold(host, "localhost") {
 			host = "127.0.0.1"
 		}
-		ip := net.ParseIP(host)
-		if ip == nil || !ip.IsLoopback() {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			b.OriginAddress = net.JoinHostPort(ip.String(), port)
+		} else if !wire.ServiceOriginAllowed(b.ServiceID, b.OriginAddress) {
 			return wire.ErrIngressDenied
 		}
-		b.OriginAddress = net.JoinHostPort(ip.String(), port)
 	}
 	d.Action = "view"
 	d.IssuedAt = now

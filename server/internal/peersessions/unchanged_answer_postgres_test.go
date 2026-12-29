@@ -137,7 +137,7 @@ func TestRenewalWithAgedRelayObservationsIsResignedOnPostgres(t *testing.T) {
 	clock := time.Now().UTC().Truncate(time.Second)
 	service.now = func() time.Time { return clock }
 	relay := func(observed time.Time) { // the relay row the server reads now, last observed at observed
-		service.nodes.entries = map[string]relayNodeEntry{account: {at: clock, rows: []relayNodeRow{{id: "relay_1", processEpoch: "epoch_1", region: "eu", failureDomain: "eu_a",
+		service.nodes.entries = map[string]relayNodeEntry{account + "\x00": {at: clock, rows: []relayNodeRow{{id: "relay_1", processEpoch: "epoch_1", region: "eu", failureDomain: "eu_a",
 			host: "relay.example.test", state: "ready", nodeGeneration: 1, roles: []byte(`["relay"]`), transports: []byte(`["derp_quic"]`), tcpPort: 443, quicPort: 443,
 			observed: observed, expires: observed.Add(time.Minute), capacityAt: observed, relay: true}}}}
 	}

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
@@ -178,12 +180,28 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 		}
 		out.Sequence = sequence
 		out.AfterSequence = head.Sequence
+		if err := recordVariablesTx(ctx, tx, account, c, in.OperationID, len(parsed)); err != nil {
+			return err
+		}
 		if err := pruneVaultRecordHistoryTx(ctx, tx, c, epoch, s.now().Add(-vaultRecordCursorLifetime)); err != nil {
 			return err
 		}
 		return saveVaultOperationTx(ctx, tx, account, in.OperationID, digest, out)
 	})
 	return out, err
+}
+
+// recordVariablesTx writes that variables of a scope were set or deleted. Names and values are sealed: only how many.
+func recordVariablesTx(ctx context.Context, tx *db.Tx, account string, c VaultLayerCoordinate, operation string, count int) error {
+	metadata := map[string]any{"count": count}
+	if c.MachineID != "" {
+		metadata["machine_id"] = c.MachineID
+	}
+	if c.OwnerKind == "team" {
+		return teams.AuditTx(ctx, tx, account, c.OwnerID, "environment.changed", "records:"+operation, metadata)
+	}
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "environment.changed",
+		ResourceType: "user", ResourceID: account, IdempotencyKey: account + ":records:" + operation, Metadata: metadata})
 }
 
 // insertVaultRecordsTx stores one revision of each record with one statement.

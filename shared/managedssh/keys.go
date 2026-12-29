@@ -34,7 +34,7 @@ const (
 )
 
 // loopbackSourceSlots is how many source addresses the bridge spreads users over: macOS routes only aliased 127/8
-// addresses, so its machine guard aliases each of LoopbackSources.
+// addresses, so its machine guard aliases a user's while that user is connected, and nothing outside LoopbackSources.
 const loopbackSourceSlots = 64
 
 // LoopbackSource is the IPv4 address the host's bridge connects to sshd from for one user (account ID). OpenSSH 9.8+

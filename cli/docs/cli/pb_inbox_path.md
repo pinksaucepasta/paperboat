@@ -7,7 +7,7 @@ Show this machine's Inbox directory
 Print the directory on this machine where received files are written. It is a setting of
 this machine only and has nothing to do with where your own sends go.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb inbox path [flags]
@@ -25,15 +25,6 @@ pb inbox path [flags]
 ```
   -h, --help   help for path
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

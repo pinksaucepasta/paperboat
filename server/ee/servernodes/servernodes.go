@@ -5,6 +5,7 @@ package servernodes
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"sync"
 	"time"
 
@@ -77,17 +78,15 @@ RETURNING state`, n.ID, n.Region, n.Version, n.Commit, n.StartedAt, maintenance)
 }
 
 // Page is one page of server nodes by id, with the count of all nodes that are not removed.
-type Page struct {
-	Total     int64    `json:"total"`
-	Nodes     []Status `json:"nodes"`
-	NextAfter string   `json:"next_after,omitempty"`
-}
+type Page = paging.Page[Status]
 
 // List pages the nodes that are not removed by id (after the id `after`, at most limit): healthy when seen within
 // HealthyWithin and not draining.
 func List(ctx context.Context, pool *db.Pool, after string, limit int) (Page, error) {
-	out := Page{Nodes: []Status{}}
-	if limit < 1 || limit > 100 || len(after) > 128 {
+	out := paging.New[Status](nil)
+	cursors := paging.List{Name: "admin-server-nodes"}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || limit < 1 || limit > paging.MaximumLimit || len(after) > 128 {
 		return Page{}, ErrInvalidPage
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM paperboat.control_server_nodes WHERE state <> 'removed'`).Scan(&out.Total); err != nil {
@@ -105,16 +104,16 @@ FROM paperboat.control_server_nodes WHERE state <> 'removed' AND id > $2 ORDER B
 		if err := rows.Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt, &s.Healthy); err != nil {
 			return Page{}, err
 		}
-		if len(out.Nodes) == limit {
-			out.NextAfter = out.Nodes[len(out.Nodes)-1].ID
+		if len(out.Items) == limit {
+			out.NextCursor = cursors.Cursor(out.Items[len(out.Items)-1].ID)
 			break
 		}
-		out.Nodes = append(out.Nodes, s)
+		out.Items = append(out.Items, s)
 	}
 	return out, rows.Err()
 }
 
-// ErrInvalidPage is a page size outside 1..100 or an over-long cursor.
+// ErrInvalidPage is a page size outside 1..200 or a foreign cursor.
 var ErrInvalidPage = errors.New("server node page is invalid")
 
 // Run heartbeats until ctx ends. Every node runs it (not a leader job). A failed beat is retried at the next

@@ -41,7 +41,10 @@ func actionHomeServices(command *cobra.Command) error {
 				Keys: []selector.Key{{Key: "ctrl+y", Action: "copy", Desc: "copy address", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}}}
 		},
 		act: func(services []api.Service, selection selector.Result) error {
-			if selection.Item.ID == publishRow {
+			switch selection.Item.ID {
+			case namePortRow:
+				return actionNamePort(command, nil)
+			case publishRow:
 				return actionPublish(command, nil)
 			}
 			index := slices.IndexFunc(services, func(s api.Service) bool { return s.ID == selection.Item.ID })
@@ -62,7 +65,7 @@ func actionHomeServices(command *cobra.Command) error {
 }
 
 func serviceAddress(s api.Service) string {
-	if s.Kind == wire.KindPort {
+	if browserOnly(s) {
 		return "https://" + s.FQDN
 	}
 	return s.Address
@@ -71,13 +74,10 @@ func serviceAddress(s api.Service) string {
 func serviceItems(services []api.Service) []selector.Item {
 	items := make([]selector.Item, 0, len(services)+1)
 	for _, s := range services {
-		name, about := s.Name+"."+s.MachineAlias, facts(serviceAddress(s), servicePortsText(s))
+		name, about := serviceName(s), facts(serviceAddress(s), servicePortsText(s))
 		switch s.Kind {
-		case wire.KindPort:
+		case wire.KindPort, wire.KindHostPort:
 			about = serviceAddress(s)
-			if s.Scope != wire.ScopeMachine {
-				name = s.Name
-			}
 		case wire.KindSubnet:
 			about = facts(s.Target, countOf(s.HostCount, "host"))
 		}
@@ -86,7 +86,9 @@ func serviceItems(services []api.Service) []selector.Item {
 		}
 		items = append(items, selector.Item{ID: s.ID, Title: name, Description: about, Search: "service " + s.Target + " " + s.FQDN + " " + strconv.Itoa(s.Port)})
 	}
-	return append(items, selector.Item{ID: publishRow, Title: "+ Publish a host or subnet", Description: "Something on a machine's network, such as a NAS", Search: "discover scan lan printer add", Action: true})
+	return append(items,
+		selector.Item{ID: namePortRow, Title: "+ Name a port", Description: "An app on a machine gets its own address, such as app.homelab", Search: "local name private access app add", Action: true},
+		selector.Item{ID: publishRow, Title: "+ Publish a host or subnet", Description: "Something on a machine's network, such as a NAS", Search: "discover scan lan printer add", Action: true})
 }
 
 func countOf(n int, noun string) string {
@@ -112,7 +114,7 @@ func addressItems(address, ports string) []selector.Item {
 func serviceMenuItems(s api.Service) []selector.Item {
 	var items []selector.Item
 	switch s.Kind {
-	case wire.KindPort:
+	case wire.KindPort, wire.KindHostPort:
 		items = []selector.Item{{ID: "copy:" + serviceAddress(s), Title: "Copy address"}, {ID: "open:" + serviceAddress(s), Title: "Open in browser"}}
 	case wire.KindSubnet:
 		items = []selector.Item{{ID: "hosts", Title: "Hosts", Description: "Found on it, each with its own address"}}
@@ -123,6 +125,7 @@ func serviceMenuItems(s api.Service) []selector.Item {
 		return items
 	}
 	if s.Kind == wire.KindHost {
+		items = append(items, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
 		if s.MAC != "" {
 			items = append(items, selector.Item{ID: "wake", Title: "Wake", Description: "Send Wake-on-LAN from " + s.MachineAlias})
 		}
@@ -141,7 +144,7 @@ func serviceMenu(command *cobra.Command, client *api.Client, s api.Service) erro
 		if s.Kind == wire.KindSubnet {
 			about = s.Target
 		}
-		choice, err := chooseHomeActionIn(command, s.Name+"."+s.MachineAlias, about+" on "+s.MachineAlias, serviceMenuItems(s))
+		choice, err := chooseHomeActionIn(command, serviceName(s), about+" on "+s.MachineAlias, serviceMenuItems(s))
 		if errors.Is(err, selector.ErrCanceled) && (s.Name != before.Name || s.Ports != before.Ports) {
 			return nil
 		}
@@ -173,6 +176,18 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 		return s, false, actionSubnetHosts(command, client, s)
 	case "wake":
 		return s, false, runHomeResult(command, []string{"wake", s.ID})
+	case namePortRow:
+		port, err := askText(command, "Port of the app on "+s.Name, "", "", func(value string) error {
+			if portTypedRows(value) == nil {
+				return errors.New("type a port from 1 to 65535")
+			}
+			return nil
+		})
+		if err != nil {
+			return s, false, err
+		}
+		number, _ := strconv.Atoi(strings.TrimSpace(port))
+		return s, false, namePort(command, client, api.UserMachine{ID: s.MachineID, Alias: serviceName(s)}, number, s.ID)
 	case "ports":
 		ports, err := askText(command, "Ports to add, such as 5000, 8000-8100 or 53/udp", "", "", func(value string) error { _, err := canonicalPorts(value); return err })
 		if err != nil {
@@ -186,12 +201,20 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 		}
 		return changedService(command, s, []string{"service", "rename", s.ID, name})
 	case "unpublish":
-		if err := confirmHomeAction(command, "Unpublish "+s.Name+"."+s.MachineAlias+"?", "Its address stops working for everyone at once."); err != nil {
+		if err := confirmHomeAction(command, "Unpublish "+serviceName(s)+"?", unpublishNote(s)); err != nil {
 			return s, false, err
 		}
 		return s, true, runHomeResult(command, []string{"service", "unpublish", s.ID})
 	}
 	return s, false, errors.New("unknown service action")
+}
+
+func unpublishNote(s api.Service) string {
+	note := "Its address stops working for everyone at once."
+	if s.AppCount > 0 {
+		note += " So does " + countOf(s.AppCount, "app") + " on it."
+	}
+	return note
 }
 
 // changedService runs a command that answers with the service as it is now.
@@ -240,7 +263,7 @@ func runAddressAction(command *cobra.Command, action string) (bool, error) {
 
 func actionSubnetHosts(command *cobra.Command, client *api.Client, subnet api.Service) error {
 	const add = "add"
-	name := subnet.Name + "." + subnet.MachineAlias
+	name := serviceName(subnet)
 	return listScreen[[]api.SubnetHost]{
 		id: "hosts/" + subnet.ID, title: "Hosts of " + name, detail: "Loading hosts", pick: true,
 		load: func(ctx context.Context) ([]api.SubnetHost, error) {
@@ -296,17 +319,10 @@ func addSubnetHost(command *cobra.Command, client *api.Client, subnet api.Servic
 
 // actionPublish scans a machine's network and publishes what is picked or typed.
 func actionPublish(command *cobra.Command, machine *api.UserMachine) error {
-	if machine == nil {
-		view, err := waitForHome(command, homeDataFor(command), "Publish a host or subnet")
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		view.machines = slices.DeleteFunc(view.machines, func(m api.UserMachine) bool { return !m.Online || !m.CanManage })
-		choice, _, err := pickIn(command, selector.Options{Title: "Publish through which machine?", Subtitle: "It must be on the same network as the host", Items: machineItems(command.Context(), view), Empty: "No machine you manage is online, so there is no network to publish from. Start one, or add one with pb machine add."})
-		if err != nil {
-			return err
-		}
-		machine = &view.machines[slices.IndexFunc(view.machines, func(m api.UserMachine) bool { return "machine:"+m.ID == choice.ID })]
+	machine, err := managedMachine(command, machine, selector.Options{Title: "Publish through which machine?", Subtitle: "It must be on the same network as the host",
+		Empty: "No machine you manage is online, so there is no network to publish from. Start one, or add one with pb machine add."}, func(m api.UserMachine) bool { return m.Online && m.CanManage })
+	if err != nil {
+		return err
 	}
 	client, err := homeDependenciesOf(command.Context()).backend(command)
 	if err != nil {
@@ -323,23 +339,32 @@ func actionPublish(command *cobra.Command, machine *api.UserMachine) error {
 	if err != nil {
 		return err
 	}
-	args := []string{"service", "publish", machine.ID, choice.ID}
-	if target, err := parseServiceTarget(choice.ID); err == nil && target.kind == wire.KindPort {
-		name, err := askText(command, "Name for port "+choice.ID, "", "", nil)
-		if err != nil {
-			return err
-		}
-		args = append(args, "--name", name)
-	}
-	published, _, err := changedService(command, api.Service{}, args)
+	target, err := parseServiceTarget(choice.ID)
 	if err != nil {
 		return err
 	}
-	selector.SetNotice("Published. Only you can reach it until an access rule allows others.")
-	if err := serviceMenu(command, client, published); !errors.Is(err, selector.ErrCanceled) {
+	if target.kind == wire.KindPort {
+		return namePort(command, client, *machine, target.port, "")
+	}
+	var host api.Neighbor
+	found := scan.found.get().Items
+	if index := slices.IndexFunc(found, func(n api.Neighbor) bool { return n.IP == target.target }); index >= 0 {
+		host = found[index]
+	}
+	name, err := askServiceName(command, "Name for "+target.target, defaultServiceName(target, host.Names))
+	if err != nil {
 		return err
 	}
-	return nil // it is published, whatever its menu was left with
+	args := []string{"service", "publish", machine.ID, target.target, "--name", name}
+	if ports := announcedPorts(host); ports != "" {
+		args = append(args, "--ports", ports)
+	}
+	if target.kind == wire.KindHost {
+		if args, err = chooseServiceScope(command, client, args, name, machine.Alias, "top-level", "machine"); err != nil {
+			return err
+		}
+	}
+	return publishAndOpen(command, client, args)
 }
 
 // networkScan looks for hosts on a machine's network while the publish screen is already open.
@@ -401,15 +426,19 @@ func neighborItems(found api.Discovered) []selector.Item {
 		if n.IP == "" || n.PublishedServiceID != "" {
 			continue
 		}
-		title, ip := n.IP, ""
-		if len(n.Names) > 0 {
-			title, ip = n.Names[0], n.IP
+		maker := n.Vendor
+		if strings.HasPrefix(n.Name, maker) {
+			maker = ""
 		}
 		ports := announcedPorts(n)
 		if ports != "" {
 			ports = "ports " + ports
 		}
-		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor, ports, n.MAC)})
+		by := strings.Join(n.Sources, ", ")
+		if by != "" {
+			by = "found by " + by
+		}
+		items = append(items, selector.Item{ID: n.IP, Title: n.Name, Description: facts(n.IP, maker, ports, n.MAC, by)})
 	}
 	return items
 }

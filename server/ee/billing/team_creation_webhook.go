@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"strings"
@@ -134,7 +135,7 @@ func (s *WorkspaceService) materializePaidTeam(ctx context.Context, event Stripe
 		if err := activeTeamCreator(ctx, tx, actor); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, req.Input.TeamID, actor); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,$3)`, req.Input.TeamID, actor, cmp.Or(req.Input.Name, req.Input.TeamID)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, req.Input.TeamID, actor); err != nil {

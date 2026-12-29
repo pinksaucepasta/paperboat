@@ -1,0 +1,32 @@
+.nh
+.TH "PBH-STATUS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-status - Show the paperboat-selfhost service state
+
+
+.SH SYNOPSIS
+\fBpbh status [flags]\fP
+
+
+.SH DESCRIPTION
+Show the paperboat-selfhost service state (systemctl status). A running service does not mean
+it is ready; run pbh doctor to check this host, and open Network in the console to check what it runs.
+
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+
+.SH EXAMPLE
+.EX
+  pbh status
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

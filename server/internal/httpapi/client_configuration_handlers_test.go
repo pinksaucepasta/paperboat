@@ -69,6 +69,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Mail.SupportEmail = "abuse@mail." + base
 			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
+			cfg.Mail.PrivacyURL = "https://www." + base + "/legal/privacy/"
 			w := httptest.NewRecorder()
 			consent := &PurchaseConsent{Version: "2026-01-01", Text: "No refunds."}
 			clientConfiguration(Options{Config: cfg, PurchaseConsent: consent}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
@@ -122,15 +123,28 @@ func TestOnlyAServerWithItsOwnAccountsPublishesItsUsageStatisticsProject(t *test
 	}
 }
 
-func TestPrivacyURLNamesThePolicyOnTheConfiguredSite(t *testing.T) {
-	for site, want := range map[string]string{
-		"":                           "",
-		"https://site.example.test":  "https://site.example.test/legal/privacy/",
-		"https://site.example.test/": "https://site.example.test/legal/privacy/",
-	} {
-		if got := privacyURL(site); got != want {
-			t.Errorf("privacyURL(%q)=%q, want %q", site, got, want)
-		}
+func TestPrivacyURLIsExactlyTheConfiguredSetting(t *testing.T) {
+	cfg := config.Default()
+	cfg.LocalAccessBaseDomain = "local.example.test"
+	cfg.RuntimeBaseDomain = "runtime.example.test"
+	cfg.ReleaseBaseURL = "https://get.example.test"
+	cfg.HTTP.BrowserLoginOrigin = "https://console.example.test"
+	cfg.Mail.SiteURL = "https://site.example.test"
+
+	w := httptest.NewRecorder()
+	clientConfiguration(Options{Config: cfg}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "privacy_url") {
+		t.Fatalf("site URL alone published privacy_url: %d %s", w.Code, w.Body.String())
+	}
+
+	cfg.Mail.PrivacyURL = "https://policies.example.test/legal/privacy"
+	w = httptest.NewRecorder()
+	clientConfiguration(Options{Config: cfg}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil))
+	var response struct {
+		Data map[string]any `json:"data"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Data["privacy_url"] != cfg.Mail.PrivacyURL {
+		t.Fatalf("privacy_url=%v status=%d", response.Data["privacy_url"], w.Code)
 	}
 }
 

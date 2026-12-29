@@ -8,11 +8,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -54,9 +52,8 @@ func (f *wildcardFixture) workspace(name string, regions ...string) []string {
 	return nodes
 }
 
-// Edges do not forward, so for any workspace the nodes the wildcard publishes inside its two regions are exactly the
-// nodes its machines attach to. Three regions of 5, 2 and 2 ready nodes (a's fifth is beyond the per-region serving
-// set), two workspaces with different pairs.
+// DNS publishes every live serving node, and each machine attaches to at most 2 nodes per region of its pair (subset
+// of what DNS publishes). Three regions of 5, 2 and 2 ready nodes, two workspaces with different pairs.
 func TestServingNodesAreTheSameInDNSAndAttach(t *testing.T) {
 	f := newWildcardFixture(t)
 	regionOf := map[string]string{} // node id -> region
@@ -81,27 +78,31 @@ func TestServingNodesAreTheSameInDNSAndAttach(t *testing.T) {
 	for _, address := range f.published.calls[0].Addresses {
 		published[ipOf[address]] = true
 	}
+	if len(published) != 9 {
+		t.Fatalf("wildcard published %d nodes, want all 9 live nodes", len(published))
+	}
 	for name, pair := range map[string][]string{"one": {a, b}, "two": {c, a}} {
 		held := f.workspace(name, pair...)
-		var inPair []string
-		for node := range published {
-			if slices.Contains(pair, regionOf[node]) {
-				inPair = append(inPair, node)
+		perRegion := map[string]int{}
+		for _, node := range held {
+			if !published[node] || !slices.Contains(pair, regionOf[node]) {
+				t.Fatalf("workspace %s (regions %v): held node %s (region %s) is not published in the pair", name, pair, node, regionOf[node])
+			}
+			perRegion[regionOf[node]]++
+		}
+		for _, region := range pair {
+			if perRegion[region] > runtimewire.MaximumRegionCarriers/2 || perRegion[region] != 2 {
+				t.Fatalf("workspace %s holds %d nodes in region %s, want 2 (held %v)", name, perRegion[region], region, held)
 			}
 		}
-		slices.Sort(inPair)
-		slices.Sort(held)
-		if !slices.Equal(inPair, held) {
-			t.Fatalf("workspace %s (regions %v): the wildcard publishes %v inside them, a machine holds carriers to %v", name, pair, inPair, held)
-		}
-		if want := 4 + 2; name == "one" && len(held) != want {
-			t.Fatalf("workspace one holds %d carriers, want %d (4 of a, 2 of b)", len(held), want)
+		if len(held) != runtimewire.MaximumRegionCarriers {
+			t.Fatalf("workspace %s holds %d carriers, want %d (2 per region)", name, len(held), runtimewire.MaximumRegionCarriers)
 		}
 	}
 }
 
-// TestPublicationNodesAreTheServingNodes: a tunnel's DNS records (publication_edge_nodes) name only the per-region
-// serving set, so a region with 6 ready nodes contributes its first 4 by id and the other region its 2.
+// TestPublicationNodesAreTheServingNodes: publication_edge_nodes names every live eligible node of the workspace's pair
+// without a per-region cap, so a region with 6 ready nodes and one with 2 return all 8.
 func TestPublicationNodesAreTheServingNodes(t *testing.T) {
 	f := newWildcardFixture(t)
 	regionA, regionB := "pn_a_"+f.stamp, "pn_b_"+f.stamp
@@ -128,20 +129,12 @@ func TestPublicationNodesAreTheServingNodes(t *testing.T) {
 	got := queryIDs(t, f.store.SQL(), `SELECT node_id FROM paperboat.publication_edge_nodes('tunnel',$1)`, tunnel)
 	var want []string
 	for _, region := range []string{regionA, regionB} {
-		want = append(want, queryIDs(t, f.store.SQL(), `SELECT id FROM paperboat.control_tunnel_nodes WHERE region=$1 ORDER BY id LIMIT $2`, region, edgeset.ServingNodesPerRegion)...)
+		want = append(want, queryIDs(t, f.store.SQL(), `SELECT id FROM paperboat.control_tunnel_nodes WHERE region=$1 ORDER BY id`, region)...)
 	}
 	slices.Sort(got)
 	slices.Sort(want)
-	if len(got) != 6 || !slices.Equal(got, want) {
-		t.Fatalf("publication_edge_nodes = %v, want the serving nodes %v", got, want)
-	}
-
-	var src string
-	if err := f.store.SQL().QueryRow(`SELECT p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='paperboat' AND p.proname='publication_edge_nodes' AND p.pronargs=2`).Scan(&src); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(src, fmt.Sprintf("serving_rank<=%d", edgeset.ServingNodesPerRegion)) {
-		t.Fatalf("publication_edge_nodes does not cap regions at edgeset.ServingNodesPerRegion (%d); keep the SQL digit in step with the Go constant", edgeset.ServingNodesPerRegion)
+	if len(got) != 8 || !slices.Equal(got, want) {
+		t.Fatalf("publication_edge_nodes = %v, want all 8 live nodes %v", got, want)
 	}
 }
 

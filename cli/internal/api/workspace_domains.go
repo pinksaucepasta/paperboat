@@ -25,6 +25,7 @@ type WorkspaceDomain struct {
 	State       string                  `json:"state"`   // pending_dns, verified, failed
 	Records     []WorkspaceDomainRecord `json:"records"`
 	Observed    []string                `json:"observed_records"`
+	RoutingNote string                  `json:"routing_note,omitempty"`
 	CheckedAt   string                  `json:"last_checked_at,omitempty"`
 	NextCheckAt string                  `json:"next_check_at"`
 	VerifiedAt  string                  `json:"verified_at,omitempty"`
@@ -46,8 +47,8 @@ type WorkspaceDomainRecord struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing, private_access
 	Required bool   `json:"required"`
-	// Addresses is what an ANAME's value resolves to, once checked: the A and AAAA records for a provider without ALIAS.
-	Addresses []string `json:"addresses,omitempty"`
+	// ApexNote is, for an ANAME record, what to do or how the root name stands, in the server's words.
+	ApexNote string `json:"apex_note,omitempty"`
 }
 
 type WorkspaceDomainFailure struct {
@@ -61,6 +62,8 @@ type WorkspaceDomainUse struct {
 	Name             string `json:"name"`
 	Hostname         string `json:"hostname"`
 	CertificateState string `json:"certificate_state"`
+	// DomainBindingID is empty for a TCP or UDP tunnel at a region's name under the domain: there is no hostname to remove.
+	DomainBindingID string `json:"domain_binding_id"`
 }
 
 var workspaceDomainIDPattern = lazyre.New(`^wsd_[a-z0-9]{8,64}$`)
@@ -72,18 +75,16 @@ func (d WorkspaceDomain) valid() bool {
 var errUnsafeWorkspaceDomain = errors.New("the server returned an invalid domain")
 
 func (c *Client) ListWorkspaceDomains(ctx context.Context) ([]WorkspaceDomain, error) {
-	var out struct {
-		Items []WorkspaceDomain `json:"items"`
-	}
-	if err := c.do(ctx, http.MethodGet, "/v1/domains", nil, &out); err != nil {
+	domains, err := collectOffsetInventory[WorkspaceDomain](ctx, c, "/v1/domains", nil)
+	if err != nil {
 		return nil, err
 	}
-	for _, d := range out.Items {
+	for _, d := range domains {
 		if !d.valid() {
 			return nil, errUnsafeWorkspaceDomain
 		}
 	}
-	return out.Items, nil
+	return domains, nil
 }
 
 func (c *Client) AddWorkspaceDomain(ctx context.Context, hostname, purpose string) (WorkspaceDomain, error) {

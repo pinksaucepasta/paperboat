@@ -506,6 +506,7 @@ func TestOriginHTTPTransportSendsPublicSNIToLoopbackOrigins(t *testing.T) {
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "localhost:443"}, "app.example.test"},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "[::1]:8443"}, "app.example.test"},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "192.168.1.10:8006"}, "app.example.test"},
+		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "192.168.1.10:8006", ServiceID: "pn_nas"}, ""},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: dns}, ""},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "localhost:443", TLSServerName: &explicit}, explicit},
 		{hoststate.TunnelConfigRoute{OriginScheme: "http", OriginAddress: "localhost:80"}, ""},
@@ -539,6 +540,39 @@ func TestOriginHTTPTransportRestoresPublicHostAfterHostRewrite(t *testing.T) {
 	cookies := response.Header.Values("Set-Cookie")
 	if response.Header.Get("Location") != "https://app.example.test/login?next=%2F" || len(cookies) != 2 || strings.Contains(cookies[0], "Domain") || !strings.Contains(cookies[0], "HttpOnly") || !strings.Contains(cookies[1], "Domain=example.test") {
 		t.Fatalf("location=%q cookies=%q", response.Header.Get("Location"), cookies)
+	}
+}
+
+// An app that knows only its own address redirects there although it was sent the public Host. That moves to the public
+// host, and is still seen as a loop when it leads back to the URL the visitor asked for.
+func TestOriginHTTPTransportMovesRedirectsToTheAppsOwnAddress(t *testing.T) {
+	var self string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Host != "app.example.test" {
+			t.Errorf("Host = %q", request.Host)
+		}
+		if request.URL.Path == "/" {
+			writer.Header().Add("Set-Cookie", "session=1; Path=/; Domain=127.0.0.1")
+		}
+		http.Redirect(writer, request, "https://"+self+"/login", http.StatusFound)
+	}))
+	defer server.Close()
+	self = server.Listener.Addr().String()
+	route := hoststate.TunnelConfigRoute{ID: "route_01", Protocol: "http", OriginScheme: "http", OriginAddress: self, PreserveHost: true, TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 2000, DesiredState: "active"}
+	loops := 0
+	transport := &OriginHTTPTransport{Observe: func(OriginProbeObservation) { loops++ }}
+	for path, wantLoops := range map[string]int{"/": 0, "/login": 1} {
+		loops = 0
+		request, _ := http.NewRequest(http.MethodGet, "https://app.example.test"+path, nil)
+		request.Header.Set("X-Forwarded-Host", "app.example.test")
+		response, err := transport.RoundTrip(context.Background(), route, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.Header.Get("Location") != "https://app.example.test/login" || strings.Contains(response.Header.Get("Set-Cookie"), "Domain") || loops != wantLoops {
+			t.Fatalf("%s: location=%q cookie=%q loops=%d", path, response.Header.Get("Location"), response.Header.Get("Set-Cookie"), loops)
+		}
 	}
 }
 

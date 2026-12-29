@@ -115,37 +115,45 @@ type SignIn struct {
 	ExpiresAt time.Time  `json:"expires_at"`
 }
 
-const maxSignIns = 200
-
-// SignIns lists where the person is signed in, the newest first. A computer's own login belongs to the computer and ends
-// with it, so it is not here.
-func (s *Service) SignIns(ctx context.Context, userID, current string) ([]SignIn, error) {
-	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at FROM (
+// signInRows is where the person $1 is signed in. A computer's own login belongs to the computer and ends with it, so
+// it is not here.
+const signInRows = ` FROM (
  SELECT id,client,address,created_at,last_seen_at,expires_at FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()
  UNION ALL SELECT c.id,c.client_label,'',c.created_at,c.last_used_at,max(t.expires_at) FROM paperboat.cli_client_sessions c JOIN paperboat.cli_refresh_tokens t ON t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now()
   WHERE c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL GROUP BY c.id
-) s ORDER BY created_at DESC,id LIMIT $2`, userID, maxSignIns)
+) s`
+
+// SignIns is a page of where the person is signed in, the newest first, and how many places there are.
+func (s *Service) SignIns(ctx context.Context, userID, current string, limit, offset int) ([]SignIn, int, error) {
+	var total int
+	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*)`+signInRows, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at`+signInRows+` ORDER BY created_at DESC,id LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []SignIn{}
 	for rows.Next() {
 		var i SignIn
 		if err = rows.Scan(&i.ID, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		i.Current = i.ID == current
 		out = append(out, i)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // EndSignInTx ends one of the person's sign-ins; false: there is no such one.
 func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id string) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND user_id=$1 AND revoked_at IS NULL`, userID, id)
-	if err != nil || tag.RowsAffected() == 1 {
-		return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 1 { // a browser; the other sign-ins write their own event when revoked
+		return true, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_out", ResourceType: "user", ResourceID: userID})
 	}
 	var mine bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$2 AND user_id=$1 AND state='active' AND user_machine_id IS NULL AND api_token_id IS NULL AND recipe_id IS NULL)`, userID, id).Scan(&mine); err != nil || !mine {
@@ -156,10 +164,11 @@ func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id s
 
 // EndSignInsTx ends every sign-in of the person but the browser keep: other browsers with the links they opened, pb, the
 // phone app, and what could still become a sign-in: unfinished ones, open links, trips to a provider. Joined computers, API tokens and agents stay; they are
-// listed and ended on their own pages.
-func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, userID, keep); err != nil {
-		return err
+// listed and ended on their own pages. It returns how many browsers and apps were signed in.
+func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) (int, error) {
+	browsers, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL AND expires_at>now()`, userID, keep)
+	if err != nil {
+		return 0, err
 	}
 	for _, query := range []string{
 		`DELETE FROM pending_sign_ins WHERE user_id=$1`,
@@ -168,19 +177,19 @@ func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, kee
 		`UPDATE device_grants SET state='denied',denied_at=now(),version=version+1 WHERE user_id=$1 AND state='approved'`,
 	} {
 		if _, err := tx.Exec(ctx, query, userID); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	ids, err := tx.Queries().ListOtherSignedInClientSessions(ctx, dbsqlc.ListOtherSignedInClientSessionsParams{UserID: userID})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, id := range ids {
 		if err = s.revokeTx(ctx, tx, id, "user_revoked_others"); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return int(browsers.RowsAffected()) + len(ids), nil
 }
 
 // UseOwnAccounts keeps pb and the phone app signed in as long as the sign-in rules say, counted from their sign-in.

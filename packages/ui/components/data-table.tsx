@@ -7,7 +7,7 @@ import { ListBody, ListCell, ListHead, ListHeadCell, ListRow, ListTable } from "
 import { useRowActions, type RowAction } from "@/components/row-menu"
 import { RowMenus } from "@/components/row-menus"
 import { ShellRowCount } from "@/components/shell-scripts"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
@@ -28,7 +28,7 @@ export type Column<R> =
       cell: (row: R) => React.ReactNode
       /** On the header and every cell (width, hiding on phones, alignment). */
       className?: string
-      /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-*`. */
+      /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-normal`. */
       cellClassName?: string
     })
 
@@ -81,26 +81,35 @@ export function Name({
 }) {
   const name = "min-w-0 truncate-x trim-cap text-left font-medium"
   const whole = "outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+  const hover = typeof title === "string" ? title : undefined
   return (
     <div className="min-w-0">
       <div className="flex h-5 min-w-0 items-center gap-2">
-        {href ? (
-          <Link href={href} className={cn(name, whole)}>
-            {title}
-          </Link>
-        ) : onOpen ? (
-          <button type="button" onClick={onOpen} className={cn(name, whole)}>
-            {title}
-          </button>
-        ) : (
-          <span className={name}>{title}</span>
-        )}
-        {state && (
-          <HoverTip
-            label={state.label}
-            content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} letters="mixed" />}
-          />
-        )}
+        <WithDot
+          capitals
+          dot={
+            state && (
+              <HoverTip
+                label={state.label}
+                content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} />}
+              />
+            )
+          }
+        >
+          {href ? (
+            <Link href={href} title={hover} className={cn(name, whole)}>
+              {title}
+            </Link>
+          ) : onOpen ? (
+            <button type="button" title={hover} onClick={onOpen} className={cn(name, whole)}>
+              {title}
+            </button>
+          ) : (
+            <span title={hover} className={name}>
+              {title}
+            </span>
+          )}
+        </WithDot>
         {mark}
       </div>
     </div>
@@ -148,19 +157,24 @@ function ActionsRow({ actions, draw }: { actions: RowAction[]; draw: (menu?: Rea
 function Row<R>({ row, columns, actions, menu, rowProps }: { row: R } & Omit<RowsProps<R>, "items" | "rowKey">) {
   const draw = (button?: React.ReactNode) => (
     <ListRow {...rowProps?.(row)}>
-      {shownOf(columns).map((c, index) => (
-        <ListCell
-          key={c.header}
-          className={cn(
-            !c.cellClassName?.includes("whitespace-") && "truncate",
-            index > 0 && "text-muted-foreground",
-            c.className,
-            c.cellClassName,
-          )}
-        >
-          {c.cell(row)}
-        </ListCell>
-      ))}
+      {shownOf(columns).map((c, index) => {
+        const content = c.cell(row)
+        return (
+          <ListCell
+            key={c.header}
+            // Cut text is whole on hover; a cell of elements titles its own.
+            title={typeof content === "string" ? content : undefined}
+            className={cn(
+              !c.cellClassName?.includes("whitespace-normal") && "truncate",
+              index > 0 && "text-muted-foreground",
+              c.className,
+              c.cellClassName,
+            )}
+          >
+            {content}
+          </ListCell>
+        )
+      })}
       {(actions || menu) && <ListCell className="text-right">{button}</ListCell>}
     </ListRow>
   )
@@ -181,7 +195,7 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
               <>
                 <div className={cn("flex h-5 items-center gap-2", end && "justify-end")}>
                   <Skeleton className={cn("h-3 max-w-full", c.bar ?? (index ? "w-16" : "w-36"))} />
-                  {c.dot && <Skeleton className="dot-small-letters size-2 shrink-0 rounded-full" />}
+                  {c.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
                 </div>
                 {c.second && <Skeleton className={cn("my-[3px] h-2.5 max-w-full", c.second, end && "ml-auto")} />}
               </>
