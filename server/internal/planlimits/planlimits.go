@@ -169,11 +169,6 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	return checkTx(ctx, tx, scope, kind, 1, 0)
 }
 
-// CheckNamesTx admits that many more names on the global tunnel domain.
-func CheckNamesTx(ctx context.Context, tx *db.Tx, scope Scope, names int) error {
-	return checkTx(ctx, tx, scope, Names, names, 0)
-}
-
 // WatchAddressesTx is called before a change that may give a tunnel another name on the global tunnel domain; the function it returns, called after
 // it, refuses the change when the tunnel runs and what it added is over the plan's limit.
 func WatchAddressesTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) (check func() error, err error) {
