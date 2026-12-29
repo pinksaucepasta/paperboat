@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -211,7 +212,10 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	if files {
 		row["files"] = true
 	}
-	if t.PausedByPlan {
+	ended = ended || t.DesiredState == "deleted" || t.ExpiresAt != nil && !t.ExpiresAt.After(serverclock.Now()) ||
+		t.Lease == nil && (t.SummaryCode == "expired" || t.SummaryCode == "stopped" || t.SummaryCode == "tunnel_expired") ||
+		t.Lease != nil && (t.Lease.EndpointState == "ended" || t.Lease.State == "expired" || t.Lease.State == "stopped" || t.Lease.State == "owner_disconnected")
+	if t.PausedByPlan && !ended {
 		row["pausedByPlan"] = true
 	}
 	if ended {
