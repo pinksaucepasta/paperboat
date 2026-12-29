@@ -58,6 +58,13 @@ var ErrWriteUncertain = errors.New("terminal write outcome is uncertain")
 // three 10 s stall periods (helperStallAfter).
 var reattachRefillAfter = 30 * time.Second
 
+// A link lost within shortLink of its attach counts as one that did not work: the third such loss in a row and each
+// after it wait, doubling up to shortLinkMaxWait, before the next dial.
+const (
+	shortLink        = 5 * time.Second
+	shortLinkMaxWait = 30 * time.Second
+)
+
 func ReattachAttempts(dialRetries int) int { return min(dialRetries, 1) * 600 }
 
 var ErrTransportLost = errors.New("terminal transport lost")
@@ -246,6 +253,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 	defer close(c.out)
 	var recovery *reattach.Recovery
 	var firstAttempt bool
+	var shortLinks int // links lost in a row within shortLink of their attach
 	attachedAt := time.Now()
 	lifetimeOutcome := "failure"
 	defer func() {
@@ -392,14 +400,22 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		// A link that stayed up reattachRefillAfter gets a fresh budget, like EternalTerminal's per-disconnect
 		// pollReconnect loop (~/ref/EternalTerminal/src/base/ClientConnection.cpp:210), so a held terminal outlives
 		// many peer restarts; a link that dies right after each reattach keeps spending one budget (51db8129).
-		// ET dials immediately on loss, then sleeps only after a failed attempt.
+		// ET dials immediately on loss, then sleeps only after a failed attempt; links that keep dying at once wait too.
+		if requested || time.Since(attachedAt) >= shortLink {
+			shortLinks = 0
+		} else {
+			shortLinks++
+		}
 		if c.passive || recovery == nil || time.Since(attachedAt) >= reattachRefillAfter {
 			recovery = reattach.New(reattach.Policy{Attempts: c.maxRetries, Backoff: func(int) time.Duration {
-				if firstAttempt {
-					firstAttempt = false
+				if !firstAttempt {
+					return c.delay
+				}
+				firstAttempt = false
+				if shortLinks < 3 {
 					return 0
 				}
-				return c.delay
+				return reattach.Backoff(c.delay, shortLinkMaxWait)(shortLinks - 2)
 			}, Retryable: func(err error) bool { var stopped stopReconnectError; return !errors.As(err, &stopped) }})
 		}
 		firstAttempt = true

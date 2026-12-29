@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/digitalocean/godo"
+	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 	"github.com/libdns/cloudflare"
 	"github.com/libdns/libdns"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
@@ -55,7 +58,12 @@ func Open(company string, settings map[string]string, client *http.Client) (*Acc
 	a := &Account{company: c}
 	if c.Name == "route53" { // its module ends the whole program when this fails
 		if _, err := config.LoadDefaultConfig(context.Background()); err != nil {
-			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", companies.ErrSettings)
+			return nil, fmt.Errorf("%w: the AWS configuration of this machine cannot be read; check ~/.aws and the AWS environment variables", companies.ErrSettings)
+		}
+	}
+	if c.Name == "googleclouddns" { // its module reads the key from a file only
+		if values["gcp_application_default"], err = secretFile(values["gcp_application_default"]); err != nil {
+			return nil, err
 		}
 	}
 	a.provider = openers[c.Name](values)
@@ -264,9 +272,18 @@ type Error struct {
 	Lost          bool // the step may have been done all the same: no usable answer came, or the module does not say what came
 	reason        string
 	cause         error
+	code          string // AWS's name of the refusal; compared, never shown
+	unexplained   bool   // the module failed and nothing says why
+	answered      bool   // and the company had answered 200: an empty list of zones
+	change        string // what to change, said instead of the step and the reason (TestKey)
 }
 
-func (e *Error) Error() string { return e.Company + " could not " + e.Step + ": " + e.reason }
+func (e *Error) Error() string {
+	if e.change != "" {
+		return e.change
+	}
+	return e.Company + " could not " + e.Step + ": " + e.reason
+}
 
 // Unwrap is only a timeout or a cancellation.
 func (e *Error) Unwrap() error { return e.cause }
@@ -284,20 +301,53 @@ func (a *Account) failure(step string, status int, err error) *Error {
 	if errors.As(err, &answer) {
 		status = answer.HTTPStatusCode()
 	}
+	var digitalOcean *godo.ErrorResponse
+	if errors.As(err, &digitalOcean) && digitalOcean.Response != nil {
+		status = digitalOcean.Response.StatusCode
+	}
+	var hetznerError hcloud.Error
+	if errors.As(err, &hetznerError) && hetznerError.Response() != nil {
+		status = hetznerError.Response().StatusCode
+	}
+	var aws interface{ ErrorCode() string }
+	if errors.As(err, &aws) {
+		failure.code = aws.ErrorCode()
+	}
 	failure.Lost = status < 400 || status >= 500 || status == http.StatusRequestTimeout
+	if status >= 400 {
+		failure.Status, failure.reason = status, statusReason(status)
+		return failure
+	}
+	var network net.Error
 	switch {
-	case status >= 400:
-		failure.Status, failure.reason = status, fmt.Sprintf("it answered with HTTP status %d", status)
 	case failure.cause == context.Canceled:
 		failure.reason = "it was stopped"
 	case failure.cause != nil:
 		failure.reason = "it did not answer in time"
 	case errors.Is(err, errUnreadable):
 		failure.reason = "no usable answer came"
+	case errors.As(err, &network):
+		failure.reason = "it could not be reached; check the network"
 	default:
 		failure.reason = "it refused, or no usable answer came; check the key and what it may do"
+		failure.unexplained, failure.answered = true, status == http.StatusOK
 	}
 	return failure
+}
+
+func statusReason(status int) string {
+	words := "it answered with an error"
+	switch status {
+	case http.StatusBadRequest: // Cloudflare answers a mistyped token with it
+		words = "it did not accept the key; check that it is whole"
+	case http.StatusUnauthorized, http.StatusForbidden:
+		words = "the key was refused, or may not edit DNS records"
+	case http.StatusNotFound:
+		words = "the domain or account was not found"
+	case http.StatusTooManyRequests:
+		words = "too many requests; try again in a few minutes"
+	}
+	return fmt.Sprintf("%s (HTTP status %d)", words, status)
 }
 
 type answerStatus struct{}

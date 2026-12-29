@@ -63,18 +63,18 @@ internal object GhosttyBridge {
 
   @JvmStatic external fun nativeSnapshot(handle: Long): ByteArray
 
-  @JvmStatic external fun nativeSelectWordAt(handle: Long, col: Int, row: Int): Boolean
+  /** Selects the word at a viewport cell, or that cell when it is blank. */
+  @JvmStatic external fun nativeSelectAt(handle: Long, col: Int, row: Int): Boolean
 
-  @JvmStatic
-  external fun nativeExtendSelection(
-    handle: Long,
-    anchorCol: Int,
-    anchorRow: Int,
-    col: Int,
-    row: Int
-  )
+  /** What [nativeExtendSelection] keeps selected: 0 all of it, 1 its lower end, 2 its upper end. */
+  @JvmStatic external fun nativeAnchorSelection(handle: Long, grabbed: Int)
+
+  @JvmStatic external fun nativeExtendSelection(handle: Long, col: Int, row: Int)
 
   @JvmStatic external fun nativeSelectAll(handle: Long): Boolean
+
+  /** {upper column, upper row, lower column, lower row} from the viewport's first row, or null without a selection. */
+  @JvmStatic external fun nativeSelectionEnds(handle: Long): IntArray?
 
   @JvmStatic external fun nativeClearSelection(handle: Long)
 

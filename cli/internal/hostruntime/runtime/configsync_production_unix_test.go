@@ -24,7 +24,7 @@ func TestProductionConfigRepositoryDefersMappedIOAndPreservesOutputObservation(t
 		t.Fatal(err)
 	}
 	descriptor := configsync.RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: configsync.ModeBidirectional,
+		Mode:         configsync.ModeBidirectional,
 		RepositoryID: "repository", PullRepositoryID: "pull", PushRepositoryID: "push",
 		AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment",
 		MachineID: "helper", InstallationGeneration: 1, WarningRevision: "warning",

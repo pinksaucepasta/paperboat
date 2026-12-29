@@ -29,6 +29,8 @@ type TransactionalMail struct {
 	// SupportEmail is the one address people write to (support, abuse, appeals, privacy): named in mail and
 	// served to clients in /v1/client-configuration. Empty means none is published.
 	SupportEmail string `json:"support_email"`
+	// PrivacyURL is the privacy policy page served to clients in /v1/client-configuration. Empty means none is published.
+	PrivacyURL string `json:"privacy_url"`
 }
 
 // smtpHeaderName is a header of the mail service's own: never one a mail already has.
@@ -47,6 +49,11 @@ func (m TransactionalMail) Validate(password string) error {
 	if m.SupportEmail != "" {
 		if address, err := mail.ParseAddress(m.SupportEmail); err != nil || address.Address != m.SupportEmail {
 			return errors.New("mail.support_email must be one bare email address")
+		}
+	}
+	if m.PrivacyURL != "" {
+		if u, err := url.Parse(m.PrivacyURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return errors.New("PAPERBOAT_PRIVACY_URL must be an HTTPS URL without credentials")
 		}
 	}
 	// Checked with mail off too: the site URL is also an allowed browser origin.

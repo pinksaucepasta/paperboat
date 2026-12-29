@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
 
 // Business holds every changeable value of the Team plan's business features (PLAN F19):
@@ -70,7 +68,6 @@ const day = 24 * time.Hour
 // applies; the safety ceilings that protect the server stay. The build decides it (app.New), never a setting.
 func (c Config) WithoutPlans() Config {
 	c.Billing.Limits.NoPlans = true
-	c.EdgeIngressLimits.FreeRequests = edgelimits.FreeRequests{}
 	b := &c.Business
 	if b.AuditLog != 0 { // a shorter audit log takes the network log with it
 		b.AuditRetentionTeam, b.FlowRetentionTeam = b.AuditLog, min(b.FlowRetentionTeam, b.AuditLog)

@@ -59,12 +59,12 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	}
 	switch {
 	case result.Tunnel.StableEndpoint == "" && port != "":
-		fmt.Fprintf(&output, "Public address: %s\n", missingPortAddress(result.Tunnel))
+		fmt.Fprintf(&output, "Public address: %s\n", tunnelAddress(result.Tunnel))
 	case result.Tunnel.StableEndpoint == "":
 		fmt.Fprintln(&output, "Public address: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {
 			if result.Route != nil {
-				fmt.Fprintf(&output, "Next: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain add).\n", result.Tunnel.ID, result.Route.ID)
+				fmt.Fprintf(&output, "Next: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (`pb domain add <domain>`).\n", result.Tunnel.ID, result.Route.ID)
 			} else {
 				fmt.Fprintf(&output, "Next: run `pb tunnel route list %s`, then `pb tunnel domain add` a name under a verified domain.\n", result.Tunnel.ID)
 			}
@@ -74,9 +74,9 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		if result.UDPRoute != nil {
 			protocol = "TCP and UDP"
 		}
-		fmt.Fprintf(&output, "%s (%s) -> %s\n", portEndpoint(*result.Route, port), protocol, origin)
+		fmt.Fprintf(&output, "%s (%s) to %s\n", portEndpoint(*result.Route, port), protocol, origin)
 	default:
-		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
+		fmt.Fprintf(&output, "%s to %s\n", result.Tunnel.StableEndpoint, origin)
 		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
 			fmt.Fprintln(&output, line)
 		}
@@ -139,9 +139,9 @@ func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
 
 // tunnelCreateTarget takes what to share from the arguments (web 3000, or 3000 alone) into --from, and returns the name.
 func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error) {
-	if command.Flags().Changed("from") || command.Flags().Changed("port") || command.Flags().Changed("tcp") || command.Flags().Changed("udp") {
+	if sharedTargetFlag(command) {
 		if len(args) == 2 {
-			return nil, localArgumentError("name what to share once: as an argument, or with --port, --tcp, --udp or --from")
+			return nil, localArgumentError("name what to share once: as an argument, or with --port, --tcp, --udp, --from or --service")
 		}
 		return args, nil
 	}
@@ -203,7 +203,7 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if interactive := tunnelDependenciesOf(command.Context()).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("tcp") && !command.Flags().Changed("udp") {
+		if interactive := tunnelDependenciesOf(command.Context()).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !sharedTargetFlag(command) {
 			return runShareScreen(command)
 		}
 		if len(args) == 0 && (jsonOutputRequested(command) || !tunnelDependenciesOf(command.Context()).isTerminal(command)) {
@@ -225,17 +225,18 @@ func tunnelCreateCommand() *cobra.Command {
 			return localArgumentError(err.Error())
 		}
 		origin, _ := command.Flags().GetString("from")
+		serviceRef, _ := command.Flags().GetString("service")
 		port, _ := command.Flags().GetInt("port")
 		tcpPort, _ := command.Flags().GetInt("tcp")
 		udpPort, _ := command.Flags().GetInt("udp")
 		named := 0
-		for _, set := range []bool{origin != "", port != 0, tcpPort != 0 || udpPort != 0} {
+		for _, set := range []bool{origin != "", serviceRef != "", port != 0, tcpPort != 0 || udpPort != 0} {
 			if set {
 				named++
 			}
 		}
 		if named != 1 {
-			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --from, and --tcp or --udp or both)")
+			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --from, --service, and --tcp or --udp or both)")
 		}
 		for _, value := range []int{port, tcpPort, udpPort} {
 			if value < 0 || value > 65535 {
@@ -249,6 +250,17 @@ func tunnelCreateCommand() *cobra.Command {
 			origin = fmt.Sprintf("tcp://127.0.0.1:%d", tcpPort)
 		case udpPort != 0:
 			origin = fmt.Sprintf("udp://127.0.0.1:%d", udpPort)
+		}
+		var service *api.TunnelServiceInput
+		var device, pin string
+		if serviceRef != "" {
+			client, ctx, err := tunnelClient(command)
+			if err != nil {
+				return err
+			}
+			if service, origin, device, err = tunnelService(ctx, client, serviceRef); err != nil {
+				return err
+			}
 		}
 		udpAddress := ""
 		if tcpPort != 0 && udpPort != 0 {
@@ -267,6 +279,9 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			// splitTunnelOrigin returns only command-owned constraint text, never the value.
 			return localArgumentError(err.Error())
+		}
+		if command.Flags().Changed("tls-pin") && (device == "" || scheme != "https") {
+			return localArgumentError("--tls-pin is for a device shared over https, such as --service nas:443")
 		}
 		hostHeader, err := hostHeaderFlag(command, scheme)
 		if err != nil {
@@ -298,7 +313,7 @@ func tunnelCreateCommand() *cobra.Command {
 			return err
 		}
 		if len(allowed) > 0 && scheme == "tcp" {
-			return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
+			return localArgumentError("--allow is for HTTP tunnels. Open a private TCP tunnel with `pb access tunnel <tunnel>`.")
 		}
 		if mode == "team" && scheme == "tcp" {
 			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
@@ -329,12 +344,20 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if device != "" && scheme == "https" {
+			if pin, err = devicePin(command, device); err != nil {
+				return err
+			}
+		}
 		var progress io.Writer = command.ErrOrStderr()
 		if jsonOutputRequested(command) {
 			progress = io.Discard
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
+		if service != nil { // the server knows the address; until then the checks above saw the service's port on this machine
+			address, origin = service.ID+":"+strconv.Itoa(service.Port)+pin, serviceRef
+		}
 		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed, region)
 		if err != nil {
 			return err
@@ -364,13 +387,16 @@ func tunnelCreateCommand() *cobra.Command {
 			preserve := false
 			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
 		}
+		if service != nil {
+			originInput.Address, originInput.TLSPin = "", pin
+		}
 		var udpOrigin *api.TunnelOriginInput
 		if udpAddress != "" {
 			originInput.AcknowledgeAbuseRisk = false
 			udpOrigin = &api.TunnelOriginInput{Scheme: "udp", Address: udpAddress, AcknowledgeAbuseRisk: acknowledged}
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region, Service: service}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -528,6 +554,8 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's; with --tcp, both at one address and port")
 	addRegionFlag(command)
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
+	command.Flags().String("tls-pin", "", "with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked")
+	command.Flags().String("service", "", "an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise")
 	command.Flags().String("subdomain", "", "web apps: the name the address starts with, instead of a random one")
 	addYesFlag(command)
 	tunnelMutationWaitFlags(command)
@@ -547,7 +575,7 @@ func waitForCreatedTunnelDomain(command *cobra.Command, client *api.Client, init
 		case "ready":
 			return true, nil
 		case "conflict", "dns_error", "tls_error", "expired", "quarantined":
-			return false, fmt.Errorf("customer domain is %s; inspect it with pb tunnel domain show", current.State)
+			return false, fmt.Errorf("Custom domain is %s. Check its DNS records with `pb domain show <domain>`, or list tunnel hostnames with `pb tunnel domain list <tunnel>`.", current.State)
 		}
 		return false, nil
 	}, func(ctx context.Context) (api.TunnelDomain, error) {
@@ -565,9 +593,9 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	}
 	if len(result.Domains) == 0 {
 		if result.Route != nil {
-			return fmt.Sprintf("A self-hosted tunnel is served at your own hostname: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain list), then rerun this create command.", result.Tunnel.ID, result.Route.ID)
+			return fmt.Sprintf("A self-hosted tunnel is served at your own hostname: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (`pb domain list`), then run the same `pb tunnel create` command again.", result.Tunnel.ID, result.Route.ID)
 		}
-		return "A self-hosted tunnel is served at your own hostname: add one with `pb tunnel domain add` under a verified domain (pb domain list), then rerun this create command."
+		return "A self-hosted tunnel is served at your own hostname: add one with `pb tunnel domain add` under a verified domain (`pb domain list`), then run the same `pb tunnel create` command again."
 	}
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }

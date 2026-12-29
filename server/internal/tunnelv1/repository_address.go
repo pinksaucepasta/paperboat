@@ -451,7 +451,7 @@ UNION ALL
 SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
   (count(*) OVER (PARTITION BY r.tunnel_id))::int
  FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
- WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+ WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND (r.deleted_at IS NULL OR t.desired_state='deleted')
  ORDER BY r.tunnel_id,r.created_at,r.id) routes
 UNION ALL
 SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN 'tcp' ELSE r.protocol END,'',NULL::timestamptz,0

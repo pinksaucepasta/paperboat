@@ -47,11 +47,17 @@ func (c *Config) loadGeneratedSecrets() error {
 			return fmt.Errorf("create the state directory: %w", err)
 		}
 	}
-	if err := checkStateDirectory(dir); err != nil {
+	err := checkStateDirectory(dir)
+	if err != nil {
 		return err
 	}
+	if c.stateHeld, err = holdState(dir); err != nil {
+		return fmt.Errorf("hold the state directory: %w", err)
+	}
 	def := Default()
+	keyNamed := c.CLIAuth.MintActiveKeyID != def.CLIAuth.MintActiveKeyID // then which key signs is not ours to change
 	cert := &c.Certificates
+	made := map[string]bool{}
 	if err := checkMasterKeySwitch(dir, *cert); err != nil {
 		return err
 	}
@@ -68,7 +74,12 @@ func (c *Config) loadGeneratedSecrets() error {
 				k, err := randomKey()
 				return c.CLIAuth.MintActiveKeyID + ":" + k, err
 			},
-			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
+			func(v string) {
+				c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ","))
+				if !keyNamed { // the first one signs
+					c.CLIAuth.MintActiveKeyID, _, _ = strings.Cut(c.Secrets.MintSigningKeys[0], ":")
+				}
+			}},
 		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
 			func(v string) { c.Secrets.EdgeControlCredential = v }},
 		{"acme_account_key", cert.Enabled && cert.AccountKeyReference == "", acmeAccountKey,
@@ -86,7 +97,9 @@ func (c *Config) loadGeneratedSecrets() error {
 			return err
 		}
 		s.assign(v)
+		made[s.file] = true
 	}
+	c.replaceableKeys = made["session_keys"] && made["encryption_key"] && made["mint_signing_keys"] && !keyNamed
 	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
 	return syncDir(dir)
 }
@@ -111,7 +124,7 @@ func checkMasterKeySwitch(dir string, cert Certificates) error {
 		"to keep the generated key, or remove %s only after deleting every stored certificate", cert.MasterKeyReference, path, path)
 }
 
-// deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
+// deriveCertificates fills what an operator need not give for managed certificates: Let’s Encrypt production,
 // Cloudflare as the DNS company, a public CAA resolver, and the edge control credential as the distribution credential.
 // A value set in the environment or the config file wins.
 func (c *Config) deriveCertificates() {

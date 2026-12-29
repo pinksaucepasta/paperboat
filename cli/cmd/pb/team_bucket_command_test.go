@@ -68,7 +68,7 @@ func TestDownloadSegmentChecksStatusAndSize(t *testing.T) {
 	if data, err := get("/ok"); err != nil || string(data) != "segment bytes" {
 		t.Fatalf("%q %v", data, err)
 	}
-	if _, err := get("/denied"); err == nil || !strings.Contains(err.Error(), "403") {
+	if _, err := get("/denied"); err == nil || !strings.Contains(err.Error(), "Could not download the recording from the bucket") || !strings.Contains(err.Error(), "(HTTP 403)") {
 		t.Fatalf("denied = %v", err)
 	}
 	if _, err := get("/big"); err == nil {

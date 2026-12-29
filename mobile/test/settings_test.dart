@@ -25,11 +25,10 @@ Color scaffoldColor(WidgetTester tester) =>
         .scaffoldBackgroundColor;
 
 void main() {
-  testWidgets('shows the account and device', (tester) async {
+  testWidgets('shows the account', (tester) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
-    expect(find.text('Pixel 9'), findsOneWidget);
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {
@@ -100,8 +99,8 @@ void main() {
         .primary;
 
     await openSettings(tester);
-    expect(find.text('Use wallpaper colours'), findsOneWidget);
-    await tester.tap(find.text('Use wallpaper colours'));
+    expect(find.text('Use wallpaper colors'), findsOneWidget);
+    await tester.tap(find.text('Use wallpaper colors'));
     await settle(tester);
     expect(models.settings.dynamicColor, isTrue);
     expect(
@@ -109,7 +108,7 @@ void main() {
       isNot(brandPrimary),
     );
 
-    await tester.tap(find.text('Use wallpaper colours'));
+    await tester.tap(find.text('Use wallpaper colors'));
     await settle(tester);
     expect(models.settings.dynamicColor, isFalse);
     expect(
@@ -123,7 +122,7 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
-    expect(find.text('Use wallpaper colours'), findsNothing);
+    expect(find.text('Use wallpaper colors'), findsNothing);
   });
 
   testWidgets('being signed out while Settings is open returns to sign-in', (
@@ -211,9 +210,7 @@ void main() {
     expect(find.text('Sign in to Paperboat'), findsNothing);
   });
 
-  testWidgets('the phone IP lives under This phone, not on the home', (
-    tester,
-  ) async {
+  testWidgets('the phone IP is in Settings, not on the home', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core);
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -221,22 +218,17 @@ void main() {
     expect(find.text('100.127.0.1'), findsNothing);
     await openSettings(tester);
     expect(find.text('100.127.0.1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Copy phone IP'));
+    await tester.tap(find.byTooltip('Copy app IP'));
     await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
+    expect(find.text('App IP copied'), findsOneWidget);
   });
 
-  testWidgets('This phone can be renamed from Settings', (tester) async {
-    final core = FakeCore();
-    await pumpApp(tester, core);
+  testWidgets('Settings does not name this phone: it is a machine', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
     await openSettings(tester);
-    expect(find.text('Pixel 9'), findsOneWidget);
-    await tester.tap(find.text('This phone'));
-    await settle(tester);
-    await tester.enterText(find.byType(TextField), 'Kitchen phone');
-    await tester.tap(find.widgetWithText(TextButton, 'Save'));
-    await settle(tester);
-    expect(core.calls, contains('device.rename Kitchen phone'));
-    expect(find.text('Kitchen phone'), findsOneWidget);
+    expect(find.text('This phone'), findsNothing);
+    expect(find.text('Pixel 9'), findsNothing);
   });
 }

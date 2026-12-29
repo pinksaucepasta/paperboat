@@ -3,6 +3,7 @@ package localdaemon
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -31,6 +32,17 @@ func (cfg ManagedSSHConfig) names(ctx context.Context, configuration func(contex
 		return names, err
 	}
 	return names.WithDomains(cfg.MachineDomains(ctx, machines)), nil
+}
+
+// shortHosts are the LAN hosts SSH reaches without a machine's name. A machine's name is always the machine's, whatever its
+// state: its host key stays pinned.
+func (cfg ManagedSSHConfig) shortHosts(machines []api.UserMachine) []string {
+	if cfg.ShortHosts == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(cfg.ShortHosts()), func(name string) bool {
+		return slices.ContainsFunc(machines, func(m api.UserMachine) bool { return strings.EqualFold(m.Alias, name) })
+	})
 }
 
 // lanKnownHostsCommand carries a LAN host's accepted key over to the machine's other endings.

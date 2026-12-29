@@ -2,22 +2,90 @@
 
 import { useQueries } from "@tanstack/react-query"
 import { useApiQuery } from "@/lib/api"
-import { type LiveItem } from "@/lib/network"
+import { type LiveItem, type NewAddress, type TunnelChanges } from "@/lib/network"
 import { domainsQuery, tunnelsPageQuery } from "@/lib/tunnels"
 import { State } from "@/components/domains/domain-list"
 import { domainStates } from "@/components/tunnels/tunnel-hostnames"
+import { DomainsLink } from "@/components/domains/domains-link"
 import { Button } from "@/components/button"
+import { ErrorMessage } from "@/components/error-reference"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Changing between Paperboat's regions and your own strands what runs on the old ones, so the
- * server refuses while tunnels run (409 tunnels_running) and names them. These are the dialog's two follow-ups: list what is running and stop it after a typed
- * confirmation, then, once the regions changed, say what to start again and how the domains are doing.
+ * Changing between Paperboat's regions and your own previews what happens to tunnels first, refuses while
+ * tunnels run (409 tunnels_running) and names them, then shows new addresses and domain state after the change.
  */
 
 export const CONFIRM_SWITCH = "switch regions"
+
+/** Preview before switching between global/Paperboat nodes and own nodes. */
+export function SwitchPreview({
+  preview,
+  loading,
+  error,
+  toOwnServers,
+  onClose,
+}: {
+  preview: TunnelChanges | undefined
+  loading: boolean
+  error: unknown
+  toOwnServers: boolean
+  onClose: () => void
+}) {
+  if (loading) return <Skeleton className="h-12 w-full" />
+  if (error)
+    return (
+      <p className="text-sm text-destructive">
+        <ErrorMessage error={error} />
+        <DomainsLink error={error} onClick={onClose} />
+      </p>
+    )
+  const addresses = preview?.new_addresses ?? []
+  const needDomain = toOwnServers ? (preview?.need_domain ?? []) : []
+  if (addresses.length === 0 && needDomain.length === 0) return null
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      {addresses.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="font-medium">TCP and UDP tunnels that get a new address</p>
+          <ul className="flex flex-col gap-1.5" aria-label="Tunnels that get a new address">
+            {addresses.map((item) => (
+              <li key={`${item.id}:${item.protocol}:${item.old_address ?? ""}`} className="flex flex-col gap-0.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="min-w-0 truncate font-medium">{item.name}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground uppercase">{item.protocol}</span>
+                </div>
+                <p className="text-xs break-words text-muted-foreground">
+                  {item.old_address ? `${item.old_address}, ` : ""}
+                  from {item.old_region} to {item.new_region}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground">The port changes too when its number is taken.</p>
+        </div>
+      )}
+      {needDomain.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="font-medium">Web tunnels that need your own domain</p>
+          <ul className="flex flex-col gap-1" aria-label="Web tunnels that need your own domain">
+            {needDomain.map((item) => (
+              <li key={item.id} className="truncate font-medium">
+                {item.name}
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground">
+            They stop being reachable until you add a domain of your own. They work again after switching back.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** What the server named as running: each with what stopping does to it. */
 function LiveList({ items, count }: { items: LiveItem[]; count: number }) {
@@ -87,16 +155,18 @@ const listed = 10
 
 /**
  * After the regions changed: what to start again, and per hostname of the workspace's tunnels whether its DNS
- * and certificate have caught up with the new regions (the server re-points them and checks again by itself).
+ * and certificate are ready (the workspace's DNS target stays the same; Paperboat updates what it resolves to).
  */
 export function SwitchedEdges({
   workspace,
   stopped,
+  newAddresses,
   toOwnServers,
   onClose,
 }: {
   workspace: string
   stopped: LiveItem[]
+  newAddresses: NewAddress[]
   toOwnServers: boolean
   onClose: () => void
 }) {
@@ -114,8 +184,27 @@ export function SwitchedEdges({
         <p className="text-sm">
           {stopped.length > 0 && "Resume the paused tunnels and create the ended ones again."}
           {stopped.length > 0 && toOwnServers && " "}
-          {toOwnServers && "On your own nodes, tunnels need your own domain."}
+          {toOwnServers && "On your own nodes, web tunnels need your own domain."}
         </p>
+      )}
+      {newAddresses.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">New tunnel addresses</p>
+          <ul className="flex flex-col gap-1.5 text-sm" aria-label="New tunnel addresses">
+            {newAddresses.map((item) => (
+              <li key={`${item.id}:${item.protocol}:${item.old_address ?? ""}`} className="flex flex-col gap-0.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="min-w-0 truncate font-medium">{item.name}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground uppercase">{item.protocol}</span>
+                </div>
+                <p className="text-xs break-words text-muted-foreground">
+                  <span className="font-mono text-foreground">{item.new_address}</span>
+                  {` (from ${item.old_region} to ${item.new_region})`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {rows.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -133,14 +222,12 @@ export function SwitchedEdges({
           </ul>
           {!settled && (
             <p className="text-sm text-muted-foreground">
-              Paperboat points them at the new regions and checks again on its own. Until DNS catches up they won’t
-              load: a change reaches visitors once the old record’s cache expires, usually within minutes, longer where
-              a resolver or your DNS provider caches it.
+              Your DNS records stay the same. Paperboat updates where they point on its own and checks again.
             </p>
           )}
         </div>
       )}
-      <Button size="lg" onClick={onClose}>
+      <Button variant="secondary" size="lg" onClick={onClose}>
         Done
       </Button>
     </div>

@@ -38,7 +38,7 @@ func ResolveBrowserTx(ctx context.Context, tx *db.Tx, actor, machine string, por
 		return Authority{}, teams.Decision{}, e
 	}
 	if !found {
-		return Authority{}, teams.Decision{}, ssoDue(tx.QueryRow(ctx, ssoDueSQL, actor, machine, port, ""), ErrDenied)
+		return Authority{}, teams.Decision{}, ssoDue(tx.QueryRow(ctx, ssoDueSQL, actor, machine, port, "", ""), ErrDenied)
 	}
 	if ambiguous {
 		return Authority{}, teams.Decision{}, ErrDenied

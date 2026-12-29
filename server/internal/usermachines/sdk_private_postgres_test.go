@@ -60,7 +60,7 @@ func TestSDKSessionPrivatePortAuthorization(t *testing.T) {
 	}
 	// A service in the reach opens exactly the port it names on its machine, and nothing else there.
 	name := "pn_reach_" + f.suffix
-	if _, err := f.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine','db',5432,$2,$3)`, name, f.machine, f.account); err != nil {
+	if _, err := f.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,port,machine_id,created_by) VALUES($1,'machine',$3,'db',5432,$2,$3)`, name, f.machine, f.account); err != nil {
 		t.Fatal(err)
 	}
 	for kind, target := range map[string]string{"service": name, "machine_services": f.machine, "all_services": ""} {

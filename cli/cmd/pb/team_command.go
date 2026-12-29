@@ -25,7 +25,7 @@ func teamCobraCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "team",
 		Short: "Manage teams, members and permissions",
-		Long:  "Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources.",
+		Long:  "Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources. Membership alone does not grant machine use, ENV values or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return localArgumentError("unknown team action; run `pb team --help` to list supported actions")
@@ -108,7 +108,7 @@ func teamReadCommand(action string) *cobra.Command {
 // startPaidTeamCreate reserves the Team and returns the Checkout that pays for
 // its seats. The operation ID is derived from the request, so repeating the same
 // command after a lost response reuses the same order instead of creating another.
-func startPaidTeamCreate(ctx context.Context, client *api.Client, team string, seats int, interval string, acceptTerms bool) (api.TeamCheckout, error) {
+func startPaidTeamCreate(ctx context.Context, client *api.Client, team, name string, seats int, interval string, acceptTerms bool) (api.TeamCheckout, error) {
 	configuration, err := client.ClientConfiguration(ctx)
 	if err != nil {
 		return api.TeamCheckout{}, err
@@ -125,9 +125,9 @@ func startPaidTeamCreate(ctx context.Context, client *api.Client, team string, s
 		return api.TeamCheckout{}, commandRejection{reason: commandRejectTermsNotAccepted, detail: consent.Text}
 	}
 	back := console.String() + "/team"
-	sum := sha256.Sum256([]byte(fmt.Sprintf("team-create\x00%s\x00%d\x00%s", team, seats, interval)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("team-create\x00%s\x00%s\x00%d\x00%s", team, name, seats, interval)))
 	operation := "operation_" + hex.EncodeToString(sum[:16])
-	return client.CreateTeam(ctx, api.TeamCreateRequest{OperationID: operation, TeamID: team, Seats: seats, Interval: interval, SuccessURL: back + "?created=" + url.QueryEscape(team), CancelURL: back, TermsVersion: consent.Version})
+	return client.CreateTeam(ctx, api.TeamCreateRequest{OperationID: operation, TeamID: team, Name: name, Seats: seats, Interval: interval, SuccessURL: back + "?created=" + url.QueryEscape(team), CancelURL: back, TermsVersion: consent.Version})
 }
 
 // checkTeamSeats refuses a seat count outside the seat range Billing publishes. When the overview
@@ -151,14 +151,14 @@ func checkTeamSeats(ctx context.Context, client *api.Client, seats int) error {
 }
 
 // createTeamWithoutSeats makes the team at once: a server with its own accounts sells nothing.
-func createTeamWithoutSeats(c *cobra.Command, client *api.Client, team string) error {
+func createTeamWithoutSeats(c *cobra.Command, client *api.Client, team, name string) error {
 	for _, flag := range []string{"seats", "interval", "accept-terms", "no-wait", "wait-timeout"} {
 		if c.Flags().Changed(flag) {
 			return localArgumentError("--" + flag + " is for a server that sells seats; this one has none to buy")
 		}
 	}
-	sum := sha256.Sum256([]byte("team-create\x00" + team))
-	if _, err := client.CreateTeam(c.Context(), api.TeamCreateRequest{OperationID: "operation_" + hex.EncodeToString(sum[:16]), TeamID: team}); err != nil {
+	sum := sha256.Sum256([]byte("team-create\x00" + team + "\x00" + name))
+	if _, err := client.CreateTeam(c.Context(), api.TeamCreateRequest{OperationID: "operation_" + hex.EncodeToString(sum[:16]), TeamID: team, Name: name}); err != nil {
 		return teamCreateFailure(err)
 	}
 	if jsonOutput, _ := c.Flags().GetBool("json"); jsonOutput {
@@ -173,6 +173,7 @@ func teamCreateCommand() *cobra.Command {
 		if !validTeamCLIIdentifier(args[0]) {
 			return localArgumentError("team must be a valid identifier")
 		}
+		name, _ := c.Flags().GetString("name")
 		seats, _ := c.Flags().GetInt("seats")
 		interval, _ := c.Flags().GetString("interval")
 		if seats < 1 {
@@ -189,12 +190,12 @@ func teamCreateCommand() *cobra.Command {
 		if configuration, err := client.ClientConfiguration(c.Context()); err != nil {
 			return err
 		} else if slices.Contains(configuration.Features, serverfeature.OwnAccounts) {
-			return createTeamWithoutSeats(c, client, args[0])
+			return createTeamWithoutSeats(c, client, args[0], name)
 		}
 		if err := checkTeamSeats(c.Context(), client, seats); err != nil {
 			return err
 		}
-		checkout, err := startPaidTeamCreate(c.Context(), client, args[0], seats, interval, acceptTerms)
+		checkout, err := startPaidTeamCreate(c.Context(), client, args[0], name, seats, interval, acceptTerms)
 		if err != nil {
 			return teamCreateFailure(err)
 		}
@@ -216,6 +217,7 @@ func teamCreateCommand() *cobra.Command {
 		timeout, _ := c.Flags().GetDuration("wait-timeout")
 		return waitForPaidTeam(c, client, args[0], timeout, jsonOutput)
 	}}
+	c.Flags().String("name", "", "the name people see, such as \"Acme Inc\" (default: the team ID)")
 	c.Flags().Int("seats", 1, "seats to buy, including the owner's")
 	c.Flags().String("interval", "month", "billing interval: month or year")
 	c.Flags().Bool("accept-terms", false, "agree to the no-refund terms the command prints; required to pay")

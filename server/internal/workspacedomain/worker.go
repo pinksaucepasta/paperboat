@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -46,6 +48,7 @@ type NamesIssuer interface {
 
 type WorkerConfig struct {
 	Lookup             DNSLookup   // nil: the system resolvers
+	Authoritative      DNSLookup   // root names; nil: Lookup when given, else the domain's own name servers
 	Issuer             NamesIssuer // nil: certificates are not issued (http-01 deployments cannot issue wildcards)
 	CAA                tunnelcert.CAAInspector
 	Keys               tunnelcert.MasterKeySource
@@ -73,8 +76,14 @@ func NewWorker(database *db.DB, cfg Config, wc WorkerConfig) (*Worker, error) {
 	if err != nil {
 		return nil, err
 	}
+	if wc.Authoritative == nil {
+		wc.Authoritative = wc.Lookup // a caller's resolver answers for both
+	}
 	if wc.Lookup == nil {
 		wc.Lookup = SystemDNS
+	}
+	if wc.Authoritative == nil {
+		wc.Authoritative = ownServersDNS
 	}
 	if wc.LockTTL <= 0 {
 		wc.LockTTL = 10 * time.Minute
@@ -229,8 +238,8 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	} else {
 		var before []string
 		_ = json.Unmarshal(row.ObservedRecords, &before)
-		observed = append(observed, keepRegions(observeRouting(lookupCtx, w.wc.Lookup, records), before, records)...)
-		applyStatus(row, records, observed)
+		observed = append(observed, keepRegions(observeRouting(lookupCtx, w.wc.Lookup, w.wc.Authoritative, records), before, records)...)
+		applyStatus(row, records, observed, nil) // only privateReady reads these statuses: no ANAME
 		ready = privateReady(row, records)
 		if row.Purpose == PurposePrivate && !ready {
 			next = now.Add(min(next.Sub(now), dnsPrivateEvery))
@@ -368,14 +377,45 @@ func SystemDNS(ctx context.Context, name string, qtype uint16) ([]string, error)
 	if err != nil || len(config.Servers) == 0 {
 		return nil, errors.New("DNS resolver configuration is unavailable")
 	}
+	return askDNS(ctx, config.Servers, config.Port, name, qtype)
+}
+
+// ownServersDNS is SystemDNS put to the name servers of name's zone, as ZoneResolver asks them for the server's own names.
+// Only public ones: anyone's domain may name any address.
+func ownServersDNS(ctx context.Context, name string, qtype uint16) ([]string, error) {
+	_, hosts, err := dnsrecords.Zone(ctx, net.DefaultResolver.LookupNS, name)
+	if err != nil {
+		return nil, err
+	}
+	carrierNAT := netip.MustParsePrefix("100.64.0.0/10")
+	var servers []string
+	for _, host := range hosts[:min(len(hosts), 4)] {
+		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+		if err != nil {
+			continue // another name server may do
+		}
+		for _, a := range addresses {
+			if a = a.Unmap(); a.IsGlobalUnicast() && !a.IsPrivate() && !carrierNAT.Contains(a) {
+				servers = append(servers, a.String())
+			}
+		}
+	}
+	if len(servers) == 0 {
+		return nil, errors.New("the domain's name servers have no public address")
+	}
+	return askDNS(ctx, servers, "53", name, qtype)
+}
+
+// askDNS asks servers in turn for name's qtype answers until one answers.
+func askDNS(ctx context.Context, servers []string, port, name string, qtype uint16) ([]string, error) {
 	message := new(dns.Msg)
 	message.SetQuestion(dns.Fqdn(name), qtype)
 	client := &dns.Client{Timeout: 5 * time.Second}
 	var lastErr error
-	for _, server := range config.Servers {
-		reply, _, err := client.ExchangeContext(ctx, message, net.JoinHostPort(server, config.Port))
+	for _, server := range servers {
+		reply, _, err := client.ExchangeContext(ctx, message, net.JoinHostPort(server, port))
 		if err == nil && reply.Truncated { // the full answer is only over TCP
-			reply, _, err = (&dns.Client{Net: "tcp", Timeout: 5 * time.Second}).ExchangeContext(ctx, message, net.JoinHostPort(server, config.Port))
+			reply, _, err = (&dns.Client{Net: "tcp", Timeout: 5 * time.Second}).ExchangeContext(ctx, message, net.JoinHostPort(server, port))
 		}
 		if err != nil {
 			lastErr = err

@@ -147,7 +147,7 @@ func writePrepareDescriptorError(w http.ResponseWriter, r *http.Request, err err
 		return
 	}
 	if errors.Is(err, auth.ErrOutsideReach) {
-		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine for file transfer. Add it to [[reach]] and run pb recipe update.")
+		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow file transfer to that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.")
 		return
 	}
 	var tooLarge *usermachines.TransferTooLargeError
@@ -160,7 +160,7 @@ func writePrepareDescriptorError(w http.ResponseWriter, r *http.Request, err err
 		return
 	}
 	if errors.Is(err, usermachines.ErrAmbiguousTeamAccess) {
-		writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+		writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team gives you access to this item. Ask an admin to keep access in one team for now.")
 		return
 	}
 	if errors.Is(err, usermachines.ErrNotFound) {

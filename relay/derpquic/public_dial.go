@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"golang.org/x/net/proxy"
 )
@@ -25,19 +26,18 @@ func dialPublicTLS(ctx context.Context, config *tls.Config, named, address strin
 	if err != nil {
 		return nil, fmt.Errorf("relay proxy: %w", err)
 	}
-	var conn net.Conn
-	if via == nil {
-		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", address)
-	} else {
-		conn, err = connectThrough(ctx, via, named)
-	}
-	if err != nil {
-		return nil, err
-	}
 	config = config.Clone()
 	config.NextProtos = []string{nodemesh.RelayWSSALPN}
 	if config.ServerName == "" {
 		config.ServerName, _, _ = net.SplitHostPort(named)
+	}
+	if via == nil {
+		// A name (no verified address) is dialed at the address it last verified at, as every other dial to it.
+		return httptransport.CachedDialTLS((&net.Dialer{}).DialContext, config)(ctx, "tcp", address)
+	}
+	conn, err := connectThrough(ctx, via, named)
+	if err != nil {
+		return nil, err
 	}
 	secured := tls.Client(conn, config)
 	if err := secured.HandshakeContext(ctx); err != nil {

@@ -167,6 +167,31 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	dueInput.IdempotencyKey = "create-stop-due:" + suffix
 	dueInput.RequestHash = sha256Bytes(dueInput.IdempotencyKey)
 	dueInput.LeaseDeadline = now.Add(5 * time.Second)
+	// A temporary tunnel of a published device takes the device's address, and only the device's machine makes one.
+	ofService := dueInput
+	ofService.OperationID, ofService.LeaseID, ofService.AuditEventID = "op_service_"+suffix, "prv_service_"+suffix, "aud_service_"+suffix
+	ofService.Endpoint, ofService.IdempotencyKey = "https://service-"+suffix+".tunnel.example.test", "create-service:"+suffix
+	ofService.RequestHash = sha256Bytes(ofService.IdempotencyKey)
+	ofService.AccessMode, ofService.ServiceID, ofService.TargetAddress = "private", "pn_nas_"+suffix, "localhost:8080"
+	if _, err := store.CreateTunnelLeaseV1(ctx, ofService); !errors.Is(err, ErrServiceUnavailable) {
+		t.Fatalf("a tunnel of a service that is not there: %v", err)
+	}
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET seat_state='occupied' WHERE id=$1`, dueInput.OwnerMachineID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$3,'nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, ofService.ServiceID, ofService.OwnerMachineID, accountID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTunnelLeaseV1(ctx, ofService); err != nil {
+		t.Fatal(err)
+	}
+	var address, service string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT origin_address,service_id FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, ofService.LeaseID).Scan(&address, &service); err != nil || address != "192.168.31.20:8080" || service != ofService.ServiceID {
+		t.Fatalf("the device's tunnel leads to %s of %s, %v", address, service, err)
+	}
+	if _, err := database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, ofService.LeaseID); err != nil {
+		t.Fatal(err)
+	}
 	due, err := store.CreateTunnelLeaseV1(ctx, dueInput)
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +304,21 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 		LeaseDeadline: now.Add(2 * time.Hour), Now: now.Add(11 * time.Second),
 	}); !errors.Is(err, ErrTunnelLeaseTerminal) {
 		t.Fatalf("owner-lost renewal: %v", err)
+	}
+	for _, tc := range []struct {
+		tunnel, event, want string
+	}{
+		{created.Lease.ID, "tunnel.stopped", strings.TrimPrefix(createInput.Endpoint, "https://")},
+		{expired.Lease.ID, "tunnel.expired", "expire-" + suffix + ".tunnel.example.test"},
+		{ownerLost.Lease.ID, "tunnel.owner_lost", "owner-" + suffix + ".tunnel.example.test"},
+	} {
+		var got string
+		if err := database.SQL().QueryRowContext(ctx, `SELECT coalesce(metadata->>'hostname','') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type=$2`, tc.tunnel, tc.event).Scan(&got); err != nil {
+			t.Fatalf("%s %s: %v", tc.tunnel, tc.event, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s %s hostname = %q, want %q", tc.tunnel, tc.event, got, tc.want)
+		}
 	}
 
 }

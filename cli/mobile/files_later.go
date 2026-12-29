@@ -110,13 +110,17 @@ func (c *Core) filesKeepers(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
 	carrier := api.UserMachine{ID: a.str("carrierId")}
 	if carrier.ID == "" {
 		machines, err := client.ListUserMachines(ctx)
 		if err != nil {
 			return nil, apiFailure("Paperboat could not load your machines", err)
 		}
-		if i := slices.IndexFunc(machines, canHold); i >= 0 {
+		if i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, s.profile.Account.ID) }); i >= 0 {
 			carrier = machines[i]
 		}
 	}
@@ -176,7 +180,7 @@ func (c *Core) runLater(ctx context.Context, t *transfer) error {
 	if err := takesFiles(machine); err != nil {
 		return err
 	}
-	if err := l.chooseCarrier(ctx, client, machine); err != nil {
+	if err := l.chooseCarrier(ctx, client, machine, s.profile.Account.ID); err != nil {
 		return err
 	}
 	var k keeper
@@ -246,13 +250,13 @@ func nobodyKeeps(m api.UserMachine) error {
 }
 
 // chooseCarrier finds an online machine of the account to upload to. One that has some of the files stays the carrier.
-func (l *laterSend) chooseCarrier(ctx context.Context, client *api.Client, destination api.UserMachine) error {
+func (l *laterSend) chooseCarrier(ctx context.Context, client *api.Client, destination api.UserMachine, me string) error {
 	machines, err := withStepTimeout(ctx, client.ListUserMachines)
 	if err != nil {
 		return apiFailure("Paperboat could not load your machines", err)
 	}
 	used := l.ids != nil || l.files.committed() > 0
-	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m) && (!used || m.ID == l.carrier.ID) })
+	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, me) && (!used || m.ID == l.carrier.ID) })
 	if i < 0 && used {
 		return failure("offline", l.carrier.Alias+" has the files and is offline. Tap Retry when it is back.", nil)
 	}

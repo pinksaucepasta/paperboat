@@ -148,11 +148,17 @@ func confirmContextMutation(c *command.Context, scope, impact string) error {
 }
 
 func confirmContextMutationWithArgs(c *command.Context, scope, impact string, explicitArgs []string) error {
+	return confirmContextMutationMessage(c, scope, impact, confirmationNeeded)
+}
+
+// confirmContextMutationMessage is confirmContextMutation with its own message for a run that cannot be asked:
+// the impact is what the person confirms on a terminal, and the message is what a script without --yes is told.
+func confirmContextMutationMessage(c *command.Context, _, impact, message string) error {
 	command, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
 	if !ok {
 		return errors.New("confirmation requires a CLI command context")
 	}
-	return confirmMutationWithArgs(command, scope, impact, explicitArgs)
+	return confirmOr(command, impact, message)
 }
 
 func sortedSessionScope(ids []string) string {

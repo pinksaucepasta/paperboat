@@ -65,9 +65,9 @@ capabilities enabled by default.
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require
 `machines:read`; native connection descriptors and readiness require `machines:connect`.
-`GET /v1/machines` lists the account's signed-in phones with its computers in the personal
-workspace; a phone carries `phone`, and a route that needs a terminal, command, port or
-tunnel answers 409 `machine_is_a_phone` for one.
+`GET /v1/machines` lists the account's signed-in app machines alongside its computers in the personal
+workspace; an app machine carries `app`, and a route that needs a terminal, command, port or
+tunnel answers 409 `machine_is_an_app` for one.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.
@@ -147,6 +147,10 @@ the end off and keeps the address, access, keys and domains. `GET /v1/tunnels` l
 
 A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
 or public. `GET /v1/workspaces` names it.
+
+`POST /v1/machines/{machine_id}/config-assignment/start` starts config sync from the web console (a browser session
+only), or changes its repository or direction. The machine must be the caller's own, online, and one they may open a
+terminal on; it works out the configuration with its own file, and nothing is queued for an offline machine.
 
 `POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
 with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
@@ -344,22 +348,34 @@ Adding, removing, or renaming public error codes requires contract approval.
 Relay and tunnel pool policies are independent. Direct peer connectivity is
 unchanged. Browser edge pools use `managed-only` or `self-hosted-only`, for either
 Personal or a Team workspace. The default is `managed-only`. Browser publications
-never mix the two kinds or fall back across modes. Personal relay pools retain
-their separate mixed policy.
+never mix the two kinds or fall back across modes. Personal relay pools choose
+between `mixed` (default: global and own), `self-hosted-only` (only own; requires
+at least one usable own relay), and `managed-only` (only global).
 
-A self-hosted pool explicitly selects enrolled installations. More than two may
-be enrolled and selected (up to 32 selected); each durable browser publication
-uses at most two eligible nodes and each temporary tunnel uses one. Selection does not
-transfer installation administration. Changing browser modes requires stopping
-active publications first. Team owners and admins manage the Team pool; members
-may read it.
+For relays, every usable own relay is in the pool, including ones added later:
+`PUT /v1/selfhost/pools/{capability}` (with `relay`) takes only `mode` (`installation_ids` must be
+absent or empty) and `GET /v1/selfhost/pools/{capability}` lists the usable own relays
+in `installation_ids`. For tunnels, `PUT /v1/edges/pair` without `primary_region`
+or `fallback_region` is automatic (the server keeps the closest two regions of
+that kind, nearest first; a new machine measures all regions first before choosing
+the first pair); naming `primary_region` (and optional `fallback_region`) chooses
+by hand. On own edges, every own tunnel server is in the pool either way, so TCP
+and UDP tunnels keep their port reachable after a pair change. `GET` and
+`PUT /v1/edges/pair` return `automatic`; `PUT /v1/edges/pair` also returns
+`new_addresses` and `need_domain`. `POST /v1/edges/pair/preview` takes the same
+body and returns `{new_addresses, need_domain}` without changing anything.
+Switching between global and own nodes replaces a taken TCP or UDP port with a
+free number instead of refusing. `GET /v1/regions/own` lists regions only when
+the workspace picked its own pair by hand (at most two). Changing browser
+modes requires stopping active publications first. Team owners and admins manage
+the Team pool; members may read it.
 
 Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
-verified DNS for the selected ingress addresses, and a ready certificate.
-Infrastructure public HTTPS uses its own trusted certificate, separately from
-the pinned carrier identity. Node or address changes require explicit DNS
-verification before the new placement is eligible.
+verified DNS pointing at the workspace's one `own-<32 hex>.<tunnel base>` name
+(the same target used on Paperboat's edges, so switching requires no DNS change),
+and a ready certificate. Infrastructure public HTTPS uses its own trusted
+certificate, separately from the pinned carrier identity.
 
 A new self-hosted tunnel may exist before its domain is ready, with an empty
 `stable_endpoint` and `summary_code: custom_domain_required`; a TCP-only tunnel keeps an

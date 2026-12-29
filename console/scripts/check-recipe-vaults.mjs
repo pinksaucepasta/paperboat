@@ -4,8 +4,7 @@
 //   STATE=<storage state of the account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin>
 //   VAULT_PASSWORD_FILE=<file holding that account's ENV vault password> [PW_MODULE=<playwright-core index.mjs>]
 //   node check-recipe-vaults.mjs
-// Works in the personal workspace through the console's own pages (no full page load once ENV is unlocked, since a
-// reload locks it). Makes one recipe and one vault named check-<random> and removes both. Nothing secret is printed.
+// Works in the personal workspace through the console's own pages. Makes one recipe and one vault named check-<random> and removes both. Nothing secret is printed.
 import { readFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

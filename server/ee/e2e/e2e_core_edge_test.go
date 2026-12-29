@@ -26,7 +26,7 @@ import (
 
 // The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
 // paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so temporary tunnels, tunnels, sends and
-// relayed native traffic go through it; certificates come from Pebble (Let's Encrypt's test CA, validation off).
+// relayed native traffic go through it; certificates come from Pebble (Let’s Encrypt's test CA, validation off).
 
 const e2ePebbleImage = "ghcr.io/letsencrypt/pebble:2.7.0"
 
@@ -210,12 +210,14 @@ func (e *e2eCore) awaitEdgeReady() error {
 			return err
 		}
 		var out struct {
-			Data []struct{ Tunnels, Relay struct{ Ready bool } }
+			Data struct {
+				Items []struct{ Tunnels, Relay struct{ Ready bool } }
+			}
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		if len(out.Data) != 1 || !out.Data[0].Tunnels.Ready || !out.Data[0].Relay.Ready {
+		if len(out.Data.Items) != 1 || !out.Data.Items[0].Tunnels.Ready || !out.Data.Items[0].Relay.Ready {
 			return fmt.Errorf("the edge's node: %s", lastBytes(string(raw), 400))
 		}
 		return nil

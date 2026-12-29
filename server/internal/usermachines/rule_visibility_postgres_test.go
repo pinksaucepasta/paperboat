@@ -38,8 +38,8 @@ func TestARuleMakesItsMachineVisibleOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, team, machine, owner)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	exec(`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT id,'tag:secret',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, team, machine)
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES('rv_nas_'||$3,'machine','nas',$1,$2,'host','192.168.1.10','22','127.100.128.1'),
- ('rv_printer_'||$3,'machine','printer',$1,$2,'host','192.168.1.11','22','127.100.128.2')`, machine, owner, s)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES('rv_nas_'||$3,'machine',$4,'nas',$1,$2,'host','192.168.1.10','22','127.100.128.1'),
+ ('rv_printer_'||$3,'machine',$4,'printer',$1,$2,'host','192.168.1.11','22','127.100.128.2')`, machine, owner, s, team)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'client','x','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, cli, member)
 	service := New(store, nil, Policy{}, nil)
 	inTeam := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})

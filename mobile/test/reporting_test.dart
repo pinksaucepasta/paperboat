@@ -36,12 +36,14 @@ CoreState _state({
   bool signedIn = false,
   bool custom = false,
   bool allowed = false,
+  bool toServer = false,
 }) => CoreState(
   signedIn: signedIn,
   account: signedIn ? ada : null,
   vpn: VpnState.off,
   customServer: custom,
   reportsAllowed: allowed,
+  reportsToServer: toServer,
 );
 
 void main() {
@@ -136,41 +138,67 @@ void main() {
     },
   );
 
+  // An account on a server of its own sent its reports nowhere. The core sends them to that server; nothing leaves the
+  // app itself, and it gets the type and the place only.
+  test('with an own server every event goes to the core and none is sent', () {
+    final core = FakeCore();
+    final options = SentryFlutterOptions();
+    configureReporting(
+      options,
+      dsn: 'https://key@tracker.example.test/1',
+      release: 'dev-abc',
+      toServer: (event) => reportToServer(core, event),
+    );
+    expect(options.dsn, isNot(contains('tracker.example.test')));
+    expect(options.autoInitializeNativeSdk, isFalse);
+    expect(options.beforeSend!(shown(ref), Hint()), isNull);
+    expect(core.calls, ['reporting.event StateError null send 42 $ref']);
+    expect(options.beforeSend!(shown(ref), Hint()), isNull);
+    expect(core.calls, hasLength(1), reason: 'the same failure again');
+  });
+
   // The app's own errors went to Paperboat before any sign-in, and from a phone with an account on another server.
   // The core decides (cli/mobile TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer, with the crash of the last run);
   // the app sends nothing until it has said yes, and stops when it says no.
-  for (final (name, state, sends) in [
-    ('own server', _state(signedIn: true, allowed: true), true),
-    ('other server', _state(signedIn: true, custom: true), false),
-    ('own and other server', _state(signedIn: true), false),
-    ('not signed in', _state(), false),
+  for (final (name, state, to) in [
+    (
+      'Paperboat’s server',
+      _state(signedIn: true, allowed: true),
+      ReportsTo.paperboat,
+    ),
+    (
+      'a server of its own',
+      _state(signedIn: true, custom: true, toServer: true),
+      ReportsTo.server,
+    ),
+    ('both', _state(signedIn: true), ReportsTo.nobody),
+    ('not signed in', _state(), ReportsTo.nobody),
   ]) {
     testWidgets('error reports: $name', (tester) async {
       final core = FakeCore()..state = state;
       final gate = Completer<void>();
       core.initGate = gate;
-      // Turned on by hand: with another server it is off by default anyway.
-      final models = await pumpApp(
-        tester,
-        core,
-        stored: {'errorReports': 'on'},
-      );
-      final filter = ReportFilter(enabled: () => models.sendsReports);
+      final models = await pumpApp(tester, core);
       expect(
-        filter(failure(type: 'AtStart'), Hint()),
-        isNull,
+        models.sendsReports,
+        ReportsTo.nobody,
         reason: 'the core has not answered yet: a crash is not sent',
       );
       gate.complete();
       await settle(tester);
-      expect(filter(failure(), Hint()), sends ? isNotNull : isNull);
-      core.emit(ReportsEvent(!sends));
-      await settle(tester);
-      expect(filter(failure(type: 'Next'), Hint()), sends ? isNull : isNotNull);
-      core.emit(const ReportsEvent(true));
+      expect(models.sendsReports, to);
+      for (final next in ReportsTo.values) {
+        core.emit(ReportsEvent(next));
+        await settle(tester);
+        expect(models.sendsReports, next);
+      }
       models.settings.setErrorReports(false);
       await settle(tester);
-      expect(models.sendsReports, isFalse, reason: 'the switch still counts');
+      expect(
+        models.sendsReports,
+        ReportsTo.nobody,
+        reason: 'the switch counts everywhere',
+      );
     });
   }
 

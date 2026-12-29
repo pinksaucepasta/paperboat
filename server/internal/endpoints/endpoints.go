@@ -56,17 +56,19 @@ func reconcileTx(ctx context.Context, tx *db.Tx, machineID, endpointID string) e
 	// carrier report and a reconcile queue instead of aborting each other with 40001 (prod 2026-11-20: 18 in 30 min).
 	// Read live resources by owner before joining their projections: a machine's endpoints include those of every ended
 	// temporary tunnel, retained for delayed accounting.
-	liveEndpoints := `SELECT e.id FROM tunnels t JOIN endpoints e ON e.tunnel_id=t.id
+	liveEndpoints := `SELECT e.id,e.tunnel_id FROM tunnels t JOIN endpoints e ON e.tunnel_id=t.id
 WHERE t.created_by_host_id=$1 AND ` + liveTunnel + `
 AND e.agent_machine_id=$1 AND e.desired_state='active'`
 	if endpointID != "" {
-		liveEndpoints = `SELECT e.id FROM endpoints e WHERE e.agent_machine_id=$1 AND e.id=$2 AND ` + liveEndpoint
+		liveEndpoints = `SELECT e.id,e.tunnel_id FROM endpoints e WHERE e.agent_machine_id=$1 AND e.id=$2 AND ` + liveEndpoint
 	}
 	_, err := tx.Exec(ctx, `WITH live_endpoints AS (`+liveEndpoints+`), desired AS (
 SELECT DISTINCT ON (r.id,a.edge_node_id) r.id route_id,e.id endpoint_id,a.edge_node_id,a.edge_process_epoch,a.session_id
 FROM live_endpoints e JOIN endpoint_routes r ON r.endpoint_id=e.id
+JOIN tunnels owner ON owner.id=e.tunnel_id
 JOIN runtime_carrier_attachments a ON a.machine_id=$1 AND a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
-JOIN user_machines um ON um.id=a.machine_id AND paperboat.node_edge_eligible_core(a.edge_node_id,um.user_id,um.owner_team_id)
+-- The nodes are those of the workspace the tunnel was made in, whichever other carriers the machine holds.
+ AND paperboat.node_edge_eligible_core(a.edge_node_id,owner.account_id,owner.owner_team_id)
 -- An edge the machine moved away from keeps the routes it serves until its drain ends, and gets no new one.
 WHERE a.drain_until IS NULL OR (a.ready AND a.drain_until>now() AND EXISTS(SELECT 1 FROM endpoint_edge_assignments k
  WHERE k.route_id=r.id AND k.edge_node_id=a.edge_node_id AND k.carrier_session_id=a.session_id AND k.desired='active'))
