@@ -93,7 +93,7 @@ log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator
 
 ## Reads and status
 
-Use `limit` (1–100, default 50) and `after` (the last page's `next_after`) for lists. They are newest first, and hide what
+Lists answer `items`; use `limit` (1–200, default 50) and `cursor` (the last page's `next_cursor`). They are newest first, and hide what
 is gone (deleted accounts and teams, removed machines and servers, ended blocks) unless `state` asks for it. Every list page
 also carries `total` (rows matching the filters, capped at 100000 with `total_capped: true`).
 
@@ -116,7 +116,7 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
-  `result`, `since`, `until` (RFC 3339); `after` is the last page's `next_after`. `/v1/admin/audit/export` takes the
+  `result`, `since`, `until` (RFC 3339); paged by `cursor`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
   analytics read from PostHog's Query API by the server (visits, page views,
@@ -140,8 +140,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   days).
 - `/v1/admin/fleet/versions` and `/rollouts` (admin, operations): who runs what. Versions counts
   machines, users and teams per pb version and OS (the version each machine reports in its heartbeat), the oldest
-  version still online and the update failure reasons machines report. Rollouts takes each promoted release from
-  the signed release decisions and counts updated, still older, failed or rolled back, and older machines last seen
+  version still online and the update failure reasons machines report. Rollouts takes each published pb release from
+  `release_target_hashes` (newest version first) and counts updated, still older, failed or rolled back, and older machines last seen
   before the rollout began (offline for the whole window, so they could not have updated); its chart reads
   `fleet_version_daily`, one row per day, OS and version, rewritten every 10 minutes and pruned after
   `retention.fleet_daily` (400 days). The machines themselves: `/v1/admin/machines?version=` and `?update=failed`.
@@ -156,8 +156,11 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/support`: the errors customers were shown in the last seven days, newest first; `?account=` one account's,
   `?q=` by a whole support reference or request id, `?related=` those around one reference (same request or operation, or
   the same person within ten minutes).
-- `/v1/admin/sentry/issues`: the issues of the error tracker (GlitchTip), only when it is configured: ids, counts, times and
-  a link, never what the error said. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
+- `/v1/admin/sentry/issues`: the issues of the error tracker (anything that serves the Sentry web API), only when it is configured: title, ids, counts,
+  times and a link. `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
+  `/v1/admin/sentry/events/{event_id}` (one event, as a support record names it) add the error's type and value, up to 50
+  stack frames, Paperboat's own tags, release, environment and up to 30 breadcrumbs; never requests, headers, cookies,
+  users, addresses or contexts. Only the configured projects are read. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
   `PAPERBOAT_SENTRY_PROJECTS` (one to eight slugs, separated by commas) and `PAPERBOAT_SENTRY_API_TOKEN_FILE` together; the
   token needs to read those projects only.
 - `/v1/admin/support/{reference}?owner_id=...`: one PB reference, optional exact
@@ -175,7 +178,7 @@ request bodies, provider errors, tokens, keys, terminal or file contents or ENV 
 Every operator mutation requires session/Origin/CSRF checks plus:
 
 - `Operator-Target`: exact resource ID from the path. Product updates use product
-  code; global billing policy uses `billing-policy`; release requests/imports use body `release_id`.
+  code; global billing policy uses `billing-policy`.
 - `Operator-Reason`: why, in plain words, up to 500 characters, percent-encoded. Required for what takes something
   from someone or gives them something (ban, block, pause, drain, grant, …), optional otherwise. For a ban, a block and
   a pause it is what the customer is sent; the body's `note` is then for Paperboat only.
@@ -326,10 +329,10 @@ works, it is the server's own.
 
 A new domain needs the two DNS records its panel shows, also when the server could write to that zone itself: a CNAME at
 `_paperboat.<domain>` that proves control, and `*.<domain>` to `127.100.0.1`. The server checks them like a workspace's
-domain. Once they are there, computers and phones pick the domain up by themselves; nothing is installed again. Nobody can
+domain. Once they are there, computers and app machines pick the domain up by themselves; nothing is installed again. Nobody can
 add a domain at or under one of these to a workspace, and one that a workspace has verified cannot be added here.
 
-A phone that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
+The Paperboat app that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
 servers share by default. It says so when the server uses another one.
 
 ## Backups

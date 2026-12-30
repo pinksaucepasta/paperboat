@@ -64,6 +64,7 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 			ID         string `json:"id"`
 			State      string `json:"state"`
 			Generation uint64 `json:"generation"`
+			InUse      bool   `json:"in_use"`
 		} `json:"terminal_sessions"`
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,14 +83,23 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 	if err := s.Send(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.TerminalSessions) != 1 || body.TerminalSessions[0].ID != "ts_a" || body.TerminalSessions[0].State != "running" || body.TerminalSessions[0].Generation != 3 {
-		t.Fatalf("terminal_sessions = %+v, want ts_a running at generation 3", body.TerminalSessions)
+	if len(body.TerminalSessions) != 1 || body.TerminalSessions[0].ID != "ts_a" || body.TerminalSessions[0].State != "running" || body.TerminalSessions[0].Generation != 3 || !body.TerminalSessions[0].InUse {
+		t.Fatalf("terminal_sessions = %+v, want ts_a running at generation 3 and in use", body.TerminalSessions)
 	}
 	// What the terminal shows and who is in it never leave the machine this way.
 	for _, private := range []string{"secret", "usr_viewer", "participants"} {
 		if bytes.Contains(sent, []byte(private)) {
 			t.Fatalf("the observation tells the server %q: %s", private, sent)
 		}
+	}
+	// The last one leaving changes the observation; another joining somebody already there does not.
+	terminals[0].Participants = append(terminals[0].Participants, session.Participant{AttachmentID: "at_b"})
+	if two, err := s.snapshot(context.Background(), 0); err != nil || two.digest != before.digest {
+		t.Fatalf("a second person changed the observation: %v", err)
+	}
+	terminals[0].Participants = nil
+	if left, err := s.snapshot(context.Background(), 0); err != nil || left.digest == before.digest {
+		t.Fatalf("the last one leaving did not change the observation: %v", err)
 	}
 	// An exit changes the observation, so the state poll sends it at once instead of at the heartbeat.
 	terminals[0].State = session.Exited
@@ -309,3 +319,48 @@ func TestRuntimeObservationTerminalOrdersAreBoundedByTheObservation(t *testing.T
 		t.Fatalf("a failed re-send after an accepted observation: %v after %d sends; want nil after 2", err, sends.Load())
 	}
 }
+
+// An attach or detach is told to the observation, which sends it within attachmentSettle: not at the next state poll,
+// and not at all when the same terminals are still in use.
+func TestAttachSendsTheObservationOnlyWhenUseChanged(t *testing.T) {
+	var sends atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+	}))
+	defer server.Close()
+	terminals := fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}}
+	sender := &runtimeObservationSender{recorded: make(chan struct{}), endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: &terminals}
+	attached := make(chan struct{}, 1)
+	notices := attachmentNotices{Service: noAttachments{}, changed: func() { attached <- struct{}{} }}
+	service := &runtimeObservationService{sender: sender, interval: time.Hour, timeout: time.Second, attached: attached}
+	if err := service.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = service.Shutdown(context.Background()) }()
+	wait := func(want int32) {
+		t.Helper()
+		time.Sleep(attachmentSettle + 500*time.Millisecond)
+		if got := sends.Load(); got != want {
+			t.Fatalf("%d observations sent, want %d", got, want)
+		}
+	}
+	wait(1)
+	fakeTerminalMu.Lock()
+	terminals[0].Participants = []session.Participant{{AttachmentID: "at_a"}}
+	fakeTerminalMu.Unlock()
+	_, _ = notices.AttachParticipant("ts_a", session.Participant{}, 0)
+	wait(2)
+	_ = notices.Detach("ts_a", "at_gone") // nothing changed
+	wait(2)
+}
+
+// noAttachments is a session service that accepts an attach and a detach.
+type noAttachments struct{ session.Service }
+
+func (noAttachments) AttachParticipant(string, session.Participant, uint64) (session.AttachResult, error) {
+	return session.AttachResult{}, nil
+}
+
+func (noAttachments) Detach(string, string) error { return nil }

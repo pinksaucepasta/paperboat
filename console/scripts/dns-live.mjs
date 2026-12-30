@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs"
 export const liveMode = () => process.env.LIVE === "1" || Boolean(process.env.ORIGIN)
 export const HEALTHS = ["healthy", "wrong_address", "missing", "checking"]
 export const LABELS = { healthy: "Healthy", wrong_address: "Wrong address", missing: "Missing", checking: "Checking" }
-const PILLS = ["verified", "pending", "wrong_address", "missing"]
+const PILLS = ["verified", "pending", "wrong_address", "missing", "root_cname"]
 export const squash = (text) => text.replace(/\s+/g, " ")
 
 export const liveConfig = () => {

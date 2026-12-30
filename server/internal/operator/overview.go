@@ -28,15 +28,22 @@ type OverviewRelease struct {
 	Updated  int64  `json:"updated"`
 }
 
+// OverviewTraffic is this UTC month's bytes by path: direct (machine to machine, from traffic_hourly) and relay/edge
+// (from global node_capacity_daily counters).
+type OverviewTraffic struct {
+	DirectBytes int64 `json:"direct_bytes"`
+	RelayBytes  int64 `json:"relay_bytes"`
+	EdgeBytes   int64 `json:"edge_bytes"`
+}
+
 // Overview is the panel's first page: how many there are of everything. A part the role may not read is absent.
 type Overview struct {
-	ObservedAt time.Time          `json:"observed_at"`
-	Machines   OverviewMachines   `json:"machines"`
-	Users      *OverviewCustomers `json:"users,omitempty"`
-	Teams      *OverviewCustomers `json:"teams,omitempty"`
-	// TrafficMonthBytes is what our own servers, as Regions lists them, carried since the first UTC day of this month.
-	TrafficMonthBytes *int64           `json:"traffic_month_bytes,omitempty"`
-	Release           *OverviewRelease `json:"release,omitempty"`
+	ObservedAt   time.Time          `json:"observed_at"`
+	Machines     OverviewMachines   `json:"machines"`
+	Users        *OverviewCustomers `json:"users,omitempty"`
+	Teams        *OverviewCustomers `json:"teams,omitempty"`
+	TrafficMonth *OverviewTraffic   `json:"traffic_month,omitempty"`
+	Release      *OverviewRelease   `json:"release,omitempty"`
 }
 
 // paymentFailed is a billing workspace w whose last payment did not go through.
@@ -63,11 +70,20 @@ func (s *Service) readOverview(ctx context.Context, tx *db.Tx, role auth.Role) (
 	if !allowed(role, "capacity") {
 		return out, nil
 	}
-	out.TrafficMonthBytes = new(int64)
-	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(d.bytes_in+d.bytes_out),0)::bigint FROM node_capacity_daily d
- WHERE d.node_id IN (SELECT node_id FROM selfhost_installations WHERE scope_kind='global') AND d.day>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`, s.now()).Scan(out.TrafficMonthBytes); err != nil {
+	traffic := &OverviewTraffic{}
+	if err := tx.QueryRow(ctx, `SELECT
+  coalesce(sum(d.bytes_in+d.bytes_out) FILTER (WHERE i.capability='relay'),0)::bigint,
+  coalesce(sum(d.bytes_in+d.bytes_out) FILTER (WHERE i.capability='tunnel'),0)::bigint
+ FROM node_capacity_daily d
+ JOIN selfhost_installations i ON i.node_id=d.node_id AND i.scope_kind='global'
+ WHERE d.day>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`, s.now()).Scan(&traffic.RelayBytes, &traffic.EdgeBytes); err != nil {
 		return out, err
 	}
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(upload_bytes+download_bytes),0)::bigint FROM traffic_hourly
+ WHERE category='direct' AND hour>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`, s.now()).Scan(&traffic.DirectBytes); err != nil {
+		return out, err
+	}
+	out.TrafficMonth = traffic
 	releases, err := readReleases(ctx, tx)
 	if err != nil || len(releases) == 0 {
 		return out, err

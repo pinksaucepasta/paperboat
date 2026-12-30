@@ -100,6 +100,9 @@ func authLogout(c *command.Context) error {
 		return fmt.Errorf("recover interrupted Paperboat sign-in: %w", err)
 	}
 	return store.WithBrowserLogin(cfg.ServerURL, func(state *config.BrowserLoginState, save func() error) error {
+		if err := lockVaultAtSignOut(c.Context, cfg.ServerURL, store); err != nil {
+			fmt.Fprintf(c.ErrWriter, "Your variables could not be locked on this computer: %v\n", err)
+		}
 		cancellationErr := cancelBrowserLogin(c.Context, cfg.ServerURL, state, save)
 		return authLogoutSessions(c, cfg, store, cancellationErr)
 	})
@@ -166,12 +169,12 @@ func authLogoutSessions(c *command.Context, cfg *config.Config, store config.Pro
 		return err
 	}
 	if unconfirmed {
-		if _, err := fmt.Fprintln(c.ErrWriter, "Some server sessions could not be confirmed as revoked. Local credentials were removed; manage active sessions in the Paperboat dashboard."); err != nil {
+		if _, err := fmt.Fprintln(c.ErrWriter, "Some server sessions could not be confirmed as revoked. Local credentials were removed; manage active sessions in the console."); err != nil {
 			return err
 		}
 	}
 	if cancellationErr != nil {
-		if _, err := fmt.Fprintln(c.ErrWriter, "Cancellation of an earlier browser login could not be confirmed. Check pending sign-in requests in the Paperboat dashboard."); err != nil {
+		if _, err := fmt.Fprintln(c.ErrWriter, "Cancellation of an earlier browser login could not be confirmed. Check pending sign-in requests in the console."); err != nil {
 			return err
 		}
 	}

@@ -125,16 +125,16 @@ func TestDarwinEarlierAnchorRequiresEmptySubtree(t *testing.T) {
 	}
 }
 
-func TestDarwinReachesRdr(t *testing.T) {
+func TestDarwinMissingTranslationHooks(t *testing.T) {
 	const own = "com.apple/000.paperboat-machineguard"
-	for nat, want := range map[string]bool{
-		"nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n": true,
-		"rdr-anchor   \"" + own + "\"  all\n":                              true,
-		"nat-anchor \"com.apple/*\" all\n":                                 false,
-		"":                                                                 false,
+	for nat, want := range map[string]string{
+		"nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n": "",
+		"rdr-anchor   \"" + own + "\"  all\n":                              "nat-anchor \"" + own + "\" all\n",
+		"nat-anchor \"com.apple/*\" all\n":                                 "rdr-anchor \"" + own + "\" all\n",
+		"":                                                                 "nat-anchor \"" + own + "\" all\nrdr-anchor \"" + own + "\" all\n",
 	} {
-		if got := darwinReachesRdr(nat, own); got != want {
-			t.Errorf("darwinReachesRdr(%q) = %v, want %v", nat, got, want)
+		if got := darwinMissingTranslationHooks(nat, own); got != want {
+			t.Errorf("darwinMissingTranslationHooks(%q) = %q, want %q", nat, got, want)
 		}
 	}
 }

@@ -21,10 +21,6 @@ func TestInventoryQueryRejectsAmbiguousAndUnsupportedFilters(t *testing.T) {
 	if !ok || out.Limit != 200 || out.Offset != 200 || out.Q != "project" || out.Owner != "shared" || out.Closed == nil || *out.Closed {
 		t.Fatalf("effective query = %#v", out)
 	}
-	page := inventoryPagination(200, 200, 450, 200)
-	if page["next_offset"] != 400 || page["limit"] != 200 {
-		t.Fatalf("page=%v", page)
-	}
 }
 func TestCursorInventoryQueryPreservesCursorAndRejectsOffset(t *testing.T) {
 	for _, query := range []string{"cursor=a&cursor=b", "cursor=a&offset=0"} {
@@ -45,12 +41,12 @@ func TestCursorInventoryQueryPreservesCursorAndRejectsOffset(t *testing.T) {
 func TestMachineListQuerySource(t *testing.T) {
 	for _, query := range []string{"source=bogus", "source=Recipe", "source=recipe&source=direct"} {
 		w := httptest.NewRecorder()
-		if _, ok := readMachineListQuery(w, httptest.NewRequest("GET", "/v1/machines?"+query, nil)); ok || w.Code != 400 {
+		if _, ok := readMachineListQuery(w, httptest.NewRequest("GET", "/v1/machines?"+query, nil), "usr_1"); ok || w.Code != 400 {
 			t.Fatalf("%s accepted: status %d", query, w.Code)
 		}
 	}
 	for source, want := range map[string]string{"": "", "recipe": "recipe", "direct": "direct"} {
-		opts, ok := readMachineListQuery(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/machines?source="+source, nil))
+		opts, ok := readMachineListQuery(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/machines?source="+source, nil), "usr_1")
 		if !ok || opts.Source != want {
 			t.Fatalf("source=%q: %+v, %v", source, opts, ok)
 		}

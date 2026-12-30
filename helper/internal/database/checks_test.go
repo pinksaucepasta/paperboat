@@ -241,6 +241,18 @@ func TestParseExisting(t *testing.T) {
 	}
 }
 
+func TestLastErrorNamesTheFaultNotTheHint(t *testing.T) {
+	for printed, want := range map[string]string{
+		"psql: error: connection to server at \"127.0.0.1\", port 5433 failed: Connection refused\n\tIs the server running on that host and accepting TCP/IP connections?": "error: connection to server at \"127.0.0.1\", port 5433 failed: Connection refused",
+		"notice\nERROR: no such table": "ERROR: no such table",
+		"":                             "",
+	} {
+		if got := lastError("psql", printed); got != want {
+			t.Errorf("lastError(%q) = %q, want %q", printed, got, want)
+		}
+	}
+}
+
 func TestJudgeExisting(t *testing.T) {
 	for out, want := range map[string]string{
 		"170004 t f 0\n": "", "180000 t t 80": "", "160003 t f 0": "17 or newer", "170000 f f 0": "may not make tables",

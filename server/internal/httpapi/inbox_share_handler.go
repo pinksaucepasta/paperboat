@@ -83,6 +83,9 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 		if !ok || !authorizeInbox(w, r, machines, requestContext.Actor.AccountID, false) {
 			return
 		}
+		// The machine is the one in the path, which this account may use; pb's sign-in session is no machine the lease
+		// could belong to (ensureCreateOwner compares them).
+		requestContext.Actor.MachineID = ""
 		size, err := sharedSize(r, inbox, requestContext.Actor.AccountID, ids)
 		if err != nil && !errors.Is(err, inboxdispatch.ErrFileTooLarge) {
 			writeInboxDispatchError(w, r, err)

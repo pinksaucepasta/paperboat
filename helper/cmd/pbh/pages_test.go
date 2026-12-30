@@ -33,10 +33,10 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 		t.Fatal(err)
 	}
 	both := "PAPERBOAT_SITE_URL=https://example.test\nPAPERBOAT_SENTRY_DSN=https://pages@tracker.example.test/2\nPAPERBOAT_STATUS_URL=https://status.example.test\n"
-	if got, want := string(pages["console"]), "WORKOS_CLIENT_ID=client_1\n"+both; got != want {
+	if got, want := string(pages["console"]), "PAPERBOAT_SELF_HOSTED=true\nWORKOS_CLIENT_ID=client_1\n"+both; got != want {
 		t.Errorf("console:\n%s", got)
 	}
-	if got, want := string(pages["admin"]), "STATUS_API_URL=https://status.example.test\nSTATUS_ADMIN_TOKEN=token-1\n"+both; got != want {
+	if got, want := string(pages["admin"]), "PAPERBOAT_SELF_HOSTED=true\nSTATUS_API_URL=https://status.example.test\nSTATUS_ADMIN_TOKEN=token-1\n"+both; got != want {
 		t.Errorf("admin:\n%s", got)
 	}
 	if got := consoleHost(file); got != "console.example.test" {
@@ -59,5 +59,16 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	there, err := pageSettings(away)
 	if err != nil || string(there["console"]) != string(pages["console"]) || string(there["admin"]) != string(pages["admin"]) || consoleHost(away) != "console.example.test" {
 		t.Errorf("on a machine of their own the pages read %s, the console is %q (%v)", there, consoleHost(away), err)
+	}
+}
+
+func TestPagesOfTheServerThatSellsAreNotSelfHosted(t *testing.T) {
+	file, err := settings.Parse("PAPERBOAT_STRIPE_DASHBOARD_URL=https://pay.example.test\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := pageSettings(file)
+	if err != nil || strings.Contains(string(pages["console"])+string(pages["admin"]), "SELF_HOSTED") {
+		t.Fatalf("%s, %v", pages, err)
 	}
 }

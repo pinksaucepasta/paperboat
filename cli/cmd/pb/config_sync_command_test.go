@@ -244,7 +244,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		case "GET /v1/machines":
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{{ID: "machine", Alias: "machine", Platform: "linux"}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/machines/machine/config-assignment/warning":
-			writeAPIData(t, w, map[string]any{"revision": "warning-exact", "repository_visibility": "ordinary plaintext", "history_retention": "Git history retains old values", "access_consequence": "collaborators can read content"})
+			writeAPIData(t, w, map[string]any{"revision": "warning-exact", "text": "Anyone who can open Source can read the synced files, old versions included."})
 		case "POST /v1/machines/machine/config-assignment/consent":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
@@ -306,7 +306,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	if err == nil || mutations != 0 {
 		t.Fatalf("apply without --yes mutated: %v %s", err, output)
 	}
-	if !strings.Contains(output, `"code":"confirmation_required"`) || strings.Contains(output, "confirmation_token") || strings.Contains(output, `"data"`) {
+	if !strings.Contains(output, `"code":"confirmation_required"`) || !strings.Contains(output, "Anyone who can open Source can read the synced files, old versions included. Apply configuration revision ") || strings.Contains(output, "confirmation_token") || strings.Contains(output, `"data"`) {
 		t.Fatalf("apply without --yes did not report one confirmation error: %s", output)
 	}
 	if output, err = execute("apply", "--yes", "--json"); err != nil {

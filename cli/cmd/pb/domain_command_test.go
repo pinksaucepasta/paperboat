@@ -36,18 +36,18 @@ func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 		DNSFailure: &api.WorkspaceDomainFailure{Code: "dns_not_found", Message: "No CNAME at _acme-challenge.dev.example.com yet."},
 		Records: []api.WorkspaceDomainRecord{
 			{Name: "_acme-challenge.dev.example.com", Type: "CNAME", Value: "dev.example.com.0123456789abcdef0123.challenges.example.test", Purpose: "verification", Required: true},
-			{Name: "*.dev.example.com", Type: "CNAME", Value: "domains.tunnels.example.test", Purpose: "routing", Required: true},
+			{Name: "*.dev.example.com", Type: "CNAME", Value: "own-0123456789abcdef0123456789abcdef.tunnels.example.test", Purpose: "routing", Required: true},
 			{Name: "eu.dev.example.com", Type: "CNAME", Value: "own-eu-1a2b3c4d.tunnels.example.test", Purpose: "region_routing"},
-			{Name: "dev.example.com", Type: "ANAME", Value: "domains.tunnels.example.test", Purpose: "apex_routing"},
+			{Name: "dev.example.com", Type: "ANAME", Value: "own-0123456789abcdef0123456789abcdef.tunnels.example.test", Purpose: "apex_routing", ApexNote: "dev.example.com is connected."},
 		},
-		UsedBy: []api.WorkspaceDomainUse{{Kind: "tunnel", ID: "tun_1", Name: "web", Hostname: "app.dev.example.com"}}}
+		UsedBy: []api.WorkspaceDomainUse{{Kind: "tunnel", ID: "tun_1", Name: "web", Hostname: "app.dev.example.com", DomainBindingID: "tdm_1"}}}
 	command := domainShowCommandV1()
 	var out bytes.Buffer
 	command.SetOut(&out)
 	if err := writeWorkspaceDomain(command, d, "note"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"waiting for DNS", "No CNAME at", "_acme-challenge.dev.example.com\tCNAME\tdev.example.com.0123456789abcdef0123.challenges.example.test\t(required: proves", "*.dev.example.com\tCNAME", "eu.dev.example.com\tCNAME\town-eu-1a2b3c4d.tunnels.example.test\t(optional: the address of your TCP", "optional: only to serve dev.example.com", "app.dev.example.com\tweb", "note"} {
+	for _, want := range []string{"waiting for DNS", "No CNAME at", "_acme-challenge.dev.example.com\tCNAME\tdev.example.com.0123456789abcdef0123.challenges.example.test\t(required: proves", "*.dev.example.com\tCNAME", "eu.dev.example.com\tCNAME\town-eu-1a2b3c4d.tunnels.example.test\t(for your TCP and UDP tunnels on your own nodes", "optional: only to serve dev.example.com", "dev.example.com is connected.", "app.dev.example.com\tweb", "note"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
@@ -64,6 +64,27 @@ func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 	}
 	if err := workspaceDomainInUse(d); err == nil || !strings.Contains(err.Error(), "app.dev.example.com (tunnel web)") {
 		t.Fatalf("in-use error = %v", err)
+	}
+	// A TCP or UDP tunnel uses the domain without a hostname of its own: there is nothing to remove, only the tunnel to delete.
+	port := api.WorkspaceDomain{Hostname: "dev.example.com", UsedBy: []api.WorkspaceDomainUse{{Kind: "tunnel", Name: "game", Hostname: "eu.dev.example.com"}}}
+	if err := workspaceDomainInUse(port); err == nil || !strings.Contains(err.Error(), "delete its TCP and UDP tunnels (pb tunnel delete <tunnel>) first") || strings.Contains(err.Error(), "domain remove") {
+		t.Fatalf("in-use error for a port = %v", err)
+	}
+	const waitingNote = "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed."
+	waiting := api.WorkspaceDomain{ID: "wsd_0123456789ab", Hostname: "own.example.test", State: "verified", RoutingNote: waitingNote,
+		Records: []api.WorkspaceDomainRecord{
+			{Name: "_acme-challenge.own.example.test", Type: "CNAME", Value: "own.example.test.0123456789abcdef0123.challenges.example.test", Purpose: "verification", Required: true},
+			{Name: "eu.own.example.test", Type: "CNAME", Value: "own-eu-1a2b3c4d.tunnels.example.test", Purpose: "region_routing"},
+		}}
+	waiting.Certificate.State = "ready"
+	out.Reset()
+	if err := writeWorkspaceDomain(command, waiting, ""); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	verifIdx, noteIdx, regionIdx := strings.Index(text, "_acme-challenge.own.example.test"), strings.Index(text, waitingNote), strings.Index(text, "eu.own.example.test")
+	if verifIdx < 0 || noteIdx <= verifIdx || regionIdx <= noteIdx {
+		t.Fatalf("routing note not printed between verification and region records:\n%s", text)
 	}
 }
 

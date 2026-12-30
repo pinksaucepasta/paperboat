@@ -16,11 +16,13 @@ import (
 // CursorKey is deliberately separate from the tunnel list key so a token from
 // one resource family can never be replayed against another family.
 type ResourceConfig struct {
-	CursorKey        []byte
-	Now              func() time.Time
-	NewID            func(prefix string) (string, error)
-	PublicTCPPortMin int32
-	PublicTCPPortMax int32
+	CursorKey []byte
+	// ReservedSubdomains are the labels no tunnel may have as a name (Config.ReservedSubdomains).
+	ReservedSubdomains []string
+	Now                func() time.Time
+	NewID              func(prefix string) (string, error)
+	PublicTCPPortMin   int32
+	PublicTCPPortMax   int32
 }
 
 type ResourceAPI interface {
@@ -102,6 +104,8 @@ type RouteOriginRequest struct {
 	PreserveHost bool
 	HostOverride *string
 	TLS          *RouteTLSRequest
+	// Service is the published service the route leads to; the server then fills in Address.
+	Service *ServiceTarget
 	// AcknowledgeAbuseRisk confirms a target tunnelrouterules.AbusedService warns about.
 	AcknowledgeAbuseRisk bool
 }
@@ -119,6 +123,8 @@ type RouteHostMatch = tunnelv1.RouteHostMatch
 type RouteTLS = tunnelv1.RouteTLS
 
 type RouteOrigin = tunnelv1.RouteOrigin
+
+type RouteService = tunnelv1.RouteService
 
 type RouteView = tunnelv1.Route
 
@@ -166,6 +172,7 @@ type ResourceRepository interface {
 	ListResourceRoutes(context.Context, string, string, *ListPosition, int) ([]dbsqlc.TunnelRoute, error)
 	GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error)
 	EntryRegion(context.Context, string) (EntryRegion, error)
+	ServiceNames(context.Context, []string) (map[string]string, error)
 	CreateResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	PatchResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	DeleteResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
@@ -178,6 +185,7 @@ type ResourceRepository interface {
 }
 
 type RouteRecord struct {
+	ReservedSubdomains   map[string]struct{}
 	OperationID          string
 	AuditEventID         string
 	AccountID            string

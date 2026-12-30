@@ -126,6 +126,11 @@ func TestVerifyAcceptsOnlyTheSignedBundle(t *testing.T) {
 	if err := verify(otherRoot, "2026.11.19.1", path); !errors.Is(err, ErrSignature) {
 		t.Fatalf("metadata under another root: %v", err)
 	}
+	// A network failure is its own refusal, and still a refusal.
+	server.Close()
+	if err := verify(root, "2026.11.19.1", path); !errors.Is(err, ErrFetch) || errors.Is(err, ErrSignature) {
+		t.Fatalf("unreachable metadata: %v", err)
+	}
 }
 
 func TestLatestIsTheNewestSignedVersionForThisArchitecture(t *testing.T) {

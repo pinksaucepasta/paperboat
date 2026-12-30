@@ -617,6 +617,29 @@
           "type": "string",
           "minLength": 1
         },
+        "service": {
+          "type": "object",
+          "required": [
+            "id",
+            "port"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          },
+          "additionalProperties": false
+        },
         "preserve_host": {
           "type": "boolean"
         },

@@ -20,6 +20,8 @@ type TerminalStateObservation struct {
 	State string `json:"state"`
 	// Generation is the session's process generation (a restart starts a new one); 0 before the host has one.
 	Generation uint64 `json:"generation"`
+	// InUse is whether anybody is attached; the host never says who to the server.
+	InUse bool `json:"in_use"`
 }
 
 // TerminalSessionOrder is what the server wants done to a session: "close" (someone closed one the host reported) or
@@ -52,11 +54,13 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 		return nil, ErrTerminalStatesInvalid
 	}
 	ids, states, generations := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in))
+	inUse := make([]bool, 0, len(in))
 	for _, o := range in {
 		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 {
 			return nil, ErrTerminalStatesInvalid
 		}
 		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
+		inUse = append(inUse, o.InUse)
 	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
 	_, err := s.db.Pool().Exec(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
@@ -74,15 +78,15 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
- closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now()
- FROM unnest($3::text[],$4::text[],$5::bigint[]) AS o(id,state,generation)
+ closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now(),in_use=o.in_use
+ FROM unnest($3::text[],$4::text[],$5::bigint[],$6::boolean[]) AS o(id,state,generation,in_use)
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (s.desired_state='open' OR o.state IN ('closed','exited','deleted'))
  AND o.generation >= coalesce(s.runtime_generation,0)
- AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0)
+ AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0) OR s.in_use<>o.in_use
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
-		environment, machine, ids, states, generations)
+		environment, machine, ids, states, generations, inUse)
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}

@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -21,20 +19,6 @@ import (
 
 // ErrSharedFileUnavailable means a file temporary tunnel's Inbox file is gone or the Inbox cannot be read.
 var ErrSharedFileUnavailable = errors.New("shared inbox file is unavailable")
-
-// sharedFileSandbox is the policy for documents that could run script (HTML, SVG): an opaque origin with
-// no script, forms or plugins, loading only inline styles and images, as raw.githubusercontent.com does
-// for user files ("default-src 'none'; style-src 'unsafe-inline'; sandbox").
-const sharedFileSandbox = "sandbox; default-src 'none'; style-src 'unsafe-inline' https:; img-src data: https:; media-src data: https:; font-src data: https:"
-
-// sharedFileTypes are the files that open in the browser; anything else downloads.
-var sharedFileTypes = map[string]string{
-	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
-	".md": "text/plain; charset=utf-8", ".markdown": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-	".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8", ".json": "application/json",
-	".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-	".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
-}
 
 // dialFileOrigin is the origin of a "file" temporary tunnel: an in-process HTTP server for the Inbox files
 // and folders whose ids are the target address, reached over a pipe, so every carrier path (public, inspected, browser)
@@ -86,22 +70,15 @@ func sharedFileHandler(root string, ids []string) http.Handler {
 	})
 }
 
-// serveSharedFile answers with one opened file, or says that it is gone.
+// serveSharedFile downloads one opened file, whatever its kind, or says that it is gone. A page to look at in a browser is
+// what a tunnel is for.
 func serveSharedFile(w http.ResponseWriter, r *http.Request, handle *os.File, file inbox.File, err error) {
 	if err != nil {
 		http.Error(w, "This shared file is no longer available.", http.StatusNotFound)
 		return
 	}
 	defer handle.Close()
-	contentType, inline := sharedFileTypes[strings.ToLower(filepath.Ext(file.Name))]
-	disposition := "inline"
-	if !inline {
-		contentType, disposition = "application/octet-stream", "attachment"
-	}
-	sharedHeaders(w, contentType, disposition, file.Name)
-	if strings.HasPrefix(contentType, "text/html") || contentType == "image/svg+xml" {
-		w.Header().Set("Content-Security-Policy", sharedFileSandbox)
-	}
+	sharedHeaders(w, "application/octet-stream", "attachment", file.Name)
 	// Exactly the size Open saw: a file that grows while it is served is cut off, not extended.
 	http.ServeContent(w, r, file.Name, file.ReceivedAt, io.NewSectionReader(handle, 0, file.Size))
 }

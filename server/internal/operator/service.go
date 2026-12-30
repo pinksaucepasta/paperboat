@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 		a, known = s.added[kind]
 		k, read = a.rule, a.read
 	}
-	if !known || limit < 1 || limit > 100 || len(after) > 128 || (after != "" && !safeID(after)) || len(target) > 1024 || (!k.list && (len(target) > 128 || !safeID(target))) {
+	if !known || limit < 1 || limit > paging.MaximumLimit || len(target) > 1024 || (!k.list && (len(target) > 128 || !safeID(target))) {
 		return nil, ErrInvalid
 	}
 	var value any

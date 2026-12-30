@@ -44,12 +44,14 @@ type CredentialAuthorizer struct {
 	Revocations CredentialRevocationWatcher
 	// browserCarrier is set once by BindBrowserCarrier before the connection is served.
 	browserCarrier string
-	mu             sync.Mutex
-	verified       *auth.Claims
-	jti            string
-	revoked        *atomic.Bool
-	revokedSignal  <-chan struct{}
-	release        func()
+	// channelUsed is set once by BindChannelUse before the connection is served.
+	channelUsed   func()
+	mu            sync.Mutex
+	verified      *auth.Claims
+	jti           string
+	revoked       *atomic.Bool
+	revokedSignal <-chan struct{}
+	release       func()
 }
 
 func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Frame) (Authorization, error) {
@@ -170,6 +172,7 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		ApprovedBytes:       claims.ApprovedBytes,
 		ExpiresAt:           time.Unix(claims.ExpiresAt, 0).UTC(),
 		Revoked:             revoked,
+		ChannelUsed:         a.channelUsed,
 		RevokedSignal:       a.revokedSignal,
 		Value:               claims,
 	}, nil
@@ -200,6 +203,9 @@ const (
 	BrowserChannelRecording = recording.TicketRole
 	BrowserChannelMachine   = machinechannel.Role
 )
+
+// BindChannelUse sets what the machine channel calls when it reaches the Inbox.
+func (a *CredentialAuthorizer) BindChannelUse(used func()) { a.channelUsed = used }
 
 // BindBrowserCarrier records the runtime carrier the browser connection arrived on.
 func (a *CredentialAuthorizer) BindBrowserCarrier(carrier string) { a.browserCarrier = carrier }

@@ -102,6 +102,8 @@ const leaves = () =>
   [...document.querySelectorAll("main *")]
     .filter((el) => {
       if (el.closest("[hidden]") || (el.closest("svg") && el.tagName.toLowerCase() !== "svg")) return false
+      // The card's sky, waves and boat: decoration, and the moon is there at night only.
+      if (el.closest("[data-paperboat-card] > [aria-hidden]")) return false
       const r = el.getBoundingClientRect()
       // Above the fold and on screen (text overflowing past the right edge can't be placed).
       if (r.width < 2 || r.height < 2 || r.bottom <= 48 || r.top >= innerHeight || r.left >= innerWidth) return false

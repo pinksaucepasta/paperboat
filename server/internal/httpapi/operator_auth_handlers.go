@@ -72,7 +72,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	}
 	mux.HandleFunc("POST /v1/operator/email", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		email, _, ok := operatorCredentialRequest(w, r)
@@ -100,7 +100,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	}
 	mux.HandleFunc("POST /v1/operator/setup", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		email, password, token, name, ok := operatorSetupRequest(w, r, true)
@@ -128,7 +128,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	})
 	mux.HandleFunc("POST /v1/operator/login", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		email, password, ok := operatorCredentialRequest(w, r)
@@ -162,13 +162,18 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 			return
 		}
+		features, err := opts.features(r.Context())
+		if err != nil {
+			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": opts.Features}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": features}})
 	})
 	registerOperatorMFA(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		if _, _, err := service.AuthenticatePending(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), true); expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
@@ -207,7 +212,7 @@ func requireOperator(opts Options, next http.Handler) http.Handler {
 			return
 		}
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		unsafe := unsafeMethod(r.Method)

@@ -74,6 +74,13 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Runs after Close and before the directory goes: the renewal a 401 starts (confirmSignedOut) may still write there.
+	var signedIn *session
+	t.Cleanup(func() {
+		for signedIn != nil && signedIn.confirming.Load() {
+			time.Sleep(time.Millisecond)
+		}
+	})
 	t.Cleanup(c.Close)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -84,6 +91,7 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 		t.Fatal(err)
 	}
 	c.session = &session{profile: profile, source: (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime), issuer: c.issuer}
+	signedIn = c.session
 	return c, p
 }
 
@@ -679,7 +687,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 			if r.URL.Query().Get("state") != "pending" || r.URL.Query().Get("owner") != "mine" {
 				t.Errorf("query = %s", r.URL.RawQuery)
 			}
-			_, _ = io.WriteString(w, `{"data":{"requests":[`+row+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
+			_, _ = io.WriteString(w, `{"data":{"items":[`+row+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/team-inbox/requests/req_1":
 			_, _ = io.WriteString(w, `{"data":`+row+`}`)
 		case r.URL.Path == "/v1/team-inbox/requests/req_1/approve" || r.URL.Path == "/v1/team-inbox/requests/req_1/decline":
@@ -754,21 +762,21 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/v1/machines" {
-			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","phone":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q,"machine_online":true,"overdue":false}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
 			return
 		}
-		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]
-		if !known {
+		page := slices.Concat(rows, pending, consumed)
+		if r.URL.Query().Get("state") != "transfer" {
 			t.Errorf("query = %s", r.URL.RawQuery)
 		}
-		_, _ = fmt.Fprintf(w, `{"data":{"requests":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, strings.Join(page, ","), len(page))
+		_, _ = fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, strings.Join(page, ","), len(page))
 	})
 	out := call(t, c, "teamInbox.transfers", `{}`)
 	transfers := out["transfers"].([]any)
 	if len(transfers) != 7 {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
-	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_phone", "nas"}} {
+	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_app", "nas"}} {
 		if got := transfers[3+i].(map[string]any); got["requestId"] != want[0] || got["state"] != "paused" || got["pauseReason"] != want[1] || got["holderName"] != want[2] {
 			t.Errorf("waiting send = %v, want %v", got, want)
 		}
@@ -1145,5 +1153,26 @@ func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
 	waitTransfer(t, &p.eventPlatform, "done")
 	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "main.go")); err != nil || string(data) != "hello" {
 		t.Fatalf("downloaded %q, %v", data, err)
+	}
+}
+
+// The app's "Waiting for you" stopped at 1,000: every page is read.
+func TestTeamInboxRequestsReadsPastAThousand(t *testing.T) {
+	const count = 1201
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		rows := []string{}
+		for i := offset; i < min(count, offset+limit); i++ {
+			rows = append(rows, strings.Replace(pendingRow, `"req_1"`, fmt.Sprintf(`"req_%d"`, i), 1)+`}`)
+		}
+		next := "null"
+		if offset+len(rows) < count {
+			next = strconv.Itoa(offset + len(rows))
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":%d,"offset":%d,"total":%d,"next_offset":%s}}}`, strings.Join(rows, ","), limit, offset, count, next)
+	})
+	if rows := call(t, c, "teamInbox.requests", `{}`)["requests"].([]any); len(rows) != count {
+		t.Fatalf("listed %d of %d requests", len(rows), count)
 	}
 }

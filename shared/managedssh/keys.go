@@ -33,8 +33,8 @@ const (
 	CertificateSourceAddress = "127.0.0.0/8,::1/128"
 )
 
-// loopbackSourceSlots is how many source addresses the bridge spreads users over: macOS routes only aliased 127/8
-// addresses, so its machine guard aliases each of LoopbackSources.
+// loopbackSourceSlots is how many source addresses the bridge spreads users over: macOS binds no unconfigured
+// 127/8 address, so there the machine guard's PF rules give a connection its source.
 const loopbackSourceSlots = 64
 
 // LoopbackSource is the IPv4 address the host's bridge connects to sshd from for one user (account ID). OpenSSH 9.8+

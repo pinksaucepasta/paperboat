@@ -38,6 +38,10 @@ func CurrentAccount() (*user.User, error) {
 	return &user.User{Uid: uid, Gid: strconv.Itoa(os.Getegid()), Username: name, Name: name, HomeDir: home}, nil
 }
 
+// DirectoryVariables place user mode's state and sockets (statedir.userBase, RuntimeDir). Every process of the
+// installation needs them: the daemon's children, and pb in a terminal or command it starts.
+var DirectoryVariables = []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"}
+
 // CABundleVariables name a list of certificate authorities to OpenSSL and Go, curl and Python requests, git, and Node.
 // A user-mode paperboatd sets them for its children (machineguard.CABundleEnvironment), and those for every terminal and
 // command (process.BaseEnvironment).

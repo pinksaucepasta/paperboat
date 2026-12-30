@@ -11,8 +11,7 @@ export const filterKeys = {
   },
   os: {
     label: "OS",
-    /** "android": the phones and TVs signed in with the app, by the server's name for them. */
-    options: { macos: "macOS", linux: "Linux", windows: "Windows", android: "Phone" },
+    options: { macos: "macOS", linux: "Linux", windows: "Windows", app: "App" },
   },
   /** Options come from the workspace's tags (GET .../tags); any valid tag name can be typed. */
   tag: {

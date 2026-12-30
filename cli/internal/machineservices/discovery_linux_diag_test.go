@@ -84,21 +84,36 @@ func TestListenersByDiagAgreeWithProcOnALiveMachine(t *testing.T) {
 		slices.Sort(out)
 		return slices.Compact(out)
 	}
-	diag, err := listenersByDiag(context.Background(), uint64(unixGeteuid()))
-	if err != nil {
-		t.Skipf("sock_diag is not available here: %v", err)
+	readDiag := func() []uint16 {
+		services, err := listenersByDiag(context.Background(), uint64(unixGeteuid()))
+		if err != nil {
+			t.Skipf("sock_diag is not available here: %v", err)
+		}
+		return ports(services)
 	}
-	proc, err := snapshotProc(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	readProc := func() []uint16 {
+		services, err := snapshotProc(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ports(services)
 	}
-	for _, port := range opened {
-		if !slices.Contains(ports(diag), port) || !slices.Contains(ports(proc), port) {
-			t.Errorf("port %d: diag %v, proc %v", port, ports(diag), ports(proc))
+	// Other programs open and close listeners meanwhile, so each source is read between two reads of the other: what was
+	// there before and after has to be in it.
+	proc, diag, procAfter, diagAfter := readProc(), readDiag(), readProc(), readDiag()
+	missing := func(source string, before, between, after []uint16) {
+		for _, port := range before {
+			if slices.Contains(after, port) && !slices.Contains(between, port) {
+				t.Errorf("%s misses port %d: %v, the other source has %v", source, port, between, before)
+			}
 		}
 	}
-	if !slices.Equal(ports(diag), ports(proc)) {
-		t.Errorf("the two sources disagree: diag %v, proc %v", ports(diag), ports(proc))
+	missing("sock_diag", proc, diag, procAfter)
+	missing("/proc", diag, procAfter, diagAfter)
+	for _, port := range opened {
+		if !slices.Contains(diag, port) || !slices.Contains(procAfter, port) {
+			t.Errorf("port %d: diag %v, proc %v", port, diag, procAfter)
+		}
 	}
 }
 

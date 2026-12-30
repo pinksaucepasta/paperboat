@@ -23,6 +23,11 @@ AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tun
 const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id
  AND tl.end_reason IS NULL AND tl.lease_deadline<=now())`
 
+// EndedTunnel is the SQL predicate (over tunnels t) for one that is over for good: deleted, past its end, its temporary lease
+// run out, or its machine removed. Nothing about it changes any more, and nothing brings it back.
+const EndedTunnel = `(t.desired_state='deleted' OR t.summary_code='expired' OR coalesce(t.expires_at<=now(),false) OR NOT ` + UnlapsedTunnel + `
+ OR EXISTS(SELECT 1 FROM paperboat.user_machines gone WHERE gone.id=t.created_by_host_id AND (gone.revoked_at IS NOT NULL OR gone.deleted_at IS NOT NULL)))`
+
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
 // the agent re-checks), public TCP or TLS passthrough, or private TCP (opened only for an accessor
@@ -103,7 +108,7 @@ AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunn
 	// keeps its generation, so the edge keeps admitting and serving the route while it stages the change.
 	if _, err := tx.Exec(ctx, `WITH changed AS (
 INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id)
-SELECT tr.id,e.id,lower(substring(t.stable_endpoint from 9)),tr.protocol,tr.generation,tr.id
+SELECT tr.id,e.id,lower(CASE WHEN tr.match_type='managed' THEN tr.match_hostname ELSE substring(t.stable_endpoint from 9) END),tr.protocol,tr.generation,tr.id
 FROM endpoints e JOIN tunnels t ON t.id=e.tunnel_id JOIN tunnel_routes tr ON tr.tunnel_id=t.id AND tr.desired_state='active' AND tr.deleted_at IS NULL
 WHERE e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,hostname=EXCLUDED.hostname WHERE endpoint_routes.revision<>EXCLUDED.revision OR endpoint_routes.hostname<>EXCLUDED.hostname

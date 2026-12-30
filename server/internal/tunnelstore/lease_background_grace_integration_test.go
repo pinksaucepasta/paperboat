@@ -102,4 +102,11 @@ func TestBackgroundLeaseKeepsItsURLThroughALongerOwnerGraceOnPostgres(t *testing
 	if !lost[stale.ID] {
 		t.Fatal("a background temporary tunnel whose host never came back was not released after the background grace")
 	}
+	// Its name is free with it; the others keep theirs.
+	for id, want := range map[string]int{stale.ID: 0, foreground.ID: 0, background.ID: 1} {
+		var names int
+		if err := database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.managed_hostnames WHERE resource_kind='tunnel' AND resource_id=$1`, id).Scan(&names); err != nil || names != want {
+			t.Errorf("%s holds %d names, %v; want %d", id, names, err, want)
+		}
+	}
 }

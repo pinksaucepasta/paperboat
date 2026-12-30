@@ -55,13 +55,11 @@
   pass("the hostname is under a verified workspace domain", Boolean(parent), parent?.hostname ?? "")
   if (!parent) return steps
   ;(await until(() => button("Add")))?.click() // the tunnel page renders Add after its first fetch
-  const yours = await until(() => button("Your domain", dialog() ?? main()))
-  yours?.click()
-  const nameInput = await until(() => dialog()?.querySelector('input[aria-label="Name"]'))
+  const nameInput = await until(() => document.getElementById("hostname-address"))
   pass("Add a public hostname offers a name under your domains", Boolean(nameInput))
   if (!nameInput) return steps
-  const domainMenu = dialog().querySelector('[aria-label="Domain"]')
-  if (domainMenu) {
+  const domainMenu = dialog().querySelector('[aria-label^="Domain: "]')
+  if (domainMenu && !domainMenu.getAttribute("aria-label").endsWith(` ${parent.hostname}`)) {
     domainMenu.click()
     ;(
       await until(() =>

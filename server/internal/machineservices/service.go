@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -43,6 +44,9 @@ var ErrDenied = errors.New("machine service access denied")
 // the caller's team with a private_access grant, but the team does not allow private access yet.
 var ErrTeamPrivateAccessOff = errors.New("team private access is off")
 var ErrConflict = errors.New("machine service generation conflict")
+
+// ErrTeamOwned refuses the automatic private access switch of a team's machine: only the team's policy decides it.
+var ErrTeamOwned = errors.New("a team's machine has no automatic private access switch")
 
 // ErrLimit refuses a machine announcing services when its owner already has MaxMachines() machines with
 // live services while online (limits.Limits.MachinesPerService).
@@ -287,22 +291,23 @@ func TeamPrivateAccessOffTx(ctx context.Context, tx *sql.Tx, actor, machine stri
 }
 
 // ssoDueSQL: would a team whose SSO sign-in the actor $1 lacks let them reach machine $2 otherwise: on port $3, at its
-// published service $4 on that port, or (port 0) as an exit node.
+// published service $4 on that port (at $5 when it is a subnet), or (port 0) as an exit node,
+// of workspace $6 when that is named ("personal" or a team).
 const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOIN paperboat.teams t ON t.team_id=member.team_id AND t.deleted_at IS NULL
  JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.active LEFT JOIN paperboat.workspace_policies w ON w.team_id=t.team_id
- WHERE member.account_id=$1 AND member.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND paperboat.team_paid_entitled(t.team_id)
+ WHERE member.account_id=$1 AND member.active AND ($6::text='' OR t.team_id=$6) AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND paperboat.team_paid_entitled(t.team_id)
  AND NOT ($4::text='' AND (paperboat.machine_policy_denies_port($1,$2,'private_access',$3::int)
   OR EXISTS(SELECT 1 FROM paperboat.service_denies($1,t.team_id,$2,$3::int) d WHERE d.kind='port')))
  -- a way in through another team was refused for another reason (more than one team): the sign-in does not help
  AND NOT EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,$2,$3::int) WHERE $4='')
- AND NOT EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($1,$2) WHERE $3::int=0)
- AND NOT EXISTS(SELECT 1 FROM paperboat.machine_lan_service_authorities($1,$2,$4,$3::int) WHERE $4<>'')
+ AND NOT EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($1,$2) x WHERE $3::int=0 AND ($6::text='' OR coalesce(x.team_id,'personal')=$6))
+ AND NOT EXISTS(SELECT 1 FROM paperboat.machine_lan_service_authorities($1,$2,$4,$3::int,nullif($5::text,'')) WHERE $4<>'')
  AND (b.resource_kind='machine' AND b.resource_id=$2 AND CASE WHEN $3::int=0
-   THEN (SELECT m.exit_node_offered FROM paperboat.user_machines m WHERE m.id=$2) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
+   THEN EXISTS(SELECT 1 FROM paperboat.machine_exit_offers o WHERE o.machine_id=$2 AND o.team_id=t.team_id) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
    ELSE $4='' AND w.allow_private_access AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
-    OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
-     AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true) @> $3::int
-     AND (n.kind<>'port' AND n.created_by=$1 OR w.allow_private_access AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false) @> $3::int)) END
+    OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND n.owner_team_id=t.team_id AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
+     AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true,nullif($5,'')) @> $3::int
+     AND (n.kind<>'port' AND n.created_by=$1 OR w.allow_private_access AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false,nullif($5,'')) @> $3::int)) END
   OR $4='' AND EXISTS(SELECT 1 FROM (
     SELECT 'tunnel' AS kind,x.id,x.access_mode,x.owner_team_id FROM paperboat.tunnels x JOIN paperboat.tunnel_routes r ON r.tunnel_id=x.id
      WHERE x.created_by_host_id=$2 AND x.account_id=b.owner_account AND x.desired_state='active' AND x.deleted_at IS NULL AND (x.expires_at IS NULL OR x.expires_at>now())
@@ -326,9 +331,10 @@ func ssoDue(row interface{ Scan(...any) error }, refusal error) error {
 	return refusal
 }
 
-// SSODueTx is why a grant for port of machine, for its published service, or for its exit node (port 0) is refused.
-func SSODueTx(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int, refusal error) error {
-	return ssoDue(tx.QueryRowContext(ctx, ssoDueSQL, actor, machine, port, service), refusal)
+// SSODueTx is why a grant for port of machine, for its published service (at lanAddress in a subnet), or for its exit node
+// (port 0) in workspace is refused; "" is any workspace.
+func SSODueTx(ctx context.Context, tx *sql.Tx, actor, machine, service, lanAddress string, port int, workspace string, refusal error) error {
+	return ssoDue(tx.QueryRowContext(ctx, ssoDueSQL, actor, machine, port, service, lanAddress, workspace), refusal)
 }
 
 func (s *Service) GetPolicy(ctx context.Context, actor, machine string) (wire.Policy, error) {
@@ -361,12 +367,16 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	}
 	defer captureServiceRollback(tx, &resultErr)
 	var gen int64
-	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen)
+	var auto, teamOwned bool
+	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation,personal_auto_enabled,owner_team_id IS NOT NULL FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen, &auto, &teamOwned)
 	if machineServiceRowMissing(e) {
 		return wire.Policy{}, ErrDenied
 	}
 	if e != nil {
 		return wire.Policy{}, e
+	}
+	if teamOwned {
+		return wire.Policy{}, ErrTeamOwned
 	}
 	if gen != in.ExpectedGeneration {
 		return wire.Policy{}, ErrConflict
@@ -379,6 +389,12 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	_, e = tx.ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),updated_at=now(),revocation_reason='machine_service_policy_changed' WHERE user_machine_id=$1 AND state='active' AND machine_service_source_kind='automatic'`, machine)
 	if e != nil {
 		return wire.Policy{}, e
+	}
+	if auto != in.PersonalAutoEnabled {
+		if e = recordMachine(ctx, tx, actor, "machine.private_access_changed", machine,
+			audit.Change{Field: "automatic_private_access", Before: auto, After: in.PersonalAutoEnabled}); e != nil {
+			return wire.Policy{}, e
+		}
 	}
 	// The host learns the toggle from the response to its next observation: its config topic sends one at once.
 	if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],topic) FROM unnest(ARRAY['config','machine_services']) topic`, machine); e != nil {
@@ -707,7 +723,8 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 				allowed = append(allowed, p)
 			}
 		}
-		i.LANServices, i.ExitNode, i.BlockedServices = lan[i.MachineID], exits[i.MachineID], blocked[i.MachineID]
+		i.LANServices, i.ExitWorkspaces, i.BlockedServices = lan[i.MachineID], exits[i.MachineID], blocked[i.MachineID]
+		i.ExitNode = len(i.ExitWorkspaces) > 0
 		if i.LANServices == nil {
 			i.LANServices = []wire.LANService{}
 		}
@@ -734,7 +751,7 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 			}
 		}
 	}
-	if e = attachPortNames(ctx, tx, out); e != nil {
+	if e = attachPortNames(ctx, tx, actor, out); e != nil {
 		return nil, e
 	}
 	return out, tx.Commit()
@@ -847,7 +864,8 @@ func announcedPorts(i wire.Item) []int {
 	return ports
 }
 
-// tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports and services.
+// tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports, services and the hosts
+// of a subnet.
 func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []wire.Item, granted map[machinePort]bool, automatic []bool, lan map[string][]wire.LANService) (map[machinePort]bool, map[string][]wire.LANService, error) {
 	covered, services := map[machinePort]bool{}, map[string][]wire.LANService{}
 	for index, i := range candidates {
@@ -866,6 +884,20 @@ func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []w
 			var yes bool
 			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows_service($1,$2,NULL)`, token, l.ID).Scan(&yes); e != nil {
 				return nil, nil, e
+			}
+			if yes && len(l.Hosts) > 0 {
+				ips, covered := make([]string, len(l.Hosts)), []string{}
+				for n, h := range l.Hosts {
+					ips[n] = h.IP
+				}
+				var raw []byte
+				if e := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(ip),'[]') FROM unnest($3::text[]) ip WHERE paperboat.api_token_scope_allows_service($1,$2,NULL,ip)`, token, l.ID, ips).Scan(&raw); e != nil {
+					return nil, nil, e
+				}
+				if e := json.Unmarshal(raw, &covered); e != nil {
+					return nil, nil, e
+				}
+				l.Hosts = slices.DeleteFunc(l.Hosts, func(h wire.SubnetHost) bool { return !slices.Contains(covered, h.IP) })
 			}
 			if yes {
 				services[i.MachineID] = append(services[i.MachineID], l)

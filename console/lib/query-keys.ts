@@ -23,7 +23,6 @@ export const queryKeys = {
   apiTokens: (workspace: string, state?: "active" | "ended", q = "") =>
     state ? (["api-tokens", workspace, state, q] as const) : (["api-tokens", workspace] as const),
   mcpClients: ["mcp-clients"],
-  mcpApproval: (id: string) => ["mcp-approvals", id] as const,
   /** A workspace's recipes (the list), or one recipe by name; `["recipes", workspace]` is the prefix of both. */
   recipes: (workspace: string, name?: string) =>
     name ? (["recipes", workspace, name] as const) : (["recipes", workspace] as const),
@@ -49,8 +48,8 @@ export const queryKeys = {
   /** One page of a workspace's services (or of one machine's); `["services"]` is the prefix of every list and host. */
   services: (workspace: string, machineId: string | undefined, q: string, page: number) =>
     ["services", workspace, "list", machineId ?? "all", q, page] as const,
-  /** What a machine's last scan found on its network. */
-  discovered: (machineId: string) => ["discovered", machineId] as const,
+  /** What a machine's last scan found on its network, with the selected workspace's published names. */
+  discovered: (workspace: string, machineId: string) => ["discovered", workspace, machineId] as const,
   workspaceDomains: (workspace: string) => ["workspace-domains", workspace] as const,
   /** A team with its members, grants and machines (lib/teams.ts teamQuery). */
   team: (team: string) => ["team", team] as const,

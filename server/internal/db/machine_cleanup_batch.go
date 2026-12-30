@@ -30,6 +30,7 @@ func DeleteUserMachinesBatchTx(ctx context.Context, tx *Tx, userID string, ids, 
 		name string
 		run  func() error
 	}{
+		{"tunnels", func() error { return endMachineTunnelsTx(ctx, tx, ids, now) }},
 		{"E2EE keys", func() error {
 			return q.BatchE2eeKeys(ctx, dbsqlc.BatchE2eeKeysParams{MachineIds: ids, UserID: userID, Now: now})
 		}},

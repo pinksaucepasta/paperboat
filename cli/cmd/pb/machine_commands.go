@@ -70,7 +70,7 @@ func machineListCommand() *cobra.Command {
 			}
 			total = len(machines)
 			machines = machines[:min(total, maxItems)]
-			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. Phones are not listed.")
+			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. App machines are not listed.")
 		}
 		if len(tags) > 1 {
 			if machines, err = machineTagFilter(command, machines); err != nil {
@@ -252,6 +252,6 @@ func reportMachineRevoked(command *cobra.Command, jsonOutput bool, id, alias, ou
 		fmt.Fprintf(command.OutOrStdout(), "Machine %s (%s) is already disconnected.\n", alias, id)
 		return nil
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate ENV keys.\n", alias, id)
+	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate your ENV keys with `pb env rotate`.\n", alias, id)
 	return nil
 }

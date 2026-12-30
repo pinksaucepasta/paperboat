@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,6 +268,10 @@ func TestHeaderFollowsTheHeight(t *testing.T) {
 	if tall := RenderFrame(options, 80, tallScreen); !strings.Contains(tall, Boat[0]) {
 		t.Fatalf("a tall terminal shows no boat:\n%s", tall)
 	}
+	if usual := RenderFrame(options, 80, 24); !strings.Contains(usual, Boat[0]) {
+		t.Fatalf("a menu that fits an 80x24 terminal shows no boat:\n%s", usual)
+	}
+	options.Items = slices.Repeat(options.Items, 20)
 	if short := RenderFrame(options, 80, 24); strings.Contains(short, Boat[0]) || !strings.HasPrefix(short, "Paperboat 1") {
 		t.Fatalf("a short terminal shows\n%s", short)
 	}

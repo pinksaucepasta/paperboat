@@ -1,6 +1,7 @@
 package teaminbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -159,6 +160,10 @@ func (s *Service) SetPolicy(ctx context.Context, account string, policy Policy, 
 		if expected == 0 {
 			expected = 1
 		}
+		var before string
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT acceptance FROM team_inbox_policies WHERE account_id=$1),'manual')`, account).Scan(&before); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO team_inbox_policies(account_id,acceptance,receipt_email,generation,updated_at)
 			VALUES($1,$2,$3,1,$4)
 			ON CONFLICT(account_id) DO UPDATE SET acceptance=EXCLUDED.acceptance,receipt_email=EXCLUDED.receipt_email,generation=team_inbox_policies.generation+1,updated_at=EXCLUDED.updated_at
@@ -172,6 +177,10 @@ func (s *Service) SetPolicy(ctx context.Context, account string, policy Policy, 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET status='pending',decision_kind='manual',decision_generation=decision_generation+1,decided_at=NULL,updated_at=$2 WHERE recipient_account=$1 AND status='approved' AND decision_kind='automatic'`, account, s.now().UTC()); err != nil {
 			return err
+		}
+		if before != out.Acceptance {
+			return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "inbox.acceptance_changed",
+				ResourceType: "user", ResourceID: account, Changes: []audit.Change{{Field: "acceptance", Before: before, After: out.Acceptance}}})
 		}
 		return nil
 	})
@@ -201,9 +210,9 @@ const RecipientSSODue = `(r.recipient_account=$1 AND r.sender_account<>$1 AND NO
 
 // requestTeamTx is whether account is still in request r's team, which is neither suspended nor deleted (live), and
 // teams.ErrSSORequired while a member's SSO sign-in for it is due. sso is teams.SSOGuardTx, or ssoCheckTx where nothing
-// may be written. One's own files have no team.
+// may be written. Files to one's own personal machine have no team.
 func requestTeamTx(ctx context.Context, tx *db.Tx, r Request, account string, sso func(context.Context, *db.Tx, string, string) error) (live bool, err error) {
-	if r.SenderAccount == r.RecipientAccount {
+	if recording.IsPersonalScope(r.TeamID) {
 		return true, nil
 	}
 	err = tx.QueryRow(ctx, `SELECT t.deleted_at IS NULL AND NOT t.suspended FROM team_members m JOIN teams t ON t.team_id=m.team_id WHERE m.team_id=$1 AND m.account_id=$2 AND m.active`, r.TeamID, account).Scan(&live)
@@ -223,7 +232,7 @@ func ssoCheckTx(ctx context.Context, tx *db.Tx, team, account string) error {
 
 // recipientSSOTx asks the recipient of a teammate's request for the team's SSO sign-in (teams.ErrSSORequired).
 func recipientSSOTx(ctx context.Context, tx *db.Tx, r Request, account string) error {
-	if r.RecipientAccount != account {
+	if r.RecipientAccount != account || r.SenderAccount == account {
 		return nil
 	}
 	_, err := requestTeamTx(ctx, tx, r, account, teams.SSOGuardTx)
@@ -245,18 +254,31 @@ func (s *Service) List(ctx context.Context, account string) (Page, error) {
 	return out, err
 }
 
+// inTransfer is what the Transfers lists show for account $1: approved files on their way, and files a machine or
+// storage keeps until their computer is back (a pending one only for its sender, who can take it back).
+const inTransfer = `(r.status='approved' AND (r.transfer_state IN('sending','paused') OR r.transfer_state='failed' AND r.expires_at>now())
+ OR r.expires_at>now() AND r.status IN('pending','approved','consumed') AND (r.stored_prefix IS NOT NULL OR r.held_machine_id IS NOT NULL) AND (r.status<>'pending' OR r.sender_account=$1))`
+
 // Inventory leaves out what a team's SSO sign-in is due for (RecipientSSODue), as the list of terminals does.
+// state "transfer" is inTransfer.
 func (s *Service) Inventory(ctx context.Context, account, q, state, owner string, limit, offset int) (Page, int, error) {
 	if !safeID.MatchString(account) || limit < 1 || limit > 200 || offset < 0 {
 		return Page{}, 0, ErrInvalid
 	}
 	predicate := ` FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE (r.sender_account=$1 OR r.recipient_account=$1)
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
- AND ($3='' OR ` + effectiveStatus + `=$3)
+ AND ($3='' OR $3='transfer' AND ` + inTransfer + ` OR ` + effectiveStatus + `=$3)
  AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
  AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + RecipientSSODue
-	pin, pinned := workspace.Pinned(ctx)
-	args := []any{account, q, state, owner, pinned, pin.TeamID}
+	scope, filtered := workspace.Pinned(ctx)
+	if !filtered {
+		scope, filtered = workspace.FromContext(ctx)
+	}
+	teamFilter := scope.TeamID
+	if filtered && teamFilter == "" {
+		teamFilter = recording.PersonalScope(account)
+	}
+	args := []any{account, q, state, owner, filtered, teamFilter}
 	// Count and rows must describe one inventory snapshot even while requests
 	// are created or decided.
 	tx, err := s.db.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -396,8 +418,8 @@ const inboxSourceAllowed = `(EXISTS(SELECT 1 FROM user_machines source WHERE sou
 const appSource = `EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=$1 AND p.user_id=$3
  AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL)`
 
-// route is where a send goes: one of the sender's own machines (live, no request), or a teammate's machine,
-// where the files wait in the team's storage (storedPrefix set) unless the send can go directly now.
+// route is where a send goes: one of the sender's own machines or a team's machine they have files on (live, no
+// request), or a teammate's personal machine, where the files wait in the team's storage (storedPrefix set) unless the send can go directly now.
 type route struct {
 	own                          bool
 	recipient, team              string
@@ -475,14 +497,13 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 			return route{}, ErrForbidden
 		}
 	}
-	err := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
+	err := tx.QueryRow(ctx, `SELECT coalesce(destination.owner_team_id,''),destination.state,destination.online,
  destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
  FROM user_machines destination
  WHERE destination.id=$2 AND `+inboxSourceAllowed+`
- AND destination.user_id=$3
- AND (destination.owner_team_id IS NULL
+ AND (destination.owner_team_id IS NULL AND destination.user_id=$3
   OR team_machine_capability_allowed($3,destination.owner_team_id,destination.id,'files'))
- AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL`, source, destination, sender).Scan(&out.state, &out.online, &out.configured, &out.observed)
+ AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL`, source, destination, sender).Scan(&out.team, &out.state, &out.online, &out.configured, &out.observed)
 	if err == nil {
 		out.own = true
 		if err := s.keepOwnTx(ctx, tx, sender, source, destination, &out); err != nil {
@@ -496,7 +517,7 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	if token.Valid {
 		return route{}, auth.ErrOutsideTokenScope
 	}
-	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') AND ($4='' OR b.team_id=$4) ORDER BY b.team_id LIMIT 1`, source, destination, sender, pin.TeamID).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
+	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.owner_team_id IS NULL AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') AND ($4='' OR b.team_id=$4) ORDER BY b.team_id LIMIT 1`, source, destination, sender, pin.TeamID).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
 	if noRows(err) {
 		return route{}, ErrForbidden
 	}
@@ -525,25 +546,23 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	return out, nil
 }
 
-// keepOwnTx turns a send to the sender's own offline computer of their personal workspace into one that waits in that
-// workspace's storage, where there is such storage (only a server without plans). Otherwise the send stays live.
+// keepOwnTx turns a send to the sender's own offline computer, or to a team's, into one that waits in the storage of the
+// workspace the computer belongs to (a personal workspace has storage only on a server without plans). Otherwise the
+// send stays live.
 func (s *Service) keepOwnTx(ctx context.Context, tx *db.Tx, sender, source, destination string, out *route) error {
 	if s.buckets == nil || auth.ScopedToken(ctx).Valid || source == destination || !out.configured || out.receiving() {
 		return nil
 	}
-	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != "" {
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != out.team {
 		return nil
 	}
 	if phone, err := fromPhoneTx(ctx, tx, source); err != nil || phone {
 		return err
 	}
-	var personal bool
-	if err := tx.QueryRow(ctx, `SELECT owner_team_id IS NULL FROM user_machines WHERE id=$1`, destination).Scan(&personal); err != nil || !personal {
-		return err
-	}
-	scope := recording.PersonalScope(sender)
+	scope := cmp.Or(out.team, recording.PersonalScope(sender))
 	store, err := s.buckets.StoreFor(ctx, tx, scope)
 	if errors.Is(err, teambucket.ErrNotFound) || errors.Is(err, teambucket.ErrPersonal) {
+		out.noStorage = out.team != ""
 		return nil
 	}
 	if err != nil {
@@ -626,6 +645,9 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 				if r.holdRefused {
 					return ErrHoldRefused
 				}
+				if r.configured && r.noStorage {
+					return ErrNoStorage
+				}
 				return ErrOffline
 			}
 			result = Request{RequestID: in.RequestID, SenderAccount: in.SenderAccount, RecipientAccount: in.SenderAccount, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, FileCount: in.FileCount, TotalBytes: in.TotalBytes, Status: "not_required", ExpiresAt: in.ExpiresAt.UTC()}
@@ -655,7 +677,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			if recipient == in.SenderAccount || r.holder != "" {
 				err = hasKeyTx(ctx, tx, recipient, in.DestinationMachineID) // no other machine can get them
 			} else {
-				_, err = storedRecipientsTx(ctx, tx, recipient)
+				_, err = storedRecipientsTx(ctx, tx, recipient, in.DestinationMachineID)
 			}
 			if err != nil {
 				return err
@@ -788,11 +810,11 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			JOIN teams t ON t.team_id=r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)
 			JOIN team_members sender ON sender.team_id=r.team_id AND sender.account_id=r.sender_account AND sender.active
 			JOIN team_members recipient_member ON recipient_member.team_id=r.team_id AND recipient_member.account_id=r.recipient_account AND recipient_member.active
-			JOIN user_machines destination ON destination.id=r.destination_machine_id AND destination.user_id=r.recipient_account AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL
+			JOIN user_machines d ON d.id=r.destination_machine_id AND `+recipientsMachine+` AND d.revoked_at IS NULL AND d.deleted_at IS NULL
 			WHERE r.request_id=$1 AND r.recipient_account=$2
 			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
 			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
-			AND destination.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR destination.observed_capabilities @> ARRAY['file_receive'])
+			AND d.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR d.observed_capabilities @> ARRAY['file_receive'])
 			AND (`+senderGranted+` OR `+senderSSODue+`))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr
 		}

@@ -44,7 +44,8 @@ type Uploader struct {
 	}
 	OperationID func() (string, error)
 	// MinInterval spaces the uploads: while sessions run, the backlog goes up at most once per
-	// interval and nothing is sent when idle. Zero sends as soon as an event is queued.
+	// interval and nothing is sent when idle. Zero sends as soon as an event is queued. A recording's start or stop
+	// shortens it to recordingInterval, unless the server is failing.
 	MinInterval time.Duration
 	// Wake, when it fires, ends any retry wait: the control plane is reachable again (nil never wakes).
 	Wake <-chan struct{}
@@ -52,6 +53,10 @@ type Uploader struct {
 
 // UploadInterval is the host's cadence for the audit backlog (F5-12).
 const UploadInterval = 30 * time.Second
+
+// recordingInterval is the spacing while a recording's start or stop is queued: the recordings lists show it. The first
+// leaves at once; a host that records every command still uploads at most once a second.
+const recordingInterval = time.Second
 
 // An upload that never opened a connection to the server (DNS, route or connect failed) costs the server nothing, and
 // the backlog of sessions started while Paperboat was unreachable must go up within seconds of the network coming
@@ -88,10 +93,19 @@ func (u *Uploader) Run(ctx context.Context) {
 		case <-wait:
 		}
 		wait = nil
-		if pause := u.MinInterval - time.Since(last); !last.IsZero() && pause > 0 {
+		for !last.IsZero() {
+			interval := u.MinInterval
+			if retry == firstRetry && u.Queue.hasRecordingChange() { // a failing server keeps the full spacing
+				interval = min(interval, recordingInterval)
+			}
+			pause := interval - time.Since(last)
+			if pause <= 0 {
+				break
+			}
 			select {
 			case <-ctx.Done():
 				return
+			case <-u.Queue.Changed(): // it may be a recording's
 			case <-time.After(pause):
 			}
 		}
