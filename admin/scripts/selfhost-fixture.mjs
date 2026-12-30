@@ -63,7 +63,14 @@ export const selfhostReads = {
     mail: true,
   },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
-  "/v1/admin/settings/sign-in/providers": [provider],
+  "/v1/admin/settings/sign-in/providers": {
+    items: [provider],
+    next: {
+      provider_id: "0123456789abcdef",
+      callback_url: "https://app.boat.example.test/login/provider/0123456789abcdef",
+      admin_callback_url: "https://admin.boat.example.test/login/provider/0123456789abcdef",
+    },
+  },
   "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
   "/v1/admin/settings/mail": {
     on: true,

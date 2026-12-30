@@ -5893,6 +5893,7 @@ provider_failure
 provider_github
 provider_http_error
 provider_id
+provider_id_taken
 provider_in_use
 provider_outcome_uncertain
 provider_outcome_unknown

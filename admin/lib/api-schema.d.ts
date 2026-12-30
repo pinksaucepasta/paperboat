@@ -10099,7 +10099,7 @@ export interface paths {
         put?: never;
         /**
          * Add a sign-in provider
-         * @description Error codes: provider_unreachable.
+         * @description Error codes: provider_unreachable, provider_id_taken.
          */
         post: operations["post_v1_admin_settings_sign_in_providers"];
         delete?: never;
@@ -16256,6 +16256,8 @@ export interface components {
                 observed_values: string[];
                 /** @description ANAME records only: what to do, or how the root name stands, in one line. */
                 apex_note?: string;
+                /** @description Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address). */
+                note?: string;
             }[];
             observed_records: string[];
             /**
@@ -18223,7 +18225,22 @@ export interface components {
              */
             admin_callback_url: string;
         };
+        SignInProviderCallbacks: {
+            provider_id: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider.
+             */
+            callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
+        };
         SignInProviderInput: {
+            /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
+            provider_id?: string;
             name: string;
             /** Format: uri */
             issuer: string;
@@ -43128,7 +43145,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SignInProvider"][];
+                        data: {
+                            items: components["schemas"]["SignInProvider"][];
+                            next: components["schemas"]["SignInProviderCallbacks"];
+                        };
                     };
                 };
             };

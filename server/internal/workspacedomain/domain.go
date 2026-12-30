@@ -94,6 +94,7 @@ type Record struct {
 	Status         string   `json:"record_status"`
 	ObservedValues []string `json:"observed_values"`     // what DNS answers for the record's name (at most 16 per type)
 	ApexNote       string   `json:"apex_note,omitempty"` // ANAME records only: what to do, or how the root name stands
+	Note           string   `json:"note,omitempty"`      // server-authored guidance for a wrong record (e.g. Cloudflare proxy)
 }
 
 // Use is a tunnel hostname under the domain.

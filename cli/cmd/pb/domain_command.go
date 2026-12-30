@@ -258,6 +258,8 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
 		if r.ApexNote != "" {
 			fmt.Fprintf(&b, "    %s\n", r.ApexNote)
+		} else if r.Note != "" {
+			fmt.Fprintf(&b, "    %s\n", r.Note)
 		}
 		if d.RoutingNote != "" && r.Purpose == "verification" {
 			fmt.Fprintf(&b, "  %s\n", d.RoutingNote)

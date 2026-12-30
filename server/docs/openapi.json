@@ -17751,6 +17751,10 @@
                 "apex_note": {
                   "type": "string",
                   "description": "ANAME records only: what to do, or how the root name stands, in one line."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address)."
                 }
               }
             }
@@ -24453,6 +24457,31 @@
           }
         }
       },
+      "SignInProviderCallbacks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider_id",
+          "callback_url",
+          "admin_callback_url"
+        ],
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "callback_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider."
+          },
+          "admin_callback_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider too, for signing in to the admin panel."
+          }
+        }
+      },
       "SignInProviderInput": {
         "type": "object",
         "additionalProperties": false,
@@ -24465,6 +24494,11 @@
           "trusts_email"
         ],
         "properties": {
+          "provider_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "description": "Optional pre-allocated ID for creating a provider so its callback addresses can be registered first."
+          },
           "name": {
             "type": "string",
             "maxLength": 80
@@ -74007,10 +74041,23 @@
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "maxItems": 20,
-                      "items": {
-                        "$ref": "#/components/schemas/SignInProvider"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "next"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "$ref": "#/components/schemas/SignInProvider"
+                          }
+                        },
+                        "next": {
+                          "$ref": "#/components/schemas/SignInProviderCallbacks"
+                        }
                       }
                     }
                   }
@@ -74044,7 +74091,7 @@
       "post": {
         "operationId": "post_v1_admin_settings_sign_in_providers",
         "summary": "Add a sign-in provider",
-        "description": "Error codes: provider_unreachable.",
+        "description": "Error codes: provider_unreachable, provider_id_taken.",
         "security": [
           {
             "operatorCookie": [],
