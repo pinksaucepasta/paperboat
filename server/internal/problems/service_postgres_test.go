@@ -108,6 +108,13 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != mailtest.Password || !slices.Contains(answer.Watch.To, address) {
 		t.Fatalf("watcher: %+v %v", answer.Watch, err)
 	}
+	// A password that can no longer be decrypted keeps no report from its answer.
+	execute(`UPDATE paperboat.installation_settings SET sealed='gone' WHERE name='mail_server'`)
+	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
+	if answer, err = service.Report(ctx, req, body); err != nil || answer.Watch == nil || answer.Watch.Mail.Host != "" {
+		t.Fatalf("watcher with a lost password: %+v %v", answer.Watch, err)
+	}
 	// Without a mail server the watcher is told that, not left with nothing to go by.
 	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
 	mailOff()

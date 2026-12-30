@@ -340,13 +340,12 @@ type Handover struct {
 
 // Invite invites somebody to the server, and into a team when one is named.
 func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (Handover, error) {
-	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
-	if err != nil {
-		return Handover{}, err
-	}
-	out := Handover{Mailed: mailOn, ExpiresAt: time.Now().Add(signinlinks.InviteLifetime)}
-	err = s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out.URL = ""
+	var out Handover
+	err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		out = Handover{ExpiresAt: time.Now().Add(signinlinks.InviteLifetime)}
+		if out.Mailed, err = transactionalmail.OnTx(ctx, tx); err != nil {
+			return err
+		}
 		if team != "" {
 			if err := teams.LockTeam(ctx, tx, team); err != nil {
 				return err

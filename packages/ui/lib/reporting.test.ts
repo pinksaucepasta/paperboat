@@ -15,7 +15,7 @@ test("nothing is known while the server cannot be asked, and it is asked again",
   expect(await serverReporting()).toEqual({ features: ["own_accounts"] })
 })
 
-test("an open tab follows a changed PostHog within five minutes", async () => {
+test("an open tab follows a changed PostHog within a minute", async () => {
   const { serverReporting } = (await import(
     `${import.meta.dir}/reporting.ts?changed`
   )) as typeof import("@/lib/reporting")
@@ -27,7 +27,7 @@ test("an open tab follows a changed PostHog within five minutes", async () => {
     const changed = { features: [], usage_statistics: { host: "https://eu.example.test", key: "phc_2" } }
     globalThis.fetch = answer({ data: changed })
     expect(await serverReporting()).toEqual({ features: ["own_accounts"] })
-    now.mockReturnValue(at + 6 * 60_000)
+    now.mockReturnValue(at + 61_000)
     expect(await serverReporting()).toEqual(changed)
   } finally {
     now.mockRestore()

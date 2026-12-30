@@ -40,6 +40,9 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		defer done()
 		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, id)
 	}()
+	if _, e = store.SQL().ExecContext(ctx, `INSERT INTO installation_settings(name,value,updated_by) VALUES('mail_server','{}','test') ON CONFLICT DO NOTHING`); e != nil {
+		t.Fatal(e)
+	}
 	message := Message{To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
 	stop := errors.New("rollback product mutation")
 	e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -86,12 +89,16 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	store.SetEncryptionKey("test-encryption-key")
 	from := func(sender string) {
 		t.Helper()
-		if _, e := service.SaveServer(ctx, "operator_test", ServerInput{Host: "smtp.example.test", Port: 587, Username: "user", Password: "not-a-real-password", Sender: sender}); e != nil {
+		if _, e := service.SaveServer(ctx, id, ServerInput{Host: "smtp.example.test", Port: 587, Username: "user", Password: "not-a-real-password", Sender: sender}); e != nil {
 			t.Fatal(e)
 		}
 	}
+	if _, e = store.SQL().ExecContext(ctx, `INSERT INTO operator_accounts(id,email,password_hash) VALUES($1,$1||'@example.test','x')`, id); e != nil {
+		t.Fatal(e)
+	}
 	from("wrong@example.test")
 	defer func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM operator_accounts WHERE id=$1`, id)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM installation_settings WHERE name='mail_server'`)
 	}()
 	_ = service.Dispatch(sendCtx)

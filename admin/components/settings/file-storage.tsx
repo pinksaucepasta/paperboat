@@ -6,7 +6,7 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField } from "@/components/fields"
 import { Label } from "@/components/label"
-import { Facts, Panel } from "@/components/page"
+import { Facts, NeedsAttention, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { S3Fields } from "@/components/s3-fields"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -45,14 +45,29 @@ export function FileStorage() {
       ) : saved.place === "here" ? (
         <Facts single rows={[["Files are kept", onServer]]} />
       ) : (
-        <Facts
-          single
-          rows={[
-            ["Bucket", saved.bucket],
-            ["Endpoint", saved.endpoint],
-            saved.key_lost && ["Secret access key", "Can no longer be read. Enter it again."],
-          ]}
-        />
+        <>
+          <NeedsAttention
+            items={[
+              saved.key_lost && {
+                key: "key",
+                title: "The saved secret key can no longer be read",
+                detail: "No file is stored or opened until you enter it again.",
+                action: (
+                  <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
+                    Enter key
+                  </Button>
+                ),
+              },
+            ]}
+          />
+          <Facts
+            single
+            rows={[
+              ["Bucket", saved.bucket],
+              ["Endpoint", saved.endpoint],
+            ]}
+          />
+        </>
       )}
       {saved && editing && <EditDialog open onOpenChange={setEditing} saved={saved} />}
     </Panel>

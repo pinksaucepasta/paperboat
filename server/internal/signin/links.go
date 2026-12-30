@@ -353,7 +353,7 @@ func (s *Service) resetLinkTx(ctx context.Context, tx *db.Tx, userID, by string)
 	if err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
 		return "", expires, err
 	}
-	mailOn, err := transactionalmail.On(ctx, tx)
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
 	if err != nil {
 		return "", expires, err
 	}

@@ -183,6 +183,11 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A tunnel of the team on somebody's own machine ends with the team, and its name is free.
+	named, name := "team_tunnel_"+team, "named-"+suffix+".example.test"
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$1,'team',$4,'https://'||$5,$6,$2)`,
+		named, remaining, team, testutil.EndpointID(named), name, testutil.PublicationMachine(t, store.SQL(), remaining))
+	exec(`SELECT paperboat.claim_managed_hostname($1,'tunnel',$2)`, name, named)
 	state, err = s.Mutate(ctx, remaining, team, MutationRequest{OperationID: "delete", ExpectedGeneration: state.Generation, Action: "delete", Confirmation: team})
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +195,8 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	if !state.Deleted || state.ENVStatus != "deleted" {
 		t.Fatalf("deleted state=%+v", state)
 	}
+	assertCount(`SELECT count(*) FROM paperboat.tunnels WHERE id=$1 AND deleted_at IS NULL`, 0, named)
+	assertCount(`SELECT count(*) FROM paperboat.managed_hostnames WHERE hostname=$1`, 0, name)
 	assertCount(`SELECT count(*) FROM paperboat.team_config_repositories WHERE team_id=$1`, 0, team)
 	assertCount(`SELECT count(*) FROM paperboat.control_config_repositories WHERE id=$1 AND owner_user_id=$2 AND state='active'`, 1, repo, departing)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND active`, 1, other)

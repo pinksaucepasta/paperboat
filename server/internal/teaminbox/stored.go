@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -35,12 +36,16 @@ func (s *Service) storedBucket(ctx context.Context, tx *db.Tx, team string) (tea
 	return store, err
 }
 
-func storedRecipientsTx(ctx context.Context, tx *db.Tx, account string) ([]wire.Recipient, error) {
+// storedRecipientsTx are the machines that can open what waits for destination: a team's machine only itself, else any
+// personal machine of account, which chooses one when it accepts.
+func storedRecipientsTx(ctx context.Context, tx *db.Tx, account, destination string) ([]wire.Recipient, error) {
 	rows, err := tx.Query(ctx, `SELECT h.machine_id,h.host_public FROM environment_vault_hosts h
  JOIN user_machines m ON m.id=h.machine_id AND m.user_id=h.account_id
- WHERE h.account_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+ JOIN user_machines d ON d.id=$2
+ WHERE h.machine_id IN (SELECT own.id FROM user_machines own WHERE own.user_id=$1 AND own.owner_team_id IS NULL UNION SELECT $2::text)
+ AND (d.owner_team_id IS NULL OR m.id=d.id) AND m.deleted_at IS NULL AND m.revoked_at IS NULL
  AND m.installation_generation=h.installation_generation
- AND m.configured_capabilities @> ARRAY['file_receive'] ORDER BY h.machine_id LIMIT $2`, account, wire.MaxRecipients+1)
+ AND m.configured_capabilities @> ARRAY['file_receive'] ORDER BY h.machine_id LIMIT $3`, account, destination, wire.MaxRecipients+1)
 	if err != nil {
 		return nil, err
 	}
@@ -62,9 +67,9 @@ func storedRecipientsTx(ctx context.Context, tx *db.Tx, account string) ([]wire.
 	return out, rows.Err()
 }
 
-// hasKeyTx is ErrNoKey unless account's machine can open what waits for it.
+// hasKeyTx is ErrNoKey unless machine can open what waits for it.
 func hasKeyTx(ctx context.Context, tx *db.Tx, account, machine string) error {
-	recipients, err := storedRecipientsTx(ctx, tx, account)
+	recipients, err := storedRecipientsTx(ctx, tx, account, machine)
 	if err != nil && !errors.Is(err, ErrOffline) {
 		return err
 	}
@@ -122,7 +127,7 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 		if r.SenderAccount != sender {
 			return ErrNotFound
 		}
-		out, err = storedRecipientsTx(ctx, tx, r.RecipientAccount)
+		out, err = storedRecipientsTx(ctx, tx, r.RecipientAccount, r.DestinationMachineID)
 		return err
 	})
 	return out, err
@@ -131,7 +136,7 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 // uploaderTx lets the sender of r put its files in the team's bucket while they may still send them: what creating the
 // send asked for (routeTx).
 func uploaderTx(ctx context.Context, tx *db.Tx, r Request) error {
-	if err := partyTx(ctx, tx, r, r.SenderAccount, teams.SSOGuardTx); err != nil || r.SenderAccount == r.RecipientAccount {
+	if err := partyTx(ctx, tx, r, r.SenderAccount, teams.SSOGuardTx); err != nil || recording.IsPersonalScope(r.TeamID) {
 		return err
 	}
 	var granted bool
@@ -161,7 +166,7 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 		if !r.ExpiresAt.After(s.now()) || (r.Status != "pending" && r.Status != "approved") {
 			return ErrConflict
 		}
-		recipients, err := storedRecipientsTx(ctx, tx, r.RecipientAccount)
+		recipients, err := storedRecipientsTx(ctx, tx, r.RecipientAccount, r.DestinationMachineID)
 		if err != nil {
 			return err
 		}
@@ -341,6 +346,10 @@ const senderGranted = `team_machine_capability_allowed(r.sender_account,r.team_i
 // senderSSODue: its sender, a member, lacks the sign-in. That passes, so it never ends a request.
 const senderSSODue = `NOT team_member_sso_ok(r.team_id,r.sender_account)`
 
+// recipientsMachine: machine d is one request r may go to: a personal machine of its recipient, or the machine of r's
+// team that its sender has files on.
+const recipientsMachine = `(d.owner_team_id IS NULL AND d.user_id=r.recipient_account OR d.owner_team_id=r.team_id AND r.sender_account=r.recipient_account)`
+
 // storedAuthorized is independent of sender reachability. Current membership,
 // machine custody and the original file grant remain required after upload.
 const storedAuthorized = storedParties + senderGranted + `))`
@@ -356,13 +365,13 @@ const storedParties = `(r.team_id='personal:'||r.recipient_account AND r.sender_
  JOIN team_members a ON a.team_id=t.team_id AND a.account_id=r.sender_account AND a.active
  JOIN team_members b ON b.team_id=t.team_id AND b.account_id=r.recipient_account AND b.active
  JOIN user_machines source ON source.id=r.source_machine_id AND source.revoked_at IS NULL AND source.deleted_at IS NULL
- JOIN user_machines d ON d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.deleted_at IS NULL AND d.revoked_at IS NULL
+ JOIN user_machines d ON d.id=r.destination_machine_id AND ` + recipientsMachine + ` AND d.deleted_at IS NULL AND d.revoked_at IS NULL
  WHERE t.team_id=r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)
  AND `
 
-const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines m JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id
- WHERE m.id=$1 AND m.user_id=r.recipient_account AND m.deleted_at IS NULL AND m.revoked_at IS NULL
- AND m.installation_generation=h.installation_generation AND m.configured_capabilities @> ARRAY['file_receive'])
+const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines d JOIN environment_vault_hosts h ON h.machine_id=d.id AND h.account_id=d.user_id
+ WHERE d.id=$1 AND ` + recipientsMachine + ` AND (d.owner_team_id IS NULL OR d.id=r.destination_machine_id) AND d.deleted_at IS NULL AND d.revoked_at IS NULL
+ AND d.installation_generation=h.installation_generation AND d.configured_capabilities @> ARRAY['file_receive'])
  AND coalesce(r.stored_metadata->'sealed_keys' ? $1,false)`
 
 func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.Page, error) {

@@ -5,7 +5,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { TextField } from "@/components/fields"
-import { Facts, Panel } from "@/components/page"
+import { Facts, NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
@@ -51,14 +51,29 @@ export function Analytics() {
       ) : !saved ? (
         <Skeleton className="h-20 w-full" />
       ) : (
-        <Facts
-          single
-          rows={[
-            ["Events go to", saved.events_host || "Not set"],
-            ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "Not set"],
-            saved.key_lost && ["Personal API key", "Can no longer be read. Enter it again."],
-          ]}
-        />
+        <>
+          <NeedsAttention
+            items={[
+              saved.key_lost && {
+                key: "key",
+                title: "The saved personal API key can no longer be read",
+                detail: "The Analytics page has no numbers until you enter it again.",
+                action: (
+                  <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
+                    Enter key
+                  </Button>
+                ),
+              },
+            ]}
+          />
+          <Facts
+            single
+            rows={[
+              ["Events go to", saved.events_host || "Not set"],
+              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "Not set"],
+            ]}
+          />
+        </>
       )}
       {saved && editing && <EditDialog open onOpenChange={setEditing} saved={saved} />}
     </Panel>

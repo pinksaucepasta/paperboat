@@ -203,7 +203,7 @@ SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_s
 WHERE hostname IN ($1::text, $2::text)
   AND (($3::text IS NULL AND owner_team_id IS NULL AND account_id = $4::text)
     OR ($3::text IS NOT NULL AND owner_team_id = $3::text))
-ORDER BY length(hostname) DESC
+ORDER BY ownership_state = 'verified' DESC, length(hostname) DESC
 LIMIT 1
 `
 
@@ -215,7 +215,7 @@ type GetCoveringWorkspaceDomainParams struct {
 }
 
 // The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
-// (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
+// (one label below the domain, which the domain's wildcard certificate covers). A verified one first, then the longest.
 func (q *Queries) GetCoveringWorkspaceDomain(ctx context.Context, arg GetCoveringWorkspaceDomainParams) (WorkspaceDomain, error) {
 	row := q.db.QueryRow(ctx, getCoveringWorkspaceDomain,
 		arg.Hostname,

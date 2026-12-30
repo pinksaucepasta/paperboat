@@ -54,7 +54,7 @@ func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 // with a kept plan). Replacing one as LANGUAGE sql in a later migration brings that back.
 func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
 	store := hotPathStore(t)
-	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denies", "machine_policy_denies_port",
+	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denied_ports", "machine_policy_denies", "machine_policy_denies_port",
 		"machines_audience_accounts", "peer_mesh_signal",
 		"peer_network_access_sessions", "peer_network_config_compares", "peer_network_recording_admissions", "publish_machines_audience", "waited_topics", "node_pool_eligible", "node_preview_eligible",
 		"team_machine_bound_for", "team_machine_capability_allowed", "team_member_sso_ok", "team_paid_entitled",

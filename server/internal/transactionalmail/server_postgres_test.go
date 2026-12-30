@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -136,6 +138,33 @@ func TestTheMailServerFromThePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A password whose key is gone is said, asked for again and used by nobody.
+	old := openStore(t)
+	old.SetEncryptionKey("another-encryption-key")
+	lost := process(old)
+	if settings, err := lost.Settings(ctx); err != nil || !settings.On || !settings.PasswordLost || settings.Host != good.Host {
+		t.Fatalf("settings with a lost password: %+v, %v", settings, err)
+	}
+	keeps := good
+	keeps.Password = ""
+	if _, err := lost.SaveServer(ctx, admin, keeps); !errors.Is(err, ErrPasswordLost) {
+		t.Fatalf("a lost password was kept: %v", err)
+	}
+	if err := lost.Test(ctx, "admin@example.test"); !errors.Is(err, ErrPasswordLost) {
+		t.Fatalf("test with a lost password: %v", err)
+	}
+	if settings, err := service.Settings(ctx); err != nil || settings.PasswordLost {
+		t.Fatalf("settings with the right key: %+v, %v", settings, err)
+	}
+	// Mails link to the console, so its address must be nothing but an address.
+	for _, console := range []string{"", "http://console.example.test", "https://user@console.example.test", "https://console.example.test/path", "https://console.example.test?token=x", "https://console.example.test#x"} {
+		astray := process(store)
+		astray.Policy.ConsoleOrigin = console
+		if _, err := astray.SaveServer(ctx, admin, good); !errors.Is(err, ErrNoConsole) {
+			t.Errorf("console %q: %v", console, err)
+		}
+	}
+
 	// The test mail says what the mail server said.
 	if err := other.Test(ctx, "admin@example.test"); err != nil || !strings.Contains(<-fake.Mails, "To: <admin@example.test>") {
 		t.Fatal(err)
@@ -146,10 +175,29 @@ func TestTheMailServerFromThePanel(t *testing.T) {
 		t.Fatalf("a refused sign-in: %v", err)
 	}
 
-	// Removed: nothing is queued or sent, and what waited does not go out through a later server.
+	// Removed: nothing is queued or sent, and what waited does not go out through a later server, also when it was being
+	// queued during the removal.
 	queue("_waits")
-	if err := service.RemoveServer(ctx, admin); err != nil {
+	removal := make(chan error, 1)
+	if err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := EnqueueTx(ctx, tx, mailID+"_during", nil, Message{To: []string{"person@example.test"}, Subject: "Notice", Text: "Hello"}); err != nil {
+			return err
+		}
+		go func() { removal <- service.RemoveServer(context.WithoutCancel(ctx), admin) }()
+		select {
+		case err := <-removal:
+			return fmt.Errorf("the removal did not wait: %v", err)
+		case <-time.After(500 * time.Millisecond):
+			return nil
+		}
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if err := <-removal; err != nil || state("_during") != "cancelled" {
+		t.Fatalf("queued during the removal: %v, %s", err, state("_during"))
+	}
+	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, mailID+"_late", nil, Message{}) }); !errors.Is(err, ErrOff) {
+		t.Fatalf("queued without a mail server: %v", err)
 	}
 	if on, err := On(ctx, other.DB.Pool()); err != nil || on || queue("_removed") || state("_waits") != "cancelled" {
 		t.Fatalf("after the removal: on %v, %v, waiting mail %s", on, err, state("_waits"))

@@ -8,7 +8,7 @@ export type ServerReporting = { features: string[]; usage_statistics?: { host: s
 let known: Promise<ServerReporting | null> | undefined
 let askedAt = 0
 /** An open tab follows what an admin changes. */
-const freshMs = 5 * 60_000
+const freshMs = 60_000
 
 async function read(): Promise<ServerReporting> {
   const response = await fetch("/api/v1/client-configuration", { signal: AbortSignal.timeout(5_000) })

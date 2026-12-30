@@ -109,6 +109,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	testutil.LeasedTunnel{ID: "lease_" + u.ID, Host: "temporary-" + uuidFor(u.ID) + ".example.test", Account: u.ID, Machine: machine, Ready: true}.Insert(f.t, f.store.SQL())
 	f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
 		VALUES($1,$2,'docs',$3,'https://tunnel-'||md5($1)||'.example.test',$4,$2)`, "tun_"+u.ID, u.ID, "endpoint_"+uuidFor(u.ID), machine)
+	f.exec(`SELECT claim_managed_hostname('tunnel-'||md5($1)||'.example.test','tunnel',$1)`, "tun_"+u.ID)
 	f.exec(`INSERT INTO billing_workspaces(id,user_id,provider_subscription_id,state) VALUES($1,$2,$3,'active')`, "bw_"+u.ID, u.ID, "sub_"+u.ID)
 	f.exec(`INSERT INTO peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,signer_public_key,issued_at,expires_at,key_id)
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
@@ -208,6 +209,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"personal ENV removed":             {`SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`, 0},
 		"temporary tunnels ended":          {`SELECT count(*) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id WHERE t.account_id=$1 AND l.end_reason IS NULL`, 0},
 		"tunnels deleted":                  {`SELECT count(*) FROM tunnels WHERE account_id=$1 AND deleted_at IS NULL`, 0},
+		"names free for anyone":            {`SELECT count(*) FROM managed_hostnames WHERE resource_kind='tunnel' AND resource_id IN ('tun_'||$1,'lease_'||$1)`, 0},
 		"single-member team deleted":       {`SELECT count(*) FROM teams WHERE team_id=$1 AND deleted_at IS NULL`, 0},
 		"membership of other team removed": {`SELECT count(*) FROM team_members WHERE team_id=$1 AND account_id=$2 AND active`, 0},
 		"subscription kept for invoices":   {`SELECT count(*) FROM billing_workspaces WHERE user_id=$1 AND provider_subscription_id IS NOT NULL`, 1},

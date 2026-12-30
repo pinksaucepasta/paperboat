@@ -166,6 +166,9 @@ func validateHostMatch(match TunnelRouteHostMatch) error {
 		if match.WildcardLabels != nil || strings.HasPrefix(match.Hostname, "*.") {
 			return errors.New("exact host match is invalid")
 		}
+		if match.Hostname == "" && match.Type == "managed_exact" {
+			return nil // the tunnel's own address, or a name an ended tunnel no longer has
+		}
 		return validateDomainHostname(match.Hostname)
 	case "one_label_wildcard":
 		if match.WildcardLabels == nil || *match.WildcardLabels != 1 || !strings.HasPrefix(match.Hostname, "*.") {

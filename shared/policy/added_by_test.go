@@ -70,3 +70,67 @@ func TestAddedByRefusals(t *testing.T) {
 		t.Errorf("a scope takes who added a machine: %v", errs)
 	}
 }
+
+// Who added a machine stays true of it when they leave the team: every rule that covered it through them still does, the
+// file can be saved, and joining again gives them nothing.
+func TestAddedByHoldsAfterTheyLeft(t *testing.T) {
+	inv := team()
+	inv.Machines[0].AddedBy, inv.Machines[1].AddedBy = "ana", "bo"
+	src := `{"groups": {"group:ops": ["user:bo@example.test", "user:cy@example.test"]},
+  "approve_new_machines": {"except": ["user:bo@example.test"]},
+  "rules": [
+    {"src": ["user:bo@example.test"], "dst": ["machine:*"], "allow": ["exec"]},
+    {"src": ["group:ops"], "dst": ["machine:db1"], "allow": ["exec"]},
+    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["files", "terminal"]},
+    {"src": ["*"], "dst": ["added-by:group:ops"], "deny": ["files"]},
+    {"src": ["*"], "dst": ["added-by:user:bo@example.test"], "deny": ["terminal"]},
+    {"src": ["*"], "dst": ["added-by:user:bo@example.test", "added-by:group:ops"], "allow": ["managed_ssh"]}],
+  "config_sync": [{"dst": ["added-by:group:ops"], "repository": "https://git.example.test/c.git"}]}`
+	stored, err := Internalize([]byte(src), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bo := inv.Members[1]
+	inv.Left, inv.Members = []Member{{AccountID: bo.AccountID, Email: "Bo@example.test"}}, slices.Delete(slices.Clone(inv.Members), 1, 2)
+	check := func(when string, file []byte) Compiled {
+		t.Helper()
+		c := mustCompile(t, string(file), inv)
+		for action, want := range map[string]bool{"files": false, "terminal": false, "managed_ssh": true, "exec": false} {
+			if got := c.Decide("cy", Target{Kind: "machine", ID: "m-runner"}, action, 0).Allowed; got != want {
+				t.Errorf("%s: %s on what they added: %v, want %v", when, action, got, want)
+			}
+		}
+		if !c.Decide("cy", Target{Kind: "machine", ID: "m-db1"}, "files", 0).Allowed {
+			t.Errorf("%s: a machine of somebody else is covered too", when)
+		}
+		return c
+	}
+	file, err := Externalize(stored, inv)
+	if err != nil || strings.Contains(string(file), "#") || strings.Contains(string(file), `"user:bo@`) || strings.Count(string(file), `"added-by:user:bo@example.test"`) != 4 {
+		t.Fatalf("after they left %v: %s", err, file)
+	}
+	if left := check("left", file).Store(); len(left.ApproveExcept) != 0 || !slices.Equal(left.Tags["added-by:user:#bo"], []string{"m-runner"}) {
+		t.Errorf("stored %v %v", left.ApproveExcept, left.Tags)
+	}
+	// Saved and read again, it stays as it is.
+	if stored, err = Internalize(file, inv); err != nil || strings.Contains(string(stored), "@") {
+		t.Fatalf("saved %v: %s", err, stored)
+	}
+	if again, err := Externalize(stored, inv); err != nil || string(again) != string(file) {
+		t.Fatalf("read again %v: %s", err, again)
+	}
+	// Only as who added a machine: they are no subject and in no group.
+	for _, src := range []string{`{"rules": [{"src": ["user:bo@example.test"], "dst": ["machine:*"], "allow": ["exec"]}]}`, `{"groups": {"group:ops": ["user:bo@example.test"]}}`} {
+		if _, _, errs := Validate([]byte(src), inv, Limits{}); len(errs) != 1 || errs[0].Code != "unknown_user" {
+			t.Errorf("%s: %v", src, codes(errs))
+		}
+	}
+	// Back in the team, they are a member like any other, and what they added is still covered.
+	inv.Left, inv.Members = nil, append(inv.Members, bo)
+	if file, err = Externalize(stored, inv); err != nil {
+		t.Fatal(err)
+	}
+	if c := check("back", file); c.Decide("bo", Target{Kind: "machine", ID: "m-db1"}, "exec", 0).Allowed {
+		t.Error("joining again gave back what they had")
+	}
+}

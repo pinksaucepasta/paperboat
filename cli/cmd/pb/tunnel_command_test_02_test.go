@@ -362,21 +362,33 @@ func TestRouteAtADomainIsBoundToIt(t *testing.T) {
 	for name, test := range map[string]struct {
 		args []string
 		held bool
+		// Under the domain of the tunnel's own address nothing is bound: the server gives the tunnel the name.
+		name string
 	}{
+		"add a name of ours":          {args: []string{"route", "add", "tun_1", "--name", "web", "--to", "http://127.0.0.1:3000", "--domain", "jellyfin.tunnels.example.test"}, name: "jellyfin.tunnels.example.test"},
+		"update to a name of ours":    {args: []string{"route", "update", "tun_1", "route_1", "--domain", "jellyfin.tunnels.example.test"}, name: "jellyfin.tunnels.example.test"},
 		"add":                         {args: []string{"route", "add", "tun_1", "--name", "web", "--to", "http://127.0.0.1:3000", "--domain", "APP.example.test"}},
 		"update":                      {args: []string{"route", "update", "tun_1", "route_1", "--domain", "app.example.test"}},
 		"add a path on the same name": {args: []string{"route", "add", "tun_1", "--name", "api", "--path", "/api", "--to", "http://127.0.0.1:3001", "--domain", "app.example.test"}, held: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			binds := 0
+			matchType, hostname := "exact", "app.example.test"
+			if test.name != "" {
+				matchType, hostname = "managed_exact", test.name
+			}
 			route := validCommandRoute("route_1", "web")
 			deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/tunnels/tun_1":
+					tunnel := validCommandTunnel()
+					w.Header().Set("ETag", tunnel.ETag)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
 				case "GET /v1/tunnels/tun_1/routes":
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}}})
 				case "POST /v1/tunnels/tun_1/routes", "PATCH /v1/tunnels/tun_1/routes/route_1":
 					var input api.TunnelRouteInput
-					if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.HostMatch.Type != "exact" || input.HostMatch.Hostname != "app.example.test" || binds != 0 {
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.HostMatch.Type != matchType || input.HostMatch.Hostname != hostname || binds != 0 {
 						t.Errorf("route = %+v, %v after %d bindings", input.HostMatch, err, binds)
 					}
 					changed := route
@@ -411,10 +423,20 @@ func TestRouteAtADomainIsBoundToIt(t *testing.T) {
 			if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 				t.Fatal(err)
 			}
-			if binds != 1 || !strings.Contains(output.String(), "At: https://app.example.test") {
+			if (binds == 1) != (test.name == "") || !strings.Contains(output.String(), "At: https://"+hostname) {
 				t.Fatalf("%d bindings, output:\n%s", binds, output.String())
 			}
 		})
+	}
+}
+
+func TestNoWildcardUnderTheTunnelsOwnDomain(t *testing.T) {
+	match := api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: "*.tunnels.example.test"}
+	if _, err := nameOfTunnel("https://demo.tunnels.example.test", match); err == nil || !strings.Contains(err.Error(), "your own domains only") {
+		t.Fatalf("wildcard under our domain: %v", err)
+	}
+	if got, err := nameOfTunnel("", match); err != nil || got != match {
+		t.Fatalf("a tunnel without an address of ours: %+v, %v", got, err)
 	}
 }
 

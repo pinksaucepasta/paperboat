@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,21 +121,21 @@ JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
 -- recomputed it over every route in the database for each row.
 CROSS JOIN LATERAL (SELECT v.effective_access_mode,v.viewer_policy_generation FROM paperboat.current_tunnel_route_viewer_policy v WHERE v.route_id=r.id OFFSET 0) viewer_policy
 JOIN LATERAL (
- SELECT COALESCE(r.match_hostname,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
- WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))) n
+ SELECT COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
+ WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9))) n
   WHERE n.custom OR r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only')
  UNION ALL
  SELECT d.hostname,d.id,d.generation FROM tunnel_domains d
  WHERE r.protocol IN ('http','tls') AND d.account_id=t.account_id
    AND d.route_id=r.id AND d.tunnel_id=r.tunnel_id AND d.deleted_at IS NULL
-   AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact'
-   AND d.hostname<>COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))
+   AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND (d.match_type='exact' OR r.protocol='http')
+   AND d.hostname<>COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9))
    AND (r.protocol='http' OR (d.certificate_strategy='none' AND d.certificate_state='not_applicable'))
  UNION ALL
  -- The name an address change is moving the tunnel to is served next to the old one until every edge confirms it
  -- (tunnelv1.SettleAddressMoves); like the route's snapshot binding of the same name, it sits under the platform wildcard.
  SELECT h.hostname,'mv'||substr(md5(h.hostname),1,24),r.generation FROM tunnel_address_holds h
- WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed'
+ WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed' AND r.match_hostname=substring(t.stable_endpoint from 9)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
 ) publication ON true
 JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id
@@ -163,10 +164,10 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4
  AND ($5::text='' OR r.id=$5)
- AND ($6::text='' OR publication.hostname=$6)
+ AND ($6::text='' OR publication.hostname IN ($6,'*.'||substring($6::text from strpos($6,'.')+1)))
  AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls') AND paperboat.tunnel_path_prefix_valid(r.path_prefix)
  AND (r.protocol<>'tls' OR r.match_hostname=substring(t.stable_endpoint from 9))
- AND (r.match_type IN ('managed','exact') OR ($4<>'public' AND r.match_type='catch_all'))
+ AND (r.match_type IN ('managed','exact','one_label_wildcard') OR ($4<>'public' AND r.match_type='catch_all'))
  AND ((r.protocol='http' AND r.origin_scheme IN ('http','https','h2c','unix','file')) OR (r.protocol IN ('tcp','tls') AND r.origin_scheme='tcp') OR (r.protocol='udp' AND r.origin_scheme='udp'))
  AND r.tls_verification IN ('not_applicable','system','custom_ca','insecure','pinned')
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN ('pending','revoked','deleted')
@@ -228,7 +229,23 @@ func (s SQLIngressSource) project(ctx context.Context, nodeID, epoch, audience, 
 		}
 		out = admitted
 	}
+	if hostname != "" {
+		out = atHost(out, hostname)
+	}
 	return out, nil
+}
+
+// atHost keeps the decisions of a route at hostname: those under its own name, or without any those of the wildcard over it,
+// bound to the one name asked for.
+func atHost(decisions []wire.IngressDecision, hostname string) []wire.IngressDecision {
+	named := slices.DeleteFunc(slices.Clone(decisions), func(d wire.IngressDecision) bool { return d.Binding.Hostname != hostname })
+	if len(named) != 0 {
+		return named
+	}
+	for i := range decisions {
+		decisions[i].Binding.Hostname = hostname
+	}
+	return decisions
 }
 
 // scanIngressRows runs one ingress projection query and completes each row into a decision.

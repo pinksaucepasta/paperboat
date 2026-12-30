@@ -7,10 +7,11 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { Failed } from "@/components/error-reference"
 import { ChoiceField, TextField } from "@/components/fields"
-import { Facts, Panel } from "@/components/page"
+import { Facts, NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { act, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Settings = Schemas["MailServer"]
 
@@ -24,7 +25,7 @@ const ports = [
 /** The mail server every invitation and notice goes out through; a change holds from the next mail on. */
 export function MailServer() {
   const query = useApiQuery<Settings>(["mail-server"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const test = useMutation({ mutationFn: () => act<{ sent_to: string }>("POST", `${path}/test`, target) })
   const mail = query.data
   return (
@@ -66,14 +67,30 @@ export function MailServer() {
           This server sends no mail. Invitations and notices show only in Paperboat until you set a mail server.
         </p>
       ) : (
-        <Facts
-          single
-          rows={[
-            ["Mail server", `${mail.host}, port ${mail.port}`],
-            ["User name", mail.username],
-            ["Sender", mail.sender],
-          ]}
-        />
+        <>
+          <NeedsAttention
+            items={[
+              mail.password_lost && {
+                key: "password",
+                title: "The saved password can no longer be read",
+                detail: "No mail goes out until you enter it again.",
+                action: (
+                  <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
+                    Enter password
+                  </Button>
+                ),
+              },
+            ]}
+          />
+          <Facts
+            single
+            rows={[
+              ["Mail server", `${mail.host}, port ${mail.port}`],
+              ["User name", mail.username],
+              ["Sender", mail.sender],
+            ]}
+          />
+        </>
       )}
       {test.data && (
         <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
@@ -93,7 +110,7 @@ function EditDialog({ saved, onDone, ...control }: DialogControl & { saved: Sett
   const [password, setPassword] = useState("")
   const [sender, setSender] = useState(saved.sender ?? "")
   // The server keeps a password only for the host it was entered for.
-  const keeps = saved.on && host.trim().toLowerCase() === saved.host?.toLowerCase()
+  const keeps = saved.on && !saved.password_lost && host.trim().toLowerCase() === saved.host?.toLowerCase()
   return (
     <ActionDialog
       {...control}

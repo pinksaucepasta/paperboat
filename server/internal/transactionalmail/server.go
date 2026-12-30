@@ -3,16 +3,19 @@ package transactionalmail
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/mail"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
@@ -29,6 +32,8 @@ var (
 	ErrOff = errors.New("no mail server is set")
 	// ErrPasswordNeeded: the stored password must not go to another host.
 	ErrPasswordNeeded = errors.New("another mail server needs its password")
+	// ErrPasswordLost: the stored password was encrypted with a key this server no longer has.
+	ErrPasswordLost = errors.New("the mail server's password can no longer be decrypted")
 	// ErrNoConsole: a mail could not link to the console.
 	ErrNoConsole = errors.New("the console has no https address")
 )
@@ -48,6 +53,8 @@ type ServerSettings struct {
 	Port     int    `json:"port,omitempty"`
 	Username string `json:"username,omitempty"`
 	Sender   string `json:"sender,omitempty"`
+	// PasswordLost: see ErrPasswordLost. No mail goes out until it is entered again.
+	PasswordLost bool `json:"password_lost,omitempty"`
 }
 
 // ServerInput is the mail server as an admin enters it. An empty Password keeps the stored one.
@@ -75,6 +82,16 @@ func On(ctx context.Context, q serversettings.Queryer) (on bool, err error) {
 	return on, err
 }
 
+// OnTx is On for a transaction that then queues mail: the mail server stays until it ends, so that RemoveServer finds every
+// mail that waits. It comes before any lock on the queue, as in RemoveServer.
+func OnTx(ctx context.Context, tx *db.Tx) (on bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT true FROM installation_settings WHERE name=$1 FOR KEY SHARE`, serverSetting).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return on, err
+}
+
 // ReadServer returns the mail server, or nil when there is none.
 func ReadServer(ctx context.Context, store *db.DB) (*Server, error) {
 	s, sealed, set, err := serversettings.Get[Server](ctx, store.Pool(), serverSetting)
@@ -82,8 +99,14 @@ func ReadServer(ctx context.Context, store *db.DB) (*Server, error) {
 		return nil, err
 	}
 	password, err := store.Unseal(sealed)
+	if errors.Is(err, secrets.ErrDecrypt) {
+		return nil, fmt.Errorf("%w: %w", ErrPasswordLost, err)
+	}
+	if err != nil {
+		return nil, err
+	}
 	s.Password = string(password)
-	return &s, err
+	return &s, nil
 }
 
 // send hands message to server, from its sender.
@@ -121,12 +144,20 @@ func (s *Service) Test(ctx context.Context, to string) error {
 
 // Settings is what the admin panel shows.
 func (s *Service) Settings(ctx context.Context) (ServerSettings, error) {
-	return readSettings(ctx, s.DB.Pool())
+	return readSettings(ctx, s.DB.Pool(), s.DB.Unseal)
 }
 
-func readSettings(ctx context.Context, q serversettings.Queryer) (ServerSettings, error) {
-	s, _, set, err := serversettings.Get[Server](ctx, q, serverSetting)
-	return ServerSettings{On: set, Host: s.Host, Port: s.Port, Username: s.Username, Sender: s.Sender}, err
+func readSettings(ctx context.Context, q serversettings.Queryer, unseal func([]byte) ([]byte, error)) (ServerSettings, error) {
+	s, sealed, set, err := serversettings.Get[Server](ctx, q, serverSetting)
+	if err != nil || !set {
+		return ServerSettings{}, err
+	}
+	_, err = unseal(sealed)
+	lost := errors.Is(err, secrets.ErrDecrypt)
+	if err != nil && !lost {
+		return ServerSettings{}, err
+	}
+	return ServerSettings{On: true, Host: s.Host, Port: s.Port, Username: s.Username, Sender: s.Sender, PasswordLost: lost}, nil
 }
 
 func (in ServerInput) clean() (ServerInput, error) {
@@ -154,7 +185,7 @@ func (s *Service) SaveServer(ctx context.Context, admin string, in ServerInput) 
 	if err != nil {
 		return ServerSettings{}, err
 	}
-	if u, err := url.Parse(s.Policy.ConsoleOrigin); err != nil || u.Scheme != "https" || u.Host == "" {
+	if !config.IsHTTPSOrigin(s.Policy.ConsoleOrigin) {
 		return ServerSettings{}, ErrNoConsole
 	}
 	out := ServerSettings{On: true, Host: in.Host, Port: in.Port, Username: in.Username, Sender: in.Sender}
@@ -162,12 +193,15 @@ func (s *Service) SaveServer(ctx context.Context, admin string, in ServerInput) 
 		if err := lockServerTx(ctx, tx); err != nil {
 			return err
 		}
-		before, err := readSettings(ctx, tx)
+		before, err := readSettings(ctx, tx, tx.Unseal)
 		if err != nil {
 			return err
 		}
 		if in.Password == "" && !strings.EqualFold(before.Host, in.Host) {
 			return ErrPasswordNeeded
+		}
+		if in.Password == "" && before.PasswordLost {
+			return ErrPasswordLost
 		}
 		server := Server{Host: in.Host, Port: in.Port, Username: in.Username, Sender: in.Sender}
 		if err = serversettings.SetTx(ctx, tx, serverSetting, server, []byte(in.Password), admin); err != nil {
@@ -184,11 +218,12 @@ func (s *Service) SaveServer(ctx context.Context, admin string, in ServerInput) 
 
 // RemoveServer turns mail off. Mail that still waits is dropped: it must not go out when another server is set much later.
 func (s *Service) RemoveServer(ctx context.Context, admin string) error {
-	return s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	// Read committed: what was queued while the removal waited for its lock (OnTx) must be seen.
+	return s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockServerTx(ctx, tx); err != nil {
 			return err
 		}
-		before, err := readSettings(ctx, tx)
+		before, err := readSettings(ctx, tx, tx.Unseal)
 		if err != nil || !before.On {
 			return err
 		}

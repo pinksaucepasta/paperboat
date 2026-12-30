@@ -305,6 +305,7 @@ github.com/pinksaucepasta/paperboat/server/internal/emailpolicy
 github.com/pinksaucepasta/paperboat/server/internal/endpoints
 github.com/pinksaucepasta/paperboat/server/internal/environment
 github.com/pinksaucepasta/paperboat/server/internal/favorites
+github.com/pinksaucepasta/paperboat/server/internal/filestorage
 github.com/pinksaucepasta/paperboat/server/internal/flowlog
 github.com/pinksaucepasta/paperboat/server/internal/github
 github.com/pinksaucepasta/paperboat/server/internal/helperruntime

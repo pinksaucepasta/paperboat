@@ -31,19 +31,21 @@ import (
 )
 
 var (
-	ErrEndpointConflict     = tunnelstore.ErrEndpointConflict
-	ErrConflict             = tunnelstore.ErrConflict
-	ErrNameConflict         = errors.New("tunnel name is already in use")
-	ErrGenerationConflict   = tunnelstore.ErrGenerationConflict
-	ErrIdempotencyConflict  = tunnelstore.ErrIdempotencyConflict
-	ErrInvalidInput         = tunnelstore.ErrInvalidInput
-	ErrNotFound             = tunnelstore.ErrNotFound
-	ErrHostNotFound         = errors.New("host is not owned by this account")
-	ErrTerminalState        = errors.New("tunnel is already deleted")
+	ErrEndpointConflict    = tunnelstore.ErrEndpointConflict
+	ErrConflict            = tunnelstore.ErrConflict
+	ErrNameConflict        = errors.New("tunnel name is already in use")
+	ErrGenerationConflict  = tunnelstore.ErrGenerationConflict
+	ErrIdempotencyConflict = tunnelstore.ErrIdempotencyConflict
+	ErrInvalidInput        = tunnelstore.ErrInvalidInput
+	ErrNotFound            = tunnelstore.ErrNotFound
+	ErrHostNotFound        = errors.New("host is not owned by this account")
+	ErrTerminalState       = errors.New("tunnel is already deleted")
+	// ErrEnded: the tunnel is over (endpoints.EndedTunnel), whichever way it ended.
+	ErrEnded                = fmt.Errorf("%w: it has ended", ErrTerminalState)
 	ErrOperationInProgress  = tunnelstore.ErrTunnelLeaseOperationInProgress
 	ErrHostnameModeConflict = tunnelstore.ErrHostnameModeConflict
 	ErrRouteConflict        = errors.New("route conflicts with an existing route")
-	ErrForeignHostname      = errors.New("this address is not the tunnel's own. Leave host_match.hostname out for the tunnel's address, or use host_match type exact with a hostname under one of your verified domains")
+	ErrForeignHostname      = errors.New("this address is not under the tunnel's own domain. Leave host_match.hostname out for the tunnel's address, or use host_match type exact with a hostname under one of your verified domains")
 	ErrPathPrefix           = errors.New("path_prefix must start with / and be at most 512 characters, without an empty, . or .. segment, ? or #")
 	ErrDomainConflict       = errors.New("domain binding conflicts with an existing binding")
 	// ErrDomainQuarantined (always with ErrDomainConflict): the domain was removed recently and is held
@@ -305,7 +307,7 @@ func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListP
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	params := dbsqlc.ListTunnelPageV1Params{
-		AccountID: accountID, RowLimit: int32(limit + 1), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, RowLimit: int32(limit + 1), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ServiceID: filters.ServiceID, ScopedToken: auth.ScopedToken(ctx),
 	}
 	if after != nil {
 		if after.ID == "" || after.CreatedAt.IsZero() {
@@ -350,7 +352,7 @@ func (r *SQLRepository) CountRunning(ctx context.Context, accountID string) (*Tu
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	counts, err := r.db.Queries().CountRunningTunnelsV1(ctx, dbsqlc.CountRunningTunnelsV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ServiceID: filters.ServiceID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return &TunnelCounts{Live: int(counts.Live), Paused: int(counts.Paused)}, translate(err)
 }
@@ -437,6 +439,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		}
 		// A new tunnel counts with temporary ones against the plan's active publications limit.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
+			return err
+		}
+		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Names); err != nil {
 			return err
 		}
 		if err := serviceOriginsTx(ctx, tx, &input, ws.TeamID); err != nil {
@@ -554,6 +559,9 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 			return nil
 		}
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		if input.Name != nil || input.Subdomain != nil || input.ExpirySet { // these go with its lease
 			if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 				return err
@@ -568,17 +576,8 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		if err != nil {
 			return translate(err)
 		}
-		if current.DesiredState == DesiredDeleted {
-			return ErrTerminalState
-		}
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
-		}
-		// An expired tunnel is not counted, so a new end brings it back like a resume.
-		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
-			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
-				return err
-			}
 		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).
@@ -779,6 +778,11 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 		return result, nil
 	}
+	if input.DesiredState != DesiredDeleted {
+		if err := refuseEndedTx(ctx, tx, input.TunnelID); err != nil {
+			return result, err
+		}
+	}
 	temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
 	if temporary != nil && !errors.Is(temporary, ErrTemporary) {
 		return result, temporary
@@ -793,9 +797,6 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	}
 	if current.DesiredState != DesiredDeleted && current.Generation != input.ExpectedGeneration {
 		return result, ErrGenerationConflict
-	}
-	if input.DesiredState != DesiredDeleted && current.DesiredState == DesiredDeleted {
-		return result, ErrTerminalState
 	}
 	// Read the address before releasing domains or deleting routes.
 	var hostname string
@@ -832,7 +833,7 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		}
 		current = updated
 		if input.DesiredState == DesiredDeleted {
-			if err := endpoints.ReleaseTunnelsTx(ctx, tx, []string{input.TunnelID}, now); err != nil {
+			if err := db.ReleaseTunnelsTx(ctx, tx, []string{input.TunnelID}, now); err != nil {
 				return result, err
 			}
 			if err := queries.DeleteAllTunnelRoutesV1(ctx, dbsqlc.DeleteAllTunnelRoutesV1Params{TunnelID: input.TunnelID, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
@@ -906,8 +907,8 @@ func shortDigest(value string) string {
 }
 
 // ReconcileExpired marks the observed tunnel summary as expired without
-// changing durable desired_state, generation, endpoint identity, routes, or
-// domains. Row locks and SKIP LOCKED make concurrent workers safe; the
+// changing durable desired_state, generation, endpoint identity or routes, and
+// takes its domains off it as deleting it does. Row locks and SKIP LOCKED make concurrent workers safe; the
 // deterministic operation key makes a retried worker idempotent.
 func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord) ([]MutationRecord, error) {
 	if input.Now.IsZero() {
@@ -958,6 +959,11 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 				continue
 			}
 			now := input.Now.UTC()
+			// Read the address before its domains are released.
+			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, tunnel.ID)
+			if err != nil {
+				return err
+			}
 			updated, updateErr := tx.Queries().MarkExpiredTunnelV1(ctx, dbsqlc.MarkExpiredTunnelV1Params{
 				Now: now, ID: tunnel.ID, AccountID: tunnel.AccountID,
 			})
@@ -969,14 +975,13 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			} else if updateErr != nil {
 				return translate(updateErr)
 			}
+			if err := db.ReleaseTunnelsTx(ctx, tx, []string{tunnel.ID}, now); err != nil {
+				return translate(err)
+			}
 			if err := RefreshHealth(ctx, tx, tunnel.AccountID, []string{tunnel.ID}, now); err != nil {
 				return err
 			}
 			operation, err = completeOperation(ctx, tx.Queries(), operation.ID, updated.ID, "ready", expiryOutcome(tunnel, updated), now)
-			if err != nil {
-				return err
-			}
-			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, updated.ID)
 			if err != nil {
 				return err
 			}
@@ -1173,6 +1178,24 @@ func (r *SQLRepository) tunnelMachine(ctx context.Context, tunnelID string) (str
 		return "", nil
 	}
 	return machine, err
+}
+
+// refuseEndedTx fails for a tunnel that is over: it can only be looked at and deleted.
+func refuseEndedTx(ctx context.Context, tx *db.Tx, tunnelID string) error {
+	var deleted, ended bool
+	err := tx.QueryRow(ctx, `SELECT t.desired_state='deleted' AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id),`+endpoints.EndedTunnel+`
+ FROM paperboat.tunnels t WHERE t.id=$1`, tunnelID).Scan(&deleted, &ended)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows): // the caller says it is not there
+		return nil
+	case err != nil:
+		return translate(err)
+	case deleted:
+		return ErrTerminalState
+	case ended:
+		return ErrEnded
+	}
+	return nil
 }
 
 // addressMachine is tunnelMachine for the tunnel an incoming address hold of hostname moves.

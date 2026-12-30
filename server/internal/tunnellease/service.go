@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -24,6 +25,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -574,6 +577,9 @@ func validateCreateRequest(input CreateRequest) error {
 	}
 	if strings.TrimSpace(input.IdempotencyKey) == "" || len(input.IdempotencyKey) > 256 {
 		return fmt.Errorf("%w: idempotency key is required", ErrInvalidInput)
+	}
+	if ip, err := netip.ParseAddr(connectorprotocol.OriginHost(strings.TrimSpace(input.Target.Address))); err == nil && lanaddr.PB(ip) {
+		return tunnelv1.ErrTargetPB
 	}
 	if !tunnelstore.ValidLeaseTargetV1(input.Target.Scheme, strings.TrimSpace(input.Target.Address), normalizedAccessMode(input.AccessMode)) || !tunnelstore.ValidLeaseHostHeaderV1(input.Target.Scheme, leaseHostHeader(input.Target)) {
 		return fmt.Errorf("%w: target is not valid for its scheme and access mode", ErrInvalidInput)

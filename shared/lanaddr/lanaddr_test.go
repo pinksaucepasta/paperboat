@@ -11,7 +11,7 @@ func TestTunnelBlocked(t *testing.T) {
 		"fd12:3456::10": false, "93.184.216.34": false,
 		"169.254.169.254": true, "::ffff:169.254.169.254": true, "fd00:ec2::254": true, "100.100.100.200": true, "169.254.1.1": true, "fe80::1": true,
 		"fe80::1%eth0": true, "224.0.0.251": true, "ff02::1": true, "0.0.0.0": true, "::": true, "255.255.255.255": true, "64:ff9b::a9fe:a9fe": true,
-		"64:ff9b::7f00:1": true, "2002:a9fe:a9fe::1": true,
+		"64:ff9b::7f00:1": true, "127.100.1.1": true, "127.100.128.1": true, "::ffff:127.100.0.1": true, "127.99.0.1": false, "127.101.0.1": false, "2002:a9fe:a9fe::1": true,
 	} {
 		if got := TunnelBlocked(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("TunnelBlocked(%s) = %v, want %v", addr, got, want)

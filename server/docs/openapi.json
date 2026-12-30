@@ -3714,7 +3714,8 @@
           "hostname": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 253
+            "maxLength": 253,
+            "description": "For managed_exact: another name under the tunnel's own domain, which the tunnel then holds and which counts toward the names its workspace keeps. Left out, it is the tunnel's own address. Responses always name it."
           },
           "wildcard_labels": {
             "const": 1
@@ -3726,7 +3727,6 @@
               "properties": {
                 "type": {
                   "enum": [
-                    "managed_exact",
                     "exact",
                     "one_label_wildcard"
                   ]
@@ -3931,8 +3931,33 @@
           },
           "address": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "host:port on the machine itself, or a socket path. With service, a response says the service's name and port (home:80), and what a request sends here is not read."
+          },
+          "service": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The published app or device it leads to. It must be published by the tunnel's machine and reached by the tunnel's owner on this port; the server knows its address and follows it.",
+            "required": [
+              "id",
+              "port"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": "string",
+                "description": "Responses only. Absent once the service is no longer published."
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
           },
           "preserve_host": {
             "type": "boolean"
@@ -5228,7 +5253,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "New end time, or null for none. Works only while the tunnel has not ended."
           },
           "subdomain": {
             "type": "string",
@@ -10361,7 +10387,7 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: running tunnels, plus one for every additional name a running tunnel has on Paperboat's domain (addresses on your own domains do not count); browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
@@ -14933,7 +14959,8 @@
           "host_public",
           "delivery_generation",
           "document_id",
-          "fence_generation"
+          "fence_generation",
+          "team_owned"
         ],
         "properties": {
           "recipient_account": {
@@ -14969,6 +14996,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "team_owned": {
+            "type": "boolean",
+            "description": "The workspace's own team owns the machine: recipient_account then only names who enrolled it."
           }
         },
         "description": "An already registered active ENV-capable installation. Registration returns source-independent metadata with zero delivery/fence generations and empty document ID. Recipient discovery binds this metadata to the queried source. No variable-name selection or pinned account writer is registered."
@@ -16845,7 +16876,8 @@
                 "account_id",
                 "granted",
                 "policy",
-                "blocked"
+                "blocked",
+                "blocked_ports"
               ],
               "properties": {
                 "account_id": {
@@ -16896,6 +16928,10 @@
                     ]
                   },
                   "description": "Taken away by a deny, given or not."
+                },
+                "blocked_ports": {
+                  "type": "string",
+                  "description": "Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access."
                 }
               }
             }
@@ -24171,7 +24207,8 @@
           "current",
           "client",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "count"
         ],
         "properties": {
           "session_id": {
@@ -24201,6 +24238,11 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of active sign-ins represented by this row (1 for the current browser)."
           }
         }
       },
@@ -25589,6 +25631,10 @@
           },
           "sender": {
             "type": "string"
+          },
+          "password_lost": {
+            "type": "boolean",
+            "description": "The saved password can no longer be decrypted: no mail goes out until it is entered again."
           }
         }
       },
@@ -31899,6 +31945,16 @@
               "maxLength": 128
             },
             "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          },
+          {
+            "name": "service_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only tunnels that lead to this published app or device (exact service id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
           }
         ],
         "responses": {
@@ -32171,7 +32227,7 @@
       },
       "patch": {
         "summary": "Change a tunnel",
-        "description": "Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.",
+        "description": "Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). An ended tunnel cannot be changed (tunnel_ended). Pending reconciliation returns the operation in data.",
         "security": [
           {
             "cookieSession": [],
@@ -70610,6 +70666,21 @@
             "description": "Only this machine's services."
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "port",
+                "host",
+                "subnet",
+                "host_port"
+              ]
+            },
+            "description": "Only services of this kind."
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -72963,6 +73034,18 @@
             "schema": {
               "type": "string",
               "maxLength": 128
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "When 1, ends every active non-current sign-in sharing this session's client label.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],

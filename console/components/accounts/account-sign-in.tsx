@@ -1,22 +1,21 @@
 "use client"
 
-import { ListPager } from "@/components/list-pager"
-import { listPageSize } from "@/lib/offset-page"
 import { usePageParam } from "@/lib/use-page-param"
+import { signInSessionRow } from "@/lib/session-rows"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
+import { SessionsList } from "@/components/sessions-list"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   accountCall,
   signInMethodsQuery,
   signInOptionsQuery,
+  signInSessionsPageSize,
   signInSessionsQuery,
   startProvider,
   type RecoveryCodes as Codes,
-  type SignInSession,
 } from "@/lib/accounts"
-import { lockVault } from "@/lib/envvault/crypto"
 import { useApiQuery } from "@/lib/api"
 import { Failed } from "@/components/error-reference"
 import { FormDialog } from "@/components/form-dialog"
@@ -27,7 +26,6 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Section, SettingRow } from "@/components/section"
-import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { CodeField } from "@/components/code-field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -265,85 +263,30 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
   )
 }
 
-/** Every sign-in of the account, in the browser, pb and the phone app. */
+/** Every sign-in of the account, in the browser, pb and the phone app, grouped on the server. */
 export function SignInSessionsSection() {
   const pages = usePageParam("")
   const sessions = useApiQuery(signInSessionsQuery(pages.page))
   const queryClient = useQueryClient()
-  const [ending, setEnding] = useState<SignInSession | "others">()
-  const rows = sessions.data?.items
+  const rows = sessions.data?.items.map(signInSessionRow)
   const total = sessions.data?.total ?? 0
   return (
-    <Section
-      title="Where you’re signed in"
-      action={
-        total > 1 ? (
-          <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out others
-          </Button>
-        ) : undefined
+    <SessionsList
+      rows={rows}
+      error={sessions.error}
+      retry={() => sessions.refetch()}
+      page={sessions.data?.page ?? pages.page}
+      pageSize={signInSessionsPageSize}
+      total={total}
+      go={pages.go}
+      showSignOutOthers={total > 1 || (total === 1 && Boolean(rows?.[0] && !rows[0].current))}
+      signOutOthersDescription="It has to sign in again."
+      signOutOneDescription={(row) => (row.count > 1 ? "They have to sign in again." : "It has to sign in again.")}
+      onSignOut={(row) =>
+        accountCall("DELETE", `sessions/${encodeURIComponent(row.ids[0])}${row.count > 1 ? "?group=1" : ""}`)
       }
-    >
-      {!rows && sessions.isError ? (
-        <LoadError what="your sign-ins" error={sessions.error} retry={() => sessions.refetch()} />
-      ) : !rows ? (
-        <div className="flex min-h-12 items-center border-b border-divider">
-          <Skeleton className="h-4 w-48" />
-        </div>
-      ) : (
-        rows.map((session) => (
-          <div
-            key={session.session_id}
-            className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
-          >
-            <div className="flex min-w-0 flex-1 items-baseline gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-2">
-              <span className="max-w-full truncate font-medium">
-                {session.client || "Unknown browser"}
-                {session.current && " (this one)"}
-              </span>
-              {session.address && (
-                <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
-              )}
-              <span className="shrink-0 text-muted-foreground sm:ml-auto">
-                {session.last_seen_at ? "used " : "since "}
-                <Time iso={session.last_seen_at ?? session.created_at} relative />
-              </span>
-            </div>
-            {session.current ? (
-              <form action="/auth/sign-out" method="post" onSubmit={lockVault}>
-                <Button type="submit" variant="outline">
-                  Sign out
-                </Button>
-              </form>
-            ) : (
-              <Button variant="outline" onClick={() => setEnding(session)}>
-                Sign out
-              </Button>
-            )}
-          </div>
-        ))
-      )}
-      {sessions.data && <ListPager page={sessions.data.page} size={listPageSize} total={total} go={pages.go} />}
-      {ending && (
-        <ConfirmAction
-          open
-          onOpenChange={(next) => !next && setEnding(undefined)}
-          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client || "this browser"}?`}
-          description="It has to sign in again."
-          action="Sign out"
-          pending="Signing out…"
-          mutation={{
-            mutationFn: () =>
-              ending === "others"
-                ? accountCall("POST", "sessions/revoke-others")
-                : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
-            onSuccess: () => {
-              setEnding(undefined)
-              void queryClient.invalidateQueries({ queryKey: ["sign-in-sessions"] })
-            },
-          }}
-        />
-      )}
-    </Section>
+      onSignOutOthers={() => accountCall("POST", "sessions/revoke-others")}
+      onSignedOut={() => queryClient.invalidateQueries({ queryKey: ["sign-in-sessions"] })}
+    />
   )
 }

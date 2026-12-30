@@ -1,6 +1,8 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
+import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { OneLine } from "@/components/one-line"
@@ -33,7 +35,12 @@ export function InstallationProblems() {
             !data.mail && {
               key: "mail",
               title: "You get no mail about problems",
-              detail: "No mail server is set, so they show only in this panel. Add one under Settings, Server.",
+              detail: "No mail server is set, so they show only in this panel.",
+              action: (
+                <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/settings?tab=server" />}>
+                  Set mail server
+                </Button>
+              ),
             },
         ]}
       />

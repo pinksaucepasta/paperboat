@@ -94,7 +94,7 @@ func servicePrincipal(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return p.User.ID, true
 }
 
-// services serves GET (a page of the selected workspace's services; machine_id, q, limit, offset or cursor) and
+// services serves GET (a page of the selected workspace's services; machine_id, kind, q, limit, offset or cursor) and
 // POST (publish) /v1/services.
 func services(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +118,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 			return
 		}
-		query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "services", actor), nil, "machine_id")
+		query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "services", actor), nil, "machine_id", "kind")
 		if !ok {
 			return
 		}
@@ -126,7 +126,12 @@ func services(s *machineservices.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		q := machineservices.ServiceQuery{MachineID: machine, Q: query.Q, Limit: query.Limit, Offset: query.Offset}
+		kind := r.URL.Query().Get("kind")
+		if kind != "" && kind != wire.KindPort && kind != wire.KindHost && kind != wire.KindSubnet && kind != wire.KindHostPort {
+			writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
+			return
+		}
+		q := machineservices.ServiceQuery{MachineID: machine, Kind: kind, Q: query.Q, Limit: query.Limit, Offset: query.Offset}
 		if after != nil {
 			q.AfterKey, q.After = after[0], after[1]
 		}
