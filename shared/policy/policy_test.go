@@ -631,3 +631,20 @@ func TestActionsByTargetMatchesAllActions(t *testing.T) {
 		t.Errorf("ActionsByTarget(false) = %+v", own)
 	}
 }
+
+// Every error starts with where it is, and an unknown field with the closest one.
+func TestErrorsSayWhereAndWhatWasMeant(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"{\n  \"groupes\": {}\n}", `line 2, column 3: unknown field "groupes"; allowed:`},
+		{"{\n  \"groupes\": {}\n}", `Did you mean "groups"?`},
+		{"{\"rules\": [\n  {\"src\": [\"role:member\"], \"dst\": 3, \"allow\": [\"exec\"]}]}", `line 2, column 35: must be a list`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"]}]}", `line 2, column 3: a config_sync rule needs "repository"`},
+		{"{\"tags\": {},\n \"tags\": {}}", `line 2, column 2: key "tags" appears more than once`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"], \"repository\": \"nope\"}]}", `line 2, column 40: no connected repository is called "nope"`},
+		{"{\"tags\": {\"tag:a/b\": 1}}", `line 1, column 22: must be a list`},
+	} {
+		if _, _, errs := Validate([]byte(c.src), team(), Limits{}); len(errs) == 0 || !strings.Contains(errs[0].Message, c.want) {
+			t.Errorf("%s\n got %v\nwant %s", c.src, errs, c.want)
+		}
+	}
+}

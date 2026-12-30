@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -170,7 +171,7 @@ func (s *Service) checkWorkspaceTx(ctx context.Context, tx *db.Tx, creator strin
 			return nil, err
 		}
 		if !slices.Contains(known, r.Config.Repository) {
-			return nil, &NameError{Kind: "repository", Name: r.Config.Repository, Workspace: ws.ID, Known: known, Suggestion: recipe.Suggest(r.Config.Repository, known)}
+			return nil, &NameError{Kind: "repository", Name: r.Config.Repository, Workspace: ws.ID, Known: known, Suggestion: jsonfile.Suggest(r.Config.Repository, known)}
 		}
 	}
 	for _, v := range r.Vaults() {
@@ -179,7 +180,7 @@ func (s *Service) checkWorkspaceTx(ctx context.Context, tx *db.Tx, creator strin
 			return nil, err
 		}
 		if !slices.Contains(known, v) {
-			return nil, &NameError{Kind: "vault", Name: v, Workspace: ws.ID, Known: known, Suggestion: recipe.Suggest(v, known)}
+			return nil, &NameError{Kind: "vault", Name: v, Workspace: ws.ID, Known: known, Suggestion: jsonfile.Suggest(v, known)}
 		}
 	}
 	return rows, nil

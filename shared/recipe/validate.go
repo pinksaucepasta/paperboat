@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"net"
 	pathpkg "path"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -43,14 +43,14 @@ const MaxServices = 16
 
 type checker struct {
 	file string
-	loc  *locator
+	loc  *jsonfile.Locator
 	errs Errors
 }
 
 // at records an error at path; onValue points at the value instead of the key.
 func (c *checker) at(path []string, onValue bool, format string, args ...any) {
 	e := &Error{File: c.file, Path: "/" + strings.Join(path, "/"), Message: fmt.Sprintf(format, args...)}
-	line, keyCol, valueCol := c.loc.key(path)
+	line, keyCol, valueCol := c.loc.Key(path)
 	e.Line, e.Col = line, keyCol
 	if onValue && valueCol > 0 {
 		e.Col = valueCol
@@ -58,12 +58,12 @@ func (c *checker) at(path []string, onValue bool, format string, args ...any) {
 	c.errs = append(c.errs, e)
 }
 
-func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
+func validate(file string, raw map[string]any, loc *jsonfile.Locator) (Recipe, error) {
 	c := &checker{file: file, loc: loc}
 	r := Recipe{Expires: "90d"}
-	for _, d := range loc.duplicate {
-		line, col := loc.lineCol(d.offset)
-		c.errs = append(c.errs, &Error{File: file, Line: line, Col: col, Path: "/" + strings.Join(d.path, "/"), Message: fmt.Sprintf("%q appears more than once.", d.path[len(d.path)-1])})
+	for _, d := range loc.Duplicates {
+		line, col := loc.LineCol(d.Offset)
+		c.errs = append(c.errs, &Error{File: file, Line: line, Col: col, Path: "/" + strings.Join(d.Path, "/"), Message: fmt.Sprintf("%q appears more than once.", d.Path[len(d.Path)-1])})
 	}
 	c.unknown(nil, raw, topKeys)
 	if v, ok := raw["$schema"]; ok {
@@ -154,7 +154,7 @@ func (c *checker) reach(path []string, t map[string]any) policy.ScopeEntry {
 		for _, a := range list {
 			if a != "*" && !slices.Contains(actions, a) {
 				hint := ""
-				if s := Suggest(a, actions); s != "" {
+				if s := jsonfile.Suggest(a, actions); s != "" {
 					hint = fmt.Sprintf(" Did you mean %q?", s)
 				}
 				c.at(append(path, key), true, "allow has unknown action %q.%s Actions: pb policy schema", a, hint)
@@ -282,7 +282,7 @@ func (c *checker) unknown(path []string, t map[string]any, known []string) {
 			continue
 		}
 		hint := ""
-		if s := Suggest(k, known); s != "" {
+		if s := jsonfile.Suggest(k, known); s != "" {
 			hint = fmt.Sprintf(" Did you mean %q?", s)
 		}
 		c.at(append(slices.Clone(path), k), false, "unknown key %q.%s", k, hint)
@@ -417,43 +417,4 @@ func integer(v any) (int64, bool) {
 	}
 	i, err := n.Int64()
 	return i, err == nil
-}
-
-// Suggest returns the candidate closest to s, or "" when none is close: a small edit distance,
-// or one name containing the other ("ssh" → "managed_ssh").
-func Suggest(s string, candidates []string) string {
-	best, bestDistance := "", math.MaxInt
-	for _, c := range candidates {
-		d := distance(s, c)
-		if len(s) >= 3 && (strings.Contains(c, s) || strings.Contains(s, c)) {
-			d = min(d, 1)
-		}
-		if d < bestDistance {
-			best, bestDistance = c, d
-		}
-	}
-	if bestDistance <= max(2, len(s)/3) {
-		return best
-	}
-	return ""
-}
-
-func distance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(b)]
 }

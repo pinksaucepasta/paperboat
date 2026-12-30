@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/tailscale/hujson"
@@ -177,7 +178,7 @@ func Parse(file string, src []byte) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, syntaxError(file, err)
 	}
-	loc := newLocator(src, v)
+	loc := jsonfile.Locate(src, v)
 	v.Standardize()
 	dec := json.NewDecoder(bytes.NewReader(v.Pack()))
 	dec.UseNumber()

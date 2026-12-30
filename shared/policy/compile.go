@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/tailscale/hujson"
 )
 
 // Grant is one compiled permission: an account may perform an action on a target. Rules
@@ -64,6 +65,9 @@ func Validate(src []byte, inv Inventory, limits Limits) (Document, Compiled, Err
 	named := &collector{errs: errs}
 	checkRepositories(named, d, newIndex(inv))
 	if len(named.errs) > 0 {
+		if v, err := hujson.Parse(src); err == nil { // Parse read it above
+			return d, c, located(src, v, named.errs.sorted())
+		}
 		return d, c, named.errs.sorted()
 	}
 	return d, c, RunTests(d, c)
