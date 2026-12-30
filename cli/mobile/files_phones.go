@@ -56,20 +56,25 @@ func (c *Core) SendFilesToPhone(appID, filesJSON string) (string, error) {
 // receiving files. Own means not team-owned and not another account's (sharedWithYou): the account's own machine
 // shared into a team can hold, as the console's carriers decide (owner_account is its account).
 func canHold(m api.UserMachine, me string) bool {
-	return m.OwnerTeamID == "" && !sharedWithYou(m, me) && m.Online && m.State == "online" &&
+	return ownComputer(m, me) && m.Online && m.State == "online" &&
 		m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed && !m.PolicyOff("files")
 }
 
 // carrierFor finds a machine of machines that can take files here and send them on in the account's name: one of its own,
-// else a team's that the account manages, whose Inbox it may read. used, when set, is the only one that will do.
-func carrierFor(machines []api.UserMachine, me, used string) int {
+// else a team's that the account manages, whose Inbox it may read. The server lets a team's machine keep nothing for
+// the account's own computer. used, when set, is the only one that will do.
+func carrierFor(machines []api.UserMachine, destination api.UserMachine, me, used string) int {
 	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, me) && (used == "" || m.ID == used) })
-	if i < 0 {
+	if i < 0 && !ownComputer(destination, me) {
 		i = slices.IndexFunc(machines, func(m api.UserMachine) bool {
 			return m.OwnerTeamID != "" && m.CanManage && receivesNow(m) && !m.PolicyOff("files") && (used == "" || m.ID == used)
 		})
 	}
 	return i
+}
+
+func ownComputer(m api.UserMachine, me string) bool {
+	return m.OwnerTeamID == "" && !sharedWithYou(m, me)
 }
 
 func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {

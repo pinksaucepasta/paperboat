@@ -155,7 +155,7 @@ Future<void> startSendingToAll(
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
   final toPhone = machine.phone != null; // a closed phone gets them later
   final models = AppScope.of(context);
-  final later = machine.canReceiveLater && models.machines.canCarry;
+  final later = machine.canReceiveLater && models.machines.canCarry(machine);
   if (!toPhone && !machine.filesReady && !later) {
     await showWhyBlocked(context, machine, files: true);
     return false;
