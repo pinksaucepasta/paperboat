@@ -280,7 +280,7 @@ func askRepositoryTeam(ctx context.Context, store *db.DB, userID string, reposit
 
 // ownerMayReadTeamRepository reports whether the policy gives the repository to one of the person's machines now.
 func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) (bool, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT m.id FROM paperboat.live_user_machines m WHERE m.user_id=$1 AND paperboat.team_machine_bound_for($1,$2,m.id)`, userID, ConfigRepositoryTeam(repository))
+	rows, err := store.Pool().Query(ctx, `SELECT m.id FROM paperboat.live_user_machines m WHERE m.user_id=$1 AND m.owner_team_id IS NULL AND paperboat.team_machine_bound_for($1,$2,m.id)`, userID, ConfigRepositoryTeam(repository))
 	if err != nil {
 		return false, err
 	}
@@ -289,7 +289,7 @@ func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string
 		return false, err
 	}
 	for _, machine := range machines {
-		if rule, err := machineRule(ctx, store, userID, machine); err != nil || rule.RepositoryID == repository.ID {
+		if rule, err := ruleForRepository(ctx, store, userID, machine, repository.ID); err != nil || rule.RepositoryID == repository.ID {
 			return err == nil, err
 		}
 	}
