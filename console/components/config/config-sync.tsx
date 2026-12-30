@@ -43,6 +43,7 @@ import { Button } from "@/components/button"
 import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { CommandBlock } from "@/components/command-block"
+import { KeptPart } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { Table } from "@/components/data-table"
@@ -284,7 +285,6 @@ function MachineTable(props: {
             header: "Machine",
             className: "md:w-[16%] xl:w-[20%]",
             bar: "w-28",
-            second: "w-20 md:hidden",
             cell: (environment) => {
               const state = syncState(environment)
               return (
@@ -459,36 +459,38 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         </section>
       )}
 
-      <PolicyRule
-        machineId={environment.machine_id}
-        workspace={workspace}
-        source={source}
-        mine={mine}
-        // Without a repository yet, Start syncing above already has the command.
-        apply={environment.repository_name ? environment.alias : undefined}
-      />
-
-      <SyncActions environment={environment} machine={machine} />
-
-      {conflicts.length > 0 && (
-        <PathList
-          title="Conflicts"
-          paths={conflicts}
-          note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
-            canForce(environment) ? " Pull or Push above replaces every file instead." : ""
-          }`}
-          command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
+      <KeptPart name="below" className="gap-10">
+        <PolicyRule
+          machineId={environment.machine_id}
+          workspace={workspace}
+          source={source}
+          mine={mine}
+          // Without a repository yet, Start syncing above already has the command.
+          apply={environment.repository_name ? environment.alias : undefined}
         />
-      )}
-      {review.length > 0 && (
-        <PathList
-          title="Waiting for approval"
-          paths={review}
-          note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
-          command={canApprove(environment) ? undefined : "pb config approve"}
-        />
-      )}
-      {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+
+        <SyncActions environment={environment} machine={machine} />
+
+        {conflicts.length > 0 && (
+          <PathList
+            title="Conflicts"
+            paths={conflicts}
+            note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
+              canForce(environment) ? " Pull or Push above replaces every file instead." : ""
+            }`}
+            command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
+          />
+        )}
+        {review.length > 0 && (
+          <PathList
+            title="Waiting for approval"
+            paths={review}
+            note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
+            command={canApprove(environment) ? undefined : "pb config approve"}
+          />
+        )}
+        {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+      </KeptPart>
     </div>
   )
 }
@@ -517,6 +519,7 @@ function MachineSyncSkeleton({ machine }: { machine?: Machine }) {
           <LoadingStartSync />
         </section>
       )}
+      <KeptPart name="below" />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useSyncExternalStore } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useSyncExternalStore } from "react"
 
 /*
  * How many rows a list had the last time it loaded, per browser (a count, never data), so its
@@ -75,6 +75,11 @@ export function useLastCount(key: string, current: number | undefined): number |
     () => (counts ? counts.get(inCookie) : read(key)),
     () => counts?.get(inCookie),
   )
+  // A page opened by a click is drawn a moment before the address is its own: look again before it is painted.
+  const [, again] = useReducer((times: number) => times + 1, 0)
+  useLayoutEffect(() => {
+    if (!counts && read(key) !== stored) again()
+  }, [counts, key, stored])
   useEffect(() => {
     if (current === undefined) return
     if (counts) keep(counts, inCookie, current)

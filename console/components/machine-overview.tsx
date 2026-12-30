@@ -48,7 +48,7 @@ export function MachineOverview() {
     Tags: machine.tags?.length,
   }
   const bits = Object.values(has).reduce<number>((sum, value, bit) => sum + (value ? 1 << bit : 0), 0)
-  const last = useLastCount(`details:${machine.id}`, loading ? undefined : bits)
+  const last = useLastCount("details:{machine}", loading ? undefined : bits)
   if (loading)
     return (
       <OverviewSkeleton
@@ -220,8 +220,8 @@ function Network() {
     .filter((item) => item.role === "relay")
     .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
   // As many placeholders as this machine had regions the last time, so what is below stays where it is.
-  const lastTiles = useLastCount(`edges:${machine.id}`, isPending || isError ? undefined : shown.length) ?? 2
-  const lastRelays = useLastCount(`relays:${machine.id}`, measured && relays.length) ?? 1
+  const lastTiles = useLastCount("edges:{machine}", isPending || isError ? undefined : shown.length) ?? 2
+  const lastRelays = useLastCount("relays:{machine}", measured && relays.length) ?? 1
   const tilesLoading = Array.from({ length: lastTiles }, (_, index) => <EdgeTileSkeleton key={index} />)
 
   return (

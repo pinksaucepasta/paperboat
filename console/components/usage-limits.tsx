@@ -39,7 +39,8 @@ import { AppKindIcon } from "@/components/app-kind-icon"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
-import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
+import { bucketsOf, PathName, TrafficChart, useNamedPaths, useTraffic } from "@/components/usage/traffic"
+import { KeptWidth } from "@/components/kept"
 import { LoadError } from "@/components/load-error"
 import { Way } from "@/components/way"
 import { loadState } from "@/lib/load-state"
@@ -244,7 +245,11 @@ function Included({ billing, workspace }: { billing: BillingWorkspace; workspace
     )
   return (
     <Traffic
-      figure={<Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>}
+      figure={
+        <KeptWidth name="left">
+          <Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>
+        </KeptWidth>
+      }
       note={
         fair.throttled ? (
           <>
@@ -271,7 +276,7 @@ function Included({ billing, workspace }: { billing: BillingWorkspace; workspace
 
 function IncludedSkeleton() {
   return (
-    <Traffic figure={<Placeholder className="h-6 w-24" />} note="left">
+    <Traffic figure={<KeptWidth name="left" className="h-6 w-24 bg-foreground/10" />} note="left">
       <div className="h-1.5 rounded-full bg-foreground/10" />
       <span className={facts}>
         <Placeholder className="my-[3px] h-2.5 w-16" />
@@ -311,6 +316,7 @@ function Ways({ usage }: { usage?: Usage }) {
 /** The period's total by path, and when it flowed. Without `usage`, the same card before it arrives. */
 function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
+  const named = useNamedPaths(traffic?.byPath)
   return (
     <div className={cn("flex flex-1 gap-5 transition-opacity sm:gap-8", stale && "opacity-60")}>
       <div className="flex w-36 shrink-0 flex-col justify-between gap-1.5">
@@ -322,7 +328,7 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
           )}
         </span>
         <div className="flex flex-col gap-1 text-xs whitespace-nowrap">
-          {namedPaths(traffic?.byPath).map((path) => (
+          {named.map((path) => (
             <span key={path.mode} className="flex h-4.5 items-center justify-between">
               <PathName path={path} /> {amount(traffic?.byPath[path.mode])}
             </span>

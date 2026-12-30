@@ -182,8 +182,8 @@ for (const dir of [app, "packages/ui"].flatMap((base) => ["components", "app", "
     for (const m of src.matchAll(/(?:[:?]|return)\s*["“]([^"\n]+)["”]/g)) values.add(m[1]);
     if (!file.endsWith(".tsx")) continue;
     for (const m of src.matchAll(/<[A-Za-z][\w.]*\b[^<>]*>([^<>{}]+)(?=<)/g)) {
-      // Nor what a row of a list says, or that there is nothing: the data decides whether it is there.
-      if (src.slice(Math.max(0, m.index - 300), m.index).includes(".map((") || /^\s*(No|None|Nothing)\b/.test(m[1])) continue;
+      // Nor what a row of a list says, what goes on behind a value ("· last synced"), or that there is nothing: the data decides whether it is there.
+      if (src.slice(Math.max(0, m.index - 300), m.index).includes(".map((") || /^\s*(·|(No|None|Nothing)\b)/.test(m[1])) continue;
       if (/(\?|:|&&|\|\|)$/.test(src.slice(Math.max(0, m.index - 12), m.index).replace(/[\s(]/g, ""))) continue;
       const text = m[1].replace(/\s+/g, " ").trim();
       if (/[A-Za-z]/.test(text)) fixed.add(text);
@@ -419,7 +419,7 @@ async function visit(page, look) {
         // To another workspace and back: the page starts again, and must stand as it is there.
         if (app === "console" && /^(tunnels|terminals|files|usage|billing|access|logs|environment-vaults)$/.test(page.name)) {
           const pick = async (name) => {
-            await tab.locator("header [data-workspace-switcher], header [aria-label^=Workspace]").first().click();
+            await tab.locator("header [data-slot=popover-trigger]").first().click();
             await tab.getByRole("option", { name }).first().click();
           };
           await pick("Acme");
