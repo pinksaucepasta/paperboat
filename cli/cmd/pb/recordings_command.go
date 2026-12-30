@@ -434,9 +434,9 @@ func recordingsControl(c *command.Context, action string) error {
 		if clientErr != nil {
 			return clientErr
 		}
-		setupClient, workspace, err := recordingWorkspaceClient(c.Context, client, session, false)
-		if err != nil {
-			return err
+		setupClient, workspace, workspaceErr := recordingWorkspaceClient(c.Context, client, session, false)
+		if workspaceErr != nil {
+			return workspaceErr
 		}
 		refusal, err = setUpRecording(parent, setupClient, result.MachineID, workspace, refusal, send)
 	}

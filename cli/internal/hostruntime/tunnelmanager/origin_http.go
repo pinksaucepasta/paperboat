@@ -21,8 +21,8 @@ var ErrOriginRequestInvalid = errors.New("invalid origin HTTP request")
 
 // OriginHTTPTransport forwards one already edge-normalized request to its
 // route origin. Public Host and TLS SNI are independent: Host is preserved by
-// default or explicitly overridden, while SNI comes only from tls_server_name
-// or the origin address. Paperboat-internal and hop-by-hop headers never cross
+// default or explicitly overridden, while SNI comes from tls_server_name, the
+// public name (withPublicServerName) or the origin address. Paperboat-internal and hop-by-hop headers never cross
 // this final trust boundary.
 type OriginHTTPTransport struct {
 	Dialer  OriginDialer
@@ -203,9 +203,10 @@ const maximumOriginTransports = 256
 // withPublicServerName makes an https route to localhost or an IP literal present the public
 // hostname as SNI: neither can carry a real certificate name, and Caddy, Traefik and per-site
 // nginx choose the site and certificate by SNI. An explicit tls_server_name or a DNS-name origin
-// keeps its own name, and a device on the network, which knows nothing of the public name, gets none. The transport is keyed by TLSServerName, so no shared transport changes.
+// keeps its own name, and a device on the network gets the public one only with the public Host: a proxy there needs both, and
+// a device that is sent its own Host knows nothing of the public name. The transport is keyed by TLSServerName, so no shared transport changes.
 func withPublicServerName(route hoststate.TunnelConfigRoute, publicHost string) hoststate.TunnelConfigRoute {
-	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || deviceRoute(route) || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
+	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || deviceRoute(route) && (!route.PreserveHost || route.HostOverride != nil) || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
 		return route
 	}
 	if host, _, err := net.SplitHostPort(publicHost); err == nil {

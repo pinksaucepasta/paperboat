@@ -71,7 +71,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			return ErrNotFound
 		}
 		if enrollment.UserMachineID.Valid {
-			row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: enrollment.UserMachineID.String, UserID: userID})
+			row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: enrollment.UserMachineID.String, UserID: userID})
 			if err != nil || row.State == "revoked" || row.State == "deleted" || row.SeatState != "released" && row.SeatState != "occupied" || row.Platform != pairing.Platform.String || row.Architecture != pairing.Architecture.String || row.WorkspaceRoot != pairing.WorkspaceRoot.String || row.Alias != pairing.RequestedAlias.String {
 				return ErrEnrollmentState
 			}
@@ -128,7 +128,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 		if pairing.BootstrapOwnerAccount.Valid {
 			existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 			if identityErr == nil {
-				if existing.UserID != userID {
+				if !existing.OwnerTeamID.Valid && existing.UserID != userID {
 					return ErrMachineIdentityConflict
 				}
 				if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String || existing.State == "revoked" || existing.State == "deleted" {
@@ -189,8 +189,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				if err != nil {
 					return err
 				}
-				if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
-					return err
+				if !row.OwnerTeamID.Valid { // a team's machine stays that team's, whatever workspace the install command names
+					if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
+						return err
+					}
 				}
 				out, pairingID = mapMachine(row), pairing.ID
 				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.enrollment_restarted:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
@@ -273,7 +275,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 		}
 		existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 		if identityErr == nil {
-			if existing.UserID != userID {
+			if !existing.OwnerTeamID.Valid && existing.UserID != userID {
 				return ErrMachineIdentityConflict
 			}
 			if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String {
@@ -867,7 +869,7 @@ func (s *Service) authenticatedMachineInstallationRecoveryAuthorityGuard(userID 
 			}
 			return ErrInstallationUnavailable
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: binding.MachineID, UserID: userID})
+		row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: binding.MachineID, UserID: userID})
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err

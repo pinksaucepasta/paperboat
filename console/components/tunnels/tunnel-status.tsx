@@ -1,16 +1,22 @@
 "use client"
 
 import { HoverTip } from "@/components/hover-tip"
-import { ended, isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
+import { ended, isTemporary, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
 import { StatusDot } from "@/components/status-dot"
 
-/** Whether a tunnel ended by itself, or a temporary one was stopped. */
+/** Whether a tunnel ended by itself, was deleted, or a temporary one was stopped. */
 export const isOver = (tunnel: Tunnel, now: number) =>
-  isTemporary(tunnel) ? ended(tunnel, now) : Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) < now
+  isTemporary(tunnel)
+    ? ended(tunnel, now)
+    : tunnel.desired_state === "deleted" ||
+      tunnel.summary_code === "expired" ||
+      tunnel.summary_code === "tunnel_expired" ||
+      (Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) <= now)
 
-/** When an ended temporary tunnel stopped: its last renewal. */
-export const endedAt = (tunnel: TemporaryTunnel) => tunnel.lease.last_renewed_at
+/** When an ended tunnel did: a temporary one at its last renewal, a lasting one at its end. */
+export const endedAt = (tunnel: Tunnel) =>
+  isTemporary(tunnel) ? tunnel.lease.last_renewed_at : (tunnel.expires_at ?? tunnel.updated_at)
 
 /**
  * When it ends by itself, or ended: "ends in 2 hours". A temporary tunnel without a time limit lives until it is stopped
@@ -18,9 +24,8 @@ export const endedAt = (tunnel: TemporaryTunnel) => tunnel.lease.last_renewed_at
  * says nothing.
  */
 export function endsLabel(tunnel: Tunnel, now: number): string | undefined {
-  if (isTemporary(tunnel) && ended(tunnel, now)) return `ended ${formatRelative(endedAt(tunnel), now)}`
-  if (tunnel.expires_at)
-    return `${Date.parse(tunnel.expires_at) < now ? "ended" : "ends"} ${formatRelative(tunnel.expires_at, now)}`
+  if (isOver(tunnel, now)) return `ended ${formatRelative(endedAt(tunnel), now)}`
+  if (tunnel.expires_at) return `ends ${formatRelative(tunnel.expires_at, now)}`
   return tunnel.lease && "until stopped"
 }
 

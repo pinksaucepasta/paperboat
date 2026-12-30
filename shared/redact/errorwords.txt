@@ -7920,6 +7920,7 @@ team_name_taken
 team_not_entitled
 team_not_found
 team_only
+team_owned
 team_plan_required
 team_policy
 team_private_access_off
@@ -8350,6 +8351,8 @@ tunnel_match
 tunnel_name
 tunnel_name_conflict
 tunnel_name_exists
+tunnel_names
+tunnel_names_limit_reached
 tunnel_not_found
 tunnel_not_permanent
 tunnel_observation
@@ -8402,9 +8405,10 @@ tunnelrouterules
 tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
+tunnels_expired
 tunnels_last
-tunnels_live_stable_endpoint
 tunnels_running
+tunnels_standing_stable_endpoint
 tunnelstore
 tunnelv1
 turn
@@ -8901,6 +8905,7 @@ wildcard
 wildcard_fallback
 wildcard_labels
 wildcard_suffix
+wildcards
 will
 will_send_input
 window

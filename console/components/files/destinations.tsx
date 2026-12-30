@@ -57,8 +57,8 @@ export const awayText = (entry: Destination) =>
   entry.online ? `Paperboat is starting on ${entry.label}` : `${entry.label} is offline`
 export const backText = (entry: Destination) => `${entry.label} is ${entry.online ? "ready" : "back"}`
 
-/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that are the
- * person's own: only these send in the person's name. */
+/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that can
+ * send it on in the person's name: their own first, then the team's they manage. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
@@ -69,7 +69,10 @@ export function useDestinations() {
   return {
     all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
     holders,
-    carriers: holders.filter((machine) => machine.owner_account === me?.id),
+    carriers: [
+      ...holders.filter((machine) => !machine.owner_team_id && machine.owner_account === me?.id),
+      ...holders.filter((machine) => machine.owner_team_id && machine.can_manage),
+    ],
     pending: machines.isPending,
   }
 }

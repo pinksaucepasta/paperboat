@@ -23,6 +23,24 @@ type ServiceTarget struct {
 	Port int
 }
 
+// removedService stands for the name of a service that is no longer published.
+const removedService = "removed-service"
+
+func (t ServiceTarget) valid() error {
+	if t.ID == "" || len(t.ID) > 128 || t.Port < 1 || t.Port > 65535 {
+		return fmt.Errorf("%w: service needs an id and a port", ErrInvalidInput)
+	}
+	return nil
+}
+
+// here is the service's port on this machine, which stands for its address until a transaction knows that.
+func (t ServiceTarget) here() string { return "localhost:" + strconv.Itoa(t.Port) }
+
+func originPort(address string) int {
+	port, _ := strconv.Atoi(address[strings.LastIndexByte(address, ':')+1:])
+	return port
+}
+
 // serviceUnavailable is the health code of a tunnel whose service does not stand (refreshHealth).
 const serviceUnavailable = "service_unavailable"
 
@@ -32,10 +50,10 @@ func (input *CreateTunnelRequest) atService() error {
 	if input.Service == nil {
 		return nil
 	}
-	if input.Service.ID == "" || len(input.Service.ID) > 128 || input.Service.Port < 1 || input.Service.Port > 65535 {
-		return fmt.Errorf("%w: service needs an id and a port", ErrInvalidInput)
+	if err := input.Service.valid(); err != nil {
+		return err
 	}
-	address := "localhost:" + strconv.Itoa(input.Service.Port)
+	address := input.Service.here()
 	origins := []*OriginRequest{&input.Origin}
 	if input.UDPOrigin != nil {
 		udp := *input.UDPOrigin
@@ -78,6 +96,57 @@ func serviceOriginsTx(ctx context.Context, tx *db.Tx, input *CreateRecord, team 
 		}
 	}
 	return nil
+}
+
+// routeServiceTx gives a route's origin the present address of the service it names, when the tunnel's owner may share that from
+// its machine and whoever makes the change reaches it too. The service the route has already stays as it is: servicesStandTx
+// checks it before the route serves.
+func routeServiceTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, current dbsqlc.TunnelRoute, origin *RouteOriginRequest) error {
+	service := origin.Service
+	if service == nil {
+		return nil
+	}
+	if current.ServiceID.String == service.ID && originPort(current.OriginAddress) == service.Port {
+		origin.Address = current.OriginAddress
+		return nil
+	}
+	accounts := []string{tunnel.AccountID}
+	if scope, ok := ctx.Value(tunnelManagementKey{}).(tunnelManagementScope); ok && scope.actor != tunnel.AccountID {
+		accounts = append(accounts, scope.actor)
+	}
+	for _, account := range accounts {
+		address, err := tunnelstore.ServiceAddressTx(ctx, tx, service.ID, service.Port, account, tunnel.OwnerTeamID.String, tunnel.CreatedByHostID, origin.Scheme == "udp")
+		if err != nil {
+			return translate(err)
+		}
+		origin.Address = address
+	}
+	return validateOriginRequest(OriginRequest{Scheme: origin.Scheme, Address: origin.Address})
+}
+
+func (origin RouteOriginRequest) serviceID() sql.NullString {
+	if origin.Service == nil {
+		return sql.NullString{}
+	}
+	return nullableString(origin.Service.ID)
+}
+
+// ServiceNames are the names of published services by id; a removed one has none.
+func (r *SQLRepository) ServiceNames(ctx context.Context, ids []string) (map[string]string, error) {
+	rows, err := r.db.Pool().Query(ctx, `SELECT id,name FROM paperboat.machine_port_names WHERE id=ANY($1::text[])`, ids)
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, translate(rows.Err())
 }
 
 func (input CreateRecord) serviceID() sql.NullString {

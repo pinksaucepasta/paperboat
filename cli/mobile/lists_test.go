@@ -113,7 +113,7 @@ func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
 
 // The one list has the lasting and the temporary tunnels as rows of one shape.
 func TestTunnelRows(t *testing.T) {
-	ends, two := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), 2
+	ends, two := time.Now().UTC().Add(time.Hour).Truncate(time.Second), 2
 	var web, game api.Tunnel
 	web.ID, web.Name, web.StableEndpoint, web.DesiredState, web.SummaryCode, web.AccessMode, web.AllowedViewers = "tun_1", "web", "https://web.example.test", "active", "ready", "private", &two
 	web.CreatedByHostID, web.Target, web.ExpiresAt = "mch_1", &tunnelv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, &ends
@@ -126,7 +126,7 @@ func TestTunnelRows(t *testing.T) {
 		row  api.Tunnel
 		want map[string]any
 	}{
-		"web":       {web, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
+		"web":       {web, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": ends.Format(time.RFC3339)}},
 		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "pausedByPlan": true, "access": "anyoneAddress"}},
 		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
@@ -142,6 +142,16 @@ func TestTunnelRows(t *testing.T) {
 		if got := tunnelRow(web, false)["access"]; got != want {
 			t.Errorf("a private tunnel without a list, open to access rules %v: %v, want %s", rules, got, want)
 		}
+	}
+	past := time.Now().Add(-time.Minute)
+	web.ExpiresAt, web.PausedByPlan = &past, true
+	if got := tunnelRow(web, false); got["state"] != "ended" || got["pausedByPlan"] == true { // in the open list until it is read again
+		t.Errorf("a tunnel past its end is %v", got)
+	}
+	lost := lease
+	lost.Lease = &tunnelv1.Lease{State: "owner_disconnected"}
+	if got := tunnelRow(lost, false)["state"]; got != "ended" {
+		t.Errorf("a temporary tunnel whose owner disconnected is %v", got)
 	}
 	// A shared file's target is its id in the Inbox, which says nothing to anyone.
 	lease.Target = &tunnelv1.Target{Scheme: "file", Address: "0123456789abcdef"}

@@ -3142,6 +3142,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            SELECT 'mv' || substr(md5(h.hostname), 1, 24), h.hostname, 'exact', tr.generation
            FROM tunnel_address_holds AS h
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
+             AND tr.match_hostname = substring(t.stable_endpoint from 9)
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
        EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,

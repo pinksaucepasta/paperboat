@@ -224,7 +224,8 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure tunnel service: %w", err)
 	}
 	tunnelResourceService, err := tunnelv1.NewResourceService(tunnelRepository, tunnelv1.ResourceConfig{
-		CursorKey: cursorKey[:],
+		CursorKey:          cursorKey[:],
+		ReservedSubdomains: opts.Config.Tunnel.ReservedSubdomains,
 	})
 	if err != nil {
 		_ = store.Close()

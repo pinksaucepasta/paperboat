@@ -147,6 +147,13 @@ export async function startNetworkStub() {
         created_by: { id: "usr_2", display_name: "Bo" },
         reachable_by_you: false,
       }),
+      service("svc7", "box", "host", {
+        machine_id: "m2",
+        machine_alias: "victus",
+        target: "192.168.2.15",
+        ports: "8080",
+        address: "127.100.128.15",
+      }),
     ],
     hosts: [
       subnetHost(20, "nas", "22,80,445"),
@@ -180,6 +187,73 @@ export async function startNetworkStub() {
     noRegions: false,
     // The workspace's own domain for private access, once added (check-private-domain.mjs).
     own: null,
+    // Seeded sessions for check-sessions.mjs (own-accounts via pb-stub-sessions=own, cloud otherwise).
+    ownSessions: [
+      {
+        session_id: "s_cur",
+        current: true,
+        client: "Chrome on Linux",
+        address: "203.0.113.1",
+        created_at: iso(10 * 86_400_000),
+        last_seen_at: iso(5 * 86_400_000),
+        expires_at: iso(-20 * 86_400_000),
+        count: 1,
+      },
+      {
+        session_id: "s_chrome_9",
+        current: false,
+        client: "Chrome on Linux",
+        address: "198.51.100.9",
+        created_at: iso(3_600_000),
+        last_seen_at: iso(1_800_000),
+        expires_at: iso(-29 * 86_400_000),
+        count: 9,
+      },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        session_id: `s_ff_${i + 1}`,
+        current: false,
+        client: `Firefox ${i + 1} on macOS`,
+        address: `203.0.113.${10 + i}`,
+        created_at: iso((i + 2) * 86_400_000),
+        last_seen_at: iso((i + 2) * 3_600_000),
+        expires_at: iso(-25 * 86_400_000),
+        count: 1,
+      })),
+    ],
+    cliSessions: [
+      ...[1, 2, 3].map((n) => ({
+        cli_client_session_id: `cli_px_${n}`,
+        client_id: "paperboat",
+        client_label: "Pixel 9",
+        device_type: "app",
+        os: "android",
+        scopes: ["machines:connect"],
+        state: "active",
+        created_at: iso(n * 86_400_000),
+        last_used_at: iso(n * 3_600_000),
+        approved_at: iso(n * 86_400_000),
+        revoked_at: null,
+        revocation_reason: null,
+        current: false,
+        machine_id: null,
+      })),
+      {
+        cli_client_session_id: "cli_m1",
+        client_id: "paperboat",
+        client_label: "homelab",
+        device_type: "desktop",
+        os: "linux",
+        scopes: ["machines:connect"],
+        state: "active",
+        created_at: iso(4 * 86_400_000),
+        last_used_at: iso(6 * 3_600_000),
+        approved_at: iso(4 * 86_400_000),
+        revoked_at: null,
+        revocation_reason: null,
+        current: false,
+        machine_id: "m1",
+      },
+    ],
   }
   const machine = () =>
     filled("machines/x", {
@@ -202,15 +276,16 @@ export async function startNetworkStub() {
       workspace_root: "/home/ana",
       enrolled_at: yesterday,
     })
+  const aliasOf = (id) => (id === "m1" ? state.alias : id === "m2" ? "victus" : id === "m3" ? "old-laptop" : undefined)
   /** Every name a service works under, the one shown first (shared/machineservices ServiceNames). */
   const namesOf = (s) => {
     const device = s.on?.kind === "host" && state.services.find((n) => n.id === s.on.id)
-    const parents = device ? namesOf(device) : [state.alias]
+    const parents = device ? namesOf(device) : [aliasOf(s.machine_id) ?? state.alias]
     return [...(s.scope === "top_level" ? [s.name] : []), ...parents.map((parent) => `${s.name}.${parent}`)]
   }
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {
-    const alias = s.machine_id && state.alias
+    const alias = s.machine_id && aliasOf(s.machine_id)
     delete s.workspace
     if (checking && checking < Date.now()) s.ports = "22,80"
     return {
@@ -225,9 +300,10 @@ export async function startNetworkStub() {
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
-  const sharedDevice = (path) => ({
-    ...answerFor(path),
+  const sharedDevice = () => ({
+    ...answerFor("tunnels/tun1"),
     id: "tun1",
+    created_by_host_id: "m1",
     name: state.tunnel.sent.name,
     access_mode: "private",
     desired_state: "active",
@@ -241,9 +317,12 @@ export async function startNetworkStub() {
     tunnel_id: "tun1",
     protocol: "http",
     desired_state: "active",
+    host_match: { type: "managed_exact", hostname: "nas-443.tunnel.example.test" },
+    path_prefix: null,
     origin: {
       scheme: "https",
-      address: "192.168.1.20:443",
+      address: "nas:443",
+      service: { id: "svc2", name: "nas", port: 443 },
       preserve_host: true,
       tls: { verification: state.tunnel.pin ? "pinned" : "system", pin: state.tunnel.pin || undefined },
     },
@@ -326,6 +405,7 @@ export async function startNetworkStub() {
     const path = url.pathname.replace(/^\/v1\//, "")
     const method = request.method
     const workspace = url.searchParams.get("workspace") ?? "personal"
+    const ownSessions = request.headers.cookie?.includes("pb-stub-sessions=own") ?? false
     state.requests.push(`${method} ${path}${url.search}`)
     if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
     if (method === "GET") {
@@ -356,12 +436,21 @@ export async function startNetworkStub() {
       if (path === "client-configuration")
         return ok(response, {
           ...answerFor(path),
+          features: ownSessions ? ["own_accounts"] : [],
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
           ssh_endings: ["ssh.example.test", domain],
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
+      if (path === "auth/sessions" || path === "auth/cli-client-sessions") {
+        const all = path === "auth/sessions" ? state.ownSessions : state.cliSessions
+        const limit = Math.max(1, Number(url.searchParams.get("limit") ?? 50))
+        const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0))
+        const items = all.slice(offset, offset + limit)
+        const next_offset = offset + limit < all.length ? offset + limit : null
+        return ok(response, { items, total: all.length, pagination: { limit, offset, total: all.length, next_offset } })
+      }
       if (path === "tunnels/subdomain-availability")
         return ok(response, { ...answerFor(path), available: true, domain: "tunnel.example.test" })
       if (path.startsWith("billing/workspaces/")) {
@@ -416,16 +505,35 @@ export async function startNetworkStub() {
       if (path.startsWith("private-names/"))
         return ok(response, { points_to_computer: !path.startsWith("private-names/victus.") })
       if (path === "services") {
-        const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
+        const [q, only, kind] = [
+          url.searchParams.get("q")?.toLowerCase() ?? "",
+          url.searchParams.get("machine_id"),
+          url.searchParams.get("kind"),
+        ]
         const items = state.services
-          .filter((n) => n.workspace === workspace && (!only || n.machine_id === only))
+          .filter((n) => n.workspace === workspace && (!only || n.machine_id === only) && (!kind || n.kind === kind))
           .map(listed)
           .filter((n) => `${n.fqdn} ${n.target ?? ""}`.toLowerCase().includes(q))
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
-      if (/^services\/[^/]+\/hosts$/.test(path)) {
+      const hostsMatch = path.match(/^services\/([^/]+)\/hosts$/)
+      if (hostsMatch) {
+        const subnet = state.services.find((n) => n.workspace === workspace && n.id === hostsMatch[1])
         const q = url.searchParams.get("q")?.toLowerCase() ?? ""
-        const items = state.hosts.filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
+        const items = state.hosts
+          .filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
+          .map((h) => {
+            const published =
+              subnet &&
+              state.services.find(
+                (n) =>
+                  n.workspace === workspace &&
+                  n.kind === "host" &&
+                  n.machine_id === subnet.machine_id &&
+                  n.target === h.ip,
+              )
+            return published ? { ...h, service_id: published.id } : h
+          })
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
       if (path === "machine-services") {
@@ -482,9 +590,19 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
-      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
+      if (path === "tunnels" && url.searchParams.has("service_id")) {
+        const items = state.tunnel?.sent.service?.id === url.searchParams.get("service_id") ? [sharedDevice()] : []
+        return ok(response, { items, total: items.length, pagination: page(items.length) })
+      }
+      if (path === "tunnels/tun1/subdomain-availability") {
+        const subdomain = url.searchParams.get("subdomain")
+        const available = subdomain !== "taken"
+        return ok(response, { subdomain, available, ...(!available && { message: "This name is already taken." }) })
+      }
+      if (state.tunnel && path === "tunnels/tun1/domains") return ok(response, { items: [] })
+      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice())
       if (state.tunnel && path === "tunnels/tun1/routes")
-        return ok(response, { ...answerFor(path), items: [deviceRoute()] })
+        return ok(response, { ...answerFor(path), items: [deviceRoute(), ...(state.tunnel.routes ?? [])] })
       if (state.tunnel && path === "tunnels/tun1/status")
         return ok(response, {
           ...answerFor(path),
@@ -505,8 +623,23 @@ export async function startNetworkStub() {
     // A device shared over HTTPS: its own certificate keeps the tunnel closed until exactly that one is pinned.
     if (method === "POST" && path === "machines/m1/tunnels") {
       state.tunnel = { sent: await read(request), pin: "" }
-      return ok(response, sharedDevice("tunnels/tun1"), 201)
+      return ok(response, sharedDevice(), 201)
     }
+    if (method === "POST" && path === "tunnels/tun1/routes") {
+      const sent = await read(request)
+      const { service } = sent.origin
+      const origin = {
+        preserve_host: false,
+        ...sent.origin,
+        address: `nas:${service.port}`,
+        service: { ...service, name: "nas" },
+      }
+      const made = { ...deviceRoute(), ...sent, origin, id: `rte${++state.counter}` }
+      state.tunnel.routes = [...(state.tunnel.routes ?? []), made]
+      return ok(response, state.tunnel.routes.at(-1), 201)
+    }
+    if (method === "POST" && path === "tunnels/tun1/domains")
+      return ok(response, { ...sample(spec.components.schemas.TunnelDomain), ...(await read(request)) }, 201)
     if (method === "PATCH" && path === "tunnels/tun1/routes/rte1") {
       const { origin } = await read(request)
       if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")
@@ -522,6 +655,23 @@ export async function startNetworkStub() {
     if (method === "DELETE" && path === "domains/d2") {
       state.own = null
       return ok(response, {})
+    }
+    if (method === "DELETE" && path.startsWith("auth/sessions/")) {
+      const id = decodeURIComponent(path.slice("auth/sessions/".length))
+      const target = state.ownSessions.find((s) => s.session_id === id && !s.current)
+      if (!target) return refuse(response, 404, "not_found", "Not found.")
+      state.ownSessions =
+        url.searchParams.get("group") === "1"
+          ? state.ownSessions.filter((s) => s.current || s.client !== target.client)
+          : state.ownSessions.filter((s) => s.session_id !== id)
+      response.writeHead(204)
+      return response.end()
+    }
+    if (method === "DELETE" && path.startsWith("auth/cli-client-sessions/")) {
+      const id = decodeURIComponent(path.slice("auth/cli-client-sessions/".length))
+      state.cliSessions = state.cliSessions.filter((s) => s.cli_client_session_id !== id)
+      response.writeHead(204)
+      return response.end()
     }
     if (method === "POST" && path === "services") {
       const body = await read(request)

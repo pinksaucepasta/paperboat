@@ -847,6 +847,10 @@ func normalizeAccessMode(value string) (string, error) {
 // ErrTargetBlocked is a target no tunnel opens (lanaddr.TunnelBlocked); the text is for the person who asked for it.
 var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud metadata, link-local, multicast and reserved addresses are never opened. Use the app's own address, such as localhost:3000.")
 
+// ErrTargetPB is an address pb gives another machine or a published service (lanaddr.PB). Which one it is depends on the
+// workspace and the computer; a tunnel names the service instead, whose access is checked for as long as it serves.
+var ErrTargetPB = errors.New("This address belongs to another machine or a published service. Choose the service itself (--service with pb), or make the tunnel on that machine.")
+
 // ErrTargetElsewhere is a target on another device, which only a private TCP tunnel reaches: every edge refuses the others
 // (connectorprotocol.IngressBinding.Validate). The text is for the person who asked for it.
 var ErrTargetElsewhere = errors.New("A tunnel can only point at an app on the machine itself, such as localhost:3000.")
@@ -877,7 +881,9 @@ func validateOriginRequest(origin OriginRequest) error {
 			return fmt.Errorf("%w: origin.address: %v", ErrInvalidInput, err)
 		}
 		// A name is checked by the machine, at every connection.
-		if ip, err := netip.ParseAddr(wire.OriginHost(origin.Address)); err == nil && lanaddr.TunnelBlocked(ip) {
+		if ip, err := netip.ParseAddr(wire.OriginHost(origin.Address)); err == nil && lanaddr.PB(ip) {
+			return ErrTargetPB
+		} else if err == nil && lanaddr.TunnelBlocked(ip) {
 			return ErrTargetBlocked
 		}
 	case "unix":

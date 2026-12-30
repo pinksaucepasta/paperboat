@@ -134,6 +134,10 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	if stopped.Lease.Generation != 2 || stopped.Lease.TerminalState != "stopped" || !stopped.Lease.StoppedAt.Valid {
 		t.Fatalf("stopped lease = %#v", stopped.Lease)
 	}
+	var names int
+	if err := database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.managed_hostnames WHERE resource_kind='tunnel' AND resource_id=$1`, created.Lease.ID).Scan(&names); err != nil || names != 0 {
+		t.Fatalf("the stopped tunnel still holds %d names, %v", names, err)
+	}
 	keyReplay, err := store.StopTunnelLeaseV1(ctx, StopTunnelLeaseV1Input{
 		OperationID: "op_stop_key_replay_" + suffix, AuditEventID: "aud_stop_key_replay_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
 		TunnelID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 999, RequestHash: sha256Bytes("tunnel-stop:" + suffix), IdempotencyKey: "tunnel-stop:" + suffix,

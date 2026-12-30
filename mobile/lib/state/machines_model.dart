@@ -45,11 +45,16 @@ class MachinesModel extends ChangeNotifier {
     state = LoadState.ready;
   }
 
-  /// One of the person's own machines is online and takes files: it can take what is for a phone or an offline computer.
+  /// One of the person's own machines is online and takes files: it can take what is for a phone.
   /// Own is not shared with you and not a team's: the person's own machine shared into a team still holds.
   bool get canHold => machines.any(
     (m) => m.filesReady && !m.sharedWithYou(_account()) && !m.teamOwned,
   );
+
+  /// A machine can take what is for an offline computer: one of the person's own, or a team's they manage.
+  bool get canCarry =>
+      canHold ||
+      machines.any((m) => m.filesReady && m.teamOwned && m.canManage);
 
   Machine? byId(String id) {
     for (final m in all) {

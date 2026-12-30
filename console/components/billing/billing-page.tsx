@@ -228,7 +228,9 @@ function Plan({
       {!compared && billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
-          <Row label="Tunnels">{formatLimit(billing.limits.publications)}</Row>
+          <Row label="Tunnels" tip={<TunnelsTip />}>
+            {formatLimit(billing.limits.publications)}
+          </Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="TCP and UDP tunnels">{formatLimit(billing.limits.raw_tunnels)}</Row>
         </>
@@ -242,6 +244,8 @@ function Plan({
     </Section>
   )
 }
+
+const TunnelsTip = () => <InfoTip label="About tunnels">Each extra name on our domain counts as one.</InfoTip>
 
 /** What each plan is for beyond its limits; the marketing site's cards say the same (marketing/src/components/Plans.astro). */
 const extras: Record<"free" | "personal_subscription" | "team_subscription", string[]> = {
@@ -370,6 +374,7 @@ function PlanCard({
                   Traffic through our edges and relays. Direct connections are free.
                 </InfoTip>
               )}
+              {label === "Tunnels" && <TunnelsTip />}
             </dt>
             <dd className="text-right tabular-nums">{value}</dd>
           </div>

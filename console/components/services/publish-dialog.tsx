@@ -109,7 +109,7 @@ export function PublishDialog({
   const lan = kind === "host" || kind === "subnet" ? kind : undefined
   const published = useApiQuery({
     ...allServicesQuery(workspace?.id ?? "", machineId ?? undefined, ""),
-    enabled: Boolean(workspace && machineId && app),
+    enabled: Boolean(workspace && machineId && app && place),
   }).data?.items
   const on = app && place ? published?.find((service) => service.id === place.on) : undefined
   const near = useApiQuery({
@@ -218,7 +218,38 @@ export function PublishDialog({
             if (ready && !publish.isPending) publish.mutate()
           }}
         >
-          {!fixed && (
+          <Field className="gap-1.5">
+            <FieldTitle>What</FieldTitle>
+            <Segmented
+              label="What"
+              value={kind}
+              options={typeLabels}
+              onChange={(next) => {
+                setKind(next)
+                setScope(null)
+                if (next !== "port") setPlace(null)
+                choose()
+              }}
+            />
+          </Field>
+          {app && (
+            <Field className="gap-1.5">
+              <FieldTitle>Runs on</FieldTitle>
+              <RunsOnPicker
+                fixed={fixed}
+                machine={machine}
+                place={place}
+                selectedDevice={on}
+                onSelect={(nextMachineId, nextPlace) => {
+                  if (!fixed) setPicked(nextMachineId)
+                  setPlace(nextPlace)
+                  setScope(null)
+                  choose()
+                }}
+              />
+            </Field>
+          )}
+          {!app && !fixed && (
             <Field className="gap-1.5">
               <FieldTitle>Machine</FieldTitle>
               <MachinePicker
@@ -233,37 +264,9 @@ export function PublishDialog({
               />
             </Field>
           )}
-          <Field className="gap-1.5">
-            <FieldTitle>What</FieldTitle>
-            <Segmented
-              label="What"
-              value={kind}
-              options={typeLabels}
-              onChange={(next) => {
-                setKind(next)
-                setScope(null)
-                choose()
-              }}
-            />
-          </Field>
           {machine && denied && <p className="text-muted-foreground">{denied}</p>}
           {machine && !denied && app && (
             <>
-              {published?.some((service) => service.kind === "host" || service.kind === "subnet") && (
-                <Field className="gap-1.5">
-                  <FieldTitle>Runs on</FieldTitle>
-                  <RunsOnPicker
-                    machine={machine}
-                    services={published}
-                    value={place}
-                    onChange={(next) => {
-                      setPlace(next)
-                      setScope(null)
-                      choose()
-                    }}
-                  />
-                </Field>
-              )}
               {place ? (
                 <DevicePorts
                   device={place.target ? near : on}

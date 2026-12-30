@@ -43,6 +43,8 @@ type tunnelResourceRouteOriginDocument struct {
 	HostOverride *string                         `json:"host_override"`
 	TLS          *tunnelResourceRouteTLSDocument `json:"tls"`
 	Acknowledge  bool                            `json:"acknowledge_abuse_risk"`
+	// Service names the published service it leads to; Address is then not read.
+	Service *tunnelServiceDocument `json:"service"`
 }
 
 type tunnelResourceRouteCreateDocument struct {
@@ -103,6 +105,9 @@ func tunnelResourceRouteOrigin(document tunnelResourceRouteOriginDocument) (tunn
 		return tunnelv1.RouteOriginRequest{}, fmt.Errorf("%w: origin.preserve_host is required", tunnelv1.ErrInvalidInput)
 	}
 	origin := tunnelv1.RouteOriginRequest{Scheme: document.Scheme, Address: document.Address, PreserveHost: *document.PreserveHost, HostOverride: document.HostOverride, AcknowledgeAbuseRisk: document.Acknowledge}
+	if document.Service != nil {
+		origin.Service = &tunnelv1.ServiceTarget{ID: document.Service.ID, Port: document.Service.Port}
+	}
 	if document.TLS != nil {
 		origin.TLS = &tunnelv1.RouteTLSRequest{Verification: document.TLS.Verification, ServerName: document.TLS.ServerName, CA: document.TLS.CA, ClientCredentialReference: document.TLS.ClientCredentialReference, Pin: document.TLS.Pin}
 	}
@@ -567,6 +572,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", "The domain binding conflicts with an existing binding.", "unchanged", false, "inspect_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "resource_conflict", "The resource conflicts with current state.", "unchanged", false, "refresh_and_retry"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrEnded):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "resource_deleted", "The resource is terminal and cannot be changed.", "unchanged", false, "create_new_resource"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrOperationInProgress):
@@ -579,12 +586,22 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "region_not_available", "No node of this region can be reached from the internet yet. A new node is checked within a minute; its page under Network shows which ports are closed. Then add the domain again.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetPB, tunnelv1.ErrTargetElsewhere):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceUnavailable):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceTCPOnly):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainInvalid):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_subdomain", subdomainRule(err), "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainReserved):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPortHostname):
