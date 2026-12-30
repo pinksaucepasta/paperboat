@@ -59,7 +59,16 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("official image, setting %q: local access %q, ssh endings %q", own, official.LocalAccessBaseDomain, official.PublishedSSHEndings())
 		}
 	}
-	DefaultLocalAccessBaseDomain = ""
+	// It brings its SSH endings too, and no setting takes them away: the operator's own come before them.
+	DefaultSSHEndings = "box.test,exampleboat"
+	defer func() { DefaultSSHEndings = "" }()
+	for own, want := range map[string][]string{"": {"box.test", "exampleboat", "shared-local.test"}, "own.test": {"own.test", "box.test", "exampleboat", "shared-local.test"}, "exampleboat": {"exampleboat", "box.test", "shared-local.test"}} {
+		official := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_SSH_ENDINGS": own})
+		if got := official.PublishedSSHEndings(); !slices.Equal(got, want) {
+			t.Errorf("official image, setting %q: ssh endings %q, want %q", own, got, want)
+		}
+	}
+	DefaultLocalAccessBaseDomain, DefaultSSHEndings = "", ""
 	// Production's shape: the API and console on other domains; runtime and local access follow the API's domain.
 	over := load(map[string]string{
 		"PAPERBOAT_DOMAIN": "example-apps.net", "PAPERBOAT_PUBLIC_BASE_URL": "https://api.example.com",

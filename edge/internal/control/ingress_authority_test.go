@@ -35,6 +35,36 @@ func TestIngressAuthoritySelectsExactMatchedAlias(t *testing.T) {
 	}
 }
 
+// A wildcard's decision serves every name one label under it, except one with a decision of its own or one taken down.
+func TestIngressAuthorityServesNamesUnderAWildcard(t *testing.T) {
+	now := time.Now().UTC()
+	wild := ingressAuthorityTestDecision(now)
+	wild.Binding.Hostname = "*.home.customer.test"
+	own := wild
+	own.Binding.Hostname, own.Binding.RouteID = "own.home.customer.test", "route_02"
+	for _, started := range []bool{false, true} {
+		authority := &IngressAuthority{Client: &HTTPClient{}, NodeID: wild.EdgeNodeID, ProcessEpoch: wild.EdgeProcessEpoch, fetched: now, decisions: []connectorprotocol.IngressDecision{wild, own}, blocked: map[string]bool{"down.home.customer.test": false}}
+		if started {
+			authority.stop = func() {}
+			authority.indexDecisionsLocked()
+		}
+		for host, want := range map[string]string{"app.home.customer.test": "route_01", "own.home.customer.test": "route_02", "home.customer.test": "", "a.b.home.customer.test": ""} {
+			got, err := authority.SnapshotForHost(t.Context(), host)
+			if err != nil || want == "" && len(got) != 0 || want != "" && (len(got) != 1 || got[0].Binding.RouteID != want) {
+				t.Errorf("started %v: %s has %+v, %v; want %q", started, host, got, err, want)
+			}
+		}
+		rule := route.RouteRule{RouteID: wild.Binding.RouteID, TunnelID: wild.Binding.TunnelID, AccountID: wild.Binding.AccountID, ConnectorID: wild.ConnectorID, ConnectorSessionID: wild.SessionID, ConnectorProcessGeneration: wild.ProcessGeneration, ConfigGeneration: wild.ConfigGeneration, AssignmentGeneration: wild.AssignmentGeneration, RouteGeneration: wild.Binding.RouteGeneration, AccessMode: wild.Binding.Audience, ViewerPolicyGeneration: wild.PolicyGeneration, WildcardSuffix: "home.customer.test", Hostname: "app.home.customer.test"}
+		if got, err := authority.Resolve(t.Context(), rule); err != nil || got.Binding.Hostname != wild.Binding.Hostname {
+			t.Errorf("started %v: a name under the wildcard: %+v, %v", started, got.Binding, err)
+		}
+		rule.Hostname = "down.home.customer.test"
+		if _, err := authority.Resolve(t.Context(), rule); !errors.Is(err, connectorprotocol.ErrPublicationBlocked) {
+			t.Errorf("started %v: a name taken down is served by the wildcard: %v", started, err)
+		}
+	}
+}
+
 func ingressAuthorityTestDecision(now time.Time) connectorprotocol.IngressDecision {
 	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_01", AccountID: "account_01", TunnelID: "tunnel_01", ResourceGeneration: 1, RouteID: "route_01", RouteGeneration: 1, TargetID: "target_01", TargetGeneration: 1, HostID: "host_01", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.customer.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:8080", TLSVerification: "not_applicable", PublicationID: "publication_01", PublicationGeneration: 1}, DecisionID: "decision_01", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: "connector_01", SessionID: "session_live_01", ProcessGeneration: 1, ConfigGeneration: 7, AssignmentGeneration: 1, Action: "view", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(9 * time.Second)}
 }
@@ -266,7 +296,7 @@ func TestIngressAuthorityAsksForAVersionAndIdleBytesStaySmall(t *testing.T) {
 		if changed.Load() {
 			decisions = decisions[:199]
 		}
-		version := connectorprotocol.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, "")
+		version := connectorprotocol.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, nil)
 		body := map[string]any{"complete": true, "version": version, "decisions": decisions}
 		if in.Version == version {
 			expires := make([]time.Time, len(decisions))

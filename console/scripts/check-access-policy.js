@@ -87,11 +87,12 @@
 
   // Test: the page's answer is the server's.
   tab("Test").click()
-  // The Test form is the one holding the "who" field (other forms can come first on the page).
-  const form = await until(() => document.querySelector("#test-who")?.closest("form"))
-  const who = document.querySelector("#test-who")?.value
-  const target = document.querySelector("#test-target")?.value
-  const action = document.querySelector("#test-action")?.value
+  // The Test form is the one holding the target (other forms can come first on the page).
+  const form = await until(() => document.querySelector("#test-target")?.closest("form"))
+  const valueOf = (name) => document.querySelector(`input[name="${name}"]`)?.value ?? ""
+  const who = policy.data.names.users[0] // whom the form starts with
+  const target = valueOf("target")
+  const action = valueOf("action")
   if (form && who && target) {
     button(form, (t) => t === "Test").click()
     const shown = await until(() => document.querySelector("[data-decision]"))
@@ -103,7 +104,7 @@
 
   // History: the server's versions.
   tab("History").click()
-  const versions = (await call(`${base}/policy/versions`)).data.versions
+  const versions = (await call(`${base}/policy/versions`)).data.items
   const rows = await until(() => document.querySelectorAll("[data-version]").length === versions.length)
   pass("History lists every version", Boolean(rows), `${versions.length} versions`)
   // An earlier version whose file differs from the current one, opened and compared.
@@ -163,7 +164,7 @@
         const page = (
           await call(`${base}/api-tokens?limit=50&state=${state}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)
         ).data
-        found.push(...page.api_tokens)
+        found.push(...page.items)
         if (!(cursor = page.next_cursor)) return found
       }
     }

@@ -109,7 +109,7 @@ export function AccessPage() {
           <PolicyUnavailable error={policy.error} />
         ) : !workspace || !data || text === undefined ? (
           tab === "file" ? (
-            <PolicyEditorSkeleton />
+            <PolicyEditorSkeleton workspace={workspace?.id} />
           ) : (
             <Skeleton className="h-[32rem] rounded-lg" />
           )

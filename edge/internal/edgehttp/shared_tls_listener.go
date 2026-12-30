@@ -67,7 +67,6 @@ type SharedTLSListener struct {
 	holdableName func(string) bool
 	moved        func(string) bool // PublicTCPListenerConfig.Moved
 	held         *holdSet
-	http3Held    *holdSet
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
 	// client address (edge abuse plan, L2; Tailscale's derper limits each client, not the server).
 	handshakes *addrlimit.Limiter
@@ -119,7 +118,6 @@ const (
 	takeoverHoldMax     = 256
 	takeoverHoldPerName = 16
 	takeoverHoldReserve = 64
-	http3HoldMax        = 64 // HTTP/3 handshakes waiting for a carrier (AdmitHTTP3)
 )
 
 var errHandshakeRate = errors.New("client address over its TLS handshake rate")
@@ -137,7 +135,7 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 // prepareSharedTLSListener makes the listener; it takes connections once run starts, so every other field is set before that.
 func prepareSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
+	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
 		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
 		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)
@@ -268,7 +266,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	began := time.Now()
-	adm, ok := l.resolveHost(host)
+	adm, ok := l.resolveHost(l.ctx, host)
 	if !ok {
 		l.logClosed(adm.refused, adm.routeID)
 		return
@@ -408,10 +406,16 @@ func watchClient(conn net.Conn) (gone <-chan struct{}, stop func()) {
 	}
 }
 
+// namesHost reports whether the decision is host's: by its name, or by the one-label wildcard over it.
+func namesHost(d connectorprotocol.IngressDecision, host string) bool {
+	wild, _ := nodemesh.WildcardMatch(host)
+	return d.Binding.Hostname == host || d.Binding.Hostname == wild
+}
+
 // hostInDecisions reports whether the authority snapshot names host in any binding.
 func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string) bool {
 	for _, d := range decisions {
-		if d.Binding.Hostname == host {
+		if namesHost(d, host) {
 			return true
 		}
 	}
@@ -428,7 +432,7 @@ func (l *SharedTLSListener) servedPublicly(ctx context.Context, host string, rea
 		return false
 	}
 	for _, decision := range decisions {
-		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
+		if decision.Binding.Protocol == "http" && namesHost(decision, host) {
 			return decision.Validate(time.Now().UTC()) == nil
 		}
 	}
@@ -517,7 +521,7 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 func serveLookupFailedPage(conn net.Conn, config *tls.Config) {
 	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")
-		writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn't look up this address", retryMessage, 2*time.Second)
+		writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn’t look up this address", retryMessage, 2*time.Second)
 	})
 }
 

@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,8 +20,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
+
+// refusalKey holds, for a request made with an API token, the code it was refused with.
+type refusalKey struct{}
+
+func noteRefusal(r *http.Request, code string) {
+	if refused, ok := r.Context().Value(refusalKey{}).(*string); ok {
+		*refused = code
+	}
+}
 
 // apiTokenAuth authenticates "Authorization: Bearer pbat_…" before routing. The request then
 // carries a principal acting as the token's creator, pinned to the token's workspace: no
@@ -51,9 +62,22 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 			return
 		}
+		var refused string
+		r = r.WithContext(context.WithValue(r.Context(), refusalKey{}, &refused))
+		defer func() {
+			if refused == "" {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer cancel()
+			if err := tokens.Refused(ctx, token, refused); err != nil {
+				//paperboat:allow-source-policy sensitive-log owner=httpapi reason=fixed-text-and-database-error-only
+				slog.WarnContext(ctx, "a refused API token was not recorded", "error", err)
+			}
+		}()
 		ctx := r.Context()
 		if selection, ok := ctx.Value(workspaceQueryKey{}).(workspaceQuerySelection); ok && selection.present && selection.err == nil && selection.scope != token.Workspace {
 			writeWorkspaceError(w, r, workspace.ErrForbidden)
@@ -64,7 +88,7 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
-		ctx = audit.WithAPIToken(ctx, token.TokenID)
+		ctx = audit.WithWorkspace(audit.WithAPIToken(ctx, token.TokenID), activityWorkspace(token.User.ID, token.Workspace))
 		ctx = context.WithValue(auth.WithAPIToken(ctx, token.TokenID), tokenGrantKey{}, grant)
 		if grant.narrowed {
 			ctx = auth.WithScopedToken(ctx, token.TokenID)
@@ -171,14 +195,10 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit := 0
-		if v := r.URL.Query().Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
-				return
-			}
-			limit = n
+		limit, limitErr := paging.Limit(r.URL.Query())
+		if limitErr != nil {
+			writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
+			return
 		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if len(q) > 160 || !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
@@ -195,11 +215,11 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		for _, t := range page.Items {
 			out = append(out, apiTokenView(t))
 		}
-		data := map[string]any{"api_tokens": out, "total": page.Total, "active_total": page.Active, "ended_total": page.Ended}
-		if page.NextCursor != "" {
-			data["next_cursor"] = page.NextCursor
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
+			paging.Page[apiTokenJSON]
+			ActiveTotal int `json:"active_total"`
+			EndedTotal  int `json:"ended_total"`
+		}{paging.Page[apiTokenJSON]{Items: out, Total: &page.Total, NextCursor: page.NextCursor}, page.Active, page.Ended}})
 	}
 }
 
@@ -231,7 +251,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidName):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "A token name is 1-63 lowercase letters, digits, dots, underscores or dashes, like a tag name.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidLifetime):
-		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", "expires_in_days must be from 1 to the maximum.", map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
+		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", fmt.Sprintf("Choose an expiry between 1 and %d days.", tokens.MaxLifetimeDays()), map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
 	case expectedHTTPErrorOnly(err, apitokens.ErrNameTaken):
 		writeError(w, r, http.StatusConflict, "api_token_name_taken", "You already have a token with this name in this workspace. Choose another name or revoke it.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrLimit):
@@ -247,7 +267,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "API tokens are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Couldn’t load API tokens right now. Try again in a moment.", err)
 	}
 }
 
@@ -361,7 +381,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	sees := func(kind, id string) (bool, bool) {
 		sees, err := reader.CredentialSees(r.Context(), account, kind, id)
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 		}
 		return sees, err == nil
 	}
@@ -397,6 +417,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		}
 		covered, ok := sees(kind, id)
 		if ok && !covered {
+			noteRefusal(r, "outside_token_scope") // answered as missing, yet refused
 			r.SetPathValue(name, missingID(id))
 		}
 		return ok

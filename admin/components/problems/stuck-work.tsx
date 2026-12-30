@@ -10,6 +10,7 @@ import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
@@ -50,7 +51,7 @@ export function StuckWork({ empty }: { empty?: string }) {
   const total = (mails?.total ?? 0) + (jobs?.total ?? 0) + (payments?.total ?? 0)
   if (total === 0 && !expiring)
     return mails && jobs && empty ? <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p> : null
-  const shown = (mails?.mails.length ?? 0) + (jobs?.operations.length ?? 0) + (payments?.operations.length ?? 0)
+  const shown = (mails?.items.length ?? 0) + (jobs?.items.length ?? 0) + (payments?.items.length ?? 0)
   return (
     <Panel title="Waiting for you">
       <ul className="border-t border-divider" data-stuck={total}>
@@ -71,15 +72,16 @@ export function StuckWork({ empty }: { empty?: string }) {
             />
           </li>
         )}
-        {payments?.operations.map((o) => (
+        {payments?.items.map((o) => (
           <li key={o.id} className={row}>
             <Text title="A payment needs a decision" tried={<Time iso={o.created_at} relative />} />
             <Button variant="outline" nativeButton={false} render={<Link href={workspaceHref(o.workspace_id)} />}>
+              <ArrowSquareOutIcon data-icon="inline-start" />
               Open customer
             </Button>
           </li>
         ))}
-        {mails?.mails.map((m) => (
+        {mails?.items.map((m) => (
           <Retry
             key={m.id}
             id={m.id}
@@ -89,7 +91,7 @@ export function StuckWork({ empty }: { empty?: string }) {
             at={m.created_at}
           />
         ))}
-        {jobs?.operations.map((o) => (
+        {jobs?.items.map((o) => (
           <Retry
             key={o.id}
             id={o.id}

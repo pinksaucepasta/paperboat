@@ -90,7 +90,11 @@
       const online = live.filter((m) => m.online).length
       const by_state = { online, offline: live.length - online, pending: 0, revoked: machines.length - live.length }
       return Response.json({
-        data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0, android: 0 } },
+        data: {
+          total: live.length,
+          by_state,
+          by_platform: { linux: live.length, macos: 0, windows: 0, android: 0, app: 0 },
+        },
       })
     }
     if (url.pathname !== "/api/v1/machines") return realFetch(input, init)

@@ -18,7 +18,7 @@ func TestReportChildExitLogsBoundedLastLineWithoutOtherOutput(t *testing.T) {
 	var out bytes.Buffer
 	reportChildExit(&out, ctx, "selfhost_child", exit)
 	line := out.String()
-	if !strings.Contains(line, "selfhost_child_failed") || !strings.Contains(line, reference) || !strings.Contains(line, `"error: permission denied\x1b[2J"`) {
+	if !strings.Contains(line, "a container stopped") || !strings.Contains(line, reference) || !strings.Contains(line, `"error: permission denied\x1b[2J"`) {
 		t.Fatalf("child exit line missing reference or last output: %q", line)
 	}
 	out.Reset()

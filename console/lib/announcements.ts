@@ -10,13 +10,14 @@ export type AnnouncementBanner = Schemas["AnnouncementBanner"]
 
 /**
  * What operators told this account: the ribbon above every page and the notices in the bell. It rides with the
- * session on the server, so a page never waits for it; the browser asks again only when the window regains
- * focus after five minutes. No announcement is an empty answer, and a failed read shows nothing.
+ * session on the server, so a page never waits for it; the browser asks again every five minutes while open and
+ * on focus after five minutes. No announcement is an empty answer, and a failed read shows nothing.
  */
 export const announcementsQuery = queryOptions({
   queryKey: queryKeys.announcements,
   queryFn: ({ signal }) => api<Announcements>("announcements", { signal }),
-  staleTime: 5 * 60_000,
+  staleTime: 300_000, // 5 minutes
+  refetchInterval: 300_000, // 5 minutes
   retry: false,
 })
 

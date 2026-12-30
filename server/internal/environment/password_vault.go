@@ -280,6 +280,10 @@ func (s *Service) PutPasswordVault(ctx context.Context, accountID string, raw []
 		if command.RowsAffected() != 1 {
 			return ErrPasswordVaultConflict
 		}
+		// The client rewrites the vault for its own bookkeeping too; only these are the person's doing.
+		if incoming.metadata.PasswordEpoch != current.metadata.PasswordEpoch || incoming.metadata.RecoveryEpoch != current.metadata.RecoveryEpoch {
+			return recordPersonalEnvTx(ctx, tx, accountID, "vault.password_changed", incoming.metadata.Head.DocumentID)
+		}
 		return nil
 	})
 	return incoming.metadata.Head, err

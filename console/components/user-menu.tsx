@@ -9,6 +9,7 @@ import { Email } from "@/components/email"
 import { useHelp } from "@/components/help-links"
 import { useSignOut } from "@/components/sign-out"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/dropdown-menu"
+import { useSidebar } from "@/components/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export function UserMenu() {
@@ -16,6 +17,7 @@ export function UserMenu() {
   const { signOut, signOutForm } = useSignOut()
   const hideEmail = useHideEmail()
   const help = useHelp()
+  const { setOpenMobile } = useSidebar()
   // Initials from the email would leak part of it while it is hidden.
   const initialsSource = me?.display_name || (hideEmail ? "" : me?.email) || ""
 
@@ -39,7 +41,7 @@ export function UserMenu() {
         )
       }
       items={
-        <DropdownMenuItem render={<Link href="/account" />}>
+        <DropdownMenuItem render={<Link href="/account" onClick={() => setOpenMobile(false)} />}>
           <UserIcon /> Account
         </DropdownMenuItem>
       }

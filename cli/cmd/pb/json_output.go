@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
@@ -25,7 +26,7 @@ import (
 
 const cliJSONSchemaVersion = "1.0"
 
-const teamSubscriptionRecovery = "Ask a team owner or admin to manage team billing, or retry with --workspace personal."
+const teamSubscriptionRecovery = "Ask the owner or a billing admin to manage team billing, or retry with --workspace personal."
 
 type cliJSONError struct {
 	Code             string `json:"code"`
@@ -185,7 +186,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			result.Recovery = "Run `pb env unlock` if this account already uses ENV, or `pb env init` to set it up."
 		}
 		if onlyEnvironmentFailureLeaves(typed.cause, func(leaf error) bool {
-			return leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVariableNotConfigured
+			return leaf == environmente2ee.ErrVaultUnlock || leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVariableNotConfigured
 		}) {
 			result.StateChanged = false
 		}
@@ -260,7 +261,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case destinationGoneError:
 		// The server says the destination no longer exists for this account; waiting would never help.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_removed", "conflict", false, false
-		result.Recovery = "Check `pb machine list`; send to a machine that is still on the account."
+		result.Recovery = "Check `pb ls`; send to a machine that is still on the account."
 	case destinationStorageFullError:
 		// Nothing was delivered; the partial upload is discarded by the receiver.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_storage_full", "conflict", false, false
@@ -503,7 +504,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached":
 	default:
 		return nil
 	}

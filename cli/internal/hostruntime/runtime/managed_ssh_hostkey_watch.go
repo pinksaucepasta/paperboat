@@ -45,36 +45,41 @@ func watchHostKeyFiles(ctx context.Context, dir string, quiet time.Duration) (<-
 		defer safego.Report()
 		defer close(signals)
 		defer watcher.Close()
-		timer := time.NewTimer(time.Hour)
-		timer.Stop()
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case event, open := <-watcher.Events:
-				if !open {
-					return
-				}
-				if event.Name == dir && event.Has(fsnotify.Remove|fsnotify.Rename) {
-					return // the watch is gone with the directory
-				}
-				if isSSHHostPublicKey(event.Name) {
-					timer.Reset(quiet)
-				}
-			case _, open := <-watcher.Errors:
-				if !open {
-					return
-				}
-			case <-timer.C:
-				select {
-				case signals <- struct{}{}:
-				default: // a signal is already waiting
-				}
-			}
-		}
+		signalKeyBursts(ctx, dir, quiet, watcher.Events, watcher.Errors, signals)
 	}()
 	return signals, nil
+}
+
+// signalKeyBursts is watchHostKeyFiles' loop.
+func signalKeyBursts(ctx context.Context, dir string, quiet time.Duration, events <-chan fsnotify.Event, watchErrors <-chan error, signals chan<- struct{}) {
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, open := <-events:
+			if !open {
+				return
+			}
+			if event.Name == dir && event.Has(fsnotify.Remove|fsnotify.Rename) {
+				return // the watch is gone with the directory
+			}
+			if isSSHHostPublicKey(event.Name) {
+				timer.Reset(quiet)
+			}
+		case _, open := <-watchErrors:
+			if !open {
+				return
+			}
+		case <-timer.C:
+			select {
+			case signals <- struct{}{}:
+			default: // a signal is already waiting
+			}
+		}
+	}
 }
 
 func isSSHHostPublicKey(path string) bool {

@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/google/uuid"
@@ -67,13 +68,8 @@ func (s *Service) Create(ctx context.Context, account string, r CreateRequest) (
 		if exists {
 			return ErrConflict
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, r.TeamID, account); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,$3)`, r.TeamID, account, cmp.Or(r.Name, r.TeamID)); err != nil {
 			return err
-		}
-		if r.Name != "" {
-			if _, err = tx.Exec(ctx, `UPDATE teams SET display_name=$2 WHERE team_id=$1`, r.TeamID, r.Name); err != nil {
-				return err
-			}
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, r.TeamID, account); err != nil {
 			return err
@@ -129,6 +125,14 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 				}
 				if owner != account {
 					return ErrForbidden
+				}
+			} else if machine, ok := grantedMachine(request); ok { // its owner may be no admin
+				actor, ok := currentMember(t, account)
+				if !ok || t.Deleted {
+					return ErrForbidden
+				}
+				if err := managesMachineAccessTx(ctx, tx, team, account, machine, actor); err != nil {
+					return err
 				}
 			} else if err := replayAuthority(t, out, account, kind, request); err != nil {
 				return err
@@ -188,6 +192,19 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			metadata["audience"] = r.Audience
 			metadata["capabilities"] = r.Capabilities
 			metadata["active"] = r.Active
+		case MachineAccessChange:
+			metadata["machine_id"] = r.MachineID
+			metadata["active"] = len(r.Add) > 0
+			metadata["capabilities"] = r.Add
+			if len(r.Add) == 0 {
+				metadata["capabilities"] = r.Remove // policy.updated beside it has every changed line
+			}
+			switch {
+			case r.Everyone && len(r.AccountIDs) == 0:
+				metadata["audience"] = "all_members"
+			case !r.Everyone && len(r.AccountIDs) == 1:
+				metadata["audience"], metadata["target_account"] = "selected_member", r.AccountIDs[0]
+			}
 		case TerminalSessionGrantRequest:
 			metadata["terminal_session_id"] = r.TerminalSessionID
 			metadata["target_account"] = r.AccountID
@@ -213,6 +230,17 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 	return out, err
 }
 
+// grantedMachine is the machine whose access request changes.
+func grantedMachine(request any) (string, bool) {
+	switch r := request.(type) {
+	case MachineGrantRequest:
+		return r.MachineID, true
+	case MachineAccessChange:
+		return r.MachineID, true
+	}
+	return "", false
+}
+
 // writeAccounts lists the accounts a team write decides on: the caller and the request's target account. nil means
 // the write needs every member (a machine write checks its owner, read inside the write) and takes the full read.
 func writeAccounts(account string, request any) []string {
@@ -224,6 +252,8 @@ func writeAccounts(account string, request any) []string {
 		target = r.AccountID
 	case MachineGrantRequest:
 		target = r.AccountID
+	case MachineAccessChange:
+		return append([]string{account}, r.AccountIDs...)
 	case TerminalSessionGrantRequest:
 		target = r.AccountID
 	case AttachRequest:
@@ -365,6 +395,12 @@ func DeleteTeamTx(ctx context.Context, tx *db.Tx, team string) error {
 		return err
 	}
 	for _, q := range []string{
+		// Its tunnels on people's own machines, which nobody could open or manage any more; their names are free again.
+		`UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`DELETE FROM endpoints WHERE owner_team_id=$1`,
+		`UPDATE tunnel_routes SET desired_state='deleted',deleted_at=now(),updated_at=now(),generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnel_domains SET deleted_at=now(),updated_at=now(),generation=generation+1 WHERE deleted_at IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnels SET desired_state='deleted',paused_by_plan=false,deleted_at=now(),updated_at=now(),generation=generation+1 WHERE owner_team_id=$1 AND deleted_at IS NULL`,
 		// A node others use goes to one of them, and it leaves the nodes of others. First: its members' relays change with it.
 		`SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='team' AND scope_id=$1`,
 		`SELECT paperboat.selfhost_leave_all_v1('team',$1)`,

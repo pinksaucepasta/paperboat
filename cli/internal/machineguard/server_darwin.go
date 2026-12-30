@@ -24,8 +24,9 @@ import (
 const defaultSocket = "/Library/Application Support/Paperboat/machineguard-control/control.sock"
 const DefaultStateDir = "/Library/Application Support/Paperboat/machineguard"
 
-// portRedirects: every machine and gateway port listens on a free high port and the anchor's rdr rule sends ip:port
-// there: XNU refuses a 0.0.0.0:P bind next to the broker's 127.100.x.y:P socket for any other uid, whatever the options.
+// portRedirects: every machine, service and gateway port listens on a free high port of redirectListenIP and the anchor's
+// rdr rule sends ip:port there. macOS routes 127/8 to lo0 and PF translates before the kernel looks for the destination, so
+// the addresses themselves are never on lo0: without PF's rules nothing reaches them. A free port, as XNU refuses a 0.0.0.0:P bind next to the broker's 127.100.x.y:P socket for any other uid, whatever the options.
 const portRedirects = true
 
 // guardSocketUID owns every protected socket: paperboatd (root) creates, binds and serves them in-process, and pf
@@ -58,11 +59,10 @@ func listenProtectedUDP(ctx context.Context, address, loopbackCIDR string) (net.
 }
 
 func listenDarwin(ctx context.Context, kind int, address, loopbackCIDR string) (net.Listener, error) {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil || !validProtectedBindAddress(address, loopbackCIDR) {
+	if !validProtectedBindAddress(address, loopbackCIDR) {
 		return nil, errors.New("invalid protected listener address")
 	}
-	if err = darwinEnsureAlias(ctx, host); err != nil {
+	if err := darwinEnsureAlias(ctx); err != nil {
 		return nil, err
 	}
 	// Close-on-exec under ForkLock (macOS has no SOCK_CLOEXEC): a guard socket is never inherited by the host or
@@ -76,7 +76,7 @@ func listenDarwin(ctx context.Context, kind int, address, loopbackCIDR string) (
 	if err != nil {
 		return nil, err
 	}
-	return bindDarwinSocket(ctx, fd, kind, address, loopbackCIDR)
+	return bindDarwinSocket(ctx, fd, kind, net.JoinHostPort(redirectListenIP, "0"), loopbackCIDR)
 }
 
 // bindDarwinSocket binds an unbound IPv4 socket of kind, and listens on a TCP one, created by this root process; pf identifies the
@@ -90,7 +90,7 @@ func bindDarwinSocket(ctx context.Context, fd, want int, address, loopbackCIDR s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !validProtectedBindAddress(address, loopbackCIDR) {
+	if address != net.JoinHostPort(redirectListenIP, "0") && !validProtectedBindAddress(address, loopbackCIDR) {
 		return nil, errors.New("invalid protected listener address")
 	}
 	kind, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
@@ -124,7 +124,7 @@ func bindDarwinSocket(ctx context.Context, fd, want int, address, loopbackCIDR s
 		}
 	}
 	if err = unix.Bind(fd, target); err != nil {
-		return nil, classifyProtectedBindError(err)
+		return nil, darwinBindError(err, port)
 	}
 	if want == unix.SOCK_DGRAM {
 		conn, err := net.FilePacketConn(file)
@@ -140,6 +140,15 @@ func bindDarwinSocket(ctx context.Context, fd, want int, address, loopbackCIDR s
 		return nil, err
 	}
 	return net.FileListener(file)
+}
+
+// darwinBindError names a full port range: every lease of the computer takes one of macOS's free ports (16,384 per
+// protocol), and the kernel answers EADDRNOTAVAIL when none is left.
+func darwinBindError(err error, port int) error {
+	if port == 0 && errors.Is(err, unix.EADDRNOTAVAIL) {
+		return listenerRefusal{reason: "could not open a listen port for this address: every free local port of this Mac is in use; close programs with many connections or remove machines and services you do not need"}
+	}
+	return classifyProtectedBindError(err)
 }
 
 func shutdownListener(listener net.Listener) error {
@@ -169,11 +178,13 @@ var darwinPrefix = ""
 func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...string) (string, error) {
 	broker := guardSocketUID
 	var b strings.Builder
-	// pf needs translation before filter rules; the filter sees the high port after the rewrite on lo0 input.
+	// pf needs translation before filter rules; the filter sees redirectListenIP and the high port after
+	// the rewrite on lo0 input, so a program that connects straight there matches no pass rule on its way out.
+	fmt.Fprintf(&b, "nat-anchor %q on lo0 inet proto tcp from 127.0.0.1 to 127.0.0.1\n", strings.TrimPrefix(darwinSSHAnchor, "/"))
 	redirected := map[string]bool{} // gateway leases of several uids share one port
 	for _, lease := range leases {
-		rule := fmt.Sprintf("rdr on lo0 inet proto %s from any to %s port %d -> %s port %d\n", lease.protocol(), lease.ip, lease.port, lease.ip, leaseListenPort(lease))
-		if leaseListenPort(lease) != lease.port && !redirected[rule] {
+		rule := fmt.Sprintf("rdr on lo0 inet proto %s from any to %s port %d -> %s port %d\n", lease.protocol(), lease.ip, lease.port, redirectListenIP, leaseListenPort(lease))
+		if !redirected[rule] {
 			redirected[rule] = true
 			b.WriteString(rule)
 		}
@@ -207,8 +218,8 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 			// PF ends a UDP state after 60 s of silence; an answer may come as late as our flows last (udpflow Idle).
 			state = "keep state (udp.multiple 300)"
 		}
-		fmt.Fprintf(&b, "pass out quick on lo0 inet proto %s from %s port %d to any user %d no state\n", lease.protocol(), lease.ip, listen, broker)
-		fmt.Fprintf(&b, "pass in quick on lo0 inet proto %s from any to %s port %d user %d %s\n", lease.protocol(), lease.ip, listen, broker, state)
+		fmt.Fprintf(&b, "pass out quick on lo0 inet proto %s from %s port %d to any user %d no state\n", lease.protocol(), redirectListenIP, listen, broker)
+		fmt.Fprintf(&b, "pass in quick on lo0 inet proto %s from any to %s port %d user %d %s\n", lease.protocol(), redirectListenIP, listen, broker, state)
 		fmt.Fprintf(&b, "pass in quick on lo0 inet proto %s from %s port %d to any%s no state\n", lease.protocol(), lease.ip, lease.port, client)
 	}
 	for _, prefix := range prefixes {
@@ -243,15 +254,15 @@ func darwinWrite(path string, data []byte, mode os.FileMode) error {
 // closes (L9 D1): no rule ever names a port whose guard socket is gone.
 var closeAfterRules = true
 
-// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and retires the
-// machine aliases left with their PF states (darwinRetireLocked). RunInProcess calls it (as failClosed) before any
+// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and takes
+// redirectListenIP off lo0 with its PF states (darwinApplyLocked). RunInProcess calls it (as failClosed) before any
 // guard socket is bound and after every stop, and paperboatd right before it execs itself in place for an update or
-// rollback (L9 D1). An ordinary stop has already retired every alias and its states by then (closeOwned keeps no
-// lease on macOS). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
-// let 127.100.x.y:P reach any user's wildcard listener on P.
+// rollback (L9 D1). An ordinary stop has already done so by then (closeOwned keeps no
+// lease on macOS). The anchor is never left empty: while a guard
+// that crashed has left redirectListenIP on lo0, an empty anchor would let it reach any user's wildcard listener.
 //
 // It makes the state directory first, as Serve does: at paperboatd's first start Serve has not run yet, and enabling
-// PF records its token (pf-enable-token) and the alias journal there.
+// PF records its token (pf-enable-token) there.
 func FailClosed(ctx context.Context) error {
 	if err := makeStateDir(DefaultStateDir, 0700); err != nil {
 		return darwinStep("create the machine guard state directory", err)

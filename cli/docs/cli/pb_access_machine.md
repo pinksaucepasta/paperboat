@@ -14,7 +14,7 @@ picks a free loopback port. 0.0.0.0 or a LAN address opens it to your network (w
 service and its connection must be authorized. For a team machine that includes a grant of
 private_access.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb access machine <machine> [flags]
@@ -35,15 +35,6 @@ pb access machine <machine> [flags]
       --json            print canonical JSON
       --listen string   IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network (default "127.0.0.1:0")
       --port int        TCP port on the machine (required, 1-65535)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -106,12 +106,12 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 		if pages > 100 {
 			t.Fatal("member pages never end")
 		}
-		p, err := f.service.Members(f.ctx, f.owner, f.team, "", cursor, 200)
+		p, err := f.service.Members(f.ctx, f.owner, f.team, "", false, cursor, 200)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Total != len(full.Members) {
-			t.Fatalf("page total %d, full read %d", p.Total, len(full.Members))
+		if p.Count() != len(full.Members) {
+			t.Fatalf("page total %d, full read %d", p.Count(), len(full.Members))
 		}
 		paged = append(paged, p.Items...)
 		if p.NextCursor == "" {

@@ -22,6 +22,15 @@ import 'machine_row.dart';
 /// How many machines it takes before the picker has a search box.
 const _searchAbove = 6;
 
+/// Why nothing can be sent to the app machine [name] now.
+Widget noMachineToHold(String name) => ReasonCard(
+  icon: Icons.cloud_off,
+  title: 'None of your machines is online',
+  fix:
+      'Files for $name wait on one of your machines. '
+      'Turn one on, then try again.',
+);
+
 /// Chooses the machines and phones that get something: tags and the search narrow the list, "Add all" takes what is left
 /// of it, and what was chosen stays in sight above the one Send button. [phones] lists the account's other phones too;
 /// [chosen] is a machine chosen from the start. [from] is the machine that sends files of its own Inbox: it is no
@@ -42,7 +51,6 @@ Future<void> showSendPicker(
 }) => showListSheet<void>(
   context,
   title: title,
-  initialSize: 0.9,
   builder: (sheet, controller) => _Picker(
     controller: controller,
     files: true,
@@ -150,8 +158,8 @@ class _PickerState extends State<_Picker> {
   bool _ready(Machine m) => widget.files ? m.filesReady : m.terminalReady;
 
   /// [m] can be chosen: it is ready, or its files can wait for it.
-  bool _can(Machine m, bool canHold) =>
-      _ready(m) || (widget.onSend != null && m.canReceiveLater && canHold);
+  bool _can(Machine m, bool canCarry) =>
+      _ready(m) || (widget.onSend != null && m.canReceiveLater && canCarry);
 
   /// What keeps files for the chosen computers that take none now, by id; [_asked] are those it was asked for.
   final _keepers = <String, Keeper>{};
@@ -216,11 +224,13 @@ class _PickerState extends State<_Picker> {
     ];
     final shownPhones = [
       for (final p in phones)
-        // A phone has no tags.
-        if (_tags.isEmpty && p.name.toLowerCase().contains(needle)) p,
+        if (p.name.toLowerCase().contains(needle) &&
+            _tags.every(p.tags.contains))
+          p,
     ];
-    // What is sent to a phone or an offline computer goes to one of the person's own machines first.
+    // What is sent to a phone or an offline computer goes to a machine that is on first.
     final canHold = widget.from != null || model.canHold;
+    final canCarry = widget.from != null || model.canCarry;
     final note = shown.isNotEmpty || shownPhones.isNotEmpty
         ? null
         : needle.isNotEmpty
@@ -234,17 +244,22 @@ class _PickerState extends State<_Picker> {
         : 'No machines yet. Add one first.';
     final tags = widget.onSend == null
         ? const <String>[]
-        : ({for (final m in others) ...m.tags, ..._tags}.toList()..sort());
+        : ({
+            for (final m in others) ...m.tags,
+            for (final p in phones) ...p.tags,
+            ..._tags,
+          }.toList()..sort());
     final addable = widget.onSend == null
         ? const <String>[]
         : [
             for (final m in shown)
-              if (_can(m, canHold) && !_chosen.contains(m.id)) m.id,
+              if (_can(m, canCarry) && !_chosen.contains(m.id)) m.id,
             for (final p in shownPhones)
               if (canHold && !_chosen.contains(p.id)) p.id,
           ];
     final device = needle.isEmpty ? widget.onThisDevice : null;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (others.length + phones.length > _searchAbove)
@@ -252,10 +267,13 @@ class _PickerState extends State<_Picker> {
             hint: 'Search machines',
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
-        Expanded(
+        Flexible(
           child: ListView(
             controller: widget.controller,
-            padding: Space.list(context),
+            shrinkWrap: true,
+            padding: widget.onSend == null
+                ? Space.list(context)
+                : EdgeInsets.zero,
             children: [
               if (tags.isNotEmpty)
                 // One line however many there are: the machines stay in sight.
@@ -295,7 +313,14 @@ class _PickerState extends State<_Picker> {
                   onTap: device,
                   child: Row(
                     children: [
-                      Icon(Icons.smartphone, color: cs.onSurfaceVariant),
+                      DeviceIcon(
+                        model.all
+                                .where((m) => m.phone?.own ?? false)
+                                .firstOrNull
+                                ?.deviceType ??
+                            'phone',
+                        color: cs.onSurfaceVariant,
+                      ),
                       const SizedBox(width: Space.x3),
                       Expanded(
                         child: Text('This phone', style: text.titleMedium),
@@ -304,7 +329,7 @@ class _PickerState extends State<_Picker> {
                     ],
                   ),
                 ),
-              for (final m in shown) _row(context, m, canHold),
+              for (final m in shown) _row(context, m, canCarry),
               for (final p in shownPhones) _phoneRow(context, p, canHold),
               for (final line in [?note, ?phonesError])
                 Padding(
@@ -365,10 +390,7 @@ class _PickerState extends State<_Picker> {
     return Padding(
       padding: EdgeInsets.only(
         top: Space.x2,
-        bottom:
-            Space.x4 +
-            MediaQuery.paddingOf(context).bottom +
-            MediaQuery.viewInsetsOf(context).bottom,
+        bottom: Space.x4 + MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -453,19 +475,10 @@ class _PickerState extends State<_Picker> {
     return TapRow(
       onTap: canHold || _chosen.contains(p.id)
           ? () => _toggle(_chosen, p.id)
-          : () => showReason(
-              context,
-              ReasonCard(
-                icon: Icons.cloud_off,
-                title: 'None of your machines is online',
-                fix:
-                    'Files for ${p.name} wait on one of your machines. '
-                    'Turn one on, then try again.',
-              ),
-            ),
+          : () => showReason(context, noMachineToHold(p.name)),
       child: Row(
         children: [
-          DeviceIcon('phone', color: cs.onSurfaceVariant),
+          DeviceIcon(p.deviceType, color: cs.onSurfaceVariant),
           const SizedBox(width: Space.x3),
           Expanded(
             child: Column(
@@ -510,9 +523,9 @@ class _PickerState extends State<_Picker> {
     );
   }
 
-  Widget _row(BuildContext context, Machine m, bool canHold) {
+  Widget _row(BuildContext context, Machine m, bool canCarry) {
     final cs = Theme.of(context).colorScheme;
-    final can = _can(m, canHold);
+    final can = _can(m, canCarry);
     final why = widget.files ? m.filesWhy : m.terminalWhy;
     final note = _ready(m)
         ? null

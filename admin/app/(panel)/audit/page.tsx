@@ -7,24 +7,24 @@ import { Page } from "@/components/page"
 import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { Input } from "@/components/input"
-import type { Schemas } from "@/lib/api"
+import { useFeature, type Schemas } from "@/lib/api"
 import { useAllPages } from "@/lib/paging"
 import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 import { useNow } from "@/lib/use-now"
 
 /** The words before the dot of the actions each choice covers (server/internal/audit/catalog.go). */
-const what: Record<string, string> = {
+const what = (own: boolean, sells: boolean, publishes: boolean): Record<string, string> => ({
   "user,team,member,invitation": "Users and teams",
   "customer_record.opened": "Customer records opened",
   "machine,ssh,file,terminal,recording": "Machines",
   "tunnel,domain": "Tunnels and domains",
-  "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments",
-  "hostname,ip,abuse_report": "Abuse",
+  ...(sells && { "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments" }),
+  ...(own ? { "hostname,ip": "Blocked addresses" } : { "hostname,ip,abuse_report": "Abuse" }),
   "region,node,server": "Regions and nodes",
-  "release,oldest_version": "Releases",
+  ...(publishes && { "release,oldest_version": "Releases" }),
   "announcement,notice,mail": "Announcements",
   "operator,emergency,signing_key": "Operators and emergency",
-}
+})
 const spans: Record<string, number> = { day: 1, week: 7, month: 30 }
 
 /** A time picked in the viewer's zone as the server takes it; `end` includes the picked minute. */
@@ -34,6 +34,9 @@ const pickedTime = (picked: string, end = false) => {
 }
 
 export default function AuditPage() {
+  const own = useFeature("own_accounts")
+  const sells = useFeature("billing")
+  const publishes = useFeature("releases")
   const [typed, setTyped, about] = useUrlSearch("q")
   const [who, setWho] = useUrlParam("who")
   const [action, setAction] = useUrlParam("what")
@@ -43,7 +46,7 @@ export default function AuditPage() {
   const [result, setResult] = useUrlParam("result")
   // To the hour, so the list's address stays the same while it is open.
   const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
-  const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators", "operators")
+  const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators")
   const names: Record<string, string> = {
     staff: "Any operator",
     ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.name ? `${o.name} (${o.email})` : o.email])),
@@ -83,7 +86,7 @@ export default function AuditPage() {
               label: "What",
               value: action || undefined,
               onChange: (v) => setAction(v ?? ""),
-              options: what,
+              options: what(own, sells, publishes),
             },
             {
               key: "when",
@@ -122,7 +125,7 @@ export default function AuditPage() {
         >
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
-              <DownloadSimpleIcon />
+              <DownloadSimpleIcon data-icon="inline-start" />
               Export
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

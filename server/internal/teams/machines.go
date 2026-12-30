@@ -2,8 +2,9 @@ package teams
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"slices"
 	"time"
@@ -112,27 +113,13 @@ func (s *Service) GrantMachine(ctx context.Context, account, team string, r Mach
 	r.Capabilities = slices.Clone(r.Capabilities)
 	slices.Sort(r.Capabilities)
 	return s.mutate(ctx, account, team, r.OperationID, "machine_grant", r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, actor Member) error {
-		owner, ownerTeam, err := machineOwnerTx(ctx, tx, r.MachineID)
-		if err != nil {
+		if err := managesMachineAccessTx(ctx, tx, team, account, r.MachineID, actor); err != nil {
 			return err
-		}
-		if !Allowed(actor.Role, PermissionSettingsManage) && !(ownerTeam == "" && owner == account) {
-			return ErrForbidden
-		}
-		if ownerTeam != "" && ownerTeam != team {
-			return ErrForbidden
 		}
 		if r.Audience == "selected_member" {
 			if _, ok := member(t, r.AccountID); !ok {
 				return ErrForbidden
 			}
-		}
-		var bound bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_resource_bindings WHERE team_id=$1 AND resource_kind='machine' AND resource_id=$2 AND active AND owner_account=$3)`, team, r.MachineID, owner).Scan(&bound); err != nil {
-			return err
-		}
-		if !bound {
-			return ErrForbidden
 		}
 		return ApplyMachineAccessTx(ctx, tx, s.policy, team, account, r)
 	})
@@ -191,7 +178,7 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			return Team{}, err
 		}
 	}
-	return s.mutate(ctx, account, team, r.OperationID, kind, r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, actor Member) error {
+	out, err := s.mutate(ctx, account, team, r.OperationID, kind, r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, actor Member) error {
 		owner, ownerTeam, err := machineOwnerTx(ctx, tx, r.MachineID)
 		if errors.Is(err, ErrNotFound) && r.Action == "unshare" {
 			// A revoked or deleted machine has already left the team; unsharing it is done.
@@ -205,7 +192,11 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if owner != account || ownerTeam != "" {
 				return ErrForbidden
 			}
-			if (admissionFor(t, actor) == AdmissionPending) != (kind == "machine_request") {
+			admission, err := admissionFor(ctx, tx, t, actor)
+			if err != nil {
+				return err
+			}
+			if (admission == AdmissionPending) != (kind == "machine_request") {
 				return ErrConflict
 			}
 			if kind == "machine_request" {
@@ -288,9 +279,9 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 				}
 			}
 			_, err = tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=$2,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID, team)
-			var conflict *pgconn.PgError
-			if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
-				return ErrMachineAliasConflict
+			if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
+				taken.Workspace, taken.Moving = "team:"+team, true
+				return taken
 			}
 			if err != nil {
 				return err
@@ -312,6 +303,7 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			return ErrInvalid
 		}
 	})
+	return out, machinealias.Describe(ctx, s.db.SQL(), account, r.MachineID, sql.NullString{}, err)
 }
 
 // removeMachineAllowed is the remove action's rule: a settings manager removes a machine the team owns, confirming its id.
@@ -352,9 +344,9 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
 	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,owned_since=now(),version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
-	var conflict *pgconn.PgError
-	if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
-		return ErrMachineAliasConflict
+	if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
+		taken.Workspace, taken.Moving = owner, true
+		return taken
 	}
 	if err != nil {
 		return err
@@ -401,7 +393,11 @@ func ShareEnrolledMachineTx(ctx context.Context, tx *db.Tx, account, team, machi
 	if !ok {
 		return "", ErrForbidden
 	}
-	admission, kind := admissionFor(t, actor), "machine_share"
+	admission, err := admissionFor(ctx, tx, t, actor)
+	if err != nil {
+		return "", err
+	}
+	kind := "machine_share"
 	if admission == AdmissionPending {
 		kind = "machine_request"
 		err = requestMachineTx(ctx, tx, team, machine, account)

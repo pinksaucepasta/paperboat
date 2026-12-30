@@ -29,6 +29,8 @@ export type ActionDialogProps<R> = {
   confirmName?: string
   destructive?: boolean
   submitLabel: string
+  /** The submit label while it runs, such as "Saving…". */
+  pendingLabel: string
   /** The fields; the caller keeps their state. A function gets the last failure, for a code field. */
   children?: React.ReactNode | ((error?: Error) => React.ReactNode)
   /** False keeps the submit button off. */

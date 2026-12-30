@@ -5,12 +5,13 @@
 -- One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 997), with how many
 -- there are: one permission pass answers both. The state 'current' is what runs, then what is paused.
 WITH seen AS MATERIALIZED (
- SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now()) AS paused,
   c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
  FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
    sqlc.arg(q)::text, CASE WHEN sqlc.arg(state)::text IN ('current','live','paused') THEN '' ELSE sqlc.arg(state)::text END, sqlc.arg(lifetime)::text,
    sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
   AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
+  AND (sqlc.arg(service_id)::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=sqlc.arg(service_id)::text AND r.deleted_at IS NULL))
 ), wanted AS MATERIALIZED (
  SELECT s.id, s.account_id, s.created_at, sqlc.arg(state)::text='current' AND s.paused AS later FROM seen AS s
  WHERE CASE sqlc.arg(state)::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
@@ -30,10 +31,11 @@ SELECT * FROM tunnels WHERE id = ANY(sqlc.arg(ids)::text[]) ORDER BY array_posit
 -- name: CountRunningTunnelsV1 :one
 -- The counts of ListTunnelPageV1, for a list of ended tunnels.
 SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
-       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+       count(*) FILTER (WHERE c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now())) AS paused
 FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
   sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, '', sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
- AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
+ AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
+  AND (sqlc.arg(service_id)::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=sqlc.arg(service_id)::text AND r.deleted_at IS NULL));
 
 -- name: UpdateTunnelFieldsV1 :one
 UPDATE tunnels
@@ -49,20 +51,6 @@ SET name = CASE
       WHEN sqlc.arg(expires_at_set)::boolean THEN sqlc.narg(expires_at)::timestamptz
       ELSE expires_at
     END,
-    summary_code = CASE
-      WHEN sqlc.arg(expires_at_set)::boolean
-        AND summary_code = 'expired'
-        AND (sqlc.narg(expires_at)::timestamptz IS NULL OR sqlc.narg(expires_at)::timestamptz > sqlc.arg(now)::timestamptz)
-        THEN 'pending'
-      ELSE summary_code
-    END,
-    summary_transitioned_at = CASE
-      WHEN sqlc.arg(expires_at_set)::boolean
-        AND summary_code = 'expired'
-        AND (sqlc.narg(expires_at)::timestamptz IS NULL OR sqlc.narg(expires_at)::timestamptz > sqlc.arg(now)::timestamptz)
-        THEN sqlc.arg(now)::timestamptz
-      ELSE summary_transitioned_at
-    END,
     generation = generation + 1,
     updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id)
@@ -74,8 +62,8 @@ RETURNING *;
 -- name: MakeTunnelLastingV1 :one
 UPDATE tunnels
 SET name = CASE WHEN sqlc.arg(name)::text = '' THEN name ELSE sqlc.arg(name)::text END, expires_at = NULL,
-    summary_code = 'pending', summary_transitioned_at = sqlc.arg(now), generation = generation + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_state = 'active'
+    summary_code = CASE WHEN desired_state = 'paused' THEN 'paused' ELSE 'pending' END, summary_transitioned_at = sqlc.arg(now), generation = generation + 1, updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND desired_state <> 'deleted'
 RETURNING *;
 
 -- name: GetOwnedActiveTunnelHostV1 :one

@@ -2,7 +2,9 @@
 
 import Link from "next/link"
 import { useFeature } from "@/lib/features"
-import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { trafficBreakdown } from "@/lib/api"
+import { usageRows, type UsageRow } from "@/lib/usage-rows"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -19,6 +21,7 @@ import { FairUse } from "@/components/usage/fair-use"
 import { BarChartFrame } from "@/components/bar-chart"
 import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { Table } from "@/components/data-table"
+import { Way } from "@/components/way"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
@@ -78,7 +81,7 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
     `usage:${workspaceId}:${scope ?? ""}:${period}`,
-    data ? Math.min(rowsOf(data, !scope, "all").length, topRows) : undefined,
+    data ? Math.min(usageRows(data, !scope, "all", kindLabels).length, topRows) : undefined,
   )
 
   return (
@@ -126,45 +129,6 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
 
 const topRows = 10
 
-type Row = {
-  key: string
-  name: string
-  detail: string
-  href?: string
-  paths: { mode: string; upload_bytes: number; download_bytes: number }[]
-  up: number
-  down: number
-}
-
-/** The ranked rows: one per machine on the workspace page, one per resource on a machine's tab; with a source, only its traffic. */
-function rowsOf(usage: Usage, perMachine: boolean, source: TrafficSource): Row[] {
-  const rows = new Map<string, Row>()
-  for (const resource of usage.resources) {
-    const { upload, download } = trafficBreakdown({ ...resource, by_path: resource.paths }, source)
-    if (source !== "all" && !upload && !download) continue
-    const key = perMachine
-      ? resource.machine_id
-      : `${resource.resource_kind}:${resource.resource_id}:${resource.resource_route_id ?? ""}`
-    const row = rows.get(key) ?? {
-      key,
-      name: perMachine
-        ? resource.machine_name || resource.machine_id || "Not on a machine"
-        : resource.resource_name || resource.resource_id,
-      detail: perMachine ? "" : (kindLabels[resource.resource_kind] ?? "Other"),
-      href:
-        perMachine && resource.machine_id ? `/machines/${encodeURIComponent(resource.machine_id)}/usage` : undefined,
-      paths: [],
-      up: 0,
-      down: 0,
-    }
-    row.paths.push(...resource.paths.filter((path) => source === "all" || path.hosting === source))
-    row.up += upload
-    row.down += download
-    rows.set(key, row)
-  }
-  return [...rows.values()].sort((a, b) => b.up + b.down - (a.up + a.down))
-}
-
 function Loaded({
   usage,
   source,
@@ -179,7 +143,7 @@ function Loaded({
 }) {
   const { upload, download, byPath } = trafficBreakdown(usage.totals, source)
   const total = upload + download
-  const rows = rowsOf(usage, perMachine, source)
+  const rows = usageRows(usage, perMachine, source, kindLabels)
   const named = namedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
   // The biggest few answer "what used my bandwidth"; the long tail opens on request.
   const [all, setAll] = useShellState("usage/usage-page.tsx:all", false)
@@ -195,8 +159,14 @@ function Loaded({
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
               {/* Download is what others get from the machines, so it is what they sent. */}
-              <span>Sent {formatBytes(download)}</span>
-              <span>Received {formatBytes(upload)}</span>
+              <span className="flex items-center gap-1">
+                <Way up label="Sent" />
+                {formatBytes(download)}
+              </span>
+              <span className="flex items-center gap-1">
+                <Way label="Received" />
+                {formatBytes(upload)}
+              </span>
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
@@ -234,17 +204,21 @@ function Loaded({
       )}
 
       {/* Footnotes below the table, so they don't push the page down when the data lands. */}
-      {!usage.coverage.native && (
-        <p className="text-sm text-muted-foreground">
-          Not every machine reports its direct traffic yet, so direct totals may be low.
-        </p>
-      )}
+      {!usage.coverage.native && <p className="text-sm text-muted-foreground">Direct totals are approximate.</p>}
     </div>
   )
 }
 
 /** The ranked table; without `rows`, its placeholders. */
-function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; rows?: Row[]; placeholders?: number }) {
+function UsageTable({
+  perMachine,
+  rows,
+  placeholders,
+}: {
+  perMachine: boolean
+  rows?: UsageRow[]
+  placeholders?: number
+}) {
   return (
     <Table
       lastLine
@@ -277,6 +251,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Up",
+          head: <Way up label="Up" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",
@@ -284,6 +259,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Down",
+          head: <Way label="Down" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",
@@ -302,7 +278,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
 }
 
 /** How one row's traffic split across direct, relay and edge, as one thin bar. */
-function PathBar({ paths: entries }: { paths: Row["paths"] }) {
+function PathBar({ paths: entries }: { paths: UsageRow["paths"] }) {
   const sums = paths.map((path) => ({
     ...path,
     bytes: entries

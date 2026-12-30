@@ -14,6 +14,8 @@ const (
 	Offline State = "offline"
 	// NotAllowed: selected but no longer offered to this user (exit_node policy or offer withdrawn); refused too.
 	NotAllowed State = "not_allowed"
+	// SignInDue: selected in a team whose SSO sign-in is due; refused too, until the person signs in.
+	SignInDue State = "sign_in_due"
 )
 
 // Browser setting of this computer, as privateproxyconfig.Browser names it.
@@ -37,6 +39,14 @@ type Status struct {
 	OtherApps string `json:"other_apps,omitempty"`
 }
 
+const blocked = " Web browsing and apps that use the system proxy are blocked, not sent directly. Run `pb exit off` to use your own network."
+
+// WaitsForSignIn is the status of a selection while its team's SSO sign-in is due.
+func WaitsForSignIn(selection Selection) Status {
+	return Status{State: SignInDue, MachineID: selection.MachineID, Machine: selection.Alias,
+		Line: "The team you use " + selection.Alias + " in requires single sign-on, and your sign-in is due. Run `pb login` and sign in through your company's identity provider." + blocked}
+}
+
 // Evaluate decides the state of a selection: allowed is the viewer snapshot's exit_node for the machine
 // (offered and permitted), online whether the machine is connected.
 func Evaluate(selection Selection, selected, allowed, online bool) Status {
@@ -45,7 +55,6 @@ func Evaluate(selection Selection, selected, allowed, online bool) Status {
 		return status
 	}
 	status.MachineID, status.Machine = selection.MachineID, selection.Alias
-	const blocked = " Web browsing and apps that use the system proxy are blocked, not sent directly. Run `pb exit off` to use your own network."
 	switch {
 	case !allowed:
 		status.State = NotAllowed
@@ -80,6 +89,9 @@ func (s Status) OnThisComputer(browser, socks5 string) Status {
 	}
 	if browser != browserPaperboat && s.State == NotAllowed {
 		s.Line += " You may also no longer use " + s.Machine + " as an exit node."
+	}
+	if browser != browserPaperboat && s.State == SignInDue {
+		s.Line += " Your team's single sign-on is also due: run `pb login`."
 	}
 	s.OtherApps = "Other apps use your own network."
 	if socks5 != "" {

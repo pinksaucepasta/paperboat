@@ -377,10 +377,10 @@ func TestHTTP3AbsoluteHTTPSRequestTargetIsNormalized(t *testing.T) {
 
 func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 	allowed := map[string]string{
-		"file_transfer": "/v1/file-transfers", "tunnel_create": "/v1/tunnel-creates",
+		"file_transfer": "/v1/file-transfers", "tunnel_create": "/v1/tunnel-creates", "config_plan": "/v1/config-plans",
 		"terminal_operation": "/v1/runtime", "browser_terminal_operation": "/v1/browser-terminal",
 	}
-	paths := []string{"/v1/file-transfers", "/v1/tunnel-creates", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
+	paths := []string{"/v1/file-transfers", "/v1/tunnel-creates", "/v1/config-plans", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
 	for class, ownPath := range allowed {
 		for _, path := range paths {
 			got := credentialAllowsHelperPath(class, http.MethodPost, path)
@@ -389,7 +389,7 @@ func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range paths[4:] {
+	for _, path := range paths[5:] {
 		if helperAccessPath(path) {
 			t.Fatalf("peer-only path became edge reachable: %s", path)
 		}
@@ -413,6 +413,9 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 		{"inbox_hold", http.MethodPost, "/v1/inbox-files", false},
 		{"tunnel_create", http.MethodPost, "/v1/tunnel-creates", true},
 		{"tunnel_create", http.MethodGet, "/v1/tunnel-creates", false},
+		{"config_plan", http.MethodPost, "/v1/config-plans", true},
+		{"config_plan", http.MethodGet, "/v1/config-plans", false},
+		{"tunnel_create", http.MethodPost, "/v1/config-plans", false},
 		{"file_transfer", http.MethodPost, "/v1/tunnel-creates", false},
 		{"file_transfer", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
 		{"terminal_operation", http.MethodGet, "/v1/inbox-files", false},
@@ -1066,7 +1069,7 @@ func TestOwnerIPRulesRefuseBeforeTheOrigin(t *testing.T) {
 // Every code a host can send in X-Paperboat-Origin-Failure has its own page, not the generic one.
 func TestOriginFailurePageForEveryHostCode(t *testing.T) {
 	_, generic := originFailure("not_a_code").page()
-	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginUnreachable} {
+	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginBlocked, connectorprotocol.OriginUnreachable} {
 		status, page := originFailure(code).page()
 		if status < 500 || page == "" {
 			t.Errorf("code %q: status=%d page=%q", code, status, page)

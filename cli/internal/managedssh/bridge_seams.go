@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/netip"
-	"strings"
+	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -29,32 +28,42 @@ var seams struct {
 const defaultResetGrace = 2 * time.Second
 
 // dialSSHD opens the connection to the loopback sshd.
-func dialSSHD(ctx context.Context, address string, source netip.Addr) (net.Conn, error) {
+func dialSSHD(ctx context.Context, target LoopbackTarget) (net.Conn, error) {
+	address := net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port)))
 	seams.mu.RLock()
 	dial := seams.dial
 	seams.mu.RUnlock()
 	if dial != nil {
 		return dial(ctx, address)
 	}
-	if !source.Is4() || !strings.HasPrefix(address, "127.") {
+	if !target.Source.Is4() || target.Host != "127.0.0.1" {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	}
-	connection, err := (&net.Dialer{LocalAddr: &net.TCPAddr{IP: source.AsSlice()}}).DialContext(ctx, "tcp", address)
-	if errors.Is(err, syscall.EADDRNOTAVAIL) {
-		// macOS routes only the 127/8 addresses its machine guard aliased: without them the user shares 127.0.0.1's
-		// penalties instead of losing SSH, said once here and by pb doctor (managed_ssh_sources).
-		if !sourceMissingLogged.Swap(true) {
-			diagnosticlog.TryWarn("managed SSH connects to sshd from 127.0.0.1: the per-user source addresses the machine guard adds are missing, so one user's failed logins can block every user's managed SSH; run pb install again, then pb doctor", "source", source.String())
+	if target.sources == nil && runtime.GOOS != "darwin" {
+		return (&net.Dialer{LocalAddr: &net.TCPAddr{IP: target.Source.AsSlice()}}).DialContext(ctx, "tcp", address)
+	}
+	if target.sources != nil {
+		connect, err := target.sources.Socket(ctx, target.Source, target.Port)
+		if err == nil {
+			sourceMissingLogged.Store(false)
+			return connect(ctx)
 		}
-		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
+		// A guard that answers but cannot do it ends the stream: sshd takes managed certificates only from the bridge's
+		// addresses then (Host.BridgeOnly).
+		if ctx.Err() != nil || target.sources.Available(ctx) {
+			diagnosticlog.TryWarn("managed SSH refused a session: the machine guard could not give it its source address; run pb doctor", "source", target.Source.String(), "error", err)
+			return nil, errors.Join(ErrSSHSourceUnavailable, err)
+		}
 	}
-	if err == nil {
-		sourceMissingLogged.Store(false)
+	// Without a guard the user shares 127.0.0.1's penalties instead of losing SSH, said once here and by pb doctor
+	// (managed_ssh_sources).
+	if !sourceMissingLogged.Swap(true) {
+		diagnosticlog.TryWarn("managed SSH connects to sshd from 127.0.0.1: the machine guard, which gives each user a source address, does not answer, so one user's failed logins can block every user's managed SSH; run pb install again, then pb doctor", "source", target.Source.String())
 	}
-	return connection, err
+	return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 }
 
-// sourceMissingLogged: the missing source addresses were logged and have not been bindable since.
+// sourceMissingLogged: the missing guard was logged and has not answered since.
 var sourceMissingLogged atomic.Bool
 
 // resetGrace bounds how long a connection reset waits for the other direction to show a plain EOF.

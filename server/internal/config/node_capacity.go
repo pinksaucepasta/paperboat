@@ -24,9 +24,8 @@ type NodeCapacity struct {
 	// load is below that. Between the two nothing changes.
 	LoadOutPercent float64 `json:"load_out_percent"`
 	LoadInPercent  float64 `json:"load_in_percent"`
-	// EdgeWildcardMaxNodes bounds the nodes in the wildcard DNS answer. The serving set is at most
-	// edgeset.ServingNodesPerRegion nodes of each region, so this only bites with more regions than it divides into;
-	// the nodes left out are the last of each region's rank, taken round-robin across regions, and the answer also fits
+	// EdgeWildcardMaxNodes bounds the nodes in the wildcard DNS answer. Every live edge
+	// serves (edgeset.ServingNodes), so it bites once there are more; the nodes left out are the last of each region's rank, taken round-robin across regions, and the answer also fits
 	// tunnelcert.MaxDesiredAddressRecords addresses; a region is never dropped (edge_wildcard_dns.go fitWildcardAnswer).
 	EdgeWildcardMaxNodes int `json:"edge_wildcard_max_nodes"`
 }

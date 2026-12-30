@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/url"
 	"slices"
 	"strings"
@@ -152,38 +153,27 @@ func (s *Service) Submit(ctx context.Context, in Input) (Report, error) {
 	return report, nil
 }
 
-// Page is one page of reports, newest first. The next page starts before (NextBefore, NextBeforeID): created_at
-// alone would skip reports filed in the same instant.
-type Page struct {
-	Total        int64      `json:"total"`
-	Reports      []Report   `json:"reports"`
-	NextBefore   *time.Time `json:"next_before,omitempty"`
-	NextBeforeID string     `json:"next_before_id,omitempty"`
-	// NextCursor is (NextBefore, NextBeforeID) in one opaque value, for pagers that carry a single cursor.
-	NextCursor string `json:"next_cursor,omitempty"`
-}
+// Page is one page of reports, newest first.
+type Page = paging.Page[Report]
 
-// ParseCursor reads a NextCursor back into its time and id.
-func ParseCursor(cursor string) (time.Time, string, error) {
-	at, id, ok := strings.Cut(cursor, ",")
-	parsed, err := time.Parse(time.RFC3339Nano, at)
-	if !ok || err != nil || id == "" || len(id) > 64 {
-		return time.Time{}, "", ErrInvalid
-	}
-	return parsed, id, nil
-}
+// The cursor is the last report's (created_at, id): created_at alone would skip reports filed in the same instant.
+var reportList = paging.List{Name: "admin-abuse-reports"}
 
-// List returns reports newest first, optionally for one hostname, one reason and one status, older than
-// (before, beforeID) (zero: now).
-func (s *Service) List(ctx context.Context, hostname, reason, status string, before time.Time, beforeID string, limit int) (Page, error) {
-	if limit < 1 || limit > 100 || len(beforeID) > 64 || (reason != "" && !validReason(reason)) || (status != "" && !slices.Contains(Statuses, status)) {
+// List returns reports newest first, optionally for one hostname, one reason and one status, after the cursor.
+func (s *Service) List(ctx context.Context, hostname, reason, status, cursor string, limit int) (Page, error) {
+	position, err := reportList.Position(cursor, 2)
+	if err != nil || limit < 1 || limit > paging.MaximumLimit || (reason != "" && !validReason(reason)) || (status != "" && !slices.Contains(Statuses, status)) {
 		return Page{}, ErrInvalid
 	}
-	if before.IsZero() {
-		before, beforeID = s.now().Add(time.Second), ""
+	before, beforeID := s.now().Add(time.Second), ""
+	if position != nil {
+		if before, err = time.Parse(time.RFC3339Nano, position[0]); err != nil || position[1] == "" || len(position[1]) > 64 {
+			return Page{}, ErrInvalid
+		}
+		beforeID = position[1]
 	}
 	host := strings.ToLower(strings.TrimSpace(hostname))
-	out := Page{Reports: []Report{}}
+	out := paging.New[Report](nil)
 	if err := s.store.Pool().QueryRow(ctx, `SELECT count(*) FROM abuse_reports WHERE ($1='' OR hostname=$1) AND ($2='' OR reason=$2) AND ($3='' OR status=$3)`, host, reason, status).Scan(&out.Total); err != nil {
 		return Page{}, err
 	}
@@ -199,14 +189,13 @@ ORDER BY created_at DESC, id DESC LIMIT $4`, host, before, beforeID, limit+1, re
 		if err != nil {
 			return Page{}, err
 		}
-		if len(out.Reports) == limit {
-			last := out.Reports[limit-1]
-			out.NextBefore, out.NextBeforeID = &last.CreatedAt, last.ID
-			out.NextCursor = last.CreatedAt.UTC().Format(time.RFC3339Nano) + "," + last.ID
+		if len(out.Items) == limit {
+			last := out.Items[limit-1]
+			out.NextCursor = reportList.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
 			break
 		}
 		r.CreatedAt = r.CreatedAt.UTC()
-		out.Reports = append(out.Reports, r)
+		out.Items = append(out.Items, r)
 	}
 	return out, rows.Err()
 }
@@ -227,7 +216,7 @@ func alertMessage(policy config.TransactionalMail, r Report) transactionalmail.M
 
 const reportColumns = `id,hostname,url,reason,details,reporter_email,created_at,status,coalesce((SELECT coalesce(nullif(a.display_name,''),a.email) FROM operator_accounts a WHERE a.id=triaged_by),triaged_by,''),triaged_at,triage_note,
  (SELECT jsonb_build_object('id',u.id,'name',u.display_name,'email',u.primary_email) FROM users u WHERE u.id=coalesce(
-  (SELECT e.account_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.hostname=abuse_reports.hostname ORDER BY (e.desired_state='active') DESC,e.updated_at DESC LIMIT 1),
+  (SELECT e.account_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.hostname=abuse_reports.hostname AND e.created_at<=abuse_reports.created_at ORDER BY e.created_at DESC LIMIT 1),
   (SELECT b.account_id FROM publication_blocks b WHERE b.hostname=abuse_reports.hostname)))`
 
 func scanReport(row interface{ Scan(...any) error }) (Report, error) {

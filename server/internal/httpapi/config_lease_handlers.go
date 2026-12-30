@@ -44,10 +44,6 @@ func configLeaseAcquire(service *controlplane.ConfigLeaseService) http.HandlerFu
 			writeError(w, r, http.StatusConflict, "operation_conflict", "Lease operation conflicts with an existing request.")
 			return
 		}
-		if errors.Is(err, controlplane.ErrConfigWritesDisabled) {
-			writeError(w, r, http.StatusForbidden, "config_writes_disabled", "Configuration writes are disabled for this rollout cohort.")
-			return
-		}
 		if err != nil {
 			writeConfigLeaseFailure(w, r, err)
 			return

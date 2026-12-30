@@ -33,7 +33,11 @@ type RuntimeCarrierWorker struct {
 	CarrierTunnelHost  string
 	Routes             *edgehttp.RuntimeRouteRegistry
 	BrowserTerminalHub *edgehttp.BrowserTerminalHub
-	Interval           time.Duration
+	// hubCarriers counts the live carriers serving each fence: after a redial two connections hold the same admission,
+	// and the end of one must not take the terminals of the other.
+	hubMu       sync.Mutex
+	hubCarriers map[hubRoute]int
+	Interval    time.Duration
 	// ChangesInterval is the shortest gap between two tunnel change requests when the server answers at once with nothing
 	// new (it does not hold, or is draining); zero disables them, and changed routes then wait for the RouteWorker's
 	// own interval.
@@ -233,9 +237,38 @@ func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.RuntimeRoute, log *removal
 func (w *RuntimeCarrierWorker) detachAdmission(a datacarrier.ExpectedAdmission, server *datacarrier.Server, log *removalLog, reason string) {
 	log.add(a.RouteID, a.Identity.TunnelID, reason)
 	_ = w.Routes.DetachAdmission(a, server)
-	if w.BrowserTerminalHub != nil {
-		w.BrowserTerminalHub.DeactivateRoute(a.RouteID, browserTerminalFence(a))
+	if w.BrowserTerminalHub == nil {
+		return
 	}
+	w.hubMu.Lock()
+	defer w.hubMu.Unlock()
+	key := hubRoute{a.RouteID, browserTerminalFence(a)}
+	if carriers := w.hubCarriers[key]; carriers > 1 {
+		w.hubCarriers[key] = carriers - 1
+		return
+	}
+	delete(w.hubCarriers, key)
+	w.BrowserTerminalHub.DeactivateRoute(a.RouteID, key.fence)
+}
+
+type hubRoute struct {
+	routeID string
+	fence   edgehttp.BrowserTerminalRouteFence
+}
+
+// activateHub opens the route's browser terminals for one more carrier; detachAdmission gives it back.
+func (w *RuntimeCarrierWorker) activateHub(a datacarrier.ExpectedAdmission) error {
+	w.hubMu.Lock()
+	defer w.hubMu.Unlock()
+	key := hubRoute{a.RouteID, browserTerminalFence(a)}
+	if err := w.BrowserTerminalHub.ActivateRoute(a.RouteID, key.fence); err != nil {
+		return err
+	}
+	if w.hubCarriers == nil {
+		w.hubCarriers = map[hubRoute]int{}
+	}
+	w.hubCarriers[key]++
+	return nil
 }
 
 func (w *RuntimeCarrierWorker) changed() {
@@ -591,7 +624,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 					logRuntimeAttachFailure(a, err)
 				} else {
 					if w.BrowserTerminalHub != nil {
-						if err := w.BrowserTerminalHub.ActivateRoute(a.RouteID, browserTerminalFence(a)); err != nil {
+						if err := w.activateHub(a); err != nil {
 							_ = w.Routes.DetachAdmission(a, server)
 							continue
 						}

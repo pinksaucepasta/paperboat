@@ -51,6 +51,7 @@ type SharedTerminalSession struct {
 	Name              string     `json:"name"`
 	Named             bool       `json:"named"` // a person chose Name
 	State             string     `json:"state"`
+	InUse             bool       `json:"in_use"` // somebody is attached, where this account may know
 	IsDefault         bool       `json:"is_default"`
 	LastActiveAt      *time.Time `json:"last_active_at"`
 	CreatedAt         time.Time  `json:"created_at"`
@@ -65,6 +66,7 @@ type SharedTerminalSession struct {
 		Reason            string `json:"reason"`
 	} `json:"target"`
 	OwnerAccount string `json:"owner_account"`
+	OwnerTeamID  string `json:"owner_team_id"` // the team it was opened in; empty: Personal
 	CanManage    bool   `json:"can_manage"`
 	Role         string `json:"role"`
 	Sharing      struct {
@@ -151,11 +153,11 @@ func (c *Client) SharedTerminalSessions(ctx context.Context) ([]SharedTerminalSe
 
 // SharedTerminalSessionsPage reads at most maxItems catalog sessions and the server's total (PQ-04).
 func (c *Client) SharedTerminalSessionsPage(ctx context.Context, filters url.Values, maxItems int) ([]SharedTerminalSession, int, error) {
-	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters, maxItems)
+	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) SharedTerminalSessionsFiltered(ctx context.Context, filters url.Values) ([]SharedTerminalSession, error) {
-	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters)
+	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters)
 }
 
 func (c *Client) TerminalSharing(ctx context.Context, id string) (SharedTerminalSession, error) {

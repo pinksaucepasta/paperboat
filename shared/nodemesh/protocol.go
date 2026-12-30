@@ -80,7 +80,8 @@ const (
 	WatchRemove   = "remove"
 )
 
-// Peer is one managed node of the same operator that a node may link to.
+// Peer is one node a node may link to: another of Paperboat's, or, between the nodes of customers, one that serves a workspace the asking
+// node serves too.
 type Peer struct {
 	NodeID       string `json:"node_id"`
 	Region       string `json:"region"`
@@ -89,6 +90,8 @@ type Peer struct {
 	SPKISHA256   string `json:"spki_sha256"` // "sha256:" + hex of the node's certificate SubjectPublicKeyInfo
 	ProcessEpoch string `json:"process_epoch,omitempty"`
 	Draining     bool   `json:"draining,omitempty"`
+	// Workspaces marks the workspaces both a customer's node and the asking one serve: they forward only for those (Holder.Workspace).
+	Workspaces []string `json:"workspaces,omitempty"`
 }
 
 func (p Peer) Validate() error {
@@ -123,7 +126,7 @@ func (r PeersRequest) Validate() error {
 	return nil
 }
 
-// PeersResponse is the directory: managed edge nodes other than the caller, ready or draining. Region is
+// PeersResponse is the directory: the edge nodes other than the caller that it may link to, ready or draining. Region is
 // the caller's own region, in the same id space as Peer.Region, so the caller can prefer same-region holders.
 type PeersResponse struct {
 	Region     string    `json:"region,omitempty"`
@@ -158,6 +161,8 @@ func (r HoldersRequest) PageLimit() int {
 type Holder struct {
 	Name    string   `json:"name"`
 	NodeIDs []string `json:"node_ids"`
+	// Workspace marks whose key it is, on customers' nodes only (Peer.Workspaces).
+	Workspace string `json:"workspace,omitempty"`
 }
 
 func (h Holder) Validate() error {
@@ -314,7 +319,27 @@ func (o OpenUDP) Validate() error {
 	return nil
 }
 
-// OpenAck answers an Open or OpenUDP: OK, or a Refusal reason.
+// OpenQUIC asks the holder of a name to serve the sender's HTTP/3 visitors for it. Packets then name their client themselves.
+type OpenQUIC struct {
+	V         int    `json:"v"`
+	Name      string `json:"name"`
+	From      string `json:"from"`
+	Hop       int    `json:"hop"`
+	Channel   string `json:"channel"`             // as in OpenUDP
+	Datagrams bool   `json:"datagrams,omitempty"` // as in OpenUDP
+	// IDKey and Mark are what the holder makes its connection IDs with, so that the sender finds the channel of a packet by them.
+	IDKey []byte `json:"id_key"`
+	Mark  []byte `json:"mark"`
+}
+
+func (o OpenQUIC) Validate() error {
+	if o.V != 1 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.IDKey) != 16 || len(o.Mark) != 8 {
+		return fmt.Errorf("%w: open quic", ErrInvalid)
+	}
+	return ValidName(o.Name)
+}
+
+// OpenAck answers an Open, OpenUDP or OpenQUIC: OK, or a Refusal reason.
 type OpenAck struct {
 	OK      bool   `json:"ok"`
 	Refusal string `json:"refusal,omitempty"`

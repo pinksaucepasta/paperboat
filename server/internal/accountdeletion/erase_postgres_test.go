@@ -107,6 +107,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	testutil.LeasedTunnel{ID: "lease_" + u.ID, Host: "temporary-" + uuidFor(u.ID) + ".example.test", Account: u.ID, Machine: machine, Ready: true}.Insert(f.t, f.store.SQL())
 	f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
 		VALUES($1,$2,'docs',$3,'https://tunnel-'||md5($1)||'.example.test',$4,$2)`, "tun_"+u.ID, u.ID, "endpoint_"+uuidFor(u.ID), machine)
+	f.exec(`SELECT claim_managed_hostname('tunnel-'||md5($1)||'.example.test','tunnel',$1)`, "tun_"+u.ID)
 	f.exec(`INSERT INTO billing_workspaces(id,user_id,provider_subscription_id,state) VALUES($1,$2,$3,'active')`, "bw_"+u.ID, u.ID, "sub_"+u.ID)
 	f.exec(`INSERT INTO peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,signer_public_key,issued_at,expires_at,key_id)
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
@@ -206,6 +207,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"personal ENV removed":             {`SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`, 0},
 		"temporary tunnels ended":          {`SELECT count(*) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id WHERE t.account_id=$1 AND l.end_reason IS NULL`, 0},
 		"tunnels deleted":                  {`SELECT count(*) FROM tunnels WHERE account_id=$1 AND deleted_at IS NULL`, 0},
+		"names free for anyone":            {`SELECT count(*) FROM managed_hostnames WHERE resource_kind='tunnel' AND resource_id IN ('tun_'||$1,'lease_'||$1)`, 0},
 		"single-member team deleted":       {`SELECT count(*) FROM teams WHERE team_id=$1 AND deleted_at IS NULL`, 0},
 		"membership of other team removed": {`SELECT count(*) FROM team_members WHERE team_id=$1 AND account_id=$2 AND active`, 0},
 		"subscription kept for invoices":   {`SELECT count(*) FROM billing_workspaces WHERE user_id=$1 AND provider_subscription_id IS NOT NULL`, 1},
@@ -230,6 +232,29 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	}
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")
+	}
+	delRows, err := f.store.SQL().QueryContext(t.Context(), `SELECT actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,''),coalesce(changes::text,''),coalesce(targets::text,''),coalesce(client_ip,''),coalesce(user_agent,'')
+ FROM audit_events WHERE event_type='account.deleted' AND resource_id=$1`, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer delRows.Close()
+	delCount := 0
+	for delRows.Next() {
+		var actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawMeta, rawChanges, rawTargets, clientIP, userAgent string
+		if err := delRows.Scan(&actorType, &actorUserID, &actorEmail, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges, &rawTargets, &clientIP, &userAgent); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "deleted_user" || actorUserID != "" || actorEmail != "" || actorID != "" || result != "success" || resourceType != "account" || targetName != "" || rawChanges != "" || rawTargets != "" || clientIP != "" || userAgent != "" {
+			t.Fatalf("account.deleted = actor_type=%q actor_user_id=%q actor_email=%q actor_id=%q result=%q resource_type=%q target=%q changes=%q targets=%q ip=%q ua=%q", actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawChanges, rawTargets, clientIP, userAgent)
+		}
+		if strings.Contains(rawMeta, u.PrimaryEmail) || strings.Contains(rawMeta, u.ProviderSubject) || strings.Contains(rawMeta, "@") {
+			t.Fatalf("account.deleted metadata kept personal data: %s", rawMeta)
+		}
+		delCount++
+	}
+	if delRows.Err() != nil || delCount != 1 {
+		t.Fatalf("account.deleted count = %d, want 1 (%v)", delCount, delRows.Err())
 	}
 	if n := f.count(`SELECT count(*) FROM sign_in_links WHERE email=$1`, tagged); n != 0 {
 		t.Error("a sign-in link to another form of the address is still there")

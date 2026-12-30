@@ -2,54 +2,37 @@ package teams
 
 import (
 	"context"
-	"encoding/base64"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
-// DefaultPageLimit and MaximumPageLimit bound the member, grant and machine pages of a team.
-const (
-	DefaultPageLimit = 50
-	MaximumPageLimit = 200
-)
-
-// Page is one keyset page; Total is every row the cursor pages through.
-type Page[T any] struct {
-	Items      []T    `json:"items"`
-	NextCursor string `json:"next_cursor,omitempty"`
-	Total      int    `json:"total"`
+// teamList is one list of a team: its cursor pages no other.
+func teamList(team, list string) paging.List {
+	return paging.List{Name: "team-" + list, Owner: team}
 }
 
-// pageCursor is the position after the last row sent: the sort key's parts, bound to the team and the list so
-// a cursor of one list cannot page another.
 func encodePageCursor(team, list string, key ...string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join(append([]string{team, list}, key...), "\x00")))
+	return teamList(team, list).Cursor(key...)
 }
 
 func decodePageCursor(team, list, cursor string, parts int) ([]string, error) {
-	if cursor == "" {
-		return nil, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(cursor) > 1024 {
+	position, err := teamList(team, list).Position(cursor, parts)
+	if err != nil {
 		return nil, ErrInvalid
 	}
-	fields := strings.Split(string(raw), "\x00")
-	if len(fields) != parts+2 || fields[0] != team || fields[1] != list {
-		return nil, ErrInvalid
-	}
-	return fields[2:], nil
+	return position, nil
 }
 
+// pageLimit is the page size asked for: 0 is the default.
 func pageLimit(limit int) (int, error) {
-	if limit < 0 || limit > MaximumPageLimit {
+	if limit < 0 || limit > paging.MaximumLimit {
 		return 0, ErrInvalid
 	}
 	if limit == 0 {
-		return DefaultPageLimit, nil
+		return paging.DefaultLimit, nil
 	}
 	return limit, nil
 }
@@ -80,9 +63,15 @@ func (s *Service) readPage(ctx context.Context, account, team string, fn func(co
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SSOGuardTx(ctx, tx, team, account) })
 }
 
-// Members pages the team's member rows by account id; q keeps those whose name or email contains it.
-func (s *Service) Members(ctx context.Context, account, team, q, cursor string, limit int) (Page[Member], error) {
-	out := Page[Member]{Items: []Member{}}
+// maximumMemberSearch bounds the text a member search looks for, in bytes.
+const maximumMemberSearch = 640
+
+// Members pages the team's member rows by account id; q keeps those whose name or email contains it, active leaves out who left.
+func (s *Service) Members(ctx context.Context, account, team, q string, active bool, cursor string, limit int) (paging.Page[Member], error) {
+	out := paging.New[Member](nil)
+	if len(q) > maximumMemberSearch {
+		return out, ErrInvalid
+	}
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -96,11 +85,11 @@ func (s *Service) Members(ctx context.Context, account, team, q, cursor string, 
 		after = key[0]
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0)`, team, q).Scan(&out.Total); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $3)`, team, q, active).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=t.owner_account THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt
- FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q)
+ FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $5) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q, active)
 		if err != nil {
 			return err
 		}
@@ -123,8 +112,8 @@ func (s *Service) Members(ctx context.Context, account, team, q, cursor string, 
 
 // Machines pages the machines shared into the team by machine id: for a member who may not read the policy, those they
 // reach.
-func (s *Service) Machines(ctx context.Context, account, team, cursor string, limit int) (Page[MachineBinding], error) {
-	out := Page[MachineBinding]{Items: []MachineBinding{}}
+func (s *Service) Machines(ctx context.Context, account, team, cursor string, limit int) (paging.Page[MachineBinding], error) {
+	out := paging.New[MachineBinding](nil)
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -174,8 +163,8 @@ func (s *Service) Machines(ctx context.Context, account, team, cursor string, li
 
 // Grants pages the team's grants: the stored rows by (resource kind, resource id, account), then the policy's
 // grants in their own order; a member who may not read the policy gets their own only. The cursor is the last stored row's key, or "policy" and the count already sent.
-func (s *Service) Grants(ctx context.Context, account, team, cursor string, limit int) (Page[Grant], error) {
-	out := Page[Grant]{Items: []Grant{}}
+func (s *Service) Grants(ctx context.Context, account, team, cursor string, limit int) (paging.Page[Grant], error) {
+	out := paging.New[Grant](nil)
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -212,7 +201,8 @@ func (s *Service) Grants(ctx context.Context, account, team, cursor string, limi
 		if own != "" {
 			fromPolicy = slices.DeleteFunc(fromPolicy, func(g Grant) bool { return g.AccountID != own })
 		}
-		out.Total = stored + len(fromPolicy)
+		total := stored + len(fromPolicy)
+		out.Total = &total
 		if policyOffset < 0 {
 			rows, err := tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` AND (resource_kind,resource_id,account_id)>($2,$3,$4) AND ($6='' OR account_id=$6) ORDER BY resource_kind,resource_id,account_id LIMIT $5`, team, key[0], key[1], key[2], limit+1, own)
 			if err != nil {

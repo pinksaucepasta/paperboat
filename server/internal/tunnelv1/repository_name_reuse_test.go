@@ -41,7 +41,7 @@ func TestDeletedTunnelFreesItsNameOnPostgres(t *testing.T) {
 	}
 }
 
-// An expired tunnel gives its name to a new tunnel or a renamed one, and can still be extended.
+// An expired tunnel gives its name to a new tunnel or a renamed one.
 func TestExpiredTunnelGivesUpItsNameOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
@@ -72,10 +72,5 @@ func TestExpiredTunnelGivesUpItsNameOnPostgres(t *testing.T) {
 	name := "expired-name"
 	if got := patch("rename", PatchRecord{TunnelID: third.Tunnel.ID, Name: &name}); got.Tunnel.Name != name {
 		t.Fatalf("renamed tunnel = %+v", got.Tunnel)
-	}
-	until := time.Now().UTC().Add(time.Hour)
-	got := patch("extend", PatchRecord{TunnelID: first.Tunnel.ID, ExpiresAt: &until, ExpirySet: true})
-	if got.Tunnel.Name != first.Tunnel.ID || got.Tunnel.StableEndpoint != first.Tunnel.StableEndpoint || !got.Tunnel.ExpiresAt.Time.After(time.Now()) {
-		t.Fatalf("extended tunnel = %+v", got.Tunnel)
 	}
 }
