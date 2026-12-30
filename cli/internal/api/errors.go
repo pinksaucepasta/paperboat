@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"

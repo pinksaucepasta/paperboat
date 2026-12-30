@@ -252,9 +252,9 @@ func TestLongLoadSaysWhatItWaitsFor(t *testing.T) {
 // A link below the spinner is wrapped, never cut: it is opened on another device.
 func TestLoadingShowsTheWholeLinkBelow(t *testing.T) {
 	link := "https://console.example.test/login/team/" + strings.Repeat("a", 60)
-	model := loadingModel{title: "Sign in to Acme", detail: "Waiting for your company sign-in\n\nThe page opens on any device:\n" + link, width: 48, height: 24, shown: time.Now().Add(-7 * time.Second)}
+	model := loadingModel{title: "Sign in to Acme", detail: "Waiting for your company sign-in\n\nThe page opens on any device:\n" + link, width: 48, height: 24}
 	view := ansi.Strip(model.render())
-	if joined := strings.Join(strings.Fields(view), ""); !strings.Contains(joined, link) || !strings.Contains(view, "still waiting, 7 s") || strings.Count(view, "\n") != 23 {
+	if joined := strings.Join(strings.Fields(view), ""); !strings.Contains(joined, link) || strings.Count(view, "\n") != 23 {
 		t.Fatalf("the waiting page shows\n%s", view)
 	}
 }
