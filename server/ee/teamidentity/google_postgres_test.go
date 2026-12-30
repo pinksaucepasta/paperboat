@@ -18,8 +18,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/settings"
 )
 
-// fakeGoogle answers as https://developers.google.com/workspace/admin/directory/reference/rest documents it, two per page.
+// fakeGoogle answers two per page, and only questions and with answers that fit Google's own description.
 type fakeGoogle struct {
+	t       *testing.T
+	says    googleDescription
 	mu      sync.Mutex
 	domain  string
 	users   []map[string]any
@@ -49,6 +51,12 @@ func (g *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
+	method, err := g.says.method(r, googleScopes)
+	if err != nil {
+		g.t.Error(err)
+		w.WriteHeader(400)
+		return
+	}
 	name := r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:]
 	var list []map[string]any
 	switch name {
@@ -75,7 +83,19 @@ func (g *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if from+2 < len(list) {
 		out["nextPageToken"] = fmt.Sprint(from + 2)
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	raw, _ := json.Marshal(out)
+	var plain map[string]any
+	_ = json.Unmarshal(raw, &plain)
+	if plain[name] == nil {
+		delete(plain, name)
+	}
+	if err = g.says.answers(method.Response.Ref, plain); err == nil {
+		plain, err = g.says.asked(method, r.URL.Query().Get("fields"), plain)
+	}
+	if err != nil {
+		g.t.Error(err)
+	}
+	_ = json.NewEncoder(w).Encode(plain)
 }
 
 func googleKeyFile(t *testing.T) string {
@@ -97,7 +117,7 @@ func googleKeyFile(t *testing.T) string {
 func googleFixture(t *testing.T) (*scimFixture, *fakeGoogle) {
 	f := newSCIMFixture(t, testStore(t), "google")
 	f.s.ConfigureCompany(Company{EncryptionKey: companyKey})
-	g := &fakeGoogle{domain: f.domain, members: map[string][]string{}, groups: []map[string]any{{"id": "g1", "email": "eng@" + f.domain}, {"id": "g2", "email": "ops@" + f.domain}, {"id": "g3", "email": "x@elsewhere.test"}}}
+	g := &fakeGoogle{t: t, says: readGoogleDescription(t), domain: f.domain, members: map[string][]string{}, groups: []map[string]any{{"id": "g1", "email": "eng@" + f.domain}, {"id": "g2", "email": "ops@" + f.domain}, {"id": "g3", "email": "x@elsewhere.test"}}}
 	for i := range 6 {
 		id := fmt.Sprintf("p%d", i+1)
 		f.person(id+f.x, id+"@"+f.domain)

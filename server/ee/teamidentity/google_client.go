@@ -91,6 +91,13 @@ func (g googleSession) get(ctx context.Context, path string, query url.Values, i
 	answer, err := g.http.Do(r)
 	var token *oauth2.RetrieveError
 	if errors.As(err, &token) && token.Response != nil && token.Response.StatusCode >= 400 && token.Response.StatusCode < 500 && token.Response.StatusCode != http.StatusTooManyRequests {
+		var said struct {
+			Error       string `json:"error"`
+			Description string `json:"error_description"`
+		}
+		if _ = json.Unmarshal(token.Body, &said); said.Error != "invalid_grant" && said.Description != "" {
+			return &GoogleRefused{clip(said.Description, 200)}
+		}
 		return &GoogleRefused{"the key is not valid any more. It may have been deleted, or the service account turned off."}
 	}
 	if err != nil {

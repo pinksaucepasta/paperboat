@@ -12,6 +12,7 @@
 #                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
+#   scim                                  the team directory against scim2-tester, a real authentik and Google's description
 #   e2e | e2e-multi                       the end-to-end core / three server instances
 #   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
@@ -513,6 +514,41 @@ skip_audit() { # No silent skips: a Go test that skipped in every step and ran i
   check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
+scim_job() { # our SCIM server against scim2-tester and a real authentik, and our Google reader against Google's published description
+  local key secret password py=/tmp/scim2-tester/bin/python
+  key=$(openssl rand -hex 32) secret=$(openssl rand -hex 32) password=$(openssl rand -hex 16)
+  install_go
+  start_postgres pg 5432 lane_test || failed=1
+  docker exec pg createdb -U postgres authentik || failed=1
+  export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000'
+  step "scim2-tester"
+  apt_install python3-venv
+  python3 -m venv /tmp/scim2-tester && check $py -m pip install -q scim2-tester==0.6.6 scim2-client==0.14.1 scim2-models==0.12.7 httpx2==2.18.4
+  step "authentik"
+  local part image=ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+  for part in server worker; do
+    docker run -d --name "authentik-$part" --shm-size 512m --add-host host.docker.internal:host-gateway $([ $part = worker ] || echo -p 127.0.0.1:9000:9000) \
+      -e AUTHENTIK_POSTGRESQL__HOST=host.docker.internal -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=postgres \
+      -e AUTHENTIK_POSTGRESQL__PASSWORD=postgres -e AUTHENTIK_SECRET_KEY="$secret" -e AUTHENTIK_BOOTSTRAP_TOKEN="$key" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$password" \
+      -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.test -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
+      "$image" $part >/dev/null || failed=1
+  done
+  # Ready: the bootstrap token works and the worker made the default SCIM mappings.
+  local ready="http://127.0.0.1:9000/api/v3/propertymappings/provider/scim/?managed=goauthentik.io/providers/scim/group"
+  for _ in $(seq 300); do curl -fsS -H "Authorization: Bearer $key" "$ready" 2>/dev/null | grep -q '"pk"' && break; sleep 1; done
+  curl -fsS -H "Authorization: Bearer $key" "$ready" | grep -q '"pk"' || { docker logs --tail 80 authentik-server; docker logs --tail 80 authentik-worker; failed=1; }
+  step "go test"
+  cd "$root/server" || exit 2
+  PAPERBOAT_TEST_SCIM2_TESTER_PYTHON=$py PAPERBOAT_TEST_AUTHENTIK_URL=http://127.0.0.1:9000 PAPERBOAT_TEST_AUTHENTIK_TOKEN=$key PAPERBOAT_TEST_AUTHENTIK_SEES_US_AS=host.docker.internal \
+    PAPERBOAT_TEST_GOOGLE_DISCOVERY=1 PB_TESTWRAPPER_MAX_RETRIES=0 \
+    check run_go scim --verbose -count=1 -timeout 25m -run "${RUN:-^TestPostgresSCIMProof|^TestGoogleDescription}" ./ee/teamidentity
+  # A skip exits 0: they must have passed here.
+  for part in TestPostgresSCIMProofScim2Tester TestPostgresSCIMProofAuthentik TestGoogleDescriptionIsCurrent; do
+    [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$part\"" "$events/scim.jsonl" || { echo "$part skipped or did not pass"; failed=1; }
+  done
+  [ $failed = 0 ] || docker logs --tail 150 authentik-worker
+}
+
 platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .go-version's, from actions/setup-go or tools/go-ensure.sh
   local module=${MODULE:?} packages=${PACKAGES:-./...}
   install_go
@@ -554,6 +590,7 @@ junit_results() {
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
   console | admin) bun_module ;;
+  scim) scim_job ;; # the team directory (server/ee/teamidentity) against programs of others
   core-web) check tools/test-web-images.sh ;; # the core image with both web apps, every page opened against it
   smoke) smoke_job ;;
   visual) visual_job ;; # two commits' console and admin, pixel by pixel; only when named
