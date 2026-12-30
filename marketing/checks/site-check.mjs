@@ -167,7 +167,7 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 //   Checked here: machine, tunnel, browser-terminal and TCP-and-UDP tunnel limits and shared-terminal viewers
 //   and the traffic included (server/internal/limits/limits.go: the values the plans start with; an admin can change them, and
 //   then this page is changed by hand); the prices of the plans (server/ee/billing/catalogue.go, the same); audit log
-//   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
+//   retention and the SAML add-on price (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
 //   NOT checked: the 7-day grace after a failed payment. It follows PLAN.md 1.3.
 const source = (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "")
@@ -227,12 +227,11 @@ if (serverConfig) {
     `Network flow logs kept for ${flow("Free") === "0" ? "– Not included" : `${flow("Free")} days`} ${flow("Pro")} days ${flow("Team")} days`,
     "network flow log retention",
   )
-  // SSO and SCIM are add-ons at any team size (no seat minimum); their monthly prices are in business.go.
-  const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
+  // SAML is an add-on at any team size (no seat minimum); its monthly price is in business.go.
   expect(
     "/pricing/",
-    `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`,
-    "add-on prices",
+    `SAML is a paid add-on ($${number(business, /SAMLAddonCents: (\d+)/) / 100}/mo)`,
+    "add-on price",
   )
   expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
   expect(

@@ -61,8 +61,11 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 
 // A create names its machine in the body or by the machine's proof, with no person signed in to the request.
 func TestARefusedCreateNamesTheMissingTeamSSO(t *testing.T) {
-	due := func(_ context.Context, account string, about usermachines.SSOSubject) (bool, error) {
-		return account == "usr_1" && (about.Machine == "m_team" || about.Team == "team"), nil
+	due := func(_ context.Context, account string, about usermachines.SSOSubject) (string, error) {
+		if account == "usr_1" && (about.Machine == "m_team" || about.Team == "team") {
+			return "team", nil
+		}
+		return "", nil
 	}
 	for _, c := range []struct {
 		account, machine, team string

@@ -44,6 +44,7 @@ const (
 	NextChoose   = "choose"    // this account, or a separate work account
 	NextWorkOnly = "work_only" // the open account is private, and the team takes none
 	NextNoAccess = "no_access"
+	// StateSignedIn and StateJoining are also what Entrance says after the way back, or when nothing is due.
 
 	StateSignedIn = "signed_in"
 	StateJoining  = "joining" // the seat is being bought
@@ -83,17 +84,23 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 	if user == "" {
 		return out, nil // who comes is known only after the company's page
 	}
-	var member, connected, work, invited bool
+	var member, connected, work, invited, signedIn, joining bool
 	if err = tx.QueryRow(ctx, `SELECT u.primary_email,
  EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=u.id AND m.active),
  EXISTS(SELECT 1 FROM team_company_identities i JOIN team_oidc_providers p ON p.team_id=i.team_id AND p.live AND p.issuer=i.issuer WHERE i.team_id=$1 AND i.account_id=u.id),
  u.email_verified AND `+companyAccountSQL+`,
  EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
-  AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email)))
- FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation).Scan(&out.Email, &member, &connected, &work, &invited); err != nil {
+  AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email))),
+ EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>t.sso_session_seconds)),
+ EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id)
+ FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining); err != nil {
 		return Entrance{}, err
 	}
 	switch {
+	case signedIn:
+		out.Next = StateSignedIn
+	case !member && joining:
+		out.Next = StateJoining
 	case !member && !invited && !jit:
 		out.Next = NextNoAccess
 	case out.Kind == "saml", work, connected:
@@ -146,6 +153,19 @@ func (s *Service) StartCompanySignIn(ctx context.Context, team, account, user, i
 		return "", "", ErrNoCompanyProvider
 	}
 	return s.company.OIDC.Begin(ctx, s.db.Pool(), live.registration(s.callbackURL(team)), oidclogin.Trip{TeamID: team, Purpose: purposeSignIn, UserID: user})
+}
+
+// SAMLOrganization is where the hosted sign-in sends the people of a team that signs in with SAML, empty for any other team.
+func (s *Service) SAMLOrganization(ctx context.Context, team string) (organization string, err error) {
+	entrance, err := s.Entrance(ctx, team, "", "")
+	if err != nil || entrance.Kind != "saml" {
+		return "", err
+	}
+	err = s.db.Pool().QueryRow(ctx, `SELECT coalesce(workos_organization_id,'') FROM teams WHERE team_id=$1`, team).Scan(&organization)
+	if err == nil && organization == "" {
+		err = ErrNoCompanyProvider
+	}
+	return organization, err
 }
 
 // StartTest sends an admin to the provider to try the settings: the saved ones that wait, or the ones in use.

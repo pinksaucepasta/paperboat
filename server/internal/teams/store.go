@@ -483,7 +483,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		}
 		return nil
 	})
-	if err != nil || !out.SSORequired {
+	if err != nil || !out.SSORequired && db.Credential(ctx) == "" {
 		return out, err
 	}
 	// The SSO check records a bypass when it allows one, so it writes in its own transaction.

@@ -167,18 +167,19 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID          string
-	AccountID   string
-	TeamID      sql.NullString
-	Name        string
-	SecretHash  []byte
-	Scope       []byte
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  sql.NullTime
-	RevokedAt   sql.NullTime
-	RevokedBy   sql.NullString
-	Permissions []byte
+	ID            string
+	AccountID     string
+	TeamID        sql.NullString
+	Name          string
+	SecretHash    []byte
+	Scope         []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    sql.NullTime
+	RevokedAt     sql.NullTime
+	RevokedBy     sql.NullString
+	Permissions   []byte
+	SsoApprovedAt sql.NullTime
 }
 
 type ApiTokenCreateRequest struct {

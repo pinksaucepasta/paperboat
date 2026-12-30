@@ -34,6 +34,8 @@ FROM user_machines m WHERE a.machine_id=m.id AND a.adopted_team_id=$1 AND a.revo
 		`DELETE FROM team_config_repositories WHERE team_id=$1 AND $2=''`,
 		// Who comes back connects their company account anew.
 		`DELETE FROM team_company_identities WHERE team_id=$1 AND ($2='' OR account_id=$2)`,
+		// So does an agent. One that an admin removed stays removed.
+		`DELETE FROM team_agents WHERE team_id=$1 AND ($2='' OR account_id=$2 AND removed_at IS NULL)`,
 		`DELETE FROM team_receipt_smtp WHERE team_id=$1 AND $2=''`,
 	} {
 		if _, err := tx.Exec(ctx, query, team, account); err != nil {

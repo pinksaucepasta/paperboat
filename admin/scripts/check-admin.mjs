@@ -951,10 +951,10 @@ try {
     "three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing",
     async () => {
       await open("/settings?tab=plans")
-      await row("SSO + SCIM").getByText("$150 a month, $1,500 a year").waitFor()
+      await row("SAML").getByText("$125 a month, $1,250 a year").waitFor()
       await row("Pro").getByText("$8 a month, $80 a year").waitFor()
       await row("Team").getByText("$15 a month, $150 a year, per seat").waitFor()
-      expect((await rows()) === 7, `${await rows()} rows`)
+      expect((await rows()) === 5, `${await rows()} rows`)
       await p.getByRole("button", { name: "Pro", exact: true }).click()
       await dialog().getByLabel("Tunnels", { exact: true }).fill("20")
       await dialog().getByText("36 customers use more now.").waitFor()

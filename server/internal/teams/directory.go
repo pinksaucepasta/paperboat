@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -222,7 +223,7 @@ func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, actio
 // (break-glass); each such access without SSO is recorded once a day.
 func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
 	required, err := SSOCheckTx(ctx, tx, team, account)
-	if err != nil || !required {
+	if err != nil || !required || db.Credential(ctx) != "" {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE team_members m SET sso_bypass_recorded_at=now() FROM teams t
@@ -238,20 +239,38 @@ func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
 // SSOCheckTx is SSOGuardTx's decision without its record, so a read-only transaction can take it; required is the team's
 // setting.
 func SSOCheckTx(ctx context.Context, tx *db.Tx, team, account string) (required bool, err error) {
-	var ok bool
-	err = tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2) FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok)
-	if err == nil && required && !ok {
+	var ok, member bool
+	err = tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2),EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=t.team_id AND m.account_id=$2 AND m.active)
+ FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok, &member)
+	// An agent that an admin removed from the team is refused whether or not the team asks for a sign-in.
+	if err == nil && !ok && (required || member && db.Credential(ctx) != "") {
+		noteSSOTeam(ctx, team)
 		err = ErrSSORequired
 	}
 	return required, err
 }
 
+type ssoTeamKey struct{}
+
+// WithSSOTeam lets the refusal of a request name the team that asks for the sign-in: the checks of this package write it to
+// asking. Who reads it still asks whether the person is a member there.
+func WithSSOTeam(ctx context.Context, asking *atomic.Pointer[string]) context.Context {
+	return context.WithValue(ctx, ssoTeamKey{}, asking)
+}
+
+func noteSSOTeam(ctx context.Context, team string) {
+	if asking, ok := ctx.Value(ssoTeamKey{}).(*atomic.Pointer[string]); ok {
+		asking.Store(&team)
+	}
+}
+
 // SSOCheckTunnelTx asks a member for the sign-in of the team a tunnel belongs to, whoever made it (ErrSSORequired).
 func SSOCheckTunnelTx(ctx context.Context, tx *db.Tx, tunnel, account string) error {
-	var due bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels x JOIN team_members m ON m.team_id=x.owner_team_id AND m.account_id=$2 AND m.active
- WHERE x.id=$1 AND NOT team_member_sso_ok(x.owner_team_id,$2))`, tunnel, account).Scan(&due)
-	if err == nil && due {
+	var team string
+	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT x.owner_team_id FROM tunnels x JOIN team_members m ON m.team_id=x.owner_team_id AND m.account_id=$2 AND m.active
+ WHERE x.id=$1 AND NOT team_member_sso_ok(x.owner_team_id,$2)),'')`, tunnel, account).Scan(&team)
+	if err == nil && team != "" {
+		noteSSOTeam(ctx, team)
 		return ErrSSORequired
 	}
 	return err

@@ -1085,6 +1085,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	if opts.APITokens != nil {
 		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountWrite(apiTokenCreate(opts.APITokens)))
 		mux.Handle("GET /v1/workspaces/{ws}/api-tokens", accountRead(apiTokenList(opts.APITokens)))
+		mux.Handle("POST /v1/workspaces/{ws}/api-tokens/{id}/approve", accountWrite(apiTokenApprove(opts.APITokens)))
 		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountWrite(apiTokenRevoke(opts.APITokens)))
 		if opts.DeviceAuth != nil {
 			mux.Handle("POST /v1/auth/api-token-sessions", apiTokenSessionCreate(opts.DeviceAuth))

@@ -40,10 +40,21 @@ var (
 // would lock members out; the caller confirms by sending Digest back.
 type ReviewRequired struct {
 	Members []ReviewMember `json:"members"`
-	Digest  string         `json:"digest"`
+	// Access are the members' API tokens and AI agents that wait for their person's approval then (Require SSO only).
+	Access []ReviewAccess `json:"access"`
+	Digest string         `json:"digest"`
 }
 
 type ReviewMember struct {
+	AccountID string `json:"account_id"`
+	Email     string `json:"email"`
+}
+
+// ReviewAccess is one API token (kind token) or connected AI agent (kind agent).
+type ReviewAccess struct {
+	Kind      string `json:"kind"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
 	AccountID string `json:"account_id"`
 	Email     string `json:"email"`
 }
@@ -403,7 +414,7 @@ func (s *Service) UpdateSSO(ctx context.Context, account, team string, in SSOSet
 			if err = s.readyForRequiredTx(ctx, tx, team, t); err != nil {
 				return err
 			}
-			if err = reviewTx(ctx, tx, team, session, in.Confirm); err != nil {
+			if err = reviewTx(ctx, tx, team, session, s.agentLifetime(), in.Confirm); err != nil {
 				return err
 			}
 		}
@@ -446,16 +457,36 @@ func (s *Service) readyForRequiredTx(ctx context.Context, tx *db.Tx, team string
 	return err
 }
 
+func (s *Service) agentLifetime() time.Duration {
+	if s.company == nil {
+		return 0
+	}
+	return s.company.AgentLifetime
+}
+
 // reviewTx lists the members who would lose access (not the owner, not exempt, no SSO sign-in
-// within the session length) and refuses unless confirm is the digest of exactly that list.
-func reviewTx(ctx context.Context, tx *db.Tx, team string, session int, confirm string) error {
+// within the session length), with the API tokens and agents that would, and refuses unless confirm is the digest of exactly that list.
+func reviewTx(ctx context.Context, tx *db.Tx, team string, session int, agentLifetime time.Duration, confirm string) error {
 	members, err := reviewMembersTx(ctx, tx, `SELECT m.account_id,u.primary_email FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id
  WHERE m.team_id=$1 AND m.active AND m.account_id<>t.owner_account AND NOT m.sso_exempt
   AND (m.sso_verified_at IS NULL OR m.sso_verified_at <= now()-make_interval(secs=>$2)) ORDER BY m.account_id`, team, session)
 	if err != nil {
 		return err
 	}
-	return confirmed("", team, confirm, &ReviewRequired{Members: members})
+	rows, err := tx.Query(ctx, `SELECT x.kind,x.id,x.name,x.account_id,u.primary_email FROM (
+ SELECT 'token' AS kind,k.id,k.name,k.account_id FROM api_tokens k WHERE k.team_id=$1 AND k.revoked_at IS NULL AND k.expires_at>now() AND k.sso_approved_at IS NULL
+ UNION ALL SELECT 'agent',a.consent_id,coalesce(a.client_name,''),a.user_id FROM mcp_authorizations a LEFT JOIN team_agents d ON d.team_id=$1 AND d.consent_id=a.consent_id
+  WHERE a.revoked_at IS NULL AND a.created_at>now()-make_interval(secs=>$2) AND d.consent_id IS NULL) x
+ JOIN team_members m ON m.team_id=$1 AND m.account_id=x.account_id AND m.active AND NOT m.sso_exempt
+ JOIN teams t ON t.team_id=m.team_id AND t.owner_account<>m.account_id JOIN users u ON u.id=m.account_id ORDER BY x.kind DESC,x.account_id,x.id`, team, agentLifetime.Seconds())
+	if err != nil {
+		return err
+	}
+	access, err := pgx.AppendRows([]ReviewAccess{}, rows, pgx.RowToStructByPos[ReviewAccess])
+	if err != nil {
+		return err
+	}
+	return confirmed("", team, confirm, &ReviewRequired{Members: members, Access: access})
 }
 
 func reviewMembersTx(ctx context.Context, tx *db.Tx, query string, args ...any) ([]ReviewMember, error) {
@@ -481,10 +512,13 @@ func confirmed(change, team, confirm string, review *ReviewRequired) error {
 	for i, m := range review.Members {
 		ids[i] = m.AccountID
 	}
+	for _, a := range review.Access {
+		ids = append(ids, a.ID)
+	}
 	sort.Strings(ids)
 	sum := sha256.Sum256([]byte(change + "\n" + team + "\n" + strings.Join(ids, "\n")))
 	review.Digest = hex.EncodeToString(sum[:])
-	if len(review.Members) > 0 && confirm != review.Digest {
+	if len(ids) > 0 && confirm != review.Digest {
 		return review
 	}
 	return nil

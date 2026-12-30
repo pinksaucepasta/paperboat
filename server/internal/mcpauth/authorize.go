@@ -132,6 +132,11 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Gr
 			if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1 AND created_at < $2 AND workos_revoked_at IS NOT NULL`, user.ID, now.Add(-2*a.MaxAge)); err != nil {
 				return fmt.Errorf("delete old MCP authorizations: %w", err)
 			}
+			// Connected right after the company sign-in of a team that requires one: that is the approval there.
+			if _, err := tx.Exec(ctx, `INSERT INTO team_agents(team_id, consent_id, account_id, approved_at)
+ SELECT team_id, $1, account_id, now() FROM team_members WHERE account_id=$2 AND active AND team_signed_in(team_id, account_id)`, c.ConsentID, user.ID); err != nil {
+				return fmt.Errorf("approve the new agent for its person's teams: %w", err)
+			}
 			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "agent.connected",
 				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.connected:" + c.ConsentID,
 				Metadata: clientDetails(client, map[string]any{"toolsets": row.writeToolsets})})

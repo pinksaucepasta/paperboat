@@ -170,6 +170,8 @@ func ssoBodies() map[string]string {
 		"PUT /v1/teams/{team_id}/bucket":                                           `{"endpoint":"https://s3.example.test","region":"auto","bucket":"team-files","prefix":"","path_style":true,"access_key_id":"AKIAEXAMPLE","secret_access_key":"not-a-secret"}`,
 		"POST /v1/teams/{team_id}/grants":                                          `{` + change + `,"account_id":"` + ssoBoss + `","resource_kind":"env","resource_id":"` + ssoTeam + `","permission":"read","active":true}`,
 		"PUT /v1/teams/{team_id}/identity/exempt":                                  `{"account_id":"` + ssoAdmin + `","exempt":true}`,
+		"PUT /v1/teams/{team_id}/identity/oidc":                                    `{"kind":"other","address":"https://idp.example.test","client_id":"client","client_secret":"not-a-secret"}`,
+		"POST /v1/teams/{team_id}/identity/domains":                                `{"domain":"example.test"}`,
 		"POST /v1/teams/{team_id}/identity/portal":                                 `{"intent":"sso"}`,
 		"PUT /v1/teams/{team_id}/identity/sso":                                     `{"required":false}`,
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,

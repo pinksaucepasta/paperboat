@@ -19542,6 +19542,14 @@
           },
           "permissions": {
             "$ref": "#/components/schemas/ApiTokenPermissions"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The team refuses the token until its person approves it once after a company sign-in."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "The caller made it, and so is the one who can approve it."
           }
         },
         "required": [
@@ -19551,7 +19559,8 @@
           "created_by",
           "created_by_name",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "mine"
         ],
         "description": "A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team."
       },
@@ -25819,6 +25828,54 @@
             "format": "date-time"
           }
         }
+      },
+      "TeamAgent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "account_id",
+          "email",
+          "display_name",
+          "connected_at",
+          "last_used_at",
+          "needs_approval",
+          "mine"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the agent calls itself; empty when it never said."
+          },
+          "account_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The team refuses the agent until its person approves it once after a company sign-in."
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "responses": {
@@ -26253,6 +26310,244 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/agents": {
+      "get": {
+        "operationId": "get_v1_team_agents",
+        "summary": "List the AI agents of a team's members",
+        "description": "Members see their own connected agents, the owner and admins everybody's, newest first. One removed from the team is left out.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/TeamAgent"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/agents/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_team_agent_approve",
+        "summary": "Approve your AI agent for a team that requires its company sign-in",
+        "description": "Your own agent, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "agent"
+                      ],
+                      "properties": {
+                        "agent": {
+                          "$ref": "#/components/schemas/TeamAgent"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/agents/{id}": {
+      "delete": {
+        "operationId": "delete_v1_team_agent",
+        "summary": "Remove an AI agent from a team",
+        "description": "By the owner, an admin or its own person. The agent stays connected to its person's account and is refused in this team until they connect it anew.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "404": {
@@ -62088,6 +62383,86 @@
         "description": "By its creator or an owner/admin."
       }
     },
+    "/v1/workspaces/{ws}/api-tokens/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_workspace_api_token_approve",
+        "summary": "Approve your API token for a team that requires its company sign-in",
+        "description": "Your own token, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "api_token"
+                      ],
+                      "properties": {
+                        "api_token": {
+                          "$ref": "#/components/schemas/ApiToken"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/identity": {
       "get": {
         "operationId": "team_identity_status",
@@ -62258,7 +62633,7 @@
       "put": {
         "operationId": "team_identity_sso",
         "summary": "Require SSO, session length, JIT, private accounts",
-        "description": "Turning Require SSO on, or private accounts off, answers 409 sso_review_required with details.members and details.digest until confirm equals that digest. One of the two at a time: 409 company_one_review.",
+        "description": "Turning Require SSO on, or private accounts off, answers 409 sso_review_required with details.members, details.access (the API tokens and AI agents that wait for their person's approval) and details.digest until confirm equals that digest. One of the two at a time: 409 company_one_review.",
         "security": [
           {
             "cookieSession": [],
@@ -80587,7 +80962,7 @@
       "get": {
         "operationId": "get_v1_auth_teams_team_id",
         "summary": "The team's sign-in page",
-        "description": "For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.",
+        "description": "For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.",
         "security": [],
         "parameters": [
           {
@@ -80648,7 +81023,9 @@
                             "sign_in",
                             "choose",
                             "work_only",
-                            "no_access"
+                            "no_access",
+                            "signed_in",
+                            "joining"
                           ]
                         },
                         "email": {
@@ -80690,7 +81067,7 @@
       "post": {
         "operationId": "post_v1_auth_teams_team_id_start",
         "summary": "Start a company sign-in",
-        "description": "It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.",
+        "description": "It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.",
         "security": [],
         "parameters": [
           {
@@ -80744,15 +81121,16 @@
                     "data": {
                       "type": "object",
                       "additionalProperties": false,
-                      "required": [
-                        "url"
-                      ],
                       "properties": {
                         "url": {
                           "type": "string",
                           "format": "uri"
+                        },
+                        "organization": {
+                          "type": "string"
                         }
-                      }
+                      },
+                      "minProperties": 1
                     }
                   }
                 }
