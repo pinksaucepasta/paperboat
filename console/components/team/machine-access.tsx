@@ -9,7 +9,6 @@ import type { components } from "@/lib/api-schema"
 import {
   accessBox,
   accessChange,
-  blockedPorts,
   changeMachineAccess,
   machineAccessOfQuery,
   machineAccessQuery,
@@ -258,7 +257,6 @@ function AccessForm({
         <ul className="flex flex-col gap-3">
           {machineCapabilities.map((capability) => {
             const box = accessBox(entries, capability.id, touched[capability.id])
-            // Until the team allows private access nothing is reachable, so who may reach what is not said.
             const off = capability.id === "private_access" && !team.allow_private_access
             return (
               <li key={capability.id}>
@@ -272,7 +270,11 @@ function AccessForm({
                   />
                   <span className="flex flex-col">
                     <span className="font-medium">{capability.label}</span>
-                    <span className="text-xs text-muted-foreground">{capability.hint}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {off
+                        ? "The team has not allowed private access yet. An owner or admin turns it on in Settings."
+                        : capability.hint}
+                    </span>
                     {!off && box.byPolicy.length > 0 && (
                       <span className="text-xs text-muted-foreground">
                         Given{about("to", box.byPolicy)} by the{" "}
@@ -287,25 +289,6 @@ function AccessForm({
                         <Link href="/access" className="underline underline-offset-4">
                           access policy
                         </Link>
-                      </span>
-                    )}
-                    {!off &&
-                      capability.id === "private_access" &&
-                      (
-                        [
-                          ["blocked_ports", "machine’s owner"],
-                          ["team_blocked_ports", "team’s policy"],
-                        ] as const
-                      ).map(([field, by]) =>
-                        blockedPorts(entries, (entry) => entry[field]).map(({ text, people }) => (
-                          <span key={field + text} className="text-xs text-muted-foreground">
-                            {text} blocked{about("for", people)} by the {by}
-                          </span>
-                        )),
-                      )}
-                    {off && (
-                      <span className="text-xs text-muted-foreground">
-                        The team has not allowed private access yet. An owner or admin turns it on in Settings.
                       </span>
                     )}
                   </span>

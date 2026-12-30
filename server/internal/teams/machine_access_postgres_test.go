@@ -1,13 +1,11 @@
 package teams
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -134,26 +132,15 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	if own, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other}); err != nil || !slices.Equal(own.Items[1].Blocked, []string{"exec"}) || len(own.Items[0].Blocked)+len(own.Items[2].Blocked) != 0 {
 		t.Errorf("blocked for its owner only: %+v %v", own, err)
 	}
-	// A Personal deny on some ports: one line for whom it holds, and nothing is blocked as a whole.
-	for i, deny := range [][2]string{{"all", "[22,23)"}, {"all", "[8000,8101)"}, {"account", "[5432,5433)"}} {
-		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
-		 SELECT id,$2,true,$3,CASE $3 WHEN 'all' THEN '' ELSE $1 END,'machine',$4,'private_access',$5::int4range FROM paperboat.workspace_policies WHERE owner_account=$1`, f.member, i+1, deny[0], f.web1, deny[1])
+	// A deny of private access as a whole blocks it for whom it is about, though no rule allows any; one of a port does not.
+	member, other := "user:"+f.email(f.member), "user:"+f.email(f.other)
+	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["machine:db1"], "deny": ["private_access"]}, {"src": ["%s"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [25]}]}`, member, other))
+	if got, err = detail(f.owner, f.member, f.other); err != nil || len(got.Items[0].Blocked) != 0 || !slices.Equal(got.Items[1].Blocked, []string{"private_access"}) || len(got.Items[2].Blocked) != 0 {
+		t.Errorf("private access blocked: %+v %v", got, err)
 	}
-	own, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other})
-	if err != nil || own.Items[0].BlockedPorts != "22,8000-8100" || own.Items[1].BlockedPorts != "22,5432,8000-8100" || own.Items[2].BlockedPorts != "22,8000-8100" || slices.Contains(own.Items[1].Blocked, "private_access") {
-		t.Errorf("blocked ports: %+v %v", own, err)
-	}
-	// The team's policy denies some ports, to everybody on every machine and to one person on one: a line of its own.
-	for i, deny := range [][5]string{{"role", "member", "all_machines", "", "[25,26)"}, {"account", f.other, "machine", f.web1, "[3306,3308)"}} {
-		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
-		 SELECT id,$2,true,$3,$4,$5,$6,'private_access',$7::int4range FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, 100+i, deny[0], deny[1], deny[2], deny[3], deny[4])
-	}
-	own, err = f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other})
-	if err != nil || own.Items[0].TeamBlockedPorts != "25" || own.Items[1].TeamBlockedPorts != "25" || own.Items[2].TeamBlockedPorts != "25,3306-3307" || own.Items[0].BlockedPorts != "22,8000-8100" {
-		t.Errorf("ports the team blocks: %+v %v", own, err)
-	}
-	if teams, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.db1, nil); err != nil || teams.Items[0].TeamBlockedPorts != "25" || teams.Items[0].BlockedPorts != "" {
-		t.Errorf("ports blocked on the team's own machine: %+v %v", teams, err)
+	f.save(`{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"]}]}`)
+	if got, err = detail(f.owner, f.other); err != nil || !slices.Equal(got.Items[0].Blocked, []string{"private_access"}) || !slices.Equal(got.Items[1].Blocked, []string{"private_access"}) {
+		t.Errorf("private access blocked for everybody: %+v %v", got, err)
 	}
 	for name, r := range map[string]MachineAccessChange{"nobody named": {MachineID: f.db1, Add: []string{"exec"}}, "nothing named": {MachineID: f.db1, Everyone: true},
 		"given and taken": {MachineID: f.db1, Everyone: true, Add: []string{"exec"}, Remove: []string{"exec"}}, "no such action": {MachineID: f.db1, Everyone: true, Add: []string{"exit_node"}},
@@ -161,69 +148,5 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 		if _, err := f.service.ChangeMachineAccess(f.ctx, f.owner, f.team, r); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-}
-
-// What the team's policy blocks of private_access: ports that a deny on a service names, as the server enforces it, and the
-// whole action when no port is left, though no rule allows any. However many people are asked about, the reads stay the same.
-func TestMachineAccessBlockedPortsOnPostgres(t *testing.T) {
-	f := newPolicyFixture(t)
-	for i, s := range []struct {
-		name, machine string
-		port          int
-	}{{"pg", f.db1, 5432}, {"web", f.db1, 8080}, {"else", f.runner, 9000}} {
-		f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,port) VALUES($1,'machine',$2,$3,$4,$5,'port',$6)`,
-			fmt.Sprint("pn_blocked", i, f.team), f.team, s.name, s.machine, f.owner, s.port)
-	}
-	entries := func(accounts ...string) []MachineAccessEntry {
-		t.Helper()
-		got, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.db1, accounts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got.Items
-	}
-	other, member := "user:"+f.email(f.other), "user:"+f.email(f.member)
-	for _, c := range []struct {
-		name, rules, everyone, other, member string
-		memberBlocked                        bool
-	}{
-		{name: "on a service", rules: `{"src": ["role:member"], "dst": ["service:db1/web"], "deny": ["private_access"]}, {"src": ["` + other + `"], "dst": ["service:db1/pg"], "deny": ["private_access"]}`,
-			everyone: "8080", other: "5432,8080", member: "8080"},
-		{name: "on a service, another port", rules: `{"src": ["*"], "dst": ["service:db1/pg"], "deny": ["private_access"], "ports": [22]}`},
-		{name: "on a machine's services", rules: `{"src": ["` + other + `"], "dst": ["service:db1/*"], "deny": ["private_access"]}`, other: "5432,8080"},
-		{name: "on every service, beside a port of the machine", rules: `{"src": ["*"], "dst": ["service:*"], "deny": ["private_access"]}, {"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [25]}`,
-			everyone: "5432,8080", other: "5432,8080", member: "25,5432,8080"},
-		{name: "on everything, with no rule that allows", rules: `{"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"]}`, memberBlocked: true},
-		{name: "on every port given by hand", rules: `{"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [80, 443, "1024-65535"]}`, memberBlocked: true},
-	} {
-		f.save(`{"allow_private_access": true, "rules": [` + c.rules + `]}`)
-		got := entries(f.other, f.member)
-		if ports := []string{got[0].TeamBlockedPorts, got[1].TeamBlockedPorts, got[2].TeamBlockedPorts}; !slices.Equal(ports, []string{c.everyone, c.other, c.member}) {
-			t.Errorf("%s: ports %q", c.name, ports)
-		}
-		for i, want := range []bool{false, false, c.memberBlocked} {
-			if slices.Contains(got[i].Blocked, "private_access") != want {
-				t.Errorf("%s: entry %d blocked %v, want %v", c.name, i, got[i].Blocked, want)
-			}
-		}
-		for _, port := range []int{25, 5432, 8080, 9000} {
-			var denied bool
-			if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.service_denies($1,$2,$3,$4) WHERE kind='port')`, f.other, f.team, f.db1, port).Scan(&denied); err != nil {
-				t.Fatal(err)
-			}
-			if shown := slices.Contains(strings.Split(got[1].TeamBlockedPorts, ","), fmt.Sprint(port)); shown != denied {
-				t.Errorf("%s: port %d shown as blocked %v, enforced %v", c.name, port, shown, denied)
-			}
-		}
-	}
-
-	var reads atomic.Int64
-	f.store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) { reads.Add(1); return ctx, func(string) {} })
-	entries(f.other)
-	one := reads.Swap(0)
-	entries(f.other, f.member, f.admin)
-	if three := reads.Load(); one == 0 || three != one {
-		t.Errorf("%d statements for one person, %d for three", one, three)
 	}
 }

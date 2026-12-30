@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { accessBox, accessChange, blockedPorts, memberNames, whichPeople, type Team } from "@/lib/teams"
+import { accessBox, accessChange, memberNames, whichPeople, type Team } from "@/lib/teams"
 
 test("members are their names; the e-mail stands in for a missing name and tells apart two who share one", () => {
   const members = [
@@ -57,24 +57,6 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   })
   // Everybody chosen has it already, or nobody has it by hand: nothing to change.
   expect(accessChange([ana], { terminal: true, files: false })).toEqual({ add: [], remove: [] })
-})
-
-test("blocked ports are one line for the people they are the same for, each port once", () => {
-  const same = (ports: string) => ports
-  expect(blockedPorts([""], same)).toEqual([])
-  expect(blockedPorts(["22,8000-8100", "22,8000-8100"], same)).toEqual([
-    { text: "Ports 22, 8000-8100", people: ["22,8000-8100", "22,8000-8100"] },
-  ])
-  expect(blockedPorts(["25,3306-3307", "25", ""], same)).toEqual([
-    { text: "Port 25", people: ["25,3306-3307", "25"] },
-    { text: "Ports 3306-3307", people: ["25,3306-3307"] },
-  ])
-  // Ranges that overlap: what both have is said once.
-  expect(blockedPorts(["20-30", "25,65535"], same)).toEqual([
-    { text: "Ports 20-24, 26-30", people: ["20-30"] },
-    { text: "Port 25", people: ["20-30", "25,65535"] },
-    { text: "Port 65535", people: ["25,65535"] },
-  ])
 })
 
 test("a line about some of the chosen people names up to two of them, and counts more", () => {

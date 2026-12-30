@@ -738,7 +738,6 @@ block_read_bytes
 block_write_bytes
 blocked
 blocked_addresses
-blocked_ports
 blocked_services
 blocks
 body

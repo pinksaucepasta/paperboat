@@ -355,35 +355,6 @@ export function accessBox<Entry extends MachineAccessEntry>(
   }
 }
 
-/** The blocked ports in words: one line for the ports that are blocked for the same of the chosen people. */
-export function blockedPorts<Entry>(entries: Entry[], portsOf: (entry: Entry) => string) {
-  const people = entries.map((entry) => ({
-    entry,
-    ranges: (portsOf(entry).match(/[^,]+/g) ?? []).map((range) => {
-      const [from, to = from] = range.split("-").map(Number)
-      return { from, to }
-    }),
-  }))
-  // Where somebody's range begins or has ended: between two of these, every port is blocked for the same people.
-  const edges = [...new Set(people.flatMap(({ ranges }) => ranges.flatMap(({ from, to }) => [from, to + 1])))].sort(
-    (a, b) => a - b,
-  )
-  const lines = new Map<string, { ports: string[]; people: Entry[] }>()
-  for (const [i, from] of edges.entries()) {
-    const to = edges[i + 1] - 1
-    const blocked = people.filter(({ ranges }) => ranges.some((range) => range.from <= from && to <= range.to))
-    if (!blocked.length) continue
-    const key = blocked.map((person) => people.indexOf(person)).join()
-    const line = lines.get(key) ?? { ports: [], people: blocked.map(({ entry }) => entry) }
-    line.ports.push(from === to ? `${from}` : `${from}-${to}`)
-    lines.set(key, line)
-  }
-  return [...lines.values()].map(({ ports, people }) => ({
-    text: `${ports.length > 1 || ports[0].includes("-") ? "Ports" : "Port"} ${ports.join(", ")}`,
-    people,
-  }))
-}
-
 /** Which of the `chosen` people a line is about, by name up to two; nothing when it is about all of them. */
 export function whichPeople(names: string[], chosen: number) {
   if (names.length === chosen) return ""

@@ -610,9 +610,9 @@ async function accessDialog(context, page, view) {
   const box = (name) => dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) })
   await box("Run commands").waitFor()
   pass(
-    `${view}: a team without private access says only that, not which ports are blocked`,
+    `${view}: until the team allows private access, the dialog says only that about it`,
     (await dialog.getByText("The team has not allowed private access yet.").isVisible()) &&
-      (await dialog.getByText(/blocked/).count()) === 0,
+      (await dialog.getByText("Reach its services").count()) === 0,
   )
   await shot(page, `access-private-off-${view}`)
   await context.addCookies([{ name: "pb-stub", value: "teamprivate", url: origin }])
@@ -627,11 +627,6 @@ async function accessDialog(context, page, view) {
     (await box("Run commands").getAttribute("aria-checked")) === "true" &&
       (await box("Run commands").getAttribute("aria-disabled")) === "true" &&
       (await dialog.getByRole("link", { name: "access policy" }).getAttribute("href")) === "/access",
-  )
-  pass(
-    `${view}: ports the machine's owner blocks are named, and ports the team's policy blocks`,
-    (await dialog.getByText("Ports 22, 8000-8100 blocked by the machine’s owner").isVisible()) &&
-      (await dialog.getByText("Port 25 blocked by the team’s policy").isVisible()),
   )
   await shot(page, `access-dialog-${view}`)
   await dialog.getByRole("button", { name: "Everyone in the team" }).click()
@@ -653,10 +648,9 @@ async function accessDialog(context, page, view) {
       (await box("Files").getAttribute("aria-checked")) === "false",
   )
   pass(
-    `${view}: ports blocked for all of the chosen people are one line, ports blocked for one of them another that names them`,
-    (await dialog.getByText("Port 25 blocked by the team’s policy").isVisible()) &&
-      (await dialog.getByText("Ports 3306-3307 blocked for Ben Osei by the team’s policy").isVisible()) &&
-      (await dialog.getByText("Given to Chloe Martin by the access policy").isVisible()),
+    `${view}: a line about one of the chosen people names them`,
+    (await dialog.getByText("Given to Chloe Martin by the access policy").isVisible()) &&
+      (await dialog.getByText("Blocked for Chloe Martin by the access policy").isVisible()),
   )
   await box("Files").click()
   await shot(page, `access-mixed-${view}`)

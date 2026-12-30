@@ -1098,9 +1098,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         account_id,
         granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
         policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
-        blocked: [],
-        blocked_ports: account_id === "" ? "22,8000-8100" : "",
-        team_blocked_ports: account_id === "acc_1" ? "25,3306-3307" : "25",
+        blocked: account_id === "acc_2" ? ["private_access"] : [],
       })),
     }
   const empty = scenario === "empty"
