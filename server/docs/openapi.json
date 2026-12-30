@@ -62736,7 +62736,7 @@
       "get": {
         "operationId": "team_bucket",
         "summary": "The team's bucket",
-        "description": "Owners and admins. 404 bucket_not_configured when the team has none.",
+        "description": "Owners and admins. Null when the team has none.",
         "security": [
           {
             "cookieSession": []
@@ -62760,7 +62760,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The bucket.",
+            "description": "The bucket, or null when the team has none.",
             "content": {
               "application/json": {
                 "schema": {
@@ -62771,19 +62771,16 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/TeamBucket"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/TeamBucket"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "bucket_not_configured.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -74633,7 +74630,7 @@
       "get": {
         "operationId": "get_v1_me_bucket",
         "summary": "Read your own bucket",
-        "description": "Error codes: no_bucket.",
+        "description": "Null when you have none.",
         "security": [
           {
             "cookieSession": []
@@ -74641,7 +74638,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Result in a data envelope.",
+            "description": "The bucket, or null when you have none.",
             "content": {
               "application/json": {
                 "schema": {
@@ -74651,7 +74648,14 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/TeamBucket"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/TeamBucket"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
@@ -74665,9 +74669,6 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api-error"
 import { noteBuildHeader } from "@/lib/app-version"
 import type { components, paths } from "@/lib/api-schema"
@@ -55,18 +55,46 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   return body.data as T
 }
 
+/** Stops polling after a sign-in or permission refusal so an ended session does not keep hitting the admin API. */
+export const pollInterval =
+  <T>(refetchMs?: number | ((data: T | undefined) => number)) =>
+  (query: { state: { data: T | undefined; error: ApiError | null } }): number | false => {
+    const status = query.state.error?.status
+    if (status === 401 || status === 403) return false
+    return typeof refetchMs === "function" ? refetchMs(query.state.data) : (refetchMs ?? false)
+  }
+
+/** Re-checks `/v1/operator/me` when another admin request is refused for auth, so an expired session returns to sign-in. */
+export function checkOperatorOnRefusal(
+  client: { invalidateQueries: (filters: { queryKey: QueryKey }) => unknown },
+  path: string | null,
+  error: unknown,
+) {
+  if (path !== operatorQuery.path && error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+    void client.invalidateQueries({ queryKey: operatorQuery.key })
+  }
+}
+
 export function useApiQuery<T>(
   key: QueryKey,
   path: string | null,
   refetchMs?: number | ((data: T | undefined) => number),
   staleMs?: number,
 ): UseQueryResult<T, ApiError> {
+  const client = useQueryClient()
   return useQuery<T, ApiError>({
     ...(staleMs !== undefined && { staleTime: staleMs }),
     queryKey: key,
-    queryFn: ({ signal }) => api<T>(path as string, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api<T>(path as string, signal)
+      } catch (error) {
+        checkOperatorOnRefusal(client, path, error)
+        throw error
+      }
+    },
     enabled: path !== null,
-    refetchInterval: typeof refetchMs === "function" ? (query) => refetchMs(query.state.data) : refetchMs,
+    refetchInterval: pollInterval(refetchMs),
   })
 }
 

@@ -7735,7 +7735,7 @@ export interface paths {
         };
         /**
          * The team's bucket
-         * @description Owners and admins. 404 bucket_not_configured when the team has none.
+         * @description Owners and admins. Null when the team has none.
          */
         get: operations["team_bucket"];
         /**
@@ -10195,7 +10195,7 @@ export interface paths {
         };
         /**
          * Read your own bucket
-         * @description Error codes: no_bucket.
+         * @description Null when you have none.
          */
         get: operations["get_v1_me_bucket"];
         /**
@@ -37103,14 +37103,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The bucket. */
+            /** @description The bucket, or null when the team has none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
@@ -37125,15 +37125,6 @@ export interface operations {
             };
             /** @description forbidden: only owners and admins manage the team bucket; team_sso_required: sign in through the team's SSO. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description bucket_not_configured. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -43397,21 +43388,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Result in a data envelope. */
+            /** @description The bucket, or null when you have none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
