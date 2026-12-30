@@ -39,6 +39,11 @@ var ErrPortNotAllowed = errors.New("policy does not allow this port of the servi
 // service or exit node would be a way around.
 var ErrDeniedByRule = errors.New("an access rule blocks this target")
 
+// portBlocked: a deny rule closes this port of a machine the caller may use otherwise.
+func portBlocked(err error) bool {
+	return errors.Is(err, machineservices.ErrPortBlockedByOwner) || errors.Is(err, machineservices.ErrPortBlockedByTeam)
+}
+
 type Target struct {
 	CLIClientSessionID string `json:"cli_client_session_id,omitempty"`
 
@@ -126,7 +131,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		if returnErr != nil {
 			var limit *planlimits.SDKLimitError
 			outcome = "uncertain"
-			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) || errors.Is(returnErr, teams.ErrSSORequired) {
+			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) || errors.Is(returnErr, teams.ErrSSORequired) || portBlocked(returnErr) {
 				outcome = "denied"
 			}
 		}
@@ -146,7 +151,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 	}
 	target, err := s.Resolver.ResolveNativePrivate(ctx, request)
 	if err != nil {
-		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed || err == ErrDeniedByRule {
+		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed || err == ErrDeniedByRule || portBlocked(err) {
 			return Grant{}, err
 		}
 		if pureNativeRejection(err, ErrDenied) {

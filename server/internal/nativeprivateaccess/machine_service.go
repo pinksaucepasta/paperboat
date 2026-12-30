@@ -90,6 +90,9 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
 			e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", port, "", ErrDenied)
+			if e == ErrDenied {
+				e = machineservices.PortBlockedTx(ctx, tx, in.UserID, in.ResourceID, port, ErrDenied)
+			}
 			refused.reason = refusalReason(e)
 			return Target{}, e
 		}
