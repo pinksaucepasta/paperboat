@@ -55,6 +55,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},
+	signin.ErrProviderIDTaken:     {409, "This provider ID is already in use. Close and reopen the dialog to get a new one."},
 }
 
 // writeSignInError answers every refusal of package signin and what it calls.

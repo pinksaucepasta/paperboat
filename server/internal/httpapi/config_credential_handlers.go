@@ -51,9 +51,8 @@ func writeConfigCredentialIssueFailure(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, controlplane.ErrConfigCredentialReplay):
 		writeError(w, r, http.StatusConflict, "operation_conflict", "Credential operation conflicts with an existing request.")
 	case errors.Is(err, controlplane.ErrConfigNotAssigned):
-		// An answer, not a refusal: most machines have no config repository, and their workers ask again only when
-		// the config topic moves. No rejection log or support record for each of them.
-		r = quietly(r)
+		// A normal answer (supportreport.NormalAnswer): most machines have no config repository, so no rejection log or
+		// support record is stored for each of them.
 		writeError(w, r, http.StatusNotFound, "config_not_assigned", "This machine has no configuration sync assignment.")
 	case errors.Is(err, controlplane.ErrConfigCredentialInvalid):
 		logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)

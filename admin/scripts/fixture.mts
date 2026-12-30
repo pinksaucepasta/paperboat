@@ -1433,6 +1433,8 @@ function read(w: World, url: URL, session: string): unknown {
         url,
         (e) => e.id,
       )
+    case "settings":
+      return { on: false } satisfies S["MailServer"]
     case "operators":
       if (sub === "sessions")
         return paged(
@@ -1760,6 +1762,7 @@ function read(w: World, url: URL, session: string): unknown {
               }
             : { status: "healthy" },
         },
+        configuration: { mail_mode: "normal" },
       } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged(

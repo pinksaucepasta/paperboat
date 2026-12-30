@@ -15,9 +15,6 @@ import (
 // noticeBannedTx tells the person whose account (or the owner whose team) was banned what happened, why and how to
 // appeal. It is queued in the ban's transaction under the ban's id, so a replay never mails twice.
 func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID, subject, reason string) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	var address string
 	err := tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1 AND email_verified AND primary_email<>''`, account).Scan(&address)
 	if operatorNoRowsOnly(err) {
@@ -32,9 +29,6 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 }
 
 func (s *Service) noticeBannedTeamTx(ctx context.Context, tx *db.Tx, team, banID, subject, reason string) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM paperboat.team_member_ids_with_permission($1,'settings.manage') recipient(account_id)
  JOIN paperboat.users u ON u.id=recipient.account_id WHERE u.email_verified AND u.primary_email<>'' ORDER BY u.id`, team)
 	if err != nil {

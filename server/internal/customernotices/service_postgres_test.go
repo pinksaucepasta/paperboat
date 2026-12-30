@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 func testDB(t *testing.T) *db.DB {
@@ -78,7 +79,8 @@ func TestSendReachesTheAudienceOnce(t *testing.T) {
 	if _, err := s.Send(ctx, operator, "key-"+x, price); !errors.Is(err, ErrMailOff) {
 		t.Fatalf("send without mail configured: %v", err)
 	}
-	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>"}, true)
+	s.ConfigureMail(config.TransactionalMail{})
+	t.Cleanup(mailtest.On(t, store))
 	preview := price
 	preview.DryRun = true
 	out, err := s.Send(ctx, operator, "preview-"+x, preview)

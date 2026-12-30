@@ -13,19 +13,11 @@ export type TeamBucketInput = components["schemas"]["TeamBucketInput"]
 /** Without `team`, the signed-in person's own bucket (on a server that has that: personal_bucket). */
 const path = (team?: string) => (team ? `teams/${encodeURIComponent(team)}/bucket` : "me/bucket")
 
-/** No bucket answers 404 bucket_not_configured (a team) or no_bucket (your own): that is `null` here, not an error. */
+/** No bucket answers 200 with `null`. */
 export const bucketQuery = (team?: string) =>
   queryOptions({
     queryKey: team ? ["team", team, "bucket"] : ["me", "bucket"],
-    queryFn: async ({ signal }) => {
-      try {
-        return await api<TeamBucket>(path(team), { signal })
-      } catch (error) {
-        if (error instanceof ApiError && (error.code === "bucket_not_configured" || error.code === "no_bucket"))
-          return null
-        throw error
-      }
-    },
+    queryFn: ({ signal }) => api<TeamBucket | null>(path(team), { signal }),
     staleTime: 15_000,
   })
 

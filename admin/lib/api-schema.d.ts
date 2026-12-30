@@ -7735,7 +7735,7 @@ export interface paths {
         };
         /**
          * The team's bucket
-         * @description Owners and admins. 404 bucket_not_configured when the team has none.
+         * @description Owners and admins. Null when the team has none.
          */
         get: operations["team_bucket"];
         /**
@@ -10018,6 +10018,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The mail server
+         * @description Never with its password. Without one this server sends no mail.
+         */
+        get: operations["get_v1_admin_settings_mail"];
+        /**
+         * Set or change the mail server
+         * @description The next mail uses it, on every server process and without a restart. The password is stored encrypted and never answered. Error codes: mail_password_needed, mail_unavailable.
+         */
+        put: operations["put_v1_admin_settings_mail"];
+        post?: never;
+        /**
+         * Remove the mail server
+         * @description This server sends no mail from then on, and mail that still waits is dropped.
+         */
+        delete: operations["delete_v1_admin_settings_mail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test mail
+         * @description Sends one mail to the signed-in operator through the stored mail server and waits up to 10 seconds. Error codes: mail_off, mail_test_failed (its message holds the mail server's reply).
+         */
+        post: operations["post_v1_admin_settings_mail_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -10051,7 +10099,7 @@ export interface paths {
         put?: never;
         /**
          * Add a sign-in provider
-         * @description Error codes: provider_unreachable.
+         * @description Error codes: provider_unreachable, provider_id_taken.
          */
         post: operations["post_v1_admin_settings_sign_in_providers"];
         delete?: never;
@@ -10147,7 +10195,7 @@ export interface paths {
         };
         /**
          * Read your own bucket
-         * @description Error codes: no_bucket.
+         * @description Null when you have none.
          */
         get: operations["get_v1_me_bucket"];
         /**
@@ -16228,6 +16276,8 @@ export interface components {
                 observed_values: string[];
                 /** @description ANAME records only: what to do, or how the root name stands, in one line. */
                 apex_note?: string;
+                /** @description Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address). */
+                note?: string;
             }[];
             observed_records: string[];
             /**
@@ -18197,7 +18247,22 @@ export interface components {
              */
             admin_callback_url: string;
         };
+        SignInProviderCallbacks: {
+            provider_id: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider.
+             */
+            callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
+        };
         SignInProviderInput: {
+            /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
+            provider_id?: string;
             name: string;
             /** Format: uri */
             issuer: string;
@@ -18546,6 +18611,17 @@ export interface components {
             servers_on: number;
             /** @description Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that. */
             servers_on_by_file: string[];
+        };
+        MailServer: {
+            /** @description False: no mail server is set, and the other fields are missing. */
+            on: boolean;
+            host?: string;
+            /** @enum {integer} */
+            port?: 465 | 587;
+            username?: string;
+            sender?: string;
+            /** @description The saved password can no longer be decrypted: no mail goes out until it is entered again. */
+            password_lost?: boolean;
         };
         MaintenanceInput: {
             on: boolean;
@@ -37057,14 +37133,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The bucket. */
+            /** @description The bucket, or null when the team has none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
@@ -37079,15 +37155,6 @@ export interface operations {
             };
             /** @description forbidden: only owners and admins manage the team bucket; team_sso_required: sign in through the team's SSO. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description bucket_not_configured. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -42862,6 +42929,146 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A host name or address without scheme or port. It may be inside a private network. */
+                    host: string;
+                    /**
+                     * @description 587 is STARTTLS, 465 is TLS from the first byte.
+                     * @enum {integer}
+                     */
+                    port: 465 | 587;
+                    username: string;
+                    /** @description Empty or missing keeps the stored one, which is only for the host it was entered for. */
+                    password?: string;
+                    /** @description The address mail comes from, with or without a name: Paperboat <paperboat@example.com>. */
+                    sender: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_mail_test: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            sent_to: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_admin_settings_sign_in: {
         parameters: {
             query?: never;
@@ -42959,7 +43166,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SignInProvider"][];
+                        data: {
+                            items: components["schemas"]["SignInProvider"][];
+                            next: components["schemas"]["SignInProviderCallbacks"];
+                        };
                     };
                 };
             };
@@ -43208,21 +43418,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Result in a data envelope. */
+            /** @description The bucket, or null when you have none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
