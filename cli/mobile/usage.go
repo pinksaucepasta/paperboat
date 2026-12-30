@@ -48,8 +48,28 @@ func (c *Core) usageGet(a arguments) (any, error) {
 	machine := a.str("machine")
 	out := map[string]any{"workspace": client.Workspace(), "at": now.UTC().Format(time.RFC3339)}
 
-	billing, billingErr := usageBilling(ctx, client)
-	sells := !missingOnServer(billingErr)
+	var billing api.WorkspaceBandwidth
+	var billingErr error
+	sells := false
+	configuration, cfgErr := client.ClientConfiguration(ctx)
+	if cfgErr != nil {
+		failed := apiFailure("Paperboat could not ask the server what it has", cfgErr)
+		var u *userError
+		if refusedStatus(cfgErr) == http.StatusUnauthorized || errors.As(failed, &u) && u.code == "update_required" {
+			return nil, failed
+		}
+		// Without client-configuration we cannot tell if this server sells plans, so do not ask Billing.
+		billingErr = cfgErr
+		sells = true
+	} else if slices.Contains(configuration.Features, serverfeature.Billing) {
+		sells = true
+		billing, billingErr = usageBilling(ctx, client)
+		if missingOnServer(billingErr) {
+			sells = false
+		}
+	} else {
+		billingErr = &api.APIError{Status: http.StatusNotFound, Code: serverfeature.MissingCode}
+	}
 	if !sells {
 		out["noBilling"] = true
 	}

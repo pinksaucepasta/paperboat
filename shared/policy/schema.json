@@ -122,6 +122,14 @@
           ],
           "minLength": 1,
           "type": "string"
+        },
+        "sync": {
+          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a repository the team connected; a personal workspace refuses this key.",
+          "examples": [
+            "pull_only"
+          ],
+          "pattern": "^pull_only$",
+          "type": "string"
         }
       },
       "required": [

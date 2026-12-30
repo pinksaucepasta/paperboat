@@ -142,6 +142,7 @@ func ruleChanges(before, after signinrules.Rules) (out []audit.Change) {
 
 // ProviderInput is a provider as an admin enters it. A nil ClientSecret keeps the stored one.
 type ProviderInput struct {
+	ID            string  `json:"provider_id,omitempty"`
 	Name          string  `json:"name"`
 	Issuer        string  `json:"issuer"`
 	ClientID      string  `json:"client_id"`
@@ -149,6 +150,38 @@ type ProviderInput struct {
 	On            bool    `json:"on"`
 	Registrations bool    `json:"registrations"`
 	TrustsEmail   bool    `json:"trusts_email"`
+}
+
+// NextProvider is a fresh ID with the two callback addresses it gives, so an admin can register them before saving.
+type NextProvider struct {
+	ID               string `json:"provider_id"`
+	CallbackURL      string `json:"callback_url"`
+	AdminCallbackURL string `json:"admin_callback_url"`
+}
+
+// ProviderList is the configured providers and a fresh ID for the next one.
+type ProviderList struct {
+	Items []Provider   `json:"items"`
+	Next  NextProvider `json:"next"`
+}
+
+func newProviderID() string {
+	id := make([]byte, 8)
+	_, _ = rand.Read(id) // never fails
+	return hex.EncodeToString(id)
+}
+
+func validProviderID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for i := range len(id) {
+		c := id[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Provider is a provider without its secret, with the two addresses to enter there.
@@ -169,21 +202,29 @@ func (s *Service) view(p provider) Provider {
 		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel)}
 }
 
-func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
+func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
 	rows, err := s.Store.Pool().Query(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers ORDER BY name,id LIMIT $1`, maxProviders)
 	if err != nil {
-		return nil, err
+		return ProviderList{}, err
 	}
 	defer rows.Close()
-	out := []Provider{}
+	items := []Provider{}
 	for rows.Next() {
 		p, err := scanProvider(rows)
 		if err != nil {
-			return nil, err
+			return ProviderList{}, err
 		}
-		out = append(out, s.view(p))
+		items = append(items, s.view(p))
 	}
-	return out, rows.Err()
+	id := newProviderID()
+	return ProviderList{
+		Items: items,
+		Next: NextProvider{
+			ID:               id,
+			CallbackURL:      s.callbackURL(id, PurposeSignIn),
+			AdminCallbackURL: s.callbackURL(id, PurposeAdminPanel),
+		},
+	}, rows.Err()
 }
 
 func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provider, err error) {
@@ -206,16 +247,27 @@ func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provid
 }
 
 func (s *Service) AddProvider(ctx context.Context, admin string, in ProviderInput) (Provider, error) {
+	id := in.ID
+	if id == "" {
+		id = newProviderID()
+	} else if !validProviderID(id) {
+		return Provider{}, ErrInvalid
+	}
 	p, err := s.cleanProvider(ctx, in)
 	if err != nil {
 		return Provider{}, err
 	}
-	id := make([]byte, 8)
-	_, _ = rand.Read(id) // never fails
-	p.id = hex.EncodeToString(id)
+	p.id = id
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockSettingsTx(ctx, tx); err != nil {
 			return err
+		}
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sign_in_providers WHERE id=$1)`, p.id).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return ErrProviderIDTaken
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO sign_in_providers(id,name,issuer,client_id,client_secret_cipher,enabled,registrations,trusts_email) SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE (SELECT count(*) FROM sign_in_providers)<$9`,
 			p.id, p.name, p.issuer, p.clientID, nilIfEmpty(p.secret), p.enabled, p.registrations, p.trustsEmail, maxProviders)

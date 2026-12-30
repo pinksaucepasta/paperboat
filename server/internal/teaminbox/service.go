@@ -396,15 +396,37 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 	// metadata.request_id. Inbox activity owns that field for its resource ID.
 	ctx = serverdiagnostics.WithRequestID(ctx, "")
 	if recording.IsPersonalScope(request.TeamID) {
+		metadata := map[string]any{"request_id": request.RequestID, "status": status}
+		if request.SourceMachineID != "" {
+			metadata["source_machine_id"] = request.SourceMachineID
+		}
+		if request.DestinationMachineID != "" {
+			metadata["destination_machine_id"] = request.DestinationMachineID
+		}
 		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "file." + action,
 			ResourceType: "personal_inbox", ResourceID: actor, IdempotencyKey: actor + ":" + operation,
-			Metadata: map[string]any{"request_id": request.RequestID, "status": status}})
+			Metadata: metadata})
 	}
-	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, map[string]any{
+	metadata := map[string]any{
 		"request_id":     request.RequestID,
 		"target_account": target,
 		"status":         status,
-	})
+	}
+	// The team's log names only the team's machines: a member's own computer is nobody else's business.
+	var source, destination bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(m.id=$2),false),coalesce(bool_or(m.id=$3),false) FROM paperboat.user_machines m
+ WHERE m.id IN ($2,$3) AND (m.owner_team_id=$1 OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
+  WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))`,
+		request.TeamID, request.SourceMachineID, request.DestinationMachineID).Scan(&source, &destination); err != nil {
+		return err
+	}
+	if source {
+		metadata["source_machine_id"] = request.SourceMachineID
+	}
+	if destination {
+		metadata["destination_machine_id"] = request.DestinationMachineID
+	}
+	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, metadata)
 }
 
 // inboxSourceAllowed is where a sender may send from ($1 the source endpoint, $3 the sender): their own personal

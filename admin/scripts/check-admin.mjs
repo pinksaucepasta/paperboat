@@ -100,6 +100,23 @@ const shot = async (name) => {
   }
   await p.setViewportSize(size)
 }
+/** Pictures at 1280 and 360 px, dark and light, when SHOTS names a folder. */
+const shotPair = async (name) => {
+  if (!process.env.SHOTS) return
+  const size = p.viewportSize()
+  for (const [suffix, view] of [
+    ["1280", { width: 1280, height: 800 }],
+    ["360", { width: 360, height: 780 }],
+  ]) {
+    await p.setViewportSize(view)
+    for (const colorScheme of ["dark", "light"]) {
+      await p.emulateMedia({ colorScheme })
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: `${process.env.SHOTS}/${name}-${suffix}-${colorScheme}.png` })
+    }
+  }
+  await p.setViewportSize(size)
+}
 const ready = () =>
   p.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
 const main = () => p.locator("main main")
@@ -999,7 +1016,11 @@ try {
         .getByLabel(/^Reason/)
         .fill(REASON)
       await dialog().getByLabel(/^Type/).fill("127.0.0.1")
+      await dialog()
+        .getByText(/^Your time \(/)
+        .waitFor()
       await shot("admin-maintenance-dialog")
+      await shotPair("admin-maintenance-dialog")
       await dialog().getByLabel(/^Type/).fill("")
       const [on] = await confirm("Turn on", { reason: REASON, name: "127.0.0.1" })
       expect(
@@ -1426,6 +1447,56 @@ try {
     await open("/settings?tab=sign-in")
     await p.getByRole("switch", { name: "Sign in with a password" }).click()
     await dialog().getByText("could not sign in any more").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
+  })
+  await step("Add and Change provider show both callback addresses before saving", async () => {
+    await open("/settings?tab=sign-in")
+    let posted
+    await p.route("**/v1/admin/settings/sign-in/providers", async (route) => {
+      if (route.request().method() !== "POST") return route.continue()
+      posted = JSON.parse(route.request().postData() ?? "{}")
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            ...posted,
+            callback_url: `https://app.boat.example.test/login/provider/${posted.provider_id}`,
+            admin_callback_url: `https://admin.boat.example.test/login/provider/${posted.provider_id}`,
+          },
+        }),
+      })
+    })
+    await button("Add provider")
+    const cb = dialog().locator("[data-provider-callbacks]")
+    await cb.getByText("Callback address", { exact: true }).waitFor()
+    await cb.getByText("Admin callback address", { exact: true }).waitFor()
+    await cb.getByText("https://app.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByText("https://admin.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByRole("button", { name: "Copy callback address" }).waitFor()
+    await cb.getByRole("button", { name: "Copy admin callback address" }).waitFor()
+    const aboveFields = await dialog().evaluate((el) => {
+      const box = el.querySelector("[data-provider-callbacks]")
+      const input = el.querySelector("input")
+      return Boolean(box && input && box.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    expect(aboveFields, "callback addresses are not above the fields")
+    await shotPair("admin-provider-add")
+    await dialog().getByLabel("Name").fill("Okta")
+    await dialog().getByLabel("Issuer address").fill("https://okta.example.test")
+    await dialog().getByLabel("Client ID").fill("okta-client")
+    await dialog().getByLabel("Client secret").fill("okta-secret")
+    await dialog().getByRole("button", { name: "Add", exact: true }).click()
+    await gone()
+    expect(posted?.provider_id === "0123456789abcdef", JSON.stringify(posted))
+    await p.unroute("**/v1/admin/settings/sign-in/providers")
+    await inMenu("Pocket ID", "Change")
+    const editCb = dialog().locator("[data-provider-callbacks]")
+    await editCb.getByText("https://app.boat.example.test/login/provider/company").waitFor()
+    await editCb.getByText("https://admin.boat.example.test/login/provider/company").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
   })
   await step("the mail server is set, tested, changed and removed, and setup is told in plain names", async () => {
     const mail = selfhostReads["/v1/admin/settings/mail"]
@@ -1711,7 +1782,7 @@ try {
         await main().getByText("smtp.example.test, port 587").waitFor()
         await p.route("**/v1/admin/status", (route) => route.fulfill({ json: { data: status } }))
         await open("/users")
-        await inMenu("samuel.adeyemi@example.com", "Ban")
+        await inMenu("aiko.tanabe", "Ban")
         await dialog().getByText("cannot tell right now whether it sends mail").waitFor()
         expect((await dialog().locator("[data-mail-preview]").count()) === 0, "a mail is promised")
       } finally {

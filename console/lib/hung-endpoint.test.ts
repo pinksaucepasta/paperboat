@@ -40,7 +40,36 @@ describe("a hung endpoint", () => {
     const { state } = await prefetchMachinesPage()
     expect(Date.now() - started).toBeLessThan(4_000)
     expect(JSON.stringify(state)).toContain("u1")
-    expect(aborted.length).toBe(11)
+    expect(aborted.length).toBe(10)
+    expect(aborted.some((url) => url.includes("/v1/billing/"))).toBe(false)
+  })
+
+  test("a cold-start prefetch skips billing until client-configuration lists it", async () => {
+    let features: string[] = []
+    const requested: string[] = []
+    globalThis.fetch = ((input: string | URL) => {
+      const url = String(input)
+      requested.push(new URL(url).pathname)
+      if (url.endsWith("/v1/client-configuration"))
+        return Promise.resolve(
+          Response.json({ data: { version: "1", machines_url: "https://machines.example.test", features } }),
+        )
+      if (url.endsWith("/v1/me")) return Promise.resolve(Response.json({ data: sampleFor("GET /v1/me", { id: "u1" }) }))
+      if (url.endsWith("/v1/workspaces"))
+        return Promise.resolve(Response.json({ data: { items: [{ id: "personal", kind: "personal" }] } }))
+      return Promise.resolve(Response.json({ data: {} }))
+    }) as typeof fetch
+    await prefetchMachinesPage()
+    expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(false)
+
+    // Once client-configuration reports billing, subsequent prefetches ask for it.
+    features = ["billing"]
+    requested.length = 0
+    await prefetchMachinesPage()
+    expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(false)
+    requested.length = 0
+    await prefetchMachinesPage()
+    expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(true)
   })
 
   test("a browser read stops when its query is cancelled", async () => {

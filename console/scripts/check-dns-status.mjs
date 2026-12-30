@@ -91,7 +91,19 @@ if (live.liveMode()) {
 const HOST = "shop.example.test"
 const A = "203.0.113.10"
 const STRAY = "198.51.100.7"
-const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") => ({
+const CF_IP = "104.21.1.2"
+const CLOUDFLARE_LINE = "On Cloudflare, set them to DNS only (gray cloud)."
+const CLOUDFLARE_PROXIED = "This record is proxied by Cloudflare. Set it to DNS only (gray cloud)."
+const rec = (
+  name,
+  type,
+  value,
+  purpose,
+  record_status,
+  observed_values,
+  required = purpose !== "apex_routing",
+  note = undefined,
+) => ({
   name,
   type,
   value,
@@ -99,6 +111,7 @@ const rec = (name, type, value, purpose, record_status, observed_values, require
   required,
   record_status,
   observed_values,
+  ...(note ? { note } : {}),
 })
 const verification = (status) =>
   rec(
@@ -129,6 +142,14 @@ const scenarios = {
   wrong: {
     health: "wrong_address",
     records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [STRAY]), ...apex],
+  },
+  proxied: {
+    health: "wrong_address",
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [CF_IP], true, CLOUDFLARE_PROXIED),
+      ...apex,
+    ],
   },
   missing: {
     health: "missing",
@@ -170,6 +191,7 @@ for (const [status, health, label, note, observed] of [
     `DNS returns ${STRAY} for this name. It needs only the ALIAS, ANAME or flattened CNAME to ${VALUE}: remove any A or AAAA record you added there.`,
     [STRAY],
   ],
+  ["proxied", "wrong_address", "Wrong address", CLOUDFLARE_PROXIED, [CF_IP]],
   [
     "root_cname",
     "healthy",
@@ -191,7 +213,7 @@ for (const [status, health, label, note, observed] of [
     records: [
       verification("verified"),
       rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
-      root(status, note, observed, true),
+      root(status === "proxied" ? "wrong_address" : status, note, observed, true),
     ],
   }
 let state = "healthy"
@@ -254,6 +276,22 @@ const check = (step, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
 }
 const squash = (text) => text.replace(/\s+/g, " ")
+const shotPair = async (page, name) => {
+  if (!process.env.SHOTS) return
+  const size = page.viewportSize()
+  for (const [suffix, view] of [
+    ["1280", { width: 1280, height: 800 }],
+    ["360", { width: 360, height: 780 }],
+  ]) {
+    await page.setViewportSize(view)
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}-${suffix}-${colorScheme}.png` })
+    }
+  }
+  await page.setViewportSize(size)
+}
 let browser
 try {
   const origin = `http://127.0.0.1:${port}`
@@ -321,8 +359,11 @@ try {
         continue
       }
       const text = squash(await panel.innerText())
+      check(`${name}/${s}: mentions Cloudflare DNS only`, text.includes(CLOUDFLARE_LINE), text)
       const expectRoot = scenarios[s].root
       if (expectRoot) {
+        const hasToggle = (await panel.$$("[data-dns-record=apex_routing] [data-slot='collapsible-trigger']")).length
+        check(`${name}/${s}: a used root record stands open`, hasToggle === 0, `toggles=${hasToggle}`)
         const shown = squash(await panel.$eval("[data-dns-record=apex_routing]", (e) => e.innerText))
         check(
           `${name}/${s}: the root record says ${expectRoot.label} and its line`,
@@ -342,6 +383,7 @@ try {
       const expectHealth = {
         healthy: ["healthy", "Healthy"],
         wrong: ["wrong_address", "Wrong address"],
+        proxied: ["wrong_address", "Wrong address"],
         missing: ["missing", "Missing"],
         checking: ["checking", "Checking"],
         own: ["healthy", "Healthy"],
@@ -381,16 +423,33 @@ try {
       const expectPills = {
         healthy: "verified,verified",
         wrong: "verified,wrong_address",
+        proxied: "verified,wrong_address",
         missing: "verified,missing",
         checking: "pending,pending",
         own: "verified,verified,verified",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
+      const apexTrigger = await panel.$("[data-dns-record=apex_routing] [data-slot='collapsible-trigger']")
+      const apexClosed =
+        Boolean(apexTrigger) &&
+        (await apexTrigger.getAttribute("aria-expanded")) === "false" &&
+        (await panel.$$("[data-dns-apex-note]")).length === 0
+      check(`${name}/${s}: the optional root record starts collapsed`, apexClosed)
+      const closedCopies = s === "own" ? 6 : 4
+      const copiesClosed = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
+      check(`${name}/${s}: collapsed root hides its copy buttons`, copiesClosed === closedCopies, `${copiesClosed}`)
+      if (s === "healthy" && name === "desktop") await shotPair(page, "dns-closed")
+      if (s === "proxied" && name === "desktop") await shotPair(page, "dns-proxied")
+      if (apexTrigger) {
+        await apexTrigger.click()
+        await panel.waitForSelector("[data-dns-apex-note]")
+      }
       const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
       check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
       const labels = {
         healthy: "Verified",
         wrong: "Wrong address",
+        proxied: "Wrong address",
         missing: "Missing",
         checking: "Checking",
         own: "Verified",
@@ -422,6 +481,12 @@ try {
         check(
           `${name}/${s}: it names the stray value and says to change it`,
           notes.some((n) => n === `DNS returns ${STRAY} for this name. Change the record to ${VALUE}.`),
+          notes.join(" | "),
+        )
+      } else if (s === "proxied") {
+        check(
+          `${name}/${s}: it shows the Cloudflare proxy note`,
+          notes.some((n) => n === CLOUDFLARE_PROXIED),
           notes.join(" | "),
         )
       } else if (s === "missing") {

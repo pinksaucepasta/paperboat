@@ -1940,6 +1940,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/config-sync/team-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the teams that want to sync their config to your own machines */
+        get: operations["get_v1_config_sync_team_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/config-assignment/team-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept or decline a team's request to sync its config to your own machine
+         * @description Declining also takes an earlier acceptance back. Agents and API tokens cannot answer.
+         */
+        put: operations["put_v1_machines_machine_id_config_assignment_team_request"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config-sync/status": {
         parameters: {
             query?: never;
@@ -7698,7 +7735,7 @@ export interface paths {
         };
         /**
          * The team's bucket
-         * @description Owners and admins. 404 bucket_not_configured when the team has none.
+         * @description Owners and admins. Null when the team has none.
          */
         get: operations["team_bucket"];
         /**
@@ -10186,7 +10223,7 @@ export interface paths {
         put?: never;
         /**
          * Add a sign-in provider
-         * @description Error codes: provider_unreachable.
+         * @description Error codes: provider_unreachable, provider_id_taken.
          */
         post: operations["post_v1_admin_settings_sign_in_providers"];
         delete?: never;
@@ -10282,7 +10319,7 @@ export interface paths {
         };
         /**
          * Read your own bucket
-         * @description Error codes: no_bucket.
+         * @description Null when you have none.
          */
         get: operations["get_v1_me_bucket"];
         /**
@@ -13308,6 +13345,9 @@ export interface components {
                 manifest_health?: "healthy" | "empty" | "missing" | "invalid";
                 manifest_revision?: string;
                 managed_path_count: number;
+                team_request?: components["schemas"]["ConfigTeamSyncRequest"];
+                /** @description Why config sync the team's policy starts did not start. */
+                team_failure?: string;
                 pending_clean_path_count: number;
                 skipped: components["schemas"]["ConfigSyncPathSummary"][];
                 conflicts: components["schemas"]["ConfigSyncPathSummary"][];
@@ -16345,6 +16385,8 @@ export interface components {
                 observed_values: string[];
                 /** @description ANAME records only: what to do, or how the root name stands, in one line. */
                 apex_note?: string;
+                /** @description Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address). */
+                note?: string;
             }[];
             observed_records: string[];
             /**
@@ -16666,6 +16708,7 @@ export interface components {
         ConfigWarning: {
             revision: string;
             text: string;
+            syncs_from?: components["schemas"]["ConfigSyncSource"];
         };
         ConfigRepositoryCandidate: {
             provider: string;
@@ -16869,6 +16912,24 @@ export interface components {
                 }[];
             };
         };
+        /** @description The repository a machine syncs from now. */
+        ConfigSyncSource: {
+            repository_id: string;
+            name: string;
+            branch: string;
+        };
+        ConfigTeamSyncRequest: {
+            machine_id: string;
+            machine_name: string;
+            team_id: string;
+            team_name: string;
+            repository_id: string;
+            repository_name: string;
+            branch: string;
+            /** @description Accepted before, and the paths it writes changed since. */
+            changed: boolean;
+            replaces?: components["schemas"]["ConfigSyncSource"];
+        };
         ConfigMachineRule: {
             matched: boolean;
             /** @description Team whose policy has the rule; empty for the personal policy. */
@@ -16885,6 +16946,11 @@ export interface components {
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply";
+            /**
+             * @description The team's policy starts config sync by itself; absent when the owner starts it.
+             * @enum {string}
+             */
+            sync?: "pull_only";
             /** @description False: the server refuses another repository for this machine. */
             allow_other_repository: boolean;
             /** @description The team's GitHub connection reads the repository; nothing is written to it. */
@@ -18288,7 +18354,22 @@ export interface components {
              */
             admin_callback_url: string;
         };
+        SignInProviderCallbacks: {
+            provider_id: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider.
+             */
+            callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
+        };
         SignInProviderInput: {
+            /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
+            provider_id?: string;
             name: string;
             /** Format: uri */
             issuer: string;
@@ -23615,6 +23696,68 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_config_sync_team_requests: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["ConfigTeamSyncRequest"][];
+                        };
+                    };
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_machines_machine_id_config_assignment_team_request: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository_id of the request that was shown. */
+                    repository_id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Answer saved. An accepted sync starts when the machine is online. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_config_sync_status: {
@@ -37149,14 +37292,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The bucket. */
+            /** @description The bucket, or null when the team has none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
@@ -37171,15 +37314,6 @@ export interface operations {
             };
             /** @description forbidden: only owners and admins manage the team bucket; team_sso_required: sign in through the team's SSO. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description bucket_not_configured. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -43596,7 +43730,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SignInProvider"][];
+                        data: {
+                            items: components["schemas"]["SignInProvider"][];
+                            next: components["schemas"]["SignInProviderCallbacks"];
+                        };
                     };
                 };
             };
@@ -43845,21 +43982,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Result in a data envelope. */
+            /** @description The bucket, or null when you have none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];

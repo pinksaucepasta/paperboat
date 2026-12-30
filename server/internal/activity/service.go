@@ -236,7 +236,11 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 		r.OnlyOwn(*own)
 	}
 	if q.MachineID != "" {
-		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
+		r.Filter(`(activity_machine_id=? OR (actor_type<>'admin' AND targets @> jsonb_build_array(jsonb_build_object('type','machine','id',?::text))))`, q.MachineID,
+			func(e *audit.Head) bool {
+				return e.MachineID == q.MachineID || !e.Staff() && slices.ContainsFunc(e.ParseTargets(), func(t audit.Target) bool { return t.Type == "machine" && t.ID == q.MachineID })
+			},
+			audit.Term(audit.TermMachine, q.MachineID), audit.Term(audit.TermResource, q.MachineID))
 	}
 	if q.Area == "other" { // every type the catalog does not name
 		types := audit.TypesIn(q.Area)
