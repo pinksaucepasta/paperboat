@@ -93,6 +93,7 @@ func TestIntegration(t *testing.T) {
 			say("ok")
 		}
 	case "set-backups":
+		fail(SaveMachineKeys(keys())) // as pbh apply does; the scheduled check reads them
 		fail(SetBackups(ctx, out, settings(), keys(), "v-test"))
 	case "scheduled":
 		fail(RunScheduled(ctx, out, "v-test", strings.Fields(os.Getenv("IT_ARGS"))))

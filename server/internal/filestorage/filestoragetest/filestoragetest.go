@@ -60,6 +60,7 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // New is a server without plans whose admin can set any https://<name>.example.test as its storage.
 func New(t *testing.T, store *db.DB) (*filestorage.Service, *S3) {
 	t.Helper()
+	store.SetEncryptionKey("test-encryption-key")
 	s3 := &S3{objects: map[string][]byte{}}
 	server := httptest.NewTLSServer(s3)
 	t.Cleanup(server.Close)
