@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 )
 
@@ -19,6 +20,16 @@ const setting = "analytics"
 
 // ErrKeyNeeded: the stored personal API key must not go to another host.
 var ErrKeyNeeded = errors.New("another PostHog needs its personal API key")
+
+// ErrKeyLost: the stored personal API key was encrypted with a key this server no longer has.
+var ErrKeyLost = errors.New("the personal API key can no longer be decrypted")
+
+// Shown is what the admin panel shows: never the personal API key.
+type Shown struct {
+	Settings
+	// KeyLost: see ErrKeyLost. The Analytics page has no numbers until the key is entered again.
+	KeyLost bool `json:"key_lost,omitempty"`
+}
 
 // Invalid says which value cannot be used.
 type Invalid string
@@ -78,6 +89,27 @@ func Read(ctx context.Context, q serversettings.Queryer) (Settings, error) {
 	return s, err
 }
 
+// Show is Read with whether the stored key can still be used.
+func Show(ctx context.Context, store *db.DB) (Shown, error) {
+	s, sealed, _, err := serversettings.Get[Settings](ctx, store.Pool(), setting)
+	if err != nil {
+		return Shown{}, err
+	}
+	lost, err := keyLost(s, sealed, store.Unseal)
+	return Shown{Settings: s, KeyLost: lost}, err
+}
+
+func keyLost(s Settings, sealed []byte, unseal func([]byte) ([]byte, error)) (bool, error) {
+	if s.Host == "" { // no key belongs to it
+		return false, nil
+	}
+	_, err := unseal(sealed)
+	if errors.Is(err, secrets.ErrDecrypt) {
+		return true, nil
+	}
+	return false, err
+}
+
 // Query is where the numbers are read, with its key.
 func Query(ctx context.Context, store *db.DB) (posthogquery.Config, error) {
 	s, sealed, _, err := serversettings.Get[Settings](ctx, store.Pool(), setting)
@@ -89,14 +121,25 @@ func Query(ctx context.Context, store *db.DB) (posthogquery.Config, error) {
 }
 
 // Save sets the PostHog project for admin.
-func Save(ctx context.Context, store *db.DB, admin string, in Input) (Settings, error) {
+func Save(ctx context.Context, store *db.DB, admin string, in Input) (Shown, error) {
 	in, err := in.clean()
 	if err != nil {
-		return Settings{}, err
+		return Shown{}, err
 	}
-	return in.Settings, change(ctx, store, func(ctx context.Context, tx *db.Tx, before Settings) error {
+	return Shown{Settings: in.Settings}, change(ctx, store, func(ctx context.Context, tx *db.Tx, before Settings) error {
 		if in.Host != "" && in.PersonalKey == "" && !strings.EqualFold(strings.TrimRight(before.Host, "/"), strings.TrimRight(in.Host, "/")) {
 			return ErrKeyNeeded
+		}
+		if in.Host != "" && in.PersonalKey == "" {
+			s, sealed, _, err := serversettings.Get[Settings](ctx, tx, setting)
+			if err != nil {
+				return err
+			}
+			if lost, err := keyLost(s, sealed, tx.Unseal); err != nil {
+				return err
+			} else if lost {
+				return ErrKeyLost
+			}
 		}
 		if in.Host == "" { // the key goes with what it was for
 			if err := serversettings.RemoveTx(ctx, tx, setting); err != nil {

@@ -28,6 +28,7 @@ func (e Invalid) Error() string { return string(e) }
 const (
 	On        = "on"
 	Off       = "off"       // the settings file names no place
+	Unknown   = "unknown"   // the machine has not reported yet
 	Elsewhere = "elsewhere" // pbh does not run the database
 )
 
@@ -59,16 +60,19 @@ func Read(ctx context.Context, q serversettings.Queryer) (Plan, error) {
 	if out.BackupPlan, err = read(ctx, q); err != nil {
 		return out, err
 	}
-	var here, on bool
+	var here, on, told bool
 	// Its pbh reports a backup state once backups are on.
-	if err = q.QueryRow(ctx, `SELECT count(*)>0,coalesce(bool_or(jsonb_typeof(report->'backup')='object'),false) FROM paperboat.installation_machines WHERE $1=ANY(parts)`,
-		string(installation.Database)).Scan(&here, &on); err != nil {
+	if err = q.QueryRow(ctx, `SELECT count(*)>0,coalesce(bool_or(jsonb_typeof(report->'backup')='object'),false),coalesce(bool_and(last_report_at IS NOT NULL),false) FROM paperboat.installation_machines WHERE $1=ANY(parts)`,
+		string(installation.Database)).Scan(&here, &on, &told); err != nil {
 		return out, fmt.Errorf("read whether there are backups: %w", err)
 	}
-	if on {
+	switch {
+	case on:
 		out.State = On
-	} else if here {
+	case here && told:
 		out.State = Off
+	case here:
+		out.State = Unknown
 	}
 	return out, nil
 }

@@ -9,6 +9,7 @@ import { Facts, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Saved = Schemas["Analytics"]
 
@@ -18,7 +19,7 @@ const target = "analytics"
 /** The PostHog project usage statistics go to, and the one the Analytics page reads. */
 export function Analytics() {
   const query = useApiQuery<Saved>(["analytics-project"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const saved = query.data
   return (
     <Panel
@@ -55,6 +56,7 @@ export function Analytics() {
           rows={[
             ["Events go to", saved.events_host || "Not set"],
             ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "Not set"],
+            saved.key_lost && ["Personal API key", "Can no longer be read. Enter it again."],
           ]}
         />
       )}
@@ -72,7 +74,7 @@ function EditDialog({ saved, ...control }: DialogControl & { saved: Saved }) {
   const [project, setProject] = useState(saved.project_id)
   const [key, setKey] = useState("")
   // The server keeps the personal key only for the PostHog it was entered for.
-  const keeps = saved.host !== "" && origin(host) === origin(saved.host)
+  const keeps = !saved.key_lost && saved.host !== "" && origin(host) === origin(saved.host)
   const all = (...values: string[]) => values.every((v) => v.trim() !== "")
   const none = (...values: string[]) => values.every((v) => v.trim() === "")
   const sends = all(eventsHost, eventsKey)

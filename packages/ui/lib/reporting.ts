@@ -6,6 +6,9 @@
 export type ServerReporting = { features: string[]; usage_statistics?: { host: string; key: string } }
 
 let known: Promise<ServerReporting | null> | undefined
+let askedAt = 0
+/** An open tab follows what an admin changes. */
+const freshMs = 5 * 60_000
 
 async function read(): Promise<ServerReporting> {
   const response = await fetch("/api/v1/client-configuration", { signal: AbortSignal.timeout(5_000) })
@@ -16,6 +19,8 @@ async function read(): Promise<ServerReporting> {
 
 /** Null while the server cannot be asked; the next call asks again. */
 export function serverReporting(): Promise<ServerReporting | null> {
+  if (Date.now() - askedAt > freshMs) known = undefined
+  if (!known) askedAt = Date.now()
   known ??= read().catch(() => {
     known = undefined
     return null

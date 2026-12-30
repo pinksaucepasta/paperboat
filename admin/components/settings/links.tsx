@@ -9,6 +9,7 @@ import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, useFeature, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Saved = Schemas["Links"]
 
@@ -17,7 +18,7 @@ const path = "/v1/admin/settings/links"
 /** Where people get help and read the privacy policy and the status page: the console, the app and mails show them. */
 export function Links() {
   const query = useApiQuery<Saved>(["links"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const links = query.data
   return (
     <Panel

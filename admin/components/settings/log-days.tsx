@@ -11,6 +11,7 @@ import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Days = Schemas["LogDays"]
 
@@ -19,7 +20,7 @@ const path = "/v1/admin/settings/logs"
 /** How long the audit log and the network log are kept. */
 export function LogDays() {
   const query = useApiQuery<Days>(["log-days"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const days = query.data
   return (
     <Panel

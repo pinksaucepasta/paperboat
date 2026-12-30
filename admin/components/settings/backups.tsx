@@ -11,6 +11,7 @@ import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Plan = Schemas["BackupPlan"]
 
@@ -25,7 +26,7 @@ const schedules = [
 /** When the database is backed up and for how long; where to stands under "Set during setup". */
 export function Backups() {
   const query = useApiQuery<Plan>(["backup-plan"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const plan = query.data
   if (plan?.state === "elsewhere") return null
   return (
@@ -47,6 +48,8 @@ export function Backups() {
         <p className="text-sm text-muted-foreground">
           The database is not backed up. Run pbh on its machine and choose where backups go.
         </p>
+      ) : plan.state === "unknown" ? (
+        <p className="text-sm text-muted-foreground">The database’s machine has not reported yet.</p>
       ) : (
         <Facts
           single

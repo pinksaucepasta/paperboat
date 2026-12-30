@@ -311,7 +311,8 @@ export type ClientConfiguration = Data<"/v1/client-configuration">
 export const clientConfigQuery = queryOptions({
   queryKey: queryKeys.clientConfig,
   queryFn: ({ signal }) => api<ClientConfiguration>("client-configuration", { signal }),
-  staleTime: Infinity,
+  // An admin changes some of it while tabs are open.
+  staleTime: 5 * 60_000,
 })
 
 /**
