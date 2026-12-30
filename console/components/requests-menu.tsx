@@ -9,12 +9,14 @@ import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Button } from "@/components/button"
 import { AnnouncementLink } from "@/components/announcement-banner"
-import { useApiQuery, workspacesQuery } from "@/lib/api"
+import { ApiError, useApiQuery, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
 import { answerPasskeyOffer, usePasskeyChange, usePasskeySupport, useVaultPasskeys } from "@/lib/envvault/passkeys"
 import { AddPasskeyDialog } from "@/components/environment/env-passkeys"
 import { useUnlocked } from "@/components/environment/env-gate"
+import { answerTeamSyncRequest, teamRequestDetail, type ConfigTeamSyncRequest } from "@/lib/config-sync"
 import { decideRequest, type InboxRequest } from "@/lib/files"
+import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import {
@@ -23,6 +25,7 @@ import {
   requestKinds,
   requestsPageSize,
   teamRequestsQuery,
+  waitingConfigSyncQuery,
   waitingFilesQuery,
   waitingInvitationsQuery,
   type MachineRequest,
@@ -44,6 +47,7 @@ export function RequestsMenu() {
   const teams = useApiQuery(workspacesQuery).data?.filter(answersMachines) ?? []
   const summaries = useQueries({ queries: teams.map((team) => teamRequestsQuery(team.id)) })
   const machines = machineRequestsOf(summaries.map((summary) => summary.data))
+  const configSync = useApiQuery(waitingConfigSyncQuery).data?.items ?? []
   const announcements = useApiQuery(announcementsQuery).data
   // Once per account: while the vault is open, in a browser that says it can, until it is answered in any browser.
   const [adding, setAdding] = useState(false)
@@ -56,15 +60,18 @@ export function RequestsMenu() {
     invitations: invitations.data?.total ?? 0,
     machines: machines.length,
     passkey: offered ? 1 : 0,
+    config_sync: configSync.length,
     announcements: announcements?.unread ?? 0,
   }
-  const total = counts.files + counts.invitations + counts.machines + counts.passkey + counts.announcements
+  const total =
+    counts.files + counts.invitations + counts.machines + counts.config_sync + counts.passkey + counts.announcements
   return (
     <>
       <BellMenu label="Requests" total={total} waiting="waiting">
         <RequestList
           counts={counts}
           machines={machines}
+          configSync={configSync}
           notices={announcements?.notices ?? []}
           addPasskey={() => setAdding(true)}
         />
@@ -77,11 +84,13 @@ export function RequestsMenu() {
 function RequestList({
   counts,
   machines,
+  configSync,
   notices,
   addPasskey,
 }: {
   counts: Record<RequestKind, number>
   machines: MachineRequest[]
+  configSync: ConfigTeamSyncRequest[]
   notices: AnnouncementNotice[]
   addPasskey: () => void
 }) {
@@ -113,6 +122,7 @@ function RequestList({
         {kind === "files" && <FileRequests total={counts.files} page={page} go={setPage} />}
         {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
         {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
+        {kind === "config_sync" && <ConfigSyncRequests rows={configSync} page={page} go={setPage} />}
         {kind === "passkey" && <PasskeyOffer add={addPasskey} />}
         {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
       </div>
@@ -281,6 +291,62 @@ function PasskeyOffer({ add }: { add: () => void }) {
           Add passkey
         </Button>
       </div>
+    </div>
+  )
+}
+
+function ConfigSyncRequests({
+  rows,
+  page,
+  go,
+}: {
+  rows: ConfigTeamSyncRequest[]
+  page: number
+  go: (page: number) => void
+}) {
+  const from = (page - 1) * requestsPageSize
+  return (
+    <>
+      {rows.slice(from, from + requestsPageSize).map((row) => (
+        <ConfigSyncRequestRow key={`${row.machine_id}:${row.team_id}`} row={row} />
+      ))}
+      <ListPager page={page} size={requestsPageSize} total={rows.length} go={go} />
+    </>
+  )
+}
+
+function ConfigSyncRequestRow({ row }: { row: ConfigTeamSyncRequest }) {
+  const queryClient = useQueryClient()
+  // Also refreshes waitingConfigSyncQuery (keyed under ["config-sync", "team-requests"]).
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
+  const answer = useMutation({
+    mutationFn: (reply: "accept" | "decline") => answerTeamSyncRequest(row, reply === "accept"),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) void refresh()
+    },
+  })
+  const [replacing, setReplacing] = useState(false)
+  const team = row.team_name || row.team_id
+  const machine = row.machine_name || row.machine_id
+  const detail = teamRequestDetail(row)
+  return (
+    <div className={rowClass}>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate" title={`${team} wants to sync its config to ${machine}`}>
+          <span className="font-medium">{team}</span> wants to sync its config to{" "}
+          <span className="font-medium">{machine}</span>
+        </span>
+        <span className="truncate text-xs text-muted-foreground" title={detail}>
+          {detail}
+        </span>
+      </div>
+      <Answer
+        pending={answer.isPending}
+        error={answer.error}
+        answer={(reply) => (reply === "accept" && replacesSync(row) ? setReplacing(true) : answer.mutate(reply))}
+      />
+      {replacing && replacesSync(row) && <AcceptTeamSync request={row} onClose={() => setReplacing(false)} />}
     </div>
   )
 }

@@ -64,7 +64,8 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	s := New(store)
 	s.now = func() time.Time { return now }
-	s.ConfigureMail(config.TransactionalMail{From: "notices@example.test", SupportEmail: "contact@mail.example.test"}, true)
+	s.ConfigureMail(config.TransactionalMail{SupportEmail: "contact@mail.example.test"})
+	t.Cleanup(mailtest.On(t, store))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.abuse_reports(id,hostname,url,reason,created_at) VALUES('abuse_00000000-0000-4000-8000-'||lpad((extract(epoch from now())*1000)::bigint::text,12,'0'),$1,'https://'||$1,'spam',$2)`, host, now.Add(-Retention-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 }
 
 func TestAlertMessageEscapesReporterText(t *testing.T) {
-	m := alertMessage(config.TransactionalMail{From: "n@example.test", SupportEmail: "contact@mail.example.test"}, Report{ID: "abuse_x", Hostname: "a.example.test", URL: "https://a.example.test/<script>", Reason: "<i>phishing</i>", Details: "<b>hi</b>", ReporterEmail: "r@example.test"})
+	m := alertMessage(config.TransactionalMail{SupportEmail: "contact@mail.example.test"}, Report{ID: "abuse_x", Hostname: "a.example.test", URL: "https://a.example.test/<script>", Reason: "<i>phishing</i>", Details: "<b>hi</b>", ReporterEmail: "r@example.test"})
 	if strings.Contains(m.HTML, "<script>") || strings.Contains(m.HTML, "<b>hi") || strings.Contains(m.HTML, "<i>") || m.To[0] != "contact@mail.example.test" || !strings.Contains(m.Subject, "a.example.test") {
 		t.Fatalf("alert = %+v", m)
 	}

@@ -12,6 +12,8 @@ type PlanRequest struct {
 	// Mode is the direction to set in the machine's own file; empty keeps what the files say.
 	Mode         AssignmentMode `json:"mode,omitempty"`
 	SharedConfig *SharedFile    `json:"shared_config,omitempty"`
+	// TeamPolicy: the team's policy starts it (see RuntimeDescriptor.TeamPolicy).
+	TeamPolicy bool `json:"team_policy,omitempty"`
 }
 
 // Plan is the effective configuration the machine worked out from the shared file and its own.

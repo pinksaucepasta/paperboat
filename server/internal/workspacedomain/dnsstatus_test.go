@@ -234,3 +234,87 @@ func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudflareProxyDetected(t *testing.T) {
+	const host = "example.test"
+	row := dbsqlc.WorkspaceDomain{Hostname: host, DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+	for _, tc := range []struct {
+		name     string
+		record   Record
+		qtype    uint16
+		answer   string
+		wantNote bool
+	}{
+		{"proxied wildcard CNAME IPv4", Record{Name: "*." + host, Type: "CNAME", Value: "edge.test", Purpose: "routing", Required: true}, dns.TypeA, "104.21.1.2", true},
+		{"proxied wildcard CNAME IPv6", Record{Name: "*." + host, Type: "CNAME", Value: "edge.test", Purpose: "routing", Required: true}, dns.TypeAAAA, "2606:4700:3030::6815:102", true},
+		{"proxied private access A", Record{Name: "*." + host, Type: "A", Value: "127.100.0.1", Purpose: privateRouting, Required: true}, dns.TypeA, "172.67.10.20", true},
+		{"proxied private access AAAA", Record{Name: "*." + host, Type: "A", Value: "127.100.0.1", Purpose: privateRouting, Required: true}, dns.TypeAAAA, "2a06:98c1::1", true},
+		{"non-cloudflare private access A", Record{Name: "*." + host, Type: "A", Value: "127.100.0.1", Purpose: privateRouting, Required: true}, dns.TypeA, "203.0.113.9", false},
+		{"proxied root ANAME IPv4", Record{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}, dns.TypeA, "104.24.5.6", true},
+		{"proxied root ANAME IPv6", Record{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}, dns.TypeAAAA, "2400:cb00:2048::1", true},
+		{"unused root ANAME ignores cloudflare IP", Record{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: false}, dns.TypeA, "104.24.5.6", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lookup := func(_ context.Context, name string, qtype uint16) ([]string, error) {
+				if name == "edge.test" && qtype == dns.TypeA {
+					return []string{"192.0.2.1"}, nil
+				}
+				if name != "edge.test" && qtype == tc.qtype {
+					return []string{tc.answer}, nil
+				}
+				return nil, nil
+			}
+			recs := []Record{tc.record}
+			lines := observeRouting(context.Background(), lookup, lookup, recs)
+			applyStatus(row, recs, lines, nil)
+			if tc.record.Type == "ANAME" {
+				if !tc.record.Required {
+					if recs[0].Status != RecordNotChecked {
+						t.Fatalf("unused root status = %s, want %s", recs[0].Status, RecordNotChecked)
+					}
+					return
+				}
+				if recs[0].Status != RecordWrongAddress || (recs[0].ApexNote == cloudflareProxyNote) != tc.wantNote {
+					t.Fatalf("root status = %s apex_note = %q, want proxy=%v", recs[0].Status, recs[0].ApexNote, tc.wantNote)
+				}
+				return
+			}
+			if recs[0].Status != RecordWrongAddress || (recs[0].Note == cloudflareProxyNote) != tc.wantNote {
+				t.Fatalf("status = %s note = %q observed = %v, want proxy=%v", recs[0].Status, recs[0].Note, recs[0].ObservedValues, tc.wantNote)
+			}
+		})
+	}
+	t.Run("unavailable CNAME skips A and AAAA lookup", func(t *testing.T) {
+		var asked []uint16
+		lookup := func(_ context.Context, _ string, qtype uint16) ([]string, error) {
+			asked = append(asked, qtype)
+			return nil, errors.New("timeout")
+		}
+		recs := []Record{{Name: "*." + host, Type: "CNAME", Value: "edge.test", Purpose: "routing", Required: true}}
+		lines := observeRouting(context.Background(), lookup, lookup, recs)
+		applyStatus(row, recs, lines, nil)
+		if !reflect.DeepEqual(asked, []uint16{dns.TypeCNAME}) || recs[0].Status != RecordPending {
+			t.Fatalf("asked %v status %s, want [CNAME] pending", asked, recs[0].Status)
+		}
+	})
+}
+
+// A root that already points at us and also keeps an address at Cloudflare needs that address removed, not un-proxied.
+func TestExtraCloudflareAddressAtAConnectedRootIsToBeRemoved(t *testing.T) {
+	const host = "example.test"
+	row := dbsqlc.WorkspaceDomain{Hostname: host, DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+	lookup := func(_ context.Context, name string, qtype uint16) ([]string, error) {
+		if qtype != dns.TypeA {
+			return nil, nil
+		}
+		if name == "edge.test" {
+			return []string{"192.0.2.1"}, nil
+		}
+		return []string{"192.0.2.1", "104.24.5.6"}, nil
+	}
+	recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}}
+	applyStatus(row, recs, observeRouting(context.Background(), lookup, lookup, recs), nil)
+	if recs[0].Status != RecordWrongAddress || !strings.Contains(recs[0].ApexNote, "remove any A or AAAA record") {
+		t.Fatalf("status = %s note = %q", recs[0].Status, recs[0].ApexNote)
+	}
+}

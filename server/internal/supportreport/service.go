@@ -462,13 +462,27 @@ func (s *Service) ObserveFailureWithStack(ctx context.Context, component, operat
 // maxRejectionsPerMinute bounds stored refusals per server process; failures keep their own 120.
 const maxRejectionsPerMinute = 600
 
+// NormalAnswer reports HTTP responses that are normal by design and must not be recorded as errors:
+// a waiting device sign-in poll, an endpoint or config a server/machine lacks, and an edge 404.
+// Real refusals (401, 403, conflicts such as 409 bucket_not_configured, and 5xx edge pages) stay recorded.
+func NormalAnswer(status int, code string) bool {
+	switch status {
+	case http.StatusBadRequest:
+		return code == "authorization_pending"
+	case http.StatusNotFound:
+		return code == "not_on_this_server" || code == "edge_error_page" || code == "config_not_assigned"
+	default:
+		return false
+	}
+}
+
 // RecordRejection stores a refusal (a 4xx the caller can act on) under the request's support reference, so a
 // reference shown in an error response always resolves for support. No Sentry event: it is not a server fault.
 // Rows expire and are capped per account by the support_reports retention jobs.
 func (s *Service) RecordRejection(ctx context.Context, component, operation, code string, err error) Fault {
 	fault := ProjectFault(ctx, component, operation, "http_handler", code, err)
 	fault.Outcome, fault.Severity = "rejected", "warning"
-	if s == nil || !ValidReference(fault.SupportReference) {
+	if s == nil || !ValidReference(fault.SupportReference) || NormalAnswer(fault.HTTPStatus, code) {
 		return fault
 	}
 	return s.enqueue(ctx, fault, nil, false, true)
@@ -480,7 +494,7 @@ func (s *Service) RecordRejection(ctx context.Context, component, operation, cod
 func (s *Service) RecordReferenced(ctx context.Context, reference, operation, code string, status int) Fault {
 	fault := ProjectFault(ctx, "paperboat-server", operation, "http_handler", code, WithDiagnosticStatus(status, errReferencedRefusal))
 	fault.Outcome, fault.Severity, fault.SupportReference = "rejected", "warning", reference
-	if s == nil || !ValidReference(reference) {
+	if s == nil || !ValidReference(reference) || NormalAnswer(status, code) {
 		return fault
 	}
 	return s.enqueue(ctx, fault, nil, false, true)
