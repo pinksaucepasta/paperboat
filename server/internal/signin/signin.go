@@ -59,6 +59,7 @@ const (
 	ErrEveryoneJoins       Error = "everyone_joins_team"
 	ErrTeamNotFound        Error = "team_not_found"
 	ErrProviderUnreachable Error = "provider_unreachable"
+	ErrProviderIDTaken     Error = "provider_id_taken"
 )
 
 // The steps a sign-in can wait at, and the state it ends in.
