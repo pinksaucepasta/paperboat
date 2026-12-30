@@ -168,7 +168,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
-		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID)
+		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) WHERE coalesce(team_id,'personal')=$3`, in.UserID, in.ResourceID, in.Workspace)
 	}
 	if e != nil {
 		return Target{}, e
@@ -188,7 +188,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			}
 		}
 	} else if e == ErrDenied {
-		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", 0, ErrDenied)
+		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", 0, in.Workspace, ErrDenied)
 	}
 	if e != nil {
 		refused.reason = refusalReason(e)
@@ -311,7 +311,7 @@ func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service, 
 	case otherPorts:
 		return ErrPortNotAllowed
 	}
-	return machineservices.SSODueTx(ctx, tx, actor, machine, service, lanAddress, port, ErrDenied)
+	return machineservices.SSODueTx(ctx, tx, actor, machine, service, lanAddress, port, "", ErrDenied)
 }
 
 // authorizeSDKService checks an API token's scope or a recipe's reach for a LAN service, as auth.AuthorizeAPITokenSession

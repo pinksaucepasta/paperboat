@@ -411,7 +411,7 @@ func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machin
 			if err := requireVaultWorkspaceMemberTx(ctx, tx, actor, workspace); err != nil {
 				return err
 			}
-			if err := requireVaultWorkspaceMemberTx(ctx, tx, machineOwner, workspace); err != nil {
+			if err := requireVaultTeamMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
 				return err
 			}
 		}

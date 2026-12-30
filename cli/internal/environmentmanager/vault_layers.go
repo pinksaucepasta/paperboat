@@ -163,8 +163,8 @@ func (v PasswordVault) deliverSource(ctx context.Context, local *config.Password
 
 // mayReceiveLayer refuses recipients the control plane may list but this writer
 // must not seal to: Personal scope keys go only to the writer's own account,
-// a device override only to its own machine, and Team scope keys only to active
-// members who may read. The host key itself is checked by SealVaultScopeKey.
+// a device override only to its own machine, and Team scope keys only to the Team's
+// own machines and those of active members who may read. The host key itself is checked by SealVaultScopeKey.
 func (v PasswordVault) mayReceiveLayer(c env.VaultScopeClaims, team *api.VaultTeamState, r api.VaultLayerRecipient) bool {
 	if r.MachineID == "" || r.RecipientAccount == "" || r.HostKeyGeneration == 0 || r.InstallationGeneration == 0 {
 		return false
@@ -179,7 +179,7 @@ func (v PasswordVault) mayReceiveLayer(c env.VaultScopeClaims, team *api.VaultTe
 		return false
 	}
 	_, ok := vaultTeamActor(*team, r.RecipientAccount, "read")
-	return ok
+	return ok || r.TeamOwned
 }
 
 // publishLayerOperation uploads the saved layers together. Those the server took, and those it refused for good, leave

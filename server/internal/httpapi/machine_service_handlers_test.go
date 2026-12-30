@@ -63,6 +63,7 @@ func TestMachineServiceErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		{name: "invalid", err: wire.ErrInvalid, wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
 		{name: "conflict", err: machineservices.ErrConflict, wantStatus: http.StatusConflict, wantCode: "generation_conflict"},
 		{name: "service denied", err: machineservices.ErrDenied, wantStatus: http.StatusForbidden, wantCode: "forbidden"},
+		{name: "a team's machine", err: machineservices.ErrTeamOwned, wantStatus: http.StatusConflict, wantCode: "machine_team_owned"},
 		{name: "native access denied", err: nativeprivateaccess.ErrDenied, wantStatus: http.StatusForbidden, wantCode: "forbidden"},
 		{name: "invalid with I/O failure", err: errors.Join(wire.ErrInvalid, syscall.EIO), wantStatus: http.StatusServiceUnavailable, wantCode: "machine_services_unavailable"},
 		{name: "conflict with I/O failure", err: errors.Join(machineservices.ErrConflict, syscall.EIO), wantStatus: http.StatusServiceUnavailable, wantCode: "machine_services_unavailable"},

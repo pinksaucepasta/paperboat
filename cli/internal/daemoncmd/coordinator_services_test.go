@@ -135,7 +135,7 @@ func TestCoordinatorServesAServiceOfAMachineNotListed(t *testing.T) {
 	c.ctx, c.cancel = context.WithCancel(t.Context())
 	defer c.Stop()
 	shared := []api.MachineServicesMachine{{MachineID: "m_team", Alias: "lab", ExpiresAt: time.Now().Add(time.Hour), Services: []api.MachineServicePort{{Port: 8080}},
-		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Names: []string{"nas.lab"}, Kind: "host", Address: "127.100.130.7", Ports: "22", Workspaces: []string{"team-a"}}}}}
+		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Names: []string{"nas.lab"}, Kind: "host", Address: "127.100.130.7", Ports: "22", Workspace: "team-a"}}}}
 	workspace := "team-a"
 	routes := func(services []api.MachineServicesMachine) (keys []string) {
 		t.Helper()

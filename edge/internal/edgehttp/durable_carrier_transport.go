@@ -648,6 +648,9 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 	if !ok || match.Rule.Kind != route.TunnelHTTPSWSS {
 		return nil, ErrDataCarrierRouteInvalid
 	}
+	if match.Rule.WildcardSuffix != "" {
+		match.Rule.Hostname = match.Host // the name this request is for, which its decision is checked against
+	}
 	if (match.Rule.AccessMode == "private" || match.Rule.AccessMode == "team") && !hasBrowserDecision(request.Context(), match) && !hasNativeIngressDecision(request.Context(), match) {
 		// Private durable routes require the explicit private-access decision
 		// contract. This transport has no proof source, so never downgrade one

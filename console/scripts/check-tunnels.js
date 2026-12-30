@@ -156,7 +156,22 @@
   const addedRoute = async () => (await get(`${base}/routes`)).items.find((r) => !knownRoutes.has(r.id))
   const section = () => text().slice(text().indexOf("Public hostnames"), text().indexOf("Danger zone"))
   button("Add")?.click()
-  const pathInput = await until(() => document.getElementById("hostname-path"))
+  // The path is asked for on request; without a name it is the tunnel's own address.
+  const chooseOwn = async () => {
+    ;(await until(() => button("Add a path", dialog())))?.click()
+    const domainMenu = dialog()?.querySelector('[aria-label^="Domain: "]')
+    const ours = host.slice(host.indexOf(".") + 1)
+    if (domainMenu && !domainMenu.getAttribute("aria-label").endsWith(` ${ours}`)) {
+      domainMenu.click()
+      ;(
+        await until(() =>
+          [...document.querySelectorAll("[role=menuitemradio]")].find((i) => i.textContent.trim() === ours),
+        )
+      )?.click()
+    }
+    return until(() => document.getElementById("hostname-path"))
+  }
+  const pathInput = await chooseOwn()
   if (pathInput) {
     type(pathInput, path)
     type(document.getElementById("hostname-service"), port)
@@ -216,7 +231,7 @@
     pass("route gone from the page", Boolean(await until(() => !section().includes(`${host}${path}`))))
     // The same hostname and path can be added again after removal.
     button("Add")?.click()
-    const again = await until(() => document.getElementById("hostname-path"))
+    const again = await chooseOwn()
     if (again) {
       type(again, path)
       type(document.getElementById("hostname-service"), port)

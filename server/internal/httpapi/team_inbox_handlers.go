@@ -66,10 +66,12 @@ const holdRefusedText = "The destination machine is offline, and your team’s a
 // teamStorageHint is what a sender can do about a teammate's offline machine.
 const teamStorageHint = "Retry when it is online, or ask a team owner or admin to connect storage for the team: files then wait there for up to 30 days."
 
-func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write func(http.Handler) http.Handler) {
+// registerTeamInboxRoutes adds the inbox's routes. ownRead and ownWrite ask for no workspace: one's own setting, and taking
+// one's own send back, wait for no team's SSO sign-in.
+func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write, ownRead, ownWrite func(http.Handler) http.Handler) {
 	registerStoredSenderRoutes(mux, service, read, write)
 	principal := func(w http.ResponseWriter, r *http.Request) (string, bool) { return vaultScopePrincipal(w, r) }
-	mux.Handle("GET /v1/team-inbox/policy", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /v1/team-inbox/policy", ownRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return
@@ -81,7 +83,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
-	mux.Handle("PUT /v1/team-inbox/policy", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("PUT /v1/team-inbox/policy", ownWrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return
@@ -146,7 +148,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: holders})
 	})))
-	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", ownWrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return

@@ -72,10 +72,12 @@ export const signInMethodsQuery = queryOptions({
   queryFn: ({ signal }) => api<SignInMethods>("auth/methods", { signal }),
 })
 
+export const signInSessionsPageSize = 10
+
 export const signInSessionsQuery = (page: number) =>
   queryOptions({
     queryKey: ["sign-in-sessions", page],
-    queryFn: ({ signal }) => offsetPage<SignInSession>("auth/sessions", page, signal),
+    queryFn: ({ signal }) => offsetPage<SignInSession>("auth/sessions", page, signal, signInSessionsPageSize),
     placeholderData: keepPreviousData,
   })
 

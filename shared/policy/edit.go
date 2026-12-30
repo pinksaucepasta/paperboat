@@ -32,6 +32,15 @@ func SimpleRules(d Document) []SimpleRule {
 	return out
 }
 
+// WithoutSimpleRules is d without them: what the rest of the file gives.
+func WithoutSimpleRules(d Document) Document {
+	d.Rules = slices.DeleteFunc(slices.Clone(d.Rules), func(r Rule) bool {
+		_, ok := simple(r)
+		return ok
+	})
+	return d
+}
+
 func simple(r Rule) (SimpleRule, bool) {
 	if len(r.Src) != 1 || len(r.Dst) != 1 || r.Deny != nil || r.Ports != nil || r.Note != "" || len(r.Allow) == 0 {
 		return SimpleRule{}, false

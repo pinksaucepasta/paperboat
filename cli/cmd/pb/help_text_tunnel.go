@@ -49,7 +49,7 @@ one, and --yes answers it.
 The tunnel is public unless the workspace policy sets another default (default_access); on the
 Free plan a public tunnel is open only to you and the people you add, who sign in.
 --ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
-pb tunnel extend moves the end later.
+pb tunnel extend moves the end later while the tunnel has not ended.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
@@ -109,8 +109,8 @@ uses it. Routes, connectors and access rules stay with the tunnel. Address chang
   pb tunnel address web helloworld
   pb tunnel address tunnel_abc123 helloworld --wait`},
 	"pb tunnel extend": {
-		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
-pb tunnel status says the tunnel expired; it serves again once the change applies.
+		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
 
 ` + waitNote,
 		Example: `
@@ -208,8 +208,10 @@ Each change may return an operation that is still connecting; see pb tunnel stat
   pb tunnel route list web
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
 	"pb tunnel route add": {
-		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
+		Long: `Add a route to a tunnel. --name is required, and one of --to, the origin URL the route forwards to, or --service, an app or
+device the tunnel's machine publishes (name, name:port or https://name:port). --domain is
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard on your own domain; another
+name under the domain of the tunnel's address works too) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -224,6 +226,7 @@ to 4).
 ` + waitNote,
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
+  pb tunnel route add web --name apps --service home:80 --domain '*.example.com'
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},

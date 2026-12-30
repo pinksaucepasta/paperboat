@@ -15,8 +15,22 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		t.Fatalf("machines: %q", machines)
 	}
 	leases := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, details)
-	if !strings.Contains(leases, "allows 100 running tunnels") || !strings.Contains(leases, "Pause or stop one") || !strings.HasSuffix(leases, "https://console.example.test/billing") {
+	if !strings.Contains(leases, "allows 100 running tunnels") || !strings.Contains(leases, "each extra name on our domain counts as one") || !strings.Contains(leases, "Pause or stop one") || !strings.HasSuffix(leases, "https://console.example.test/billing") {
 		t.Fatalf("temporary tunnels: %q", leases)
+	}
+	if bare := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, nil); !strings.Contains(bare, "each extra name on our domain counts as one") {
+		t.Fatalf("tunnels without details: %q", bare)
+	}
+	tunnelCeiling := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, map[string]any{"limit": float64(100), "plan": "none"})
+	if tunnelCeiling != "This server allows 100 running tunnels in one workspace; each extra name on our domain counts as one. Remove one you no longer use." {
+		t.Fatalf("tunnels without billing: %q", tunnelCeiling)
+	}
+	names := apiErrorMessageFor("tunnel_names_limit_reached", http.StatusConflict, map[string]any{"used": float64(6)})
+	if names != "You have 6 names reserved. Remove a tunnel or an extra name to add another." {
+		t.Fatalf("tunnel names: %q", names)
+	}
+	if bare := apiErrorMessageFor("tunnel_names_limit_reached", http.StatusConflict, nil); bare != publicAPIMessages["tunnel_names_limit_reached"] || !strings.Contains(bare, "Remove a tunnel or an extra name") {
+		t.Fatalf("tunnel names without details: %q", bare)
 	}
 	if bare := apiErrorMessageFor("machine_limit_reached", http.StatusConflict, nil); bare != publicAPIMessages["machine_limit_reached"] {
 		t.Fatalf("without details: %q", bare)
@@ -37,11 +51,11 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
 		t.Fatalf("TCP and UDP tunnels on Free: %q", free)
 	}
-	for _, code := range []string{"machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {
+	for _, code := range []string{"machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached"} {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}
-		if refused := PlanLimitRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "allows 100") {
+		if refused := PlanLimitRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "100") {
 			t.Fatalf("%s refusal = %+v", code, refused)
 		}
 	}

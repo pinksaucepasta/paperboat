@@ -309,6 +309,21 @@ try {
     async () => {
       await open("/errors")
       const all = await rows()
+      expect(all === 4, `expected 4 grouped errors, got ${all}`)
+      await row("Machine unreachable").getByText("2 people").waitFor()
+      await row("Machine unreachable").getByText("23", { exact: true }).waitFor()
+      for (const path of ["/errors", `/errors/${reference("err")}`]) {
+        await open(path)
+        await p.setViewportSize({ width: 360, height: 844 })
+        const tall = await p.evaluate(() =>
+          [...document.querySelectorAll("main main tbody tr")]
+            .filter((tr) => tr.getBoundingClientRect().height > 64)
+            .map((tr) => tr.textContent?.slice(0, 60)),
+        )
+        expect(tall.length === 0, `${path}: row wrapped at 360px: ${JSON.stringify(tall)}`)
+        await p.setViewportSize({ width: 1440, height: 1000 })
+      }
+      await open("/errors")
       const field = main().getByPlaceholder(/Paste a reference/)
       const request = `request_${reference("req0").slice(8)}`
       await field.fill(request)
@@ -324,7 +339,14 @@ try {
       for (const said of ["net.OpError: i/o timeout", "2026.12.20.1", "Mira Okonkwo", "mira-macbook"]) await has(said)
       await button("Technical details")
       await has(request)
-      await main().locator("section").filter({ hasText: "Related errors" }).locator("tbody tr").first().waitFor()
+      const related = main().locator("section").filter({ hasText: "Related errors" })
+      await related.locator("tbody tr").first().waitFor()
+      await related.getByText(reference("err4")).waitFor()
+      await related.getByText(reference("err8")).waitFor()
+      await related.getByText("1–20 of 21").waitFor()
+      await button("Next", related)
+      await related.getByText("21–21 of 21").waitFor()
+      await related.getByText(reference("rel17")).waitFor()
       await open(`/errors/${reference("bundle")}`)
       await has("They sent a diagnostic bundle")
       await has("Jonas Lindqvist")
@@ -377,6 +399,13 @@ try {
       await open("/overview?tab=problems")
       await has("This installation")
       expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
+      await open("/abuse?tab=reports")
+      await p.locator("header").getByText("Blocked addresses").waitFor()
+      await main().getByPlaceholder("Search by address or IP").waitFor()
+      expect((await p.locator('a[href="/abuse"]').innerText()).trim() === "Blocked addresses", "the menu row name")
+      expect((await p.getByRole("tablist").count()) === 0, "abuse reports tabs")
+      const abusePage = p.locator("main")
+      expect((await abusePage.getByText(/\babuse\b|\breports?\b/i).count()) === 0, "abuse reports text")
       await open("/errors")
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
@@ -1173,7 +1202,7 @@ try {
     expect(
       (await p.getByRole("tab").count()) === 0 &&
         (await main()
-          .getByText(/Direct traffic|Relay traffic|Edge traffic|Service|Current release/)
+          .getByText(/Direct traffic|Relay traffic|Edge traffic|Servers|Current release/)
           .count()) === 0,
       "the overview shows what they can't open",
     )
@@ -1253,6 +1282,104 @@ try {
         await shot(`update-stopped-${width}`)
       }
     } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("overview lists each machine with its problem title, and clicking opens those problems", async () => {
+    const list = selfhostReads["/v1/admin/main-servers"]
+    const before = structuredClone(list)
+    const snap = async (name) => {
+      if (!process.env.SHOTS) return
+      const size = p.viewportSize()
+      for (const view of [
+        { width: 1280, height: 800 },
+        { width: 360, height: 800 },
+      ]) {
+        await p.setViewportSize(view)
+        for (const colorScheme of ["dark", "light"]) {
+          await p.emulateMedia({ colorScheme })
+          await p.waitForTimeout(400)
+          await p.screenshot({ path: `${process.env.SHOTS}/${name}-${view.width}-${colorScheme}.png` })
+        }
+      }
+      await p.setViewportSize(size)
+    }
+    try {
+      list.machines = [
+        {
+          ...before.machines[0],
+          machine_id: "m_anvit",
+          name: "anvit",
+          parts: ["server", "database", "console", "admin", "storage", "node", "watcher"],
+          problems: 1,
+          open_problems: [
+            {
+              problem_id: "p_disk",
+              title: "anvit disk is 93% full",
+              detail: "Machine. Full in about 2 days.",
+              level: "now",
+              since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+            },
+          ],
+        },
+      ]
+      list.elsewhere = []
+      await open("/overview")
+      await main().getByRole("heading", { name: "Servers", exact: true }).waitFor()
+      expect((await main().getByRole("heading", { name: "Service", exact: true }).count()) === 0, "still says Service")
+      const service = main().locator("[data-service]")
+      expect((await service.getAttribute("data-service")) === "1", "expected one machine row")
+      const text = await service.innerText()
+      expect(
+        text.includes("anvit") &&
+          text.includes("Server, database, console, admin panel, file storage") &&
+          text.includes("anvit disk is 93% full") &&
+          !/Has a problem|Mail|Watcher|Tunnels and relay/.test(text),
+        text.replaceAll("\n", " | "),
+      )
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        expect(
+          await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `overview scrolls sideways at ${width}`,
+        )
+      }
+      await snap("overview-servers")
+      await service.getByRole("link", { name: "anvit" }).click()
+      await p.waitForURL(`${ORIGIN}/servers?machine=m_anvit`)
+      await ready()
+      const problems = dialog().locator("[data-machine-problems]")
+      await problems.waitFor()
+      const dialogText = await dialog().innerText()
+      expect(
+        dialogText.includes("anvit disk is 93% full") &&
+          dialogText.includes("Machine. Full in about 2 days.") &&
+          !dialogText.includes("Open problems"),
+        dialogText.replaceAll("\n", " | "),
+      )
+      const fullRuns = "Server, database, console, admin panel, file storage, tunnels and relay, watcher"
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        expect(
+          await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth),
+          `machine dialog scrolls sideways at ${width}`,
+        )
+        const runsCell = await dialog()
+          .locator("dl > div")
+          .filter({ has: p.locator("dt", { hasText: /^Runs$/ }) })
+          .locator("dd > div")
+          .evaluate((el) => ({
+            text: el.textContent,
+            cut: el.scrollWidth > el.clientWidth || getComputedStyle(el).textOverflow === "ellipsis",
+          }))
+        expect(runsCell.text === fullRuns && !runsCell.cut, `Runs at ${width}: ${JSON.stringify(runsCell)}`)
+      }
+      await snap("server-dialog-problem")
+      await p.keyboard.press("Escape")
+      await gone()
+      await row("anvit").getByRole("button", { name: "anvit disk is 93% full", exact: true }).waitFor()
+    } finally {
+      Object.assign(list, before)
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
@@ -1418,6 +1545,13 @@ try {
     expect((await p.getByRole("menuitemradio", { name: "By mail" }).count()) === 0, "mail is offered")
     await p.getByRole("menuitemradio", { name: "Above every page" }).click()
     expect(await box.evaluate((el) => el.isConnected), "the dialog was replaced")
+    await p.keyboard.press("Escape")
+    await p.getByRole("button", { name: "Filter" }).click()
+    await p.getByRole("menuitem", { name: "State" }).hover()
+    await p.getByRole("menuitemradio", { name: "Shown now" }).waitFor()
+    expect((await p.getByRole("menuitemradio", { name: "Sent" }).count()) === 0, "Sent is offered")
+    await p.keyboard.press("Escape")
+    if (await p.getByRole("menuitem", { name: "State" }).isVisible()) await p.keyboard.press("Escape")
   })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
@@ -1514,6 +1648,80 @@ try {
     await main().getByText("What is watched").first().waitFor()
     expect(!gone, "the page was not loaded again")
   })
+  await step(
+    "a new build reloads on navigation and idle return, never in a circle or with an open unsaved dialog",
+    async () => {
+      const tab = await signedIn("admin-selfhost")
+      let overrideBuild = null
+      let initialBuild = ""
+      let docNavs = []
+      await tab.route("**/api/v1/**", async (route) => {
+        const response = await route.fetch()
+        const headers = { ...response.headers() }
+        if (!overrideBuild) {
+          if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
+          return route.fulfill({ response })
+        }
+        headers["x-paperboat-build"] = overrideBuild
+        return route.fulfill({ response, headers })
+      })
+      tab.on("request", (request) => {
+        if (request.isNavigationRequest()) docNavs.push(new URL(request.url()).pathname)
+      })
+      try {
+        await tab.goto(`${ORIGIN}/users`)
+        await tab.locator("main main").waitFor()
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        expect(Boolean(initialBuild), "x-paperboat-build header missing on /api/v1/*")
+
+        // Receive a newer build on an ordinary API response, then click a sidebar link: full page load.
+        overrideBuild = "new-build-check"
+        const sawNew = tab.waitForResponse(
+          (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "new-build-check",
+        )
+        await tab.getByPlaceholder("Search by name or email").fill("ada")
+        await sawNew
+        await tab.waitForTimeout(100)
+        docNavs = []
+        await Promise.all([tab.waitForURL(/\/teams/), tab.getByRole("link", { name: "Teams", exact: true }).click()])
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        expect(docNavs.includes("/teams"), `expected full load for /teams, got: ${docNavs.join(", ") || "none"}`)
+
+        // Same target build still returned: coming back to the tab must not reload in a circle.
+        docNavs = []
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await tab.waitForTimeout(500)
+        expect(docNavs.length === 0, `unexpected repeat reload: ${docNavs.join(", ")}`)
+
+        // A newer build while a dialog has unsaved input waits until the dialog closes.
+        overrideBuild = "newer-build-check"
+        const sawNewer = tab.waitForResponse(
+          (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "newer-build-check",
+        )
+        await tab.goto(`${ORIGIN}/users`)
+        await tab.locator("main main").waitFor()
+        await tab.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        await sawNewer
+        await tab.getByRole("button", { name: "Invite person", exact: true }).first().click()
+        const invite = tab.getByRole("dialog").last()
+        await invite.waitFor()
+        await invite.locator("input").first().fill("unsaved@example.test")
+        await tab.waitForTimeout(100)
+        docNavs = []
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await tab.waitForTimeout(500)
+        expect(docNavs.length === 0, `reloaded with unsaved dialog input: ${docNavs.join(", ")}`)
+
+        await tab.keyboard.press("Escape")
+        await invite.waitFor({ state: "detached" })
+        const reloaded = tab.waitForRequest((request) => request.isNavigationRequest())
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        await reloaded
+      } finally {
+        await tab.context().close()
+      }
+    },
+  )
   await step("no page threw, and none asked another origin", async () =>
     expect(noise.length === 0, noise.slice(0, 3).join(" | ")),
   )

@@ -218,7 +218,7 @@ func (s *Service) consumeInstallation(ctx context.Context, verifier, publicIdent
 		return nil, err
 	}
 	if recoveryPairing.ID != "" {
-		machineRow, machineErr := s.db.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: recoveryPairing.UserMachineID.String, UserID: recoveryUserID})
+		machineRow, machineErr := s.db.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: recoveryPairing.UserMachineID.String, UserID: recoveryUserID})
 		if machineErr != nil {
 			return nil, ErrInstallationUnavailable
 		}
@@ -975,7 +975,7 @@ func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Con
 		}
 		return UserMachine{}, dbsqlc.UserMachinePairing{}, ErrInvalidMachineInstallation
 	}
-	row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+	row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: machineID, UserID: userID})
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return UserMachine{}, dbsqlc.UserMachinePairing{}, err

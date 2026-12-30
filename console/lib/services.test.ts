@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
+import { machinePlaceholder } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
@@ -10,7 +11,9 @@ import {
   defaultAppName,
   defaultName,
   deviceExample,
+  discoveredQuery,
   exitNodeChanged,
+  exitOffered,
   foundSubnets,
   firstInRange,
   hostName,
@@ -18,6 +21,7 @@ import {
   neighborPorts,
   openPortUrl,
   policyTarget,
+  servicesPagesQuery,
   singlePorts,
   serviceAddress,
   serviceNamePattern,
@@ -180,7 +184,7 @@ test("the address is written out for each choice before it is published", () => 
   )
 })
 
-test("an exit node offered or stopped shows in every machine list at once", () => {
+test("an exit node offered or stopped shows in every list of its workspace at once, and in no other", () => {
   const client = new QueryClient()
   const machines = [
     { id: "m1", exit_node_offered: false },
@@ -189,9 +193,10 @@ test("an exit node offered or stopped shows in every machine list at once", () =
   client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
   client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
   client.setQueryData(["machines", "personal", "summary"], { total: 2 })
-  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "team-a"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "one", "m1"], { ...machines[0], exit_workspaces: ["team-a"] })
   client.setQueryData(["machines", "events"], "7")
-  exitNodeChanged(client, "m1", true)
+  exitNodeChanged(client, "personal", "m1", true)
   const lists = [
     ["machines", "personal"],
     ["machines", "personal", "list", ""],
@@ -200,11 +205,43 @@ test("an exit node offered or stopped shows in every machine list at once", () =
     expect(
       client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered),
     ).toEqual([true, false])
-  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect(client.getQueryData<unknown>(["machines", "team-a"])).toEqual({ items: machines, total: 2 })
+  const one = () => client.getQueryData<Parameters<typeof exitOffered>[0]>(["machines", "one", "m1"])!
+  expect(["personal", "team-a", "team-b"].map((workspace) => exitOffered(one(), workspace))).toEqual([
+    true,
+    true,
+    false,
+  ])
+  exitNodeChanged(client, "team-a", "m1", false)
+  expect(["personal", "team-a"].map((workspace) => exitOffered(one(), workspace))).toEqual([true, false])
   expect([
     client.getQueryData<unknown>(["machines", "personal", "summary"]),
     client.getQueryData<unknown>(["machines", "events"]),
   ]).toEqual([{ total: 2 }, "7"])
+})
+
+test("a machine cached from another workspace never claims to be an exit node here", () => {
+  const client = new QueryClient()
+  const inTeamA = { id: "m1", alias: "box", exit_node_offered: true }
+  client.setQueryData(["machines", "team-a"], { items: [inTeamA], total: 1 })
+  const fromOther = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
+  expect(exitOffered(fromOther!, "personal")).toBe(false)
+  expect(machinePlaceholder(client, "", "m1")?.exit_node_offered).toBe(false)
+
+  client.setQueryData(["machines", "personal"], { items: [inTeamA], total: 1 })
+  const fromActive = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromActive).toEqual(inTeamA)
+  expect(exitOffered(fromActive!, "personal")).toBe(true)
+
+  client.setQueryData(["machines", "team-a"], {
+    items: [{ id: "m2", alias: "nas", exit_node_offered: true, exit_workspaces: ["team-a"] }],
+    total: 1,
+  })
+  const withWorkspaces = machinePlaceholder(client, "personal", "m2")
+  expect(withWorkspaces?.exit_node_offered).toBe(false)
+  expect(exitOffered(withWorkspaces!, "personal")).toBe(false)
+  expect(exitOffered(withWorkspaces!, "team-a")).toBe(true)
 })
 
 test("a found host's announced ports, and the networks the hosts are in", () => {
@@ -303,4 +340,50 @@ test("a just-published service snapshot is dropped once the list has it, answers
   expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: true, settled: false })).toBe(true)
   expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: true })).toBe(true)
   expect(shouldDropFreshService({ freshId: "s1", openId: "", foundInList: false, settled: false })).toBe(true)
+})
+
+test("discoveredQuery sends the selected workspace and keeps each workspace's cache separate", async () => {
+  const personal = discoveredQuery("personal", "m1")
+  const team = discoveredQuery("acme", "m1")
+  expect([...personal.queryKey]).toEqual(["discovered", "personal", "m1"])
+  expect([...team.queryKey]).toEqual(["discovered", "acme", "m1"])
+  expect(discoveredQuery("", "m1").enabled).toBe(false)
+  expect(team.enabled).toBe(true)
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({ data: { state: "idle", warm: false, items: [] } })
+  }) as unknown as typeof fetch
+  try {
+    await team.queryFn!({ signal: new AbortController().signal } as Parameters<NonNullable<typeof team.queryFn>>[0])
+    expect(requested).toEqual(["/api/v1/machines/m1/discovered?workspace=acme"])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("servicesPagesQuery sends workspace, kind, machine_id, q, and cursor", async () => {
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({
+      data: { items: [], total: 0, pagination: { limit: 50, offset: 0, total: 0, next_offset: null } },
+    })
+  }) as unknown as typeof fetch
+  try {
+    const hosts = servicesPagesQuery("acme", "m1", "nas", "host")
+    const subnets = servicesPagesQuery("personal", undefined, "", "subnet")
+    expect([...hosts.queryKey]).toEqual(["services", "acme", "picker", "m1", "host", "nas"])
+    expect([...subnets.queryKey]).toEqual(["services", "personal", "picker", "all", "subnet", ""])
+    await hosts.queryFn!({ pageParam: "cur_1", signal: new AbortController().signal } as never)
+    await subnets.queryFn!({ pageParam: "", signal: new AbortController().signal } as never)
+    expect(requested).toEqual([
+      "/api/v1/services?workspace=acme&machine_id=m1&kind=host&q=nas&limit=50&cursor=cur_1",
+      "/api/v1/services?workspace=personal&kind=subnet&limit=50",
+    ])
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

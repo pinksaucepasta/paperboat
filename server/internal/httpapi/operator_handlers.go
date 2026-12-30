@@ -596,7 +596,7 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 			mux.Handle(route.pattern, operatorRoute(opts, operatorMutation(opts.OperatorActions, route.kind, route.param)))
 		}
 	}
-	if opts.AbuseReports != nil {
+	if opts.abuseReportsEnabled() {
 		mux.Handle("GET /v1/admin/abuse-reports", operatorRoute(opts, abuseReportList(opts.AbuseReports)))
 		mux.Handle("POST /v1/admin/abuse-reports/{report_id}/triage", operatorRoute(opts, abuseReportTriage(opts.AbuseReports)))
 	}

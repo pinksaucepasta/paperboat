@@ -155,6 +155,9 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
+		if strings.HasPrefix(s, addedBy) {
+			return addedByKey(x, s), true
+		}
 		if name, ok := strings.CutPrefix(s, "machine:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
 			if m, code := x.tagged(name); code == "" {
 				return "machine:#" + m.ID, true
@@ -186,10 +189,22 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 }
 
 // Externalize renders a stored file with current names, dropping references to machines,
-// members, tunnels and services no longer in the workspace; a deny keeps a service that is gone (Service.Gone).
+// members, tunnels and services no longer in the workspace; a deny keeps a service that is gone (Service.Gone), and an
+// added-by: target who left while a machine they added is still there (Inventory.Left).
 func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
+	src, err := nameLeftAdders(src, x)
+	if err != nil {
+		return nil, err
+	}
 	out, _, err := RewriteFunc(src, func(s string, deny bool) (string, bool) {
+		if who, ok := strings.CutPrefix(s, addedBy+"user:#"); ok {
+			m, ok := x.byAccount[who]
+			if !ok {
+				m, ok = x.left["user:#"+who]
+			}
+			return addedBy + "user:" + strings.ToLower(m.Email), ok
+		}
 		if id, ok := strings.CutPrefix(s, "machine:#"); ok {
 			if a, ok := x.apps[id]; ok {
 				return "machine:" + x.appName(a), true
@@ -219,11 +234,80 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	return out, err
 }
 
+// nameLeftAdders names who left the team beside each added-by:group: target of a group they are still in, because
+// Externalize takes them out of the group: the machines they added stay covered, and joining again gives them nothing.
+func nameLeftAdders(src []byte, x *index) ([]byte, error) {
+	if len(x.left) == 0 {
+		return src, nil
+	}
+	v, err := hujson.Parse(src)
+	if err != nil {
+		return nil, err
+	}
+	left, changed := map[string][]string{}, false
+	eachMember(v, "groups", func(groups hujson.Value) {
+		root, _ := groups.Value.(*hujson.Object)
+		if root == nil {
+			return
+		}
+		for _, g := range root.Members {
+			people, _ := g.Value.Value.(*hujson.Array)
+			if people == nil {
+				continue
+			}
+			for _, e := range people.Elements {
+				if _, ok := x.left[literal(e)]; ok {
+					left[addedBy+literal(g.Name)] = append(left[addedBy+literal(g.Name)], addedBy+literal(e))
+				}
+			}
+		}
+	})
+	for _, list := range []string{"rules", "config_sync"} {
+		eachMember(v, list, func(rules hujson.Value) {
+			all, _ := rules.Value.(*hujson.Array)
+			if all == nil {
+				return
+			}
+			for _, r := range all.Elements {
+				eachMember(r, "dst", func(dst hujson.Value) {
+					a, _ := dst.Value.(*hujson.Array)
+					if a == nil {
+						return
+					}
+					for _, e := range a.Elements {
+						for _, who := range left[literal(e)] {
+							if !slices.ContainsFunc(a.Elements, func(e hujson.Value) bool { return literal(e) == who }) {
+								a.Elements, changed = append(a.Elements, hujson.Value{BeforeExtra: hujson.Extra(" "), Value: hujson.String(who)}), true
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+	if !changed {
+		return src, nil
+	}
+	return v.Pack(), nil
+}
+
+// eachMember calls fn with every value v, an object, has under name.
+func eachMember(v hujson.Value, name string, fn func(hujson.Value)) {
+	if o, ok := v.Value.(*hujson.Object); ok {
+		for _, m := range o.Members {
+			if literal(m.Name) == name {
+				fn(m.Value)
+			}
+		}
+	}
+}
+
 // NamedAccounts lists the accounts a stored file names; ok is false when the file does not parse or names a member by
 // email, which only the whole member list resolves.
 func NamedAccounts(src []byte) (accounts []string, ok bool) {
 	ok = true
 	_, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
+		s = strings.TrimPrefix(s, addedBy)
 		if account, id := strings.CutPrefix(s, "user:#"); id {
 			accounts = append(accounts, account)
 		} else if strings.HasPrefix(s, "user:") {

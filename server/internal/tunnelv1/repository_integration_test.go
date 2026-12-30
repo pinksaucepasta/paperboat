@@ -260,7 +260,7 @@ WHERE tunnel_id=$1`, created.Tunnel.ID).Scan(&configGeneration, &configState, &c
 
 	extended := expiresAt.Add(3 * time.Hour)
 	extendedHash := sha256.Sum256([]byte("extend:" + suffix))
-	extendedResult, err := repository.Patch(ctx, PatchRecord{
+	_, err = repository.Patch(ctx, PatchRecord{
 		OperationID: "op_extend_" + suffix, AuditEventID: "aud_extend_" + suffix,
 		TunnelID: created.Tunnel.ID, AccountID: accountID, ExpiresAt: &extended, ExpirySet: true,
 		ExpectedGeneration: 1, IdempotencyKey: "extend:" + suffix, RequestHash: extendedHash,
@@ -268,34 +268,8 @@ WHERE tunnel_id=$1`, created.Tunnel.ID).Scan(&configGeneration, &configState, &c
 		CorrelationID: "corr_extend_" + suffix, SourceMachineID: hostID,
 		Now: expiresAt.Add(time.Second),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if extendedResult.Tunnel.SummaryCode != "pending" || extendedResult.Tunnel.Generation != 2 || extendedResult.Tunnel.StableEndpoint != stableEndpoint {
-		t.Fatalf("expiry extension did not reset summary/preserve identity: %#v", extendedResult.Tunnel)
-	}
-
-	if _, err := repository.ReconcileExpired(ctx, ExpiryRecord{
-		Now: extended.Add(time.Second), Limit: 10, ActorID: "expiry-worker-" + suffix,
-		ActorType: "system", RequestID: "req_expire_2_" + suffix,
-		CorrelationID: "corr_expire_2_" + suffix, NewID: newID,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	removeHash := sha256.Sum256([]byte("remove-expiry:" + suffix))
-	removed, err := repository.Patch(ctx, PatchRecord{
-		OperationID: "op_remove_" + suffix, AuditEventID: "aud_remove_" + suffix,
-		TunnelID: created.Tunnel.ID, AccountID: accountID, ExpirySet: true,
-		ExpectedGeneration: 2, IdempotencyKey: "remove-expiry:" + suffix, RequestHash: removeHash,
-		ActorID: accountID, AuditActorID: hostID, ActorType: "host", RequestID: "req_remove_" + suffix,
-		CorrelationID: "corr_remove_" + suffix, SourceMachineID: hostID,
-		Now: extended.Add(time.Second),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if removed.Tunnel.SummaryCode != "pending" || removed.Tunnel.ExpiresAt.Valid || removed.Tunnel.Generation != 3 || removed.Tunnel.StableEndpoint != stableEndpoint {
-		t.Fatalf("expiry removal did not reset summary/preserve identity: %#v", removed.Tunnel)
+	if !errors.Is(err, ErrEnded) {
+		t.Fatalf("extending an ended tunnel = %v, want ErrEnded", err)
 	}
 }
 
@@ -306,7 +280,7 @@ func TestSQLTranslationKeepsMixedDatabaseFailuresOperational(t *testing.T) {
 		t.Fatalf("sole wrapped no-row error = %v, want ErrNotFound", translatedNoRows)
 	}
 
-	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
+	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_standing_stable_endpoint"}
 	translatedConstraint := translate(fmt.Errorf("insert: %w", constraint))
 	if !errors.Is(translatedConstraint, ErrEndpointConflict) {
 		t.Fatalf("sole wrapped constraint error = %v, want ErrEndpointConflict", translatedConstraint)

@@ -130,16 +130,20 @@ func writeTunnelOriginCertificateHints(ctx context.Context, writer io.Writer, cl
 		if route.Origin.Scheme != "https" || route.Origin.TLS == nil || route.Origin.TLS.Verification == "insecure" || route.Origin.TLS.Verification == "pinned" {
 			continue
 		}
-		serverName := sharedprotocol.OriginHost(route.Origin.Address)
+		address, err := routeOriginAddress(ctx, client, route.Origin)
+		if err != nil {
+			continue
+		}
+		serverName := sharedprotocol.OriginHost(address)
 		if route.Origin.TLS.ServerName != nil {
 			serverName = *route.Origin.TLS.ServerName
-		} else if route.HostMatch.Hostname != "" && !strings.HasPrefix(route.HostMatch.Hostname, "*.") && sharedprotocol.OriginHostIsLocalhostOrIP(route.Origin.Address) {
+		} else if route.HostMatch.Hostname != "" && !strings.HasPrefix(route.HostMatch.Hostname, "*.") && sharedprotocol.OriginHostIsLocalhostOrIP(address) {
 			serverName = route.HostMatch.Hostname
-		} else if publicHost != "" && sharedprotocol.OriginHostIsLocalhostOrIP(route.Origin.Address) {
+		} else if publicHost != "" && sharedprotocol.OriginHostIsLocalhostOrIP(address) {
 			serverName = publicHost
 		}
 		dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		connection, err := (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, InsecureSkipVerify: true}}).DialContext(dialCtx, "tcp", route.Origin.Address) //nolint:gosec // reading the certificate to explain it
+		connection, err := (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, InsecureSkipVerify: true}}).DialContext(dialCtx, "tcp", address) //nolint:gosec // reading the certificate to explain it
 		cancel()
 		if err != nil {
 			continue

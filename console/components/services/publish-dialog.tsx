@@ -3,7 +3,7 @@
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { ApiError, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   allServicesQuery,
   canonicalPorts,
@@ -11,6 +11,8 @@ import {
   defaultName,
   deviceExample,
   exitNodeChanged,
+  exitOffered,
+  mayOfferExit,
   neighborPorts,
   publishService,
   serviceAddress,
@@ -78,6 +80,7 @@ export function PublishDialog({
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
   // Owners and admins (everyone in a personal workspace) publish names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const [domain] = useMachineDomains()
@@ -106,7 +109,7 @@ export function PublishDialog({
   const lan = kind === "host" || kind === "subnet" ? kind : undefined
   const published = useApiQuery({
     ...allServicesQuery(workspace?.id ?? "", machineId ?? undefined, ""),
-    enabled: Boolean(workspace && machineId && app),
+    enabled: Boolean(workspace && machineId && app && place),
   }).data?.items
   const on = app && place ? published?.find((service) => service.id === place.on) : undefined
   const near = useApiQuery({
@@ -133,8 +136,9 @@ export function PublishDialog({
   const typed = nameText?.trim()
   const name = typed || suggested
   const nameIssue = typed && !serviceNamePattern.test(typed) ? nameRule : undefined
-  const denied = machine && !everywhere && !machine.can_manage ? `You can’t manage ${machine.alias}.` : undefined
-  const offered = kind === "exit" && machine?.exit_node_offered
+  const may = machine && (kind === "exit" ? mayOfferExit(machine, me) : machine.can_manage)
+  const denied = machine && !everywhere && !may ? `You can’t manage ${machine.alias}.` : undefined
+  const offered = kind === "exit" && machine && exitOffered(machine, workspace?.id ?? "")
   const ready =
     machineId &&
     !denied &&
@@ -147,7 +151,7 @@ export function PublishDialog({
 
   const publish = useMutation({
     mutationFn: async () => {
-      if (kind === "exit") return setExitNode(machineId ?? "", true)
+      if (kind === "exit") return setExitNode(workspace?.id ?? "", machineId ?? "", true)
       return publishService(workspace?.id ?? "", {
         name,
         kind: app && place ? "host_port" : (kind as "port" | "host" | "subnet"),
@@ -159,7 +163,7 @@ export function PublishDialog({
     },
     onSuccess: async (made) => {
       if ("offered" in made) {
-        exitNodeChanged(queryClient, machineId ?? "", made.offered)
+        exitNodeChanged(queryClient, workspace?.id ?? "", machineId ?? "", made.offered)
         return onOffered(machineId ?? "")
       }
       await Promise.all(
@@ -214,7 +218,38 @@ export function PublishDialog({
             if (ready && !publish.isPending) publish.mutate()
           }}
         >
-          {!fixed && (
+          <Field className="gap-1.5">
+            <FieldTitle>What</FieldTitle>
+            <Segmented
+              label="What"
+              value={kind}
+              options={typeLabels}
+              onChange={(next) => {
+                setKind(next)
+                setScope(null)
+                if (next !== "port") setPlace(null)
+                choose()
+              }}
+            />
+          </Field>
+          {app && (
+            <Field className="gap-1.5">
+              <FieldTitle>Runs on</FieldTitle>
+              <RunsOnPicker
+                fixed={fixed}
+                machine={machine}
+                place={place}
+                selectedDevice={on}
+                onSelect={(nextMachineId, nextPlace) => {
+                  if (!fixed) setPicked(nextMachineId)
+                  setPlace(nextPlace)
+                  setScope(null)
+                  choose()
+                }}
+              />
+            </Field>
+          )}
+          {!app && !fixed && (
             <Field className="gap-1.5">
               <FieldTitle>Machine</FieldTitle>
               <MachinePicker
@@ -229,37 +264,9 @@ export function PublishDialog({
               />
             </Field>
           )}
-          <Field className="gap-1.5">
-            <FieldTitle>What</FieldTitle>
-            <Segmented
-              label="What"
-              value={kind}
-              options={typeLabels}
-              onChange={(next) => {
-                setKind(next)
-                setScope(null)
-                choose()
-              }}
-            />
-          </Field>
           {machine && denied && <p className="text-muted-foreground">{denied}</p>}
           {machine && !denied && app && (
             <>
-              {published?.some((service) => service.kind === "host" || service.kind === "subnet") && (
-                <Field className="gap-1.5">
-                  <FieldTitle>Runs on</FieldTitle>
-                  <RunsOnPicker
-                    machine={machine}
-                    services={published}
-                    value={place}
-                    onChange={(next) => {
-                      setPlace(next)
-                      setScope(null)
-                      choose()
-                    }}
-                  />
-                </Field>
-              )}
               {place ? (
                 <DevicePorts
                   device={place.target ? near : on}

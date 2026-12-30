@@ -1,8 +1,8 @@
 "use client"
 
-import { queryOptions, type QueryClient } from "@tanstack/react-query"
-import { allPages, api, apiAction, type Data, type Machine, type Schemas } from "@/lib/api"
-import { cursorPage } from "@/lib/cursor-pages"
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query"
+import { allPages, api, apiAction, machineOwner, type Data, type Machine, type Me, type Schemas } from "@/lib/api"
+import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
 /*
@@ -78,6 +78,27 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
       ),
     }),
     refetchInterval: (query) => servicesPoll(query.state.data?.items),
+  })
+
+/** Cursor-paged services for a picker: bounded to cursorPageSize per request and searchable on the server. */
+export const servicesPagesQuery = (workspace: string, machineId: string | undefined, q: string, kind?: ServiceKind) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "picker", machineId ?? "all", kind ?? "all", q] as const,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services">>(
+        `services?${new URLSearchParams({
+          workspace,
+          ...(machineId && { machine_id: machineId }),
+          ...(kind && { kind }),
+          ...(q && { q }),
+          limit: String(cursorPageSize),
+          ...(pageParam && { cursor: pageParam }),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    enabled: Boolean(workspace),
   })
 
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
@@ -156,6 +177,25 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
     refetchInterval: ({ state: { data } }) => subnetHostsPoll(data?.items, scanning),
   })
 
+/** Offset-paged hosts of a published subnet for a picker. */
+export const subnetHostsPagesQuery = (workspace: string, id: string, q: string) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "hosts-picker", id, q] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services/{service_id}/hosts">>(
+        `services/${enc(id)}/hosts?${new URLSearchParams({
+          workspace,
+          ...(q && { q }),
+          limit: String(subnetHostPageSize),
+          offset: String(pageParam),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.pagination.next_offset ?? undefined,
+    enabled: Boolean(workspace && id),
+  })
+
 /** Gives one host of a subnet an address, for a host the scan does not see. */
 export const addSubnetHost = (workspace: string, id: string, ip: string) =>
   api<SubnetHost>(`services/${enc(id)}/hosts${at(workspace)}`, {
@@ -165,11 +205,13 @@ export const addSubnetHost = (workspace: string, id: string, ip: string) =>
   })
 
 /** Re-read every two seconds while a scan is running; a finished scan stays as it is. */
-export const discoveredQuery = (machineId: string) =>
+export const discoveredQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: queryKeys.discovered(machineId),
-    queryFn: ({ signal }) => api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered`, { signal }),
+    queryKey: queryKeys.discovered(workspace, machineId),
+    queryFn: ({ signal }) =>
+      api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered${at(workspace)}`, { signal }),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? 2_000 : false),
+    enabled: Boolean(workspace),
   })
 
 /** `warm`: the machine greets every address of its network first, so quiet hosts answer too. */
@@ -180,34 +222,58 @@ export const scanMachine = (machineId: string) =>
     body: JSON.stringify({ warm: true }),
   })
 
-export const setExitNode = (machineId: string, offered: boolean) =>
-  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node`, {
+/** An offer is one workspace's: another the machine is in does not see it. */
+export const setExitNode = (workspace: string, machineId: string, offered: boolean) =>
+  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node${at(workspace)}`, {
     method: "PUT",
     headers: json,
     body: JSON.stringify({ offered }),
   })
 
+/** Whether the machine, from a workspace's list or read alone, is an exit node of the workspace. */
+export const exitOffered = (machine: Machine, workspace: string) =>
+  machine.exit_workspaces ? machine.exit_workspaces.includes(workspace) : machine.exit_node_offered
+
+/** Who may offer it in the selected workspace: who manages it there, and the owner of a machine shared into a team. */
+export const mayOfferExit = (machine: Machine, me: Me | undefined) =>
+  machine.can_manage || machineOwner(machine, me) === "you"
+
 /** `?service=` of an exit node's row, beside the services' own ids. */
 export const exitId = (machineId: string) => `exit:${machineId}`
 
-/** Every machine list in this browser says it at once, so the Services table and its count need no new read. */
-export const exitNodeChanged = (client: QueryClient, id: string, offered: boolean) => {
-  const changed = (machine: Machine) => (machine.id === id ? { ...machine, exit_node_offered: offered } : machine)
-  client.setQueriesData<Machine | { items: Machine[] }>({ queryKey: ["machines"] }, (data) => {
-    if (!data || typeof data !== "object") return data
-    if ("items" in data && Array.isArray(data.items)) return { ...data, items: data.items.map(changed) }
-    return "id" in data ? changed(data) : data
+/** Every list of the workspace's machines in this browser says it at once, so the Services table and its count need no new read. */
+export const exitNodeChanged = (client: QueryClient, workspace: string, id: string, offered: boolean) => {
+  client.setQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", workspace] }, (data) =>
+    Array.isArray(data?.items)
+      ? {
+          ...data,
+          items: data.items.map((machine) =>
+            machine.id === id ? { ...machine, exit_node_offered: offered } : machine,
+          ),
+        }
+      : data,
+  )
+  client.setQueryData<Machine>(queryKeys.machine(id), (machine) => {
+    if (!machine) return machine
+    const others = (machine.exit_workspaces ?? []).filter((each) => each !== workspace)
+    const exit_workspaces = offered ? [...others, workspace] : others
+    return { ...machine, exit_node_offered: exit_workspaces.length > 0, exit_workspaces }
   })
 }
 
-export const frontDeskQuery = (machineId: string) =>
+export const frontDeskQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: ["front-desk", machineId],
-    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { signal }),
+    queryKey: ["front-desk", workspace, machineId],
+    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, { signal }),
+    enabled: Boolean(workspace),
   })
 
-export const saveFrontDesk = (machineId: string, desk: FrontDesk) =>
-  api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { method: "PUT", headers: json, body: JSON.stringify(desk) })
+export const saveFrontDesk = (workspace: string, machineId: string, desk: FrontDesk) =>
+  api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify(desk),
+  })
 
 /** One lowercase DNS label that is not a number (the server's rule). */
 export const serviceNamePattern = /^(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

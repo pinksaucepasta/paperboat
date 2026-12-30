@@ -381,6 +381,8 @@ type tunnelCreateDocument struct {
 type tunnelServiceDocument struct {
 	ID   string `json:"id"`
 	Port int    `json:"port"`
+	// Name is what a read of a route says; a request that sends it back is not refused for it.
+	Name string `json:"name,omitempty"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
@@ -598,7 +600,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary):
 		writeTemporaryTunnel(w, r, err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrEnded, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrLastingOwnerOnly):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can make it permanent.", "unchanged", false, "ask_tunnel_owner", err)
@@ -626,7 +628,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrMachineTeamLimit):
 		writeTunnelAPIError(w, r, http.StatusConflict, "machine_team_limit", err.Error(), "unchanged", false, "delete_or_pause_tunnels", err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetPB, tunnelv1.ErrTargetElsewhere):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceUnavailable):
 		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request", err)

@@ -21,6 +21,7 @@ import {
 } from "@/lib/identity"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { MemberPicker } from "@/components/member-picker"
 import { SimpleSelect } from "@/components/select"
 import { Row, Section, SettingRow } from "@/components/section"
 import {
@@ -371,15 +372,15 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
-          <SimpleSelect
-            aria-label="Exempt a member"
-            className="w-48 shrink-0"
-            value={null}
-            placeholder="Add a member"
-            disabled={change.isPending}
-            onValueChange={(next) => change.mutate({ account: next, on: true })}
-            options={others.map((member) => ({ value: member.account_id, label: name(member.account_id) }))}
-          />
+          <div className="w-48 shrink-0">
+            <MemberPicker
+              team={team.team_id}
+              placeholder="Add a member"
+              name={(member) => name(member.account_id)}
+              without={exempt}
+              onPick={(member) => change.mutate({ account: member.account_id, on: true })}
+            />
+          </div>
         )}
       </div>
       {exempt.map((account) => (

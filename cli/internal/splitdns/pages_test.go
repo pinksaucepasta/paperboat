@@ -329,7 +329,7 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 	device := func(id string, port int) BrowserRoute {
 		return BrowserRoute{Address: ServiceDialKey(id), Port: port, MachineID: "mch_1", ServiceID: id}
 	}
-	listing := api.MachineServicesMachine{MachineID: "mch_1", Alias: "Laptop", ExitNode: true, BlockedServices: []string{"secretbox"},
+	listing := api.MachineServicesMachine{MachineID: "mch_1", Alias: "Laptop", ExitNode: true, BlockedServices: []api.BlockedService{{Name: "secretbox"}},
 		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}, {Name: "coolify", Port: 8080}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8080}},
 		LANServices: []api.LANService{
 			{ID: "svc_test", Name: "test", Names: []string{"test.laptop"}, Kind: "host", Target: "192.168.1.20", Ports: "22,53/udp"},

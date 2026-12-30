@@ -87,10 +87,10 @@
 
   // Test: the page's answer is the server's.
   tab("Test").click()
-  // The Test form is the one holding the "who" field (other forms can come first on the page).
-  const form = await until(() => document.querySelector("#test-who")?.closest("form"))
+  // The Test form is the one holding the target (other forms can come first on the page).
+  const form = await until(() => document.querySelector("#test-target")?.closest("form"))
   const valueOf = (name) => document.querySelector(`input[name="${name}"]`)?.value ?? ""
-  const who = valueOf("who")
+  const who = policy.data.names.users[0] // whom the form starts with
   const target = valueOf("target")
   const action = valueOf("action")
   if (form && who && target) {

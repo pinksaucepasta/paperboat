@@ -223,7 +223,8 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure tunnel service: %w", err)
 	}
 	tunnelResourceService, err := tunnelv1.NewResourceService(tunnelRepository, tunnelv1.ResourceConfig{
-		CursorKey: cursorKey[:],
+		CursorKey:          cursorKey[:],
+		ReservedSubdomains: opts.Config.Tunnel.ReservedSubdomains,
 	})
 	if err != nil {
 		_ = store.Close()
@@ -766,8 +767,11 @@ func New(opts Options) (*App, error) {
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
 	operatorActions := operatoractions.NewService(store)
 	operatorActions.ConfigureMail(opts.Config.Mail)
-	abuseReports := abusereports.New(store)
-	abuseReports.ConfigureMail(opts.Config.Mail)
+	var abuseReports *abusereports.Service
+	if !ownAccounts {
+		abuseReports = abusereports.New(store)
+		abuseReports.ConfigureMail(opts.Config.Mail)
+	}
 	customerNotices := customernotices.New(store)
 	customerNotices.ConfigureMail(opts.Config.Mail)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))

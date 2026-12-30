@@ -242,6 +242,10 @@ const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
     lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
   })
 })
+const endedLasting = tunnel("e_lasting", "ended-docs", {
+  summary_code: "expired",
+  expires_at: ago(12 * hour),
+})
 const stopped = (row) => row.lease?.endpoint_state === "ended"
 const tunnels = [
   tunnel("t1", "grafana", { route_count: 2 }),
@@ -280,6 +284,10 @@ const tunnels = [
       }),
     }),
   ),
+  tunnel("t9", "offline-app", {
+    created_by_host_id: "m4",
+    summary_code: "owner_disconnected",
+  }),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -305,6 +313,16 @@ const leasedRoute = (row) =>
   )
 const routes = [
   route("r1", { type: "managed_exact", hostname: "grafana.tunnel.example.test" }),
+  route(
+    "r_ended",
+    { type: "managed_exact", hostname: "ended-docs.tunnel.example.test" },
+    { tunnel_id: "tunnel_e_lasting" },
+  ),
+  route(
+    "r_offline",
+    { type: "managed_exact", hostname: "offline-app.tunnel.example.test" },
+    { tunnel_id: "tunnel_t9" },
+  ),
   route(
     "r2",
     { type: "exact", hostname: "status.example.test" },
@@ -951,11 +969,12 @@ function paged(rows, url) {
   }
 }
 
+const policyGroups = `  // People who carry the pager.
+  "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
+`
 const policyFile = (rules) => `{
   "version": 1,
-  // People who carry the pager.
-  "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
-  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
+${policyGroups}  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
   "default_access": { "tunnels": "public" },
   "allow_private_access": true,
   "approve_new_machines": true,
@@ -992,7 +1011,11 @@ const policyView = (workspace, policy = defaultPolicy) =>
   named("PolicyView", {
     workspace,
     version: 3,
-    policy,
+    // Personal has no groups.
+    policy:
+      workspace === "personal"
+        ? policy.replace(policyGroups, "").replaceAll("group:platform", "user:sam@example.test")
+        : policy,
     digest: "x",
     updated_at: ago(day),
     updated_by: `user:${emails[1]}`,
@@ -1002,7 +1025,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
       user_names: Object.fromEntries(
         members.filter((row) => row.display_name).map((row) => [row.email, row.display_name]),
       ),
-      groups: ["group:platform"],
+      groups: workspace === "personal" ? [] : ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => row.alias),
       tunnels: ["grafana"],
@@ -1064,6 +1087,17 @@ function asRole(role, path, data) {
 }
 
 function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = false) {
+  if (path.startsWith("teams/acme/machine-access/"))
+    return {
+      machine_id: path.split("/").at(-1),
+      items: ["", ...url.searchParams.getAll("account_id")].map((account_id) => ({
+        account_id,
+        granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
+        policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
+        blocked: [],
+        blocked_ports: account_id === "" ? "22,8000-8100" : "",
+      })),
+    }
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1229,6 +1263,14 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
     }
     // What runs first, as server/internal/httpapi/publication_handlers.go lists it; `lifetime` narrows it to one kind.
     case "tunnels": {
+      // One app has a tunnel; no other service has.
+      const service = url.searchParams.get("service_id")
+      if (service) {
+        const mine = tunnels.filter((row) =>
+          routes.some((r) => r.tunnel_id === row.id && r.origin?.service?.id === service),
+        )
+        return paged(service === "svc1" ? tunnels.slice(0, 1) : mine, url)
+      }
       const lifetime = url.searchParams.get("lifetime")
       const machineOf = (row) => row.created_by_host_id
       if (lifetime === "lasting") return paged(pick(tunnels, big?.tunnels ?? manyTunnels, machineOf).map(gate), url)
@@ -1244,7 +1286,10 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       const groups = {
         live: every.filter(at("live")),
         paused: every.filter(at("paused")),
-        ended: found([...state.temporaries.filter(stopped), ...endedTemporaries], endedTemporaries),
+        ended: found(
+          [...state.temporaries.filter(stopped), ...endedTemporaries, endedLasting],
+          [...endedTemporaries, endedLasting],
+        ),
       }
       const wanted = url.searchParams.get("state")
       return {
@@ -1445,8 +1490,20 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       const rows = empty || url.searchParams.get("state") === "ended" ? [] : apiTokens
       return { items: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
     }
-    case "teams/acme/members":
-      return { items: members, next_cursor: "", total: members.length }
+    case "teams/acme/members": {
+      const found = members.filter((m) => `${m.display_name} ${m.email}`.toLowerCase().includes(q))
+      return { items: found, next_cursor: "", total: found.length }
+    }
+    case "teams/acme/machine-access": {
+      const rows = teamEmpty
+        ? []
+        : sharedInto("acme").map((m, i) => ({
+            machine_id: m.machine_id,
+            team: i === 0 ? ["terminal", "exec", "files"] : [],
+            people: i === 0 ? 1 : i === 1 ? 3 : 0,
+          }))
+      return { items: rows, next_cursor: "", total: rows.length }
+    }
     case "teams/acme/machines": {
       // pb-stub=teamnomachines: Acme has no machine yet (the team page's reads arrive from the server, so no browser route can empty this list).
       const rows = teamEmpty ? [] : sharedInto("acme")
@@ -1651,9 +1708,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
   }
   if ((m = path.match(/^tunnels\/([^/]+)$/)))
     return one(
-      [...tunnels, ...state.temporaries, sharedFile, ...endedTemporaries, ...manyTunnels, ...manyTemporaries].find(
-        (row) => row.id === m[1],
-      ),
+      [
+        ...tunnels,
+        ...state.temporaries,
+        sharedFile,
+        ...endedTemporaries,
+        endedLasting,
+        ...manyTunnels,
+        ...manyTemporaries,
+      ].find((row) => row.id === m[1]),
     )
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) {
     const leased = [...state.temporaries, sharedFile].find((row) => row.id === m[1] && row.lease.state !== "stopped")
@@ -2043,6 +2106,7 @@ function change(method, path, body) {
       state.shares.push({ team: m[1], machine: body.machine_id, pending: m[1] === "platform" })
     return m[1] === "acme" ? team : otherTeam(m[1])
   }
+  if (method === "POST" && path === "teams/acme/machine-access") return team
   if (method === "POST" && path === "teams/acme/actions") {
     const { action, name } = body
     if (action === "rename") team.display_name = team.name = name

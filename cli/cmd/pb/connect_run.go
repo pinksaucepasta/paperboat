@@ -470,21 +470,26 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return false, err
 	}
 	final, err := open()
-	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
-		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
-		if createdSessionID != "" {
-			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
-			terminalSessionID, createdSessionID = "", ""
-			createSession.IdempotencyKey = newIdempotencyKey()
-		}
-		releaseInput() // an environment password is typed, not held for the shell
-		releaseInput = func() {}
-	}, func() error {
-		releaseInput()
-		releaseInput = selector.HoldInput()
-		final, err = open()
-		return err
-	})
+	setupClient, setupWorkspace, lookupErr := connectRecordingWorkspace(ctx, backend, createdSessionID, firstNonEmpty(terminalSessionID, sessionRef), err)
+	if lookupErr != nil {
+		err = execCommandFailure{cause: lookupErr, code: 125}
+	} else {
+		err = openRecorded(cobraCommand, setupClient, info.MachineID, setupWorkspace, err, func() {
+			// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
+			if createdSessionID != "" {
+				reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
+				terminalSessionID, createdSessionID = "", ""
+				createSession.IdempotencyKey = newIdempotencyKey()
+			}
+			releaseInput() // an environment password is typed, not held for the shell
+			releaseInput = func() {}
+		}, func() error {
+			releaseInput()
+			releaseInput = selector.HoldInput()
+			final, err = open()
+			return err
+		})
+	}
 	if final {
 		return err
 	}
@@ -1039,7 +1044,7 @@ func friendlyAPIError(err error) string {
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
 	case "team_suspended", serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).

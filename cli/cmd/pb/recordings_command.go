@@ -434,7 +434,11 @@ func recordingsControl(c *command.Context, action string) error {
 		if clientErr != nil {
 			return clientErr
 		}
-		refusal, err = setUpRecording(parent, client, result.MachineID, refusal, send)
+		setupClient, workspace, workspaceErr := recordingWorkspaceClient(c.Context, client, session, false)
+		if workspaceErr != nil {
+			return workspaceErr
+		}
+		refusal, err = setUpRecording(parent, setupClient, result.MachineID, workspace, refusal, send)
 	}
 	var remote *localapi.RemoteError
 	if errors.As(err, &remote) && (remote.Code == localapi.RecordingNotAttachedCode || remote.Code == localapi.RecordingAmbiguousCode) {

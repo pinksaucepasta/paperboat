@@ -125,6 +125,7 @@ acme_timeout
 acquire
 acquire_timeout
 acquired
+acting_workspace
 action
 action_not_for_target
 actionable
@@ -737,6 +738,7 @@ block_read_bytes
 block_write_bytes
 blocked
 blocked_addresses
+blocked_ports
 blocked_services
 blocks
 body
@@ -2460,6 +2462,7 @@ exchange
 exclusive
 exe
 exec
+exec_accounts
 exec_already_running
 exec_cancel_failed
 exec_canceled
@@ -2495,6 +2498,7 @@ exit_node
 exit_node_offered
 exit_node_use
 exit_status
+exit_workspaces
 exited
 exited_at
 exitnode
@@ -2783,7 +2787,7 @@ from_segment
 from_sequence
 from_sshd
 from_subscription
-front_desk
+front_desks
 frozen_paths
 fsync
 full
@@ -4004,7 +4008,9 @@ machine-name
 machine-scope
 machine-wide
 machine_access
+machine_access_change
 machine_access_denied_audit_failed
+machine_access_detail
 machine_access_sessions
 machine_alias
 machine_ambiguous
@@ -4859,6 +4865,7 @@ open
 open_abuse_reports
 open_at_login
 open_ports
+open_problems
 open_ssh
 open_streams
 open_to_access_rules
@@ -6236,6 +6243,7 @@ recording_vault_required
 recording_view
 recording_viewer_required
 recording_viewer_vault_required
+recording_workspace_unknown
 recordingcontrol
 recordings
 recordings_unavailable
@@ -7361,6 +7369,7 @@ sign-in
 sign-on
 sign_in
 sign_in_burst
+sign_in_due
 sign_in_expired
 sign_in_locked
 sign_in_per_minute
@@ -7907,6 +7916,7 @@ team_name_taken
 team_not_entitled
 team_not_found
 team_only
+team_owned
 team_plan_required
 team_private_access_off
 team_receipt_smtp
@@ -7954,6 +7964,7 @@ terminal-capable
 terminal-title
 terminal_access_policy_changed
 terminal_access_required
+terminal_accounts
 terminal_browser_access_policies
 terminal_cleanup_failed
 terminal_closed
@@ -8335,6 +8346,8 @@ tunnel_match
 tunnel_name
 tunnel_name_conflict
 tunnel_name_exists
+tunnel_names
+tunnel_names_limit_reached
 tunnel_not_found
 tunnel_not_permanent
 tunnel_observation
@@ -8387,9 +8400,10 @@ tunnelrouterules
 tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
+tunnels_expired
 tunnels_last
-tunnels_live_stable_endpoint
 tunnels_running
+tunnels_standing_stable_endpoint
 tunnelstore
 tunnelv1
 turn
@@ -8886,6 +8900,7 @@ wildcard
 wildcard_fallback
 wildcard_labels
 wildcard_suffix
+wildcards
 will
 will_send_input
 window

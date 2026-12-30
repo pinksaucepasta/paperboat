@@ -1232,30 +1232,31 @@ SET name = CASE WHEN $1::boolean THEN $2::text ELSE name END,
     priority = CASE WHEN $13::boolean THEN $14::integer ELSE priority END,
     origin_scheme = CASE WHEN $15::boolean THEN $16::text ELSE origin_scheme END,
     origin_address = CASE WHEN $17::boolean THEN $18::text ELSE origin_address END,
-    -- A new address is one somebody typed: the route no longer is the service's.
-    service_id = CASE WHEN $17::boolean AND $18::text <> origin_address THEN NULL ELSE service_id END,
-    preserve_host = CASE WHEN $19::boolean THEN $20::boolean ELSE preserve_host END,
-    host_override = CASE WHEN $21::boolean THEN $22::text ELSE host_override END,
-    tls_verification = CASE WHEN $23::boolean THEN $24::text ELSE tls_verification END,
-    tls_server_name = CASE WHEN $25::boolean THEN $26::text ELSE tls_server_name END,
-    ca_reference = CASE WHEN $27::boolean THEN $28::text ELSE ca_reference END,
-    mtls_credential_reference = CASE WHEN $29::boolean THEN $30::text ELSE mtls_credential_reference END,
-    tls_pin = CASE WHEN $31::boolean THEN $32::text ELSE tls_pin END,
-    tls_ca = CASE WHEN $33::boolean THEN $34::text ELSE tls_ca END,
-    rewrite_rules = CASE WHEN $35::boolean THEN '{}'::jsonb ELSE rewrite_rules END,
-    sealed_rules = CASE WHEN $35::boolean THEN $36::bytea ELSE sealed_rules END,
-    proxy_protocol = CASE WHEN $37::boolean THEN $38::text ELSE proxy_protocol END,
-    connect_timeout_ms = CASE WHEN $39::boolean THEN $40::integer ELSE connect_timeout_ms END,
-    idle_timeout_ms = CASE WHEN $41::boolean THEN $42::integer ELSE idle_timeout_ms END,
-    max_concurrent_streams = CASE WHEN $43::boolean THEN $44::integer ELSE max_concurrent_streams END,
-    desired_state = CASE WHEN $45::boolean THEN $46::text ELSE desired_state END,
-    updated_by_actor_id = $47,
+    -- An address without its service is one somebody typed. Another service stands now, or it would not be stored.
+    service_id = CASE WHEN $17::boolean THEN $19::text ELSE service_id END,
+    service_closed = service_closed AND NOT ($17::boolean AND $19::text IS DISTINCT FROM service_id),
+    preserve_host = CASE WHEN $20::boolean THEN $21::boolean ELSE preserve_host END,
+    host_override = CASE WHEN $22::boolean THEN $23::text ELSE host_override END,
+    tls_verification = CASE WHEN $24::boolean THEN $25::text ELSE tls_verification END,
+    tls_server_name = CASE WHEN $26::boolean THEN $27::text ELSE tls_server_name END,
+    ca_reference = CASE WHEN $28::boolean THEN $29::text ELSE ca_reference END,
+    mtls_credential_reference = CASE WHEN $30::boolean THEN $31::text ELSE mtls_credential_reference END,
+    tls_pin = CASE WHEN $32::boolean THEN $33::text ELSE tls_pin END,
+    tls_ca = CASE WHEN $34::boolean THEN $35::text ELSE tls_ca END,
+    rewrite_rules = CASE WHEN $36::boolean THEN '{}'::jsonb ELSE rewrite_rules END,
+    sealed_rules = CASE WHEN $36::boolean THEN $37::bytea ELSE sealed_rules END,
+    proxy_protocol = CASE WHEN $38::boolean THEN $39::text ELSE proxy_protocol END,
+    connect_timeout_ms = CASE WHEN $40::boolean THEN $41::integer ELSE connect_timeout_ms END,
+    idle_timeout_ms = CASE WHEN $42::boolean THEN $43::integer ELSE idle_timeout_ms END,
+    max_concurrent_streams = CASE WHEN $44::boolean THEN $45::integer ELSE max_concurrent_streams END,
+    desired_state = CASE WHEN $46::boolean THEN $47::text ELSE desired_state END,
+    updated_by_actor_id = $48,
     generation = generation + 1,
-    updated_at = $48,
-    deleted_at = CASE WHEN $45::boolean AND $46::text = 'deleted' THEN $48 ELSE deleted_at END
-WHERE id = $49
-  AND tunnel_id = $50
-  AND generation = $51
+    updated_at = $49,
+    deleted_at = CASE WHEN $46::boolean AND $47::text = 'deleted' THEN $49 ELSE deleted_at END
+WHERE id = $50
+  AND tunnel_id = $51
+  AND generation = $52
   AND deleted_at IS NULL
 RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           wildcard_suffix, path_prefix, priority, origin_scheme, origin_address,
@@ -1285,6 +1286,7 @@ type UpdateTunnelRouteV1Params struct {
 	OriginScheme               string
 	OriginAddressSet           bool
 	OriginAddress              string
+	ServiceID                  sql.NullString
 	PreserveHostSet            bool
 	PreserveHost               bool
 	HostOverrideSet            bool
@@ -1340,6 +1342,7 @@ func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRoute
 		arg.OriginScheme,
 		arg.OriginAddressSet,
 		arg.OriginAddress,
+		arg.ServiceID,
 		arg.PreserveHostSet,
 		arg.PreserveHost,
 		arg.HostOverrideSet,

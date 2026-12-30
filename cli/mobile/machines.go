@@ -106,7 +106,7 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 			named[alias] = m
 		}
 	}
-	serviceNames := lanroute.Names(services, owner, ambiguous, "") // the listing is the selected workspace's
+	serviceNames := lanroute.Names(services, owner, ambiguous) // the listing is the selected workspace's
 	short := lanroute.ShortNames(services, serviceNames, owner, ambiguous)
 	routes := browserRoutes(named, services, serviceNames, short, domain)
 	lan := lanroute.FromSnapshot(services, owner, serviceNames, domain)
@@ -170,10 +170,7 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		if !addressed {
 			service.Services = nil // its ports are reached by its address; its services have their own
 		}
-		frontDesk := service.FrontDesk.Port
-		if frontDesk == 0 {
-			frontDesk = 80
-		}
+		frontDesk := service.FrontDesk()
 		for _, published := range service.Services {
 			port := published.Port
 			name, err := splitdns.BrowserHostname(alias, port, domain)
@@ -182,10 +179,10 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 			}
 			route := splitdns.BrowserRoute{Address: addr, Port: port, MachineID: m.ID, HTTPS: port == 443}
 			routes[name] = route
-			if port == frontDesk {
+			if port == frontDesk.Port {
 				if pattern, err := splitdns.BrowserWildcardPattern(alias, domain); err == nil {
 					desk := route
-					desk.HTTPS = service.FrontDesk.Scheme == "https" || service.FrontDesk.Scheme == "" && port == 443
+					desk.HTTPS = frontDesk.Scheme == "https"
 					routes[pattern] = desk
 				}
 			}
@@ -436,7 +433,8 @@ func machineRow(m api.UserMachine, domain string, me string) map[string]any {
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
 		"canReceiveFiles": receivesNow(m) && !m.PolicyOff("files"),
 		// A link's files are sent there and served by a tunnel of the person who makes it (console share-dialog.tsx destinationsOf).
-		"canShare": receivesNow(m) && !m.PolicyOff("files") && !sharedWithYou(m, me) && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
+		// On a team's machine that takes managing it: only then does the server share its Inbox.
+		"canShare": receivesNow(m) && !m.PolicyOff("files") && !sharedWithYou(m, me) && (m.OwnerTeamID == "" || m.CanManage && !m.PolicyOff("tunnel_manage")) && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
 		// Offline or starting, but files can wait for it, as the console decides (components/files/file-dialogs.tsx usable).
 		"canReceiveLater": !receivesNow(m) && m.State != "revoked" && m.State != "disconnected" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
