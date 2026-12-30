@@ -7,25 +7,38 @@ Object.assign(globalThis, {
 })
 const { client, pageleave, pageview, routePath, track } = await import("@/lib/analytics")
 
+/** How often the server was told that somebody is here. */
+let told = 0
 const sent: { url: string; body: Record<string, unknown> }[] = []
 const realFetch = globalThis.fetch
+const realNow = Date.now
+let clock = realNow()
 const global = globalThis as { localStorage?: unknown }
 // An event leaves after the server's answer is read.
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
 beforeEach(() => {
   sent.length = 0
+  told = 0
+  // Each test is more than a minute after the one before.
+  clock += 120_000
+  Date.now = () => clock
   globalThis.fetch = (async (url: URL, init: RequestInit) => {
     if (String(url).endsWith("/client-configuration"))
       return Response.json({
         data: { features: [], usage_statistics: { host: "https://analytics.example.test", key: "phc_test" } },
       })
+    if (String(url).endsWith("/me/activity")) {
+      told += 1
+      return new Response(null, { status: 204 })
+    }
     sent.push({ url: String(url), body: JSON.parse(String(init.body)) })
     return new Response("{}")
   }) as unknown as typeof fetch
 })
 afterEach(() => {
   globalThis.fetch = realFetch
+  Date.now = realNow
   delete global.localStorage
   Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true })
 })
@@ -90,6 +103,7 @@ test("sends nothing with Do Not Track", async () => {
   track("acct_1", "tunnel_created")
   await settled()
   expect(sent).toHaveLength(0)
+  expect(told).toBe(0)
 })
 
 test("sends nothing when the Settings switch is off", async () => {
@@ -97,6 +111,18 @@ test("sends nothing when the Settings switch is off", async () => {
   track("acct_1", "tunnel_created")
   await settled()
   expect(sent).toHaveLength(0)
+  expect(told).toBe(0)
+})
+
+test("the server hears at most once a minute that somebody is here", async () => {
+  pageview("acct_1", "/machines")
+  track("acct_1", "tunnel_created")
+  await settled()
+  expect(told).toBe(1)
+  clock += 61_000
+  pageview("acct_1", "/tunnels")
+  await settled()
+  expect(told).toBe(2)
 })
 
 test("a failing request does not throw", () => {
