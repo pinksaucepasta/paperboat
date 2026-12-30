@@ -1533,7 +1533,7 @@ try {
         await main().getByText("smtp.example.test, port 587").waitFor()
         await p.route("**/v1/admin/status", (route) => route.fulfill({ json: { data: status } }))
         await open("/users")
-        await inMenu("samuel.adeyemi@example.com", "Ban")
+        await inMenu("aiko.tanabe", "Ban")
         await dialog().getByText("cannot tell right now whether it sends mail").waitFor()
         expect((await dialog().locator("[data-mail-preview]").count()) === 0, "a mail is promised")
       } finally {
