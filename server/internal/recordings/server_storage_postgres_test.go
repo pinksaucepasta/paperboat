@@ -61,7 +61,7 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply(recording.KindStarted, recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+	apply(recording.KindStarted, recording.Report{RecordingID: recID, TeamID: scope, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 	apply(recording.KindStopped, recording.Report{RecordingID: recID, Reason: recording.ReasonSessionEnded, Bytes: 4096, Segments: 2, EndedAt: now})
 	request := shared.UploadRequest{Segments: []shared.Segment{{Index: 0, Bytes: 100, SHA256: strings.Repeat("ab", 32)}}}
 
@@ -110,7 +110,7 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 	}
 	connect()
 	later := "rec_" + uuid.NewString()
-	apply(recording.KindStarted, recording.Report{RecordingID: later, SessionID: "sess_2", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+	apply(recording.KindStarted, recording.Report{RecordingID: later, TeamID: scope, SessionID: "sess_2", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 	apply(recording.KindStopped, recording.Report{RecordingID: later, Reason: recording.ReasonSessionEnded, Bytes: 4096, Segments: 2, EndedAt: now})
 	where := func(id string) string {
 		t.Helper()

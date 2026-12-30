@@ -13,26 +13,29 @@ import (
 // publishedName is a published name as the activity log tells of it.
 type publishedName struct{ id, scope, machine, name, kind string }
 
-// recordService writes what actor did to a published name, in the change's transaction. A machine's service is in the
-// machine's workspace and named with it; a workspace's name is in the selected workspace. Targets and addresses stay out.
-func recordService(ctx context.Context, tx *sql.Tx, actor string, selected workspace.Scope, event string, n publishedName, changes ...audit.Change) error {
-	home := "personal:" + actor
+// serviceHome is the selected workspace as the activity log writes it.
+func serviceHome(actor string, selected workspace.Scope) string {
 	if selected.TeamID != "" {
-		home = "team:" + selected.TeamID
+		return "team:" + selected.TeamID
 	}
-	metadata := map[string]any{"name": n.name, "kind": n.kind}
+	return "personal:" + actor
+}
+
+// recordService writes what actor did to a published name, in the change's transaction and the selected workspace. A
+// machine's service is named with its machine. Targets and addresses stay out.
+func recordService(ctx context.Context, tx *sql.Tx, actor string, selected workspace.Scope, event string, n publishedName, changes ...audit.Change) error {
+	metadata := map[string]any{"name": n.name, "kind": n.kind, "workspace": serviceHome(actor, selected)}
 	target := n.name
 	if n.machine != "" {
-		var owner, alias string
-		if e := tx.QueryRowContext(ctx, `SELECT coalesce('team:'||owner_team_id,'personal:'||user_id),alias FROM paperboat.user_machines WHERE id=$1`, n.machine).Scan(&owner, &alias); e != nil {
+		var alias string
+		if e := tx.QueryRowContext(ctx, `SELECT alias FROM paperboat.user_machines WHERE id=$1`, n.machine).Scan(&alias); e != nil {
 			return e
 		}
 		metadata["machine_id"] = n.machine
 		if n.scope == wire.ScopeMachine {
-			home, target = owner, n.name+" on "+alias
+			target = n.name + " on " + alias
 		}
 	}
-	metadata["workspace"] = home
 	for _, c := range changes {
 		if c.Field == "address" { // the row says from where to where
 			target = movedTarget(target, c.Before, c.After)
@@ -50,9 +53,7 @@ func movedTarget(name string, from, to any) string {
 // is in the workspace of the name itself, with the publishing machine as the place.
 func recordFollowed(ctx context.Context, tx *sql.Tx, id, from, to string) error {
 	var name, machine, home string
-	if e := tx.QueryRowContext(ctx, `SELECT n.name,n.machine_id,CASE WHEN n.scope='machine' THEN coalesce('team:'||m.owner_team_id,'personal:'||m.user_id)
- ELSE coalesce('team:'||n.owner_team_id,'personal:'||n.owner_account_id) END
- FROM paperboat.machine_port_names n JOIN paperboat.user_machines m ON m.id=n.machine_id WHERE n.id=$1`, id).Scan(&name, &machine, &home); e != nil {
+	if e := tx.QueryRowContext(ctx, `SELECT name,machine_id,coalesce('team:'||owner_team_id,'personal:'||owner_account_id) FROM paperboat.machine_port_names WHERE id=$1`, id).Scan(&name, &machine, &home); e != nil {
 		return e
 	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "service.followed", ResourceType: "machine_service", ResourceID: id,
@@ -66,14 +67,21 @@ func recordMachine(ctx context.Context, tx *sql.Tx, actor, event, machine string
 		ResourceType: "user_machine", ResourceID: machine, Changes: audit.Changed(changes...)})
 }
 
+// recordFrontDesk writes a changed front desk in the workspace it is of.
+func recordFrontDesk(ctx context.Context, tx *sql.Tx, actor string, selected workspace.Scope, machine string, before, after wire.FrontDesk) error {
+	var alias string
+	if e := tx.QueryRowContext(ctx, `SELECT alias FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&alias); e != nil {
+		return e
+	}
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "machine.front_desk_changed",
+		ResourceType: "machine_service", ResourceID: machine, TargetName: alias, Metadata: map[string]any{"machine_id": machine, "workspace": serviceHome(actor, selected)},
+		Changes: audit.Changed(audit.Change{Field: "port", Before: before.Port, After: after.Port}, audit.Change{Field: "scheme", Before: before.Scheme, After: after.Scheme})})
+}
+
 // publishedStates is, by service, what publishing in's name again can change.
 func publishedStates(ctx context.Context, tx *sql.Tx, actor string, selected workspace.Scope, in wire.ServicePublish) (map[string]string, error) {
-	owner := actor
-	if selected.TeamID != "" {
-		owner = selected.TeamID
-	}
-	rows, e := tx.QueryContext(ctx, `SELECT id,concat_ws(' ',scope,port,ports,machine_id) FROM paperboat.machine_port_names
- WHERE name=$1 AND CASE WHEN scope='all_machines' THEN coalesce(owner_team_id,owner_account_id)=$3 ELSE machine_id=$2 END`, in.Name, in.MachineID, owner)
+	rows, e := tx.QueryContext(ctx, `SELECT id,concat_ws(' ',scope,port,ports,machine_id) FROM paperboat.machine_port_names n
+ WHERE name=$3 AND (scope='all_machines' OR machine_id=$4) AND `+inWorkspace, actor, selected.TeamID, in.Name, in.MachineID)
 	if e != nil {
 		return nil, e
 	}

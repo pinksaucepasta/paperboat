@@ -194,7 +194,7 @@ func (c Compiled) decide(account string, t Target, action string, port int) Deci
 	if _, ok := c.x.byAccount[account]; !ok {
 		return Decision{Reason: "unknown_subject"}
 	}
-	if m, ok := c.x.byMachineID[t.ID]; ok && t.Kind == "machine" && slices.Contains(m.Off, action) {
+	if m, ok := c.x.byMachineID[t.ID]; ok && t.Kind == "machine" && m.off(account, action) {
 		return Decision{Reason: "denied_by_rule"}
 	}
 	if s := c.x.serviceIDs[t.ID]; t.Kind == "service" && s.Kind == "host_port" && action == ActionPrivateAccess {

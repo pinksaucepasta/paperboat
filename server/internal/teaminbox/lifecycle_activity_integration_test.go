@@ -152,9 +152,8 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 		t.Fatalf("stale request status=%s err=%v", status.Status, err)
 	}
 
-	// A team-owned machine survives its original enroller leaving, but that
-	// departed account must not remain the Inbox recipient or be replaced by the
-	// new team owner. Existing consumed authorization is revoked on retry.
+	// A team-owned machine survives its original enroller leaving: who has files on it
+	// sends to it directly. What the departed account approved is revoked on retry.
 	grant(true, "restore_")
 	consumed, err := service.Create(ctx, RequestInput{RequestID: "tila_departed_" + suffix, OperationID: "tila_departed_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_departed_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
@@ -182,9 +181,9 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 	if _, err = authority.Authorize(ctx, sender, team, "machine", destination, "files"); err != nil {
 		t.Fatalf("unrelated current team machine access was lost: %v", err)
 	}
-	denied, err := service.Create(ctx, RequestInput{RequestID: "tila_after_leave_" + suffix, OperationID: "tila_after_leave_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_after_leave_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
-	if !errors.Is(err, ErrForbidden) || denied.RequestID != "" {
-		t.Fatalf("departed enroller received new request: request=%+v err=%v", denied, err)
+	direct, err := service.Create(ctx, RequestInput{RequestID: "tila_after_leave_" + suffix, OperationID: "tila_after_leave_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_after_leave_batch_" + suffix, FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	if err != nil || direct.Status != "not_required" || direct.RecipientAccount != sender {
+		t.Fatalf("send to the team's machine after its enroller left: request=%+v err=%v", direct, err)
 	}
 	if _, err = service.Consume(ctx, sender, consumed.RequestID, consumed.ManifestDigest); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("departed enroller retained consumed authorization: %v", err)

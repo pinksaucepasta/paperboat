@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
 )
@@ -38,6 +39,7 @@ var recordingRefusals = map[string]string{
 	wire.ErrorUnavailable:      "Paperboat on the machine cannot record right now. Run `pb doctor` there.",
 	wire.ErrorActive:           "This session is already being recorded.",
 	wire.ErrorInactive:         "This session is not being recorded.",
+	wire.ErrorWorkspaceUnknown: "This machine cannot tell which team this is for, or the team you named does not allow it here. Name a team that does with --workspace.",
 	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
 	recordingNeedsVault:        "Recordings are end-to-end encrypted and need an environment password. Run `pb env init` in a terminal, then try again.",
 	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
@@ -69,11 +71,42 @@ type recordingKeyClient interface {
 	ReplaceRecordingKey(context.Context, string, wire.KeyCreate) (wire.Key, error)
 }
 
-// setUpRecording follows a start the machine refused with a wire.SetupRefusal: it makes the workspace's first recording
+// recordingWorkspaceClient resolves sessionID's own workspace through an unscoped lookup and returns a client bound to
+// it. With allowOfflineMissing, an offline session the server does not know yet keeps client and its workspace.
+func recordingWorkspaceClient(ctx context.Context, client *api.Client, sessionID string, allowOfflineMissing bool) (*api.Client, string, error) {
+	unscoped, err := client.ForWorkspace("")
+	if err != nil {
+		return nil, "", err
+	}
+	opened, err := unscoped.TerminalSharing(ctx, sessionID)
+	if allowOfflineMissing && resolver.IsOfflineTerminalSessionID(sessionID) && apiErrorCode(err) == "terminal_session_not_found" {
+		return client, client.Workspace(), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	workspace := firstNonEmpty(opened.OwnerTeamID, wire.PersonalWorkspace)
+	bound, err := client.ForWorkspace(workspace)
+	if err != nil {
+		return nil, "", err
+	}
+	return bound, workspace, nil
+}
+
+// connectRecordingWorkspace returns the client and workspace openRecorded uses: for an existing terminal (not created
+// by this command), its own workspace; for a created one, or an offline one the server does not know yet, client's.
+func connectRecordingWorkspace(ctx context.Context, client *api.Client, createdSessionID, existingSessionID string, err error) (*api.Client, string, error) {
+	if createdSessionID != "" || existingSessionID == "" || !wire.SetupRefusal(execRecordingRefusal(err)) {
+		return client, client.Workspace(), nil
+	}
+	return recordingWorkspaceClient(ctx, client, existingSessionID, true)
+}
+
+// setUpRecording follows a start in workspace (personal or a team id) the machine refused with a wire.SetupRefusal: it makes the workspace's first recording
 // key when there is none, then starts again while the machine picks the key up from its policy event. It returns the
 // last refusal, "" once the recording started.
-func setUpRecording(command *cobra.Command, client recordingKeyClient, machineID, refusal string, start func() (string, error)) (string, error) {
-	if err := ensureRecordingKey(command, client, machineID, refusal); err != nil {
+func setUpRecording(command *cobra.Command, client recordingKeyClient, machineID, workspace, refusal string, start func() (string, error)) (string, error) {
+	if err := ensureRecordingKey(command, client, machineID, workspace, refusal); err != nil {
 		return "", err
 	}
 	for attempt := 0; attempt < 10 && wire.SetupRefusal(refusal); attempt++ {
@@ -96,10 +129,10 @@ func setUpRecording(command *cobra.Command, client recordingKeyClient, machineID
 // openRecorded finishes the open of a --record terminal whose first try ended with err. A refusal the key setup may
 // lift drops the refused session, sets the key up and opens again; any refusal left is exit status 125, as for pb exec
 // --record, and no shell started.
-func openRecorded(command *cobra.Command, client recordingKeyClient, machineID string, err error, drop func(), open func() error) error {
+func openRecorded(command *cobra.Command, client recordingKeyClient, machineID, workspace string, err error, drop func(), open func() error) error {
 	if refusal := execRecordingRefusal(err); wire.SetupRefusal(refusal) {
 		drop()
-		refusal, setupErr := setUpRecording(command, client, machineID, refusal, func() (string, error) {
+		refusal, setupErr := setUpRecording(command, client, machineID, workspace, refusal, func() (string, error) {
 			err = open()
 			return execRecordingRefusal(err), nil
 		})
@@ -116,9 +149,9 @@ func openRecorded(command *cobra.Command, client recordingKeyClient, machineID s
 	return err
 }
 
-// ensureRecordingKey makes generation 1 as the console does (console/lib/recordings.ts ensureRecordingKey); the server
+// ensureRecordingKey makes generation 1 of workspace's key as the console does (console/lib/recordings.ts ensureRecordingKey); the server
 // decides who may.
-func ensureRecordingKey(command *cobra.Command, client recordingKeyClient, machineID, refusal string) error {
+func ensureRecordingKey(command *cobra.Command, client recordingKeyClient, machineID, workspace, refusal string) error {
 	ctx := command.Context()
 	machine, err := client.GetUserMachine(ctx, machineID)
 	if api.Unreachable(err) {
@@ -127,12 +160,12 @@ func ensureRecordingKey(command *cobra.Command, client recordingKeyClient, machi
 	if err != nil {
 		return err
 	}
-	workspace := firstNonEmpty(machine.OwnerTeamID, machine.RecordingTeamID, wire.PersonalWorkspace) // whose key the machine records with
+	workspace = firstNonEmpty(machine.OwnerTeamID, workspace, wire.PersonalWorkspace) // a team's machine has only that team
 	state, err := client.RecordingKeyState(ctx, workspace)
 	if err != nil {
 		return recordingKeyRefusal(err)
 	}
-	// Someone else's personal machine is reached only through a team, and that team is named to the machine's owner alone.
+	// Someone else's personal machine is reached only through a team, whose admin makes its key.
 	if workspace == wire.PersonalWorkspace && (len(state.Viewers) != 1 || state.Viewers[0].AccountID != machine.OwnerAccount) {
 		if refusal == wire.ErrorKeyUnavailable {
 			refusal = recordingNeedsAdmin

@@ -122,6 +122,7 @@ type Target struct {
 	MachineID string
 	ServiceID string
 	Address   string
+	Workspace string // whose offer of the exit node is used
 }
 
 // ExitRule is the selected exit node's routing rule (owned by the exit-node code, plugged in with SetExit).
@@ -129,7 +130,7 @@ type Target struct {
 // (the variable holds the proxy directive). Unusable is why the selected exit cannot carry traffic now (ErrOffline,
 // ErrNoAccess) or nil: its hosts are still routed, and refused, so nothing leaves it silently. Hosts reach Routes lowercased, without a trailing dot, IPs canonical.
 type ExitRule interface {
-	MachineID() string
+	Selected() (machine, workspace string)
 	Routes(host string) bool
 	PAC() string
 	Unusable() error
@@ -336,7 +337,8 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		return Target{}, "", notRouted(host)
 	}
 	if port != 0 && r.exit != nil && r.exit.Routes(host) {
-		return Target{Kind: KindExit, MachineID: r.exit.MachineID(), Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, "the exit node", nil
+		machine, workspace := r.exit.Selected()
+		return Target{Kind: KindExit, MachineID: machine, Workspace: workspace, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, "the exit node", nil
 	}
 	return Target{}, "", notRouted(host)
 }

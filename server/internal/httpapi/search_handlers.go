@@ -157,7 +157,7 @@ func searchSources(opts Options) []searchSource {
 		if s.ws.TeamID == "" {
 			return nil, nil
 		}
-		page, err := opts.Teams.Members(ctx, s.account, s.ws.TeamID, s.q, "", s.limit+1)
+		page, err := opts.Teams.Members(ctx, s.account, s.ws.TeamID, s.q, false, "", s.limit+1)
 		return searchItems(page.Items, func(m teams.Member) searchItem {
 			if m.DisplayName == "" {
 				return searchItem{ID: m.AccountID, Name: m.Email}

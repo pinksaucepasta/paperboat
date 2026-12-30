@@ -177,6 +177,7 @@ AS $function$
 BEGIN
  RETURN (SELECT (tunnel_management_allowed($1, $4) AND (NOT $2 OR workspace_tunnel_management_allowed($1, $3, $4)))
   OR EXISTS(SELECT 1 FROM tunnels t JOIN user_machines m ON m.id = t.created_by_host_id AND m.owner_team_id = t.owner_team_id
+   JOIN team_resource_bindings b ON b.team_id = m.owner_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active -- a revoked machine left it
    WHERE t.id = $4 AND (NOT $2 OR t.owner_team_id = $3) AND (m.id = $1 OR machine_management_allowed($1, m.id))));
 END
 $function$;
@@ -197,7 +198,12 @@ BEGIN
   RETURN;
  END IF;
  RETURN QUERY
- WITH rules AS (
+ WITH admin_of AS MATERIALIZED (
+   -- The teams whose owner or admin the account is: it ends any tunnel on their machines (tunnel_end_allowed), so none of the
+   -- rights below is asked for those.
+   SELECT tm.team_id FROM team_members AS tm JOIN teams AS tt ON tt.team_id = tm.team_id AND tt.deleted_at IS NULL AND NOT tt.suspended
+   WHERE tm.account_id = actor AND tm.active AND (tm.role = 'admin' OR tt.owner_account = actor) AND team_member_sso_ok(tm.team_id, actor)
+ ), rules AS (
    -- The allow rules for tunnel_manage in the account's teams whose subject may be the account (any role: a superset).
    SELECT tm.team_id, r.policy_id, r.target_kind, r.target_id FROM team_members AS tm
    JOIN workspace_policies AS p ON p.team_id = tm.team_id
@@ -220,11 +226,8 @@ BEGIN
    SELECT b.resource_id FROM team_resource_bindings AS b JOIN rules AS r ON r.team_id = b.team_id AND r.target_kind = 'all_machines'
    WHERE b.resource_kind = 'machine' AND b.active
    UNION
-   -- An owner or admin ends any tunnel on the team's machines (tunnel_end_allowed).
-   SELECT m.id FROM team_members AS tm JOIN teams AS tt ON tt.team_id = tm.team_id
-   JOIN team_resource_bindings AS b ON b.team_id = tm.team_id AND b.resource_kind = 'machine' AND b.active
-   JOIN user_machines AS m ON m.id = b.resource_id AND m.owner_team_id = tm.team_id
-   WHERE tm.account_id = actor AND tm.active AND (tm.role = 'admin' OR tt.owner_account = actor)
+   SELECT b.resource_id FROM team_resource_bindings AS b JOIN admin_of AS a ON a.team_id = b.team_id
+   WHERE b.resource_kind = 'machine' AND b.active
  ), candidates AS MATERIALIZED (
   SELECT t.id, t.account_id, t.owner_team_id, t.access_mode, t.created_by_host_id AS host_id, t.created_at,
    t.deleted_at IS NOT NULL AS deleted, l.tunnel_id IS NOT NULL AS leased,
@@ -263,43 +266,42 @@ BEGIN
   SELECT c.account_id, c.owner_team_id, c.access_mode, c.host_id, c.deleted, min(c.id) AS one,
    array_agg(c.id) AS ids, array_agg(c.created_at) AS created
   FROM candidates AS c GROUP BY c.account_id, c.owner_team_id, c.access_mode, c.host_id, c.deleted, c.leased, c.bound
- ), used AS MATERIALIZED (
-  SELECT m.* FROM user_machines AS m WHERE m.deleted_at IS NULL AND m.id = ANY(ARRAY(SELECT g.host_id FROM groups AS g))
+ ), judged AS MATERIALIZED (
+  SELECT g.*, m.user_id AS host_user, m.owner_team_id AS host_team, m.configured_capabilities AS host_capabilities, a.team_id IS NOT NULL AS admins
+  FROM groups AS g JOIN user_machines AS m ON m.deleted_at IS NULL AND m.id = g.host_id
+  LEFT JOIN admin_of AS a ON a.team_id = m.owner_team_id AND a.team_id = g.owner_team_id AND (NOT workspace_set OR a.team_id = workspace_team)
  ), host_rights AS MATERIALIZED (
-  SELECT m.id, machine_capability_allowed(actor, m.id, 'tunnel_manage') AS manage FROM used AS m
-  WHERE m.id IN (SELECT g.host_id FROM groups AS g WHERE g.owner_team_id IS NULL)
+  SELECT h.id, machine_capability_allowed(actor, h.id, 'tunnel_manage') AS manage
+  FROM (SELECT DISTINCT j.host_id AS id FROM judged AS j WHERE j.owner_team_id IS NULL) AS h
  ), team_rights AS MATERIALIZED (
   SELECT t.id, t.team_id, workspace_publisher_host_capability_allowed(actor, t.team_id, t.id, 'tunnel_manage') AS manage
-  FROM (SELECT g.host_id AS id, g.owner_team_id AS team_id FROM groups AS g WHERE g.owner_team_id IS NOT NULL
-   UNION SELECT m.id, workspace_team FROM used AS m WHERE workspace_team IS NOT NULL) AS t
- ), admin_rights AS MATERIALIZED (
-  SELECT m.id, machine_management_allowed(actor, m.id) AS manage FROM used AS m WHERE m.owner_team_id IS NOT NULL
+  FROM (SELECT j.host_id AS id, j.owner_team_id AS team_id FROM judged AS j WHERE j.owner_team_id IS NOT NULL AND NOT j.admins
+   UNION SELECT j.host_id, workspace_team FROM judged AS j WHERE workspace_team IS NOT NULL AND NOT j.admins) AS t
  )
- SELECT x.id FROM groups AS g JOIN used AS m ON m.id = g.host_id
-  LEFT JOIN host_rights AS h ON h.id = m.id
-  LEFT JOIN admin_rights AS adm ON adm.id = m.id
-  LEFT JOIN team_rights AS own ON own.id = m.id AND own.team_id = g.owner_team_id
-  LEFT JOIN team_rights AS ws ON ws.id = m.id AND ws.team_id = workspace_team
+ SELECT x.id FROM judged AS g
+  LEFT JOIN host_rights AS h ON h.id = g.host_id
+  LEFT JOIN team_rights AS own ON own.id = g.host_id AND own.team_id = g.owner_team_id
+  LEFT JOIN team_rights AS ws ON ws.id = g.host_id AND ws.team_id = workspace_team
   CROSS JOIN LATERAL unnest(g.ids, g.created) AS x(id, created_at)
- WHERE (g.owner_team_id = m.owner_team_id AND (NOT workspace_set OR g.owner_team_id = workspace_team) AND adm.manage)
-  OR tunnel_management_decision(actor, g.one, g.account_id, g.owner_team_id, g.access_mode, g.deleted, m.user_id,
-   m.owner_team_id, m.configured_capabilities, own.manage, h.manage)
+ WHERE g.admins OR (tunnel_management_decision(actor, g.one, g.account_id, g.owner_team_id, g.access_mode, g.deleted, g.host_user,
+   g.host_team, g.host_capabilities, own.manage, h.manage)
   -- For the workspace's own tunnel that was this very decision.
   AND (NOT workspace_set OR g.owner_team_id = workspace_team OR workspace_tunnel_management_decision(actor, workspace_team, g.one,
-   g.account_id, g.owner_team_id, g.access_mode, m.user_id, m.owner_team_id, m.configured_capabilities, ws.manage))
+   g.account_id, g.owner_team_id, g.access_mode, g.host_user, g.host_team, g.host_capabilities, ws.manage)))
  ORDER BY x.created_at DESC, x.id DESC
  LIMIT row_limit;
 END $$;
 -- +goose StatementEnd
 
--- 1142's tunnel_service_stands under the name of what it asks: whether actor reaches the service at address on machine.
+-- 1285's tunnel_service_stands under the name of what it asks: whether actor reaches the service of team at address on machine.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.tunnel_service_reached(service text, actor text, team text, machine text, address text) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
     AS $$
  SELECT EXISTS(SELECT 1 FROM machine_port_names n CROSS JOIN LATERAL (SELECT substring(tunnel_service_reached.address FROM ':([0-9]{1,5})$')::integer AS port) a
-  WHERE n.id = service AND tunnel_service_address(service, machine, a.port) = tunnel_service_reached.address
+  WHERE n.id = service AND n.owner_team_id IS NOT DISTINCT FROM team AND coalesce(n.owner_account_id, actor) = actor
+   AND tunnel_service_address(service, machine, a.port) = tunnel_service_reached.address
    AND CASE WHEN n.kind = 'port' THEN EXISTS(SELECT 1 FROM machine_service_authorities(actor, machine, a.port) g WHERE g.team_id IS NOT DISTINCT FROM team)
     ELSE EXISTS(SELECT 1 FROM machine_lan_service_authorities(actor, machine, service, a.port) g WHERE g.team_id IS NOT DISTINCT FROM team) END)
 $$;
@@ -323,14 +325,14 @@ $function$;
 -- +goose StatementEnd
 
 -- Whether a running tunnel of a service goes on. On a machine its team owns the tunnel is the team's: it goes on while the
--- service is there, whoever made it. Elsewhere its owner has to reach the service, as before.
+-- team's service is there, whoever made it. Elsewhere its owner has to reach the service, as before.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.tunnel_service_stands(service text, actor text, team text, machine text, address text) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
     AS $$
  SELECT CASE WHEN EXISTS(SELECT 1 FROM user_machines m WHERE m.id = machine AND m.owner_team_id = team)
-  THEN EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = service
+  THEN EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = service AND n.owner_team_id = team
    AND tunnel_service_address(service, machine, substring(tunnel_service_stands.address FROM ':([0-9]{1,5})$')::integer) = tunnel_service_stands.address)
   ELSE tunnel_service_reached(service, actor, team, machine, tunnel_service_stands.address) END
 $$;

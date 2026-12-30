@@ -13,20 +13,20 @@ import (
 const AccessPeople = "people"
 
 // AccessRight is what an account may do about who can open a tunnel (accessrights), whether the tunnel is its own on its own
-// machine, and the team that owns the tunnel. A tunnel that does not exist is
+// machine, the team that owns the tunnel, and whether a rule lets it open the tunnel to everyone there. A tunnel that does not exist is
 // accessrights.ErrNoRight.
-func AccessRight(ctx context.Context, q workspaceQuerier, actor, tunnel string, person bool) (right accessrights.Right, own bool, team string, err error) {
+func AccessRight(ctx context.Context, q workspaceQuerier, actor, tunnel string, person bool) (right accessrights.Right, own bool, team string, public bool, err error) {
 	resource := accessrights.Resource{Kind: "tunnel", ID: tunnel, Action: "tunnel_manage"}
-	err = q.QueryRow(ctx, `SELECT account_id,created_by_host_id,coalesce(owner_team_id,'') FROM paperboat.tunnels WHERE id=$1`, tunnel).
-		Scan(&resource.Owner, &resource.Machine, &team)
+	err = q.QueryRow(ctx, `SELECT account_id,created_by_host_id,coalesce(owner_team_id,''),paperboat.tunnel_public_allowed($2,owner_team_id,created_by_host_id) FROM paperboat.tunnels WHERE id=$1`, tunnel, actor).
+		Scan(&resource.Owner, &resource.Machine, &team, &public)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return right, false, "", accessrights.ErrNoRight
+		return right, false, "", false, accessrights.ErrNoRight
 	}
 	if err != nil {
-		return right, false, "", err
+		return right, false, "", false, err
 	}
 	right, err = accessrights.Of(ctx, q, actor, resource, person)
-	return right, right.Team == "" && actor == resource.Owner && actor == right.MachineOwner, team, err
+	return right, right.Team == "" && actor == resource.Owner && actor == right.MachineOwner, team, public, err
 }
 
 // AccessChoices is what an account may change who can open a tunnel to: the access modes and AccessPeople, which also
@@ -36,7 +36,7 @@ func AccessRight(ctx context.Context, q workspaceQuerier, actor, tunnel string, 
 // unless a rule denies it. On a personal machine only a tunnel on its maker's own machine opens to more. notTeam is why "team"
 // is left out for somebody who has the right to it (teamRefusal).
 func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string, person bool) (choices []string, notTeam, err error) {
-	right, own, team, err := AccessRight(ctx, q, actor, tunnel, person)
+	right, own, team, public, err := AccessRight(ctx, q, actor, tunnel, person)
 	if errors.Is(err, accessrights.ErrNoRight) {
 		return nil, nil, nil
 	}
@@ -44,12 +44,6 @@ func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string
 		return nil, nil, err
 	}
 	toTeam := own || right.Manages && right.Change && right.Team == team
-	public := toTeam
-	if public {
-		if err := q.QueryRow(ctx, `SELECT paperboat.tunnel_public_allowed($1,t.owner_team_id,t.created_by_host_id) FROM paperboat.tunnels t WHERE t.id=$2`, actor, tunnel).Scan(&public); err != nil {
-			return nil, nil, err
-		}
-	}
 	if toTeam && team != "" {
 		if notTeam, err = teamRefusal(ctx, q, actor, team); err != nil {
 			return nil, nil, err
@@ -62,7 +56,7 @@ func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string
 		{"private", right.Team == "" || right.Manages},
 		{AccessPeople, right.Change},
 		{"team", toTeam && notTeam == nil},
-		{"public", public},
+		{"public", toTeam && public},
 	} {
 		if choice.allowed {
 			choices = append(choices, choice.name)

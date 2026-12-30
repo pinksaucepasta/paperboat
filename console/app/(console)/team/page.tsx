@@ -19,6 +19,7 @@ const reads = (workspace: string) => {
       path,
       lists: { members: list("members"), grants: list("grants"), machines: list("machines") },
     },
+    { key: [...queryKeys.team(workspace), "machine-access"], path: list("machine-access"), field: "items" },
     { key: queryKeys.teamInvitations(workspace), path: `${path}/invitations`, field: "items" },
   ]
 }

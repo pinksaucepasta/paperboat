@@ -66,7 +66,8 @@ UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second', sum
 		rows, err := store.SQL().QueryContext(ctx, `SELECT t.id FROM paperboat.tunnels t LEFT JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL
 WHERE t.id LIKE 'pc_%_'||$4 AND (l.tunnel_id IS NOT NULL)=$6 AND (`+states[kind][f.state]+`) AND ($5='' OR t.created_by_host_id=$5)
  AND ($7='' OR ($7='mine')=(t.account_id=$1))
- AND ((t.owner_team_id=m.owner_team_id AND (NOT $2 OR t.owner_team_id=$3) AND paperboat.machine_management_allowed($1,m.id)) OR (paperboat.tunnel_management_decision($1,t.id,t.account_id,t.owner_team_id,t.access_mode,t.deleted_at IS NOT NULL,m.user_id,m.owner_team_id,m.configured_capabilities,
+ AND ((t.owner_team_id=m.owner_team_id AND (NOT $2 OR t.owner_team_id=$3) AND paperboat.machine_management_allowed($1,m.id)
+   AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=m.owner_team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active)) OR (paperboat.tunnel_management_decision($1,t.id,t.account_id,t.owner_team_id,t.access_mode,t.deleted_at IS NOT NULL,m.user_id,m.owner_team_id,m.configured_capabilities,
   t.owner_team_id IS NOT NULL AND paperboat.workspace_publisher_host_capability_allowed($1,t.owner_team_id,m.id,'tunnel_manage'),paperboat.machine_capability_allowed($1,m.id,'tunnel_manage'))
  AND (t.deleted_at IS NOT NULL OR paperboat.tunnel_management_allowed($1,t.id))
  AND (NOT $2 OR paperboat.workspace_tunnel_management_decision($1,$3,t.id,t.account_id,t.owner_team_id,t.access_mode,m.user_id,m.owner_team_id,m.configured_capabilities,

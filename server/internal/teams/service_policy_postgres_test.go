@@ -18,17 +18,17 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 	web, plex := "pn_web"+f.team, "pn_plex"+f.team
 	// admin published a LAN host through db1, member a LAN range through web1 (their personal machine), owner a name for
 	// runner's port 3000. cam is a host in member's range; tv is one on db1 with the team's name (<name>.<domain>).
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port,address) VALUES
-	 ($1,'machine','nas',$4,$7,'host','192.168.1.10','445',NULL,'127.100.128.1'),($2,'machine','lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL,NULL),
-	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL),
-	 ($10,'machine','cam',$5,$8,'host','10.1.0.7',NULL,NULL,'127.100.128.2')`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner, cam)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,port,address) VALUES
+	 ($1,'machine',$11,'nas',$4,$7,'host','192.168.1.10','445',NULL,'127.100.128.1'),($2,'machine',$11,'lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL,NULL),
+	 ($3,'machine',$11,'app',$6,$9,'port',NULL,NULL,3000,NULL),
+	 ($10,'machine',$11,'cam',$5,$8,'host','10.1.0.7',NULL,NULL,'127.100.128.2')`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner, cam, f.team)
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'top_level',$2,'tv',$3,$4,'host','192.168.1.11','8080','127.100.128.3')`, tv, f.team, f.db1, f.admin)
 	// Apps on other devices: web is port 8080 of nas, plex port 3000 of a device in member's range.
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,device_id,network_id) VALUES
-	 ($1,'machine','web',$2,$3,'host_port','192.168.1.10',8080,$4,NULL),($5,'machine','plex',$6,$7,'host_port','10.1.0.9',3000,NULL,$8)`, web, f.db1, f.admin, nas, plex, f.web1, f.member, lan)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,port,device_id,network_id) VALUES
+	 ($1,'machine',$9,'web',$2,$3,'host_port','192.168.1.10',8080,$4,NULL),($5,'machine',$9,'plex',$6,$7,'host_port','10.1.0.9',3000,NULL,$8)`, web, f.db1, f.admin, nas, plex, f.web1, f.member, lan, f.team)
 	// nat is cam's IP once more, as a NAT64 address.
 	nat := "pn_nat" + f.team
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nat',$2,$3,'host','64:ff9b::a01:7','127.100.128.4')`, nat, f.web1, f.member)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$4,'nat',$2,$3,'host','64:ff9b::a01:7','127.100.128.4')`, nat, f.web1, f.member, f.team)
 	m, o, a := "user:"+f.email(f.member), "user:"+f.email(f.other), "user:"+f.email(f.admin)
 	web1 := f.email(f.member) + "/web1"
 	policies := []string{
@@ -110,7 +110,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			for _, machine := range machines {
 				target := policy.Target{Kind: "machine", ID: machine}
 				var exit, denied, public bool
-				if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.team_exit_node_allowed($1,$2,$3),paperboat.machine_publish_service_denied($1,$3)`, actor, f.team, machine).Scan(&exit, &denied); err != nil {
+				if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.team_exit_node_allowed($1,$2,$3),paperboat.machine_publish_service_denied($1,$2,$3)`, actor, f.team, machine).Scan(&exit, &denied); err != nil {
 					t.Fatal(err)
 				}
 				if want := c.Decide(actor, target, policy.ActionExitNode, 0).Allowed; exit != want {
@@ -147,7 +147,7 @@ func TestADenyOutlivesItsService(t *testing.T) {
 	f := newPolicyFixture(t)
 	publish := func(id, name, kind, target string, port int) {
 		t.Helper()
-		f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,address) VALUES($1,'machine',$2,$3,$4,$5,nullif($6,''),nullif($7::int,0),CASE WHEN $5='host' THEN '127.100.128.1'::inet END)`, id+f.team, name, f.db1, f.owner, kind, target, port)
+		f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,port,address) VALUES($1,'machine',$8,$2,$3,$4,$5,nullif($6,''),nullif($7::int,0),CASE WHEN $5='host' THEN '127.100.128.1'::inet END)`, id+f.team, name, f.db1, f.owner, kind, target, port, f.team)
 	}
 	allowed := func(service string, port int) (ok bool) {
 		t.Helper()
@@ -205,7 +205,7 @@ func TestADenyOutlivesItsService(t *testing.T) {
 func TestAnAddressRuleFollowsItsNetwork(t *testing.T) {
 	f := newPolicyFixture(t)
 	network := "pn_net" + f.team
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target) VALUES($1,'machine','net',$2,$3,'subnet','192.168.31.0/24')`, network, f.db1, f.owner)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target) VALUES($1,'machine',$4,'net',$2,$3,'subnet','192.168.31.0/24')`, network, f.db1, f.owner, f.team)
 	member := f.email(f.member)
 	f.save(fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["user:%[1]s"], "dst": ["service:db1/net/192.168.31.50"], "allow": ["private_access"]},
 	 {"src": ["user:%[1]s"], "dst": ["service:db1/net/192.168.31.0/28"], "deny": ["private_access"]}]}`, member))
@@ -225,7 +225,7 @@ func TestAnAddressRuleFollowsItsNetwork(t *testing.T) {
 		t.Fatal("the rules changed with the name")
 	}
 	f.exec(`DELETE FROM paperboat.machine_port_names WHERE id=$1`, network)
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','cam',$2,$3,'host','192.168.31.5','127.100.128.1')`, "pn_cam"+f.team, f.db1, f.member)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$4,'cam',$2,$3,'host','192.168.31.5','127.100.128.1')`, "pn_cam"+f.team, f.db1, f.member, f.team)
 	if allowed("pn_cam"+f.team, "") {
 		t.Fatal("the denied IP is open again as a device of its own")
 	}

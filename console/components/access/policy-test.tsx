@@ -15,6 +15,7 @@ import {
 } from "@/lib/policy"
 import { recipesQuery } from "@/lib/recipes"
 import { FieldName } from "@/components/fields"
+import { MemberPicker } from "@/components/member-picker"
 import { SimpleSelect } from "@/components/select"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
@@ -97,14 +98,25 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
       >
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-who">Who</FieldLabel>
-          <SimpleSelect
-            id="test-who"
-            name="who"
-            value={who || null}
-            disabled={users.length === 0}
-            onValueChange={setSrc}
-            options={users.map((user) => ({ value: user, label: personName(policy.names, user) }))}
-          />
+          {admin && team ? (
+            <MemberPicker
+              team={workspace}
+              value={who && personName(policy.names, who)}
+              placeholder="Choose a member"
+              name={({ email }) => personName(policy.names, email ?? "")}
+              chosen={({ email }) => email?.toLowerCase() === who.toLowerCase()}
+              onPick={({ email }) => email && setSrc(email)}
+            />
+          ) : (
+            <SimpleSelect
+              id="test-who"
+              name="who"
+              value={who || null}
+              disabled={users.length === 0}
+              onValueChange={setSrc}
+              options={users.map((user) => ({ value: user, label: personName(policy.names, user) }))}
+            />
+          )}
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-target">Where</FieldLabel>

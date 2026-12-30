@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -785,6 +786,10 @@ func lazyLeaseRecordAuthority(current tunnelstore.TunnelLeaseRecord) tunnelstore
 // a machine the team owns goes on whoever made it.
 func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.TunnelLeaseRecord) (bool, error) {
 	foreground := current.OwnerSessionKind == "foreground" || (current.OwnerSessionKind == "local_lease" && !current.UserDeadline.Valid)
+	// The machine renews all its tunnels in one request, which names no workspace: each is asked for in its own.
+	if team := current.OwnerTeamID.String; team != "" {
+		ctx = workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
+	}
 	verify := func() (bool, error) {
 		return s.verifyOwner(ctx, current.AccountID, lazyLeaseRecordAuthority(current), current.AccessMode)
 	}

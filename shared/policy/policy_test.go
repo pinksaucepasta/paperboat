@@ -141,6 +141,16 @@ func TestTeamOnlyFieldsAreRefusedInAPersonalWorkspace(t *testing.T) {
 	if got := codes(errs); !reflect.DeepEqual(got, []string{"/allow_private_access team_only", "/rules/0/dst/0 team_only"}) {
 		t.Fatalf("got %q", got)
 	}
+	// One person needs no groups: neither the key, empty or not, nor a source.
+	for src, want := range map[string][]string{
+		`{"groups": {}}`: {"/groups team_only"},
+		`{"groups": {"group:me": ["user:ana@example.test"]}, "rules": [{"src": ["group:me", "*"], "dst": ["machine:*"], "deny": ["files"]}]}`: {"/groups team_only", "/rules/0/src/0 team_only"},
+		`{"rules": [{"src": ["user:ana@example.test", "role:owner", "*"], "dst": ["machine:*"], "deny": ["files"]}]}`:                         nil,
+	} {
+		if _, _, errs := Validate([]byte(src), personal(), Limits{}); !slices.Equal(codes(errs), want) {
+			t.Errorf("%s: %q, want %q", src, codes(errs), want)
+		}
+	}
 }
 
 func TestLimits(t *testing.T) {
@@ -252,6 +262,13 @@ func TestTeamDecideSeesTheMachinesOwnOff(t *testing.T) {
 	}
 	if d := c.Decide("bo", machine("m-web1"), ActionFiles, 0); !d.Allowed {
 		t.Fatalf("a service the machine keeps on follows the team rule: %+v", d)
+	}
+	inv.Machines[2].Off, inv.Machines[2].OwnerOff = nil, []string{ActionTerminal}
+	c = mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["terminal"]}]}`, inv)
+	for _, m := range inv.Members {
+		if d := c.Decide(m.AccountID, machine("m-web1"), ActionTerminal, 0); d.Allowed == (m.AccountID == inv.Machines[2].PersonalOwner) {
+			t.Fatalf("a deny for the owner alone: %s %+v", m.AccountID, d)
+		}
 	}
 }
 

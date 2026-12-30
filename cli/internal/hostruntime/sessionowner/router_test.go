@@ -1036,7 +1036,7 @@ func TestRouterCarriesTheRecordingRequestToTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"})
+	record := recordings.WithRequest(context.Background(), &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"})
 	request := session.CreateRequest{Name: "recorded", Command: routerShellCommand(shell, workspace, "exec sleep 60")}
 	if _, err := remote.Create(record, request); !errors.Is(err, session.ErrRecordingUnavailable) {
 		t.Fatalf("create: %v", err)

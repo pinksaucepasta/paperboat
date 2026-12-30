@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -303,20 +304,21 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 	var rows pgx.Rows
 	var err error
 	if w.TeamID != "" {
-		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
-		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
-		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c))
+		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off) or for its owner.
+		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,m.user_id,
+		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c)),
+		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies(m.user_id,m.id,c))
 		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID,
 			append(slices.Clone(policy.MachineCapabilities), policy.ActionPublishService, policy.ActionPublicTunnel))
 	} else {
-		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
+		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,user_id,'{}'::text[],'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var m policy.Machine
-		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.Off); err != nil {
+		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.AddedBy, &m.Off, &m.OwnerOff); err != nil {
 			rows.Close()
 			return err
 		}
@@ -331,13 +333,18 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 	}
-	// Services published on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
+	if w.TeamID != "" {
+		if err = policyLeftTx(ctx, tx, w.TeamID, inv); err != nil {
+			return err
+		}
+	}
+	// Services the workspace publishes on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
-		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.owner_team_id=b.team_id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
 	} else {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
-		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.owner_account_id=$1 AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
 		return err
@@ -392,6 +399,25 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 	return rows.Err()
 }
 
+// policyLeftTx adds who added a machine the team owns and is no longer in it: added-by: targets go on naming them.
+func policyLeftTx(ctx context.Context, tx *db.Tx, team string, inv *policy.Inventory) error {
+	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM users u WHERE u.id IN (SELECT m.user_id FROM team_resource_bindings b
+	  JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND m.owner_team_id=$1)
+	 AND NOT EXISTS(SELECT 1 FROM team_members t WHERE t.team_id=$1 AND t.account_id=u.id AND t.active) ORDER BY u.id`, team)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m policy.Member
+		if err := rows.Scan(&m.AccountID, &m.Email); err != nil {
+			return err
+		}
+		inv.Left = append(inv.Left, m)
+	}
+	return rows.Err()
+}
+
 // policyAppsTx adds the account's signed-in apps, those its machine list shows: they can be tagged.
 func policyAppsTx(ctx context.Context, tx *db.Tx, owner string, inv *policy.Inventory) error {
 	rows, err := tx.Query(ctx, `SELECT p.id,p.name FROM phones p JOIN cli_client_sessions s ON s.id=p.session_id AND s.user_id=p.user_id
@@ -409,6 +435,10 @@ func policyAppsTx(ctx context.Context, tx *db.Tx, owner string, inv *policy.Inve
 	}
 	return rows.Err()
 }
+
+// approveExceptGroup holds the accounts of approve_new_machines' except among the policy's stored groups; no group of a
+// file can have this name.
+const approveExceptGroup = "approve_new_machines:except"
 
 // storeRowsTx replaces the enforcement rows of a policy. A service: rule also stores what the service was then.
 func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv policy.Inventory) error {
@@ -434,7 +464,9 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv 
 			}
 		}
 	}
-	for name, accounts := range s.Groups {
+	groups := maps.Clone(s.Groups)
+	groups[approveExceptGroup] = s.ApproveExcept
+	for name, accounts := range groups {
 		for _, a := range accounts {
 			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_groups(policy_id,group_name,account_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, id, name, a); err != nil {
 				return err
@@ -633,7 +665,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 		metadata["message"] = string(message[:min(len(message), 120)])
 	}
 	edits := policyEdits(external(cur.source, inv), external(next0.source, inv))
-	about := hidePeople(edits, inv.Members)
+	about := hidePeople(edits, slices.Concat(inv.Members, inv.Left))
 	line := audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: w.TeamID,
 		IdempotencyKey: in.actor + ":policy:" + w.TeamID + ":" + fmt.Sprint(next0.version), Metadata: metadata, Targets: about, Changes: edits}
 	if w.TeamID == "" {

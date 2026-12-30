@@ -1,19 +1,21 @@
 "use client"
 
 import Link from "next/link"
+import { useState } from "react"
 import { CopyButton, CopyText, copyShown } from "@/components/copy-button"
 import { useParams } from "next/navigation"
-import { errorActions, errorColumns, errorWhile, errorWords } from "@/components/customers/errors"
+import { errorActions, errorWhile, errorWho, errorWords } from "@/components/customers/errors"
 import { MachinesList } from "@/components/customers/machines"
-import { Table } from "@/components/data-table"
+import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { RecordLink, userHref } from "@/components/links"
+import { errorHref, RecordLink, userHref } from "@/components/links"
+import { ListPager } from "@/components/list-pager"
 import { Copied, Facts, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { ErrorLoading, ErrorView, ShownTo, tagRows, TrackerLink, type TrackerDetail } from "@/components/error-view"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useFeature, type Data } from "@/lib/api"
 import { count } from "@/lib/format"
 import { sourceFrames } from "@/lib/tracker"
 
@@ -80,7 +82,7 @@ export default function ErrorPage() {
           {people.map((id) => (
             <Who key={id} id={id} />
           ))}
-          {e && <Related reference={reference} />}
+          {e && <Related key={reference} reference={reference} />}
         </>
       )}
     </Page>
@@ -215,29 +217,61 @@ function Who({ id }: { id: string }) {
   )
 }
 
+const relatedPageSize = 20
+
 function Related({ reference }: { reference: string }) {
+  const [cursors, setCursors] = useState<string[]>([])
+  const page = cursors.length + 1
+  const params = new URLSearchParams({ related: reference, limit: String(relatedPageSize) })
+  if (page > 1) params.set("cursor", cursors[page - 2])
   const query = useApiQuery<Data<"/v1/admin/support">>(
-    ["errors", "related", reference],
-    `/v1/admin/support?related=${encodeURIComponent(reference)}&limit=20`,
+    ["errors", "related", reference, params.toString()],
+    `/v1/admin/support?${params}`,
   )
   if (query.isError && !query.data)
     return <ErrorBlock what="the related errors" error={query.error} retry={() => query.refetch()} />
-  const references: Schemas["OperatorSupportReference"][] | undefined = query.data?.items
+  const data = query.data
+  const next = data?.next_cursor
   return (
     <Panel
       title="Related errors"
-      info="Errors of the same request or operation, and what the same user was shown within ten minutes."
+      info="Other occurrences of the same error, request or operation, and what the same user was shown within ten minutes."
     >
       <Table
-        items={references}
+        items={data?.items}
         placeholders={2}
         rowKey={(r) => r.support_reference}
         empty="Nothing else went wrong."
-        columns={errorColumns()}
+        columns={[
+          { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} /> },
+          {
+            header: "Reference",
+            className: "hidden w-52 lg:table-cell xl:w-96",
+            cell: (r) => (
+              <span className="block truncate font-mono text-code" title={r.support_reference}>
+                {r.support_reference}
+              </span>
+            ),
+          },
+          { header: "User", className: "hidden w-40 md:table-cell", cell: errorWho },
+          {
+            header: "Last seen",
+            className: "hidden w-36 sm:table-cell",
+            cell: (r) => <Time iso={r.last_seen} relative />,
+          },
+        ]}
         actions={errorActions}
       />
-      {query.data && query.data.total > query.data.items.length && (
-        <p className="text-sm text-muted-foreground">{query.data.total - query.data.items.length} more</p>
+      {data && (
+        <ListPager
+          page={page}
+          size={relatedPageSize}
+          count={data.items.length}
+          total={data.total}
+          capped={data.total_capped}
+          more={Boolean(next)}
+          go={(to) => setCursors(to > page && next ? [...cursors, next] : cursors.slice(0, to - 1))}
+        />
       )}
     </Panel>
   )

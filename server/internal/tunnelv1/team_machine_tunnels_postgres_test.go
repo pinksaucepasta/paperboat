@@ -228,6 +228,35 @@ func TestWhoMakesTunnelsOnATeamsMachineOnPostgres(t *testing.T) {
 	}
 }
 
+// One person added two of the team's machines: a request key used on one says nothing about a tunnel on the other.
+func TestARequestKeyStaysWithItsMachineOnPostgres(t *testing.T) {
+	f := newTeamMachine(t)
+	f.grant("", "tunnel_manage")
+	first := f.mustCreate(f.member, "same-key", AccessPrivate)
+	if again := f.mustCreate(f.member, "same-key", AccessPrivate); again.ID != first.ID {
+		t.Fatalf("repeated on its machine: %s, want %s", again.ID, first.ID)
+	}
+	lease, err := f.lease(f.member, "same-key-lease", "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, there := f.host, "mch_tm_second_"+f.suffix
+	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,owner_team_id)
+ VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['tunnel_host'],$4)`, there, f.enroller, "env_"+there, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, f.team, there, f.enroller)
+	f.host = there
+	f.grant("", "tunnel_manage")
+	if view, err := f.create(f.member, "same-key", AccessPrivate); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Errorf("repeated on another machine: %+v, %v", view, err)
+	}
+	if other, err := f.lease(f.member, "same-key-lease", "private"); !errors.Is(err, tunnelstore.ErrIdempotencyConflict) {
+		t.Errorf("a temporary tunnel (%s) repeated on another machine: %+v, %v", lease.ID, other, err)
+	}
+	f.exec(`DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`, there)
+	f.exec(`DELETE FROM paperboat.user_machines WHERE id=$1`, there)
+	f.host = here
+}
+
 // Nobody signed in on the machine: it acts for its team, only as far as some member may, and its tunnels name it.
 func TestATeamsMachineActsForItsTeamOnPostgres(t *testing.T) {
 	f := newTeamMachine(t)
@@ -367,6 +396,16 @@ func TestPublicTunnelsOnAPersonalMachineOnPostgres(t *testing.T) {
 	f.refused("a public tunnel on a colleague's machine", err)
 	f.deny(f.enroller, "public_tunnel")
 	f.stands("the owner's public tunnel under a rule against it", tunnel.ID, false)
+	store, err := tunnelstore.New(f.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.VerifyTunnelLeaseRenewOwnerV1(f.selected(), f.enroller, f.host, AccessPublic); !errors.Is(err, tunnelstore.ErrLeasePublicationDenied) {
+		t.Errorf("renewing a public tunnel under a rule against it: %v", err)
+	}
+	if _, err := store.VerifyTunnelLeaseRenewOwnerV1(f.selected(), f.enroller, f.host, AccessPrivate); err != nil {
+		t.Errorf("renewing a private one: %v", err)
+	}
 	_, err = personal(f.enroller, "owner-public-2", AccessPublic)
 	f.refused("the owner's public tunnel under a rule against it", err)
 	if _, err = personal(f.enroller, "owner-private", AccessPrivate); err != nil {

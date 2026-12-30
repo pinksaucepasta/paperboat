@@ -499,7 +499,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if hasRoute("typed address of another device") {
 		t.Fatal("a typed address of another device is served")
 	}
-	f.exec(t, `INSERT INTO machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, f.machine, f.account)
+	f.exec(t, `INSERT INTO machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$3,'nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, f.machine, f.account)
 	f.exec(t, `UPDATE tunnel_routes SET service_id=$2 WHERE id=$1`, route, nas)
 	if !hasRoute("published device") {
 		t.Fatal("a published device is not served")

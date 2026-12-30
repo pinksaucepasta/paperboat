@@ -64,21 +64,23 @@ var ssoOpenRoutes = map[string]string{
 	"DELETE /v1/config-repositories/{repository_id}":      "taking a repository off one's own list",
 	"GET /v1/team-inbox/policy":                           ssoInboxOwn,
 	"PUT /v1/team-inbox/policy":                           ssoInboxOwn,
-	"GET /v1/team-inbox/manifest-grants":                  "leaves the team's requests out",
-	"GET /v1/team-inbox/requests":                         "leaves the team's requests out",
+	"GET /v1/team-inbox/manifest-grants":                  ssoInboxList,
+	"GET /v1/team-inbox/requests":                         ssoInboxList,
 	"POST /v1/teams":                                      "a new team of one's own",
 	"POST /v1/team-inbox/requests/{request_id}/cancel":    "taking a send of one's own back",
 }
 
 const (
 	ssoInboxOwn = "one's own setting for every team"
-	ssoOwnVault = "one's own ENV vault, which no team is a workspace of"
-	ssoOwn      = "the account's own"
-	ssoPublic   = "asks nobody to sign in"
-	ssoSignIn   = "signing in"
-	ssoMachines = "a machine or a server asks with its own key"
-	ssoOperator = "an operator's sign-in"
-	ssoLink     = "whoever has the link or the code comes in, a member or not"
+	// With the team selected it is the team's list and refused; the walk below asks for both.
+	ssoInboxList = "leaves the team's requests out where the team is not selected"
+	ssoOwnVault  = "one's own ENV vault, which no team is a workspace of"
+	ssoOwn       = "the account's own"
+	ssoPublic    = "asks nobody to sign in"
+	ssoSignIn    = "signing in"
+	ssoMachines  = "a machine or a server asks with its own key"
+	ssoOperator  = "an operator's sign-in"
+	ssoLink      = "whoever has the link or the code comes in, a member or not"
 )
 
 // ssoElsewhere are the routes that have nothing of a team's, by name or by the start of their path, and are not walked.
@@ -173,6 +175,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel":              `{` + change + `}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend":              `{` + op + `}`,
+		"POST /v1/teams/{team_id}/machine-access":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","everyone":true,"add":["exec"]}`,
 		"POST /v1/teams/{team_id}/machine-grants":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","audience":"all_members","capabilities":["exec"],"active":true}`,
 		"POST /v1/teams/{team_id}/machines":                                        `{` + change + `,"machine_id":"` + ssoMachine + `","action":"share"}`,
 		"POST /v1/teams/{team_id}/recording-key":                                   `{"key":{"generation":1,"public_key":"` + raw(hybridkem.PublicKeySize) + `","signing_public_key":"` + raw(32) + `"},` + grants + `}`,
@@ -432,7 +435,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	w.exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name,external_repository_id,clone_url,default_branch,authorization_ref,credential_capability)
  VALUES('ssowalk_repository',$1,'github','walk','team-dotfiles','42','https://git.example.test/walk.git','main',$2,'team_repository')`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,runtime_generation) VALUES($1,$2,$3,$4,'walk','open','running',1)`, ssoTerminal, ssoMachine, ssoAdmin, ssoTeam)
-	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES('ssowalk_service','machine','web',8080,$1,$2)`, ssoMachine, ssoBoss)
+	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,port,machine_id,created_by) VALUES('ssowalk_service','machine',$3,'web',8080,$1,$2)`, ssoMachine, ssoBoss, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_pairings(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id)
  VALUES('ssowalk_enrollment',$1,'ssowalk_enrollment','ssowalk_enrollment',sha256('walk'),'sealed','awaiting_bootstrap','awaiting_bootstrap',1,now()+interval '1 hour',$2)`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,ended_at,state) VALUES($1,$2,$3,'team-box',$4,'rule',1,now(),now(),'ended')`, ssoRecording, ssoTeam, ssoMachine, ssoTerminal)
@@ -643,11 +646,17 @@ func TestEveryRouteOfATeamAsksForItsSSOSignInPostgres(t *testing.T) {
 	for _, r := range last {
 		queries := []string{""}
 		if strings.HasPrefix(r.path, "/v1/team-inbox/") {
-			queries = append(queries, "workspace="+ssoTeam)
+			queries = append(queries, "workspace=personal", "workspace="+ssoTeam)
 		}
 		for _, query := range queries {
+			if ssoOpenRoutes[r.name] == ssoInboxList && query == "workspace="+ssoTeam {
+				if answer := w.refused(r, "?"+strings.Trim(query+"&"+w.queries[r.name], "&")); answer != "" {
+					t.Errorf("%s (%s): %s", r.name, query, answer)
+				}
+				continue
+			}
 			if answer := w.open(r, "?"+strings.Trim(query+"&"+w.queries[r.name], "&")); answer != "" {
-				t.Errorf("%s stays open (%s): %s", r.name, ssoOpenRoutes[r.name], answer)
+				t.Errorf("%s stays open (%s, %q): %s", r.name, ssoOpenRoutes[r.name], query, answer)
 			}
 		}
 	}

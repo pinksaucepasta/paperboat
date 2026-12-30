@@ -777,8 +777,11 @@ func New(opts Options) (*App, error) {
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
 	operatorActions := operatoractions.NewService(store)
 	operatorActions.ConfigureMail(opts.Config.Mail, mailEnabled)
-	abuseReports := abusereports.New(store)
-	abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
+	var abuseReports *abusereports.Service
+	if !ownAccounts {
+		abuseReports = abusereports.New(store)
+		abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
+	}
 	customerNotices := customernotices.New(store)
 	customerNotices.ConfigureMail(opts.Config.Mail, mailEnabled)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))

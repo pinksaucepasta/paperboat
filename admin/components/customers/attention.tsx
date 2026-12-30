@@ -8,7 +8,7 @@ import { NeedsAttention, type Attention } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { limitNames, paymentFailed, paymentName, stripeUrl, type Scope } from "@/lib/customers"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 
@@ -42,6 +42,7 @@ export function CustomerAttention({
   const admin = useCan("admin")
   const billing = useCan("billing")
   const operate = useCan("operate")
+  const own = useFeature("own_accounts")
   const stuck = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
     ["stuck-payments", scope, id],
     billing
@@ -106,15 +107,16 @@ export function CustomerAttention({
       title: "Over a limit",
       detail: over.map((l) => `${limitNames[l.kind] ?? l.kind}: ${l.used} of ${l.limit}`).join(", "),
     },
-    c.open_abuse_reports > 0 && {
-      key: "abuse",
-      title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
-      action: operate && (
-        <Button variant="outline" nativeButton={false} render={<Link href="/abuse" />}>
-          Open reports
-        </Button>
-      ),
-    },
+    !own &&
+      c.open_abuse_reports > 0 && {
+        key: "abuse",
+        title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
+        action: operate && (
+          <Button variant="outline" nativeButton={false} render={<Link href="/abuse" />}>
+            Open reports
+          </Button>
+        ),
+      },
     ...(stuck ?? []).map((o) => ({
       key: o.id,
       title: `${paymentName(o)} has no known result`,

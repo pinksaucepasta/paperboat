@@ -56,6 +56,7 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
   const rangeOk = range.length <= 64 && /^[0-9a-fA-F:.]*(\/\d{1,3})?$/.test(range)
   const user = c.kind === "accounts"
   const own = useFeature("own_accounts")
+  const sells = useFeature("billing")
   const blocked = [...ips, ...(range ? [range] : [])]
   return (
     <ActionDialog
@@ -78,12 +79,12 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
       run={(h) =>
         operatorAction("POST", `/v1/admin/${c.kind}/${encodeURIComponent(c.id)}/ban`, h, {
           revision: c.revision,
-          subscriptions: plans,
+          ...(sells && { subscriptions: plans }),
           ...(blocked.length > 0 && { block_ips: blocked }),
         })
       }
     >
-      <ChoiceField label="Paid plans" value={plans} onChange={setPlans} options={optionsOf(subscriptions)} />
+      {sells && <ChoiceField label="Paid plans" value={plans} onChange={setPlans} options={optionsOf(subscriptions)} />}
       {user && (
         <>
           <Addresses id={c.id} chosen={ips} onChange={setIPs} />
@@ -103,11 +104,12 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
 }
 
 export function UnbanDialog({ customer: c, ...control }: { customer: Customer } & DialogControl) {
+  const sells = useFeature("billing")
   return (
     <ActionDialog
       {...control}
       title={`Lift the ban of ${c.name}?`}
-      description={`${c.kind === "accounts" ? "They can sign in again, and the teams stopped with them come back." : "It works again for its members."} Machines have to sign in again. Cancelled plans stay cancelled and blocked addresses stay blocked.`}
+      description={`${c.kind === "accounts" ? "They can sign in again, and the teams stopped with them come back." : "It works again for its members."} Machines have to sign in again. ${sells ? "Cancelled plans stay cancelled and blocked addresses stay blocked." : "Blocked addresses stay blocked."}`}
       target={c.id}
       submitLabel="Lift ban"
       pendingLabel="Lifting ban…"

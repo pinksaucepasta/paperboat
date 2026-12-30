@@ -84,7 +84,8 @@ func (s *Service) signProcessCredential(ctx context.Context, input mint.Credenti
 			if err != nil {
 				return "", err
 			}
-			if owner != input.UserID {
+			// A team's machine is its team's, whoever enrolled it: the caller has checked the person's grant there.
+			if team == "" && owner != input.UserID {
 				return "", ErrNotFound
 			}
 			input.WorkspaceID = "personal"

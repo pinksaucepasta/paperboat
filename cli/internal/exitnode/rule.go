@@ -22,7 +22,7 @@ type Rule struct {
 
 	mu       sync.Mutex
 	observed bool
-	allowed  map[string]bool
+	allowed  map[string][]string // the workspaces that offer each machine
 	online   map[string]bool
 	nodes    []localapi.ExitNode
 	domain   string
@@ -50,11 +50,13 @@ func (r *Rule) Observe(machines []api.UserMachine, services []api.MachineService
 	var nodes []localapi.ExitNode
 	for _, item := range services {
 		if item.ExitNode {
-			nodes = append(nodes, localapi.ExitNode{ID: item.MachineID, Name: item.Alias, Online: online[item.MachineID]})
+			nodes = append(nodes, localapi.ExitNode{ID: item.MachineID, Name: item.Alias, Online: online[item.MachineID], Workspaces: item.ExitWorkspaces})
 		}
 	}
 	r.mu.Lock()
-	changed = !slices.EqualFunc(r.nodes, nodes, func(a, b localapi.ExitNode) bool { return a.ID == b.ID && a.Name == b.Name })
+	changed = !slices.EqualFunc(r.nodes, nodes, func(a, b localapi.ExitNode) bool {
+		return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Workspaces, b.Workspaces)
+	})
 	r.observed, r.online, r.domain, r.allowed, r.nodes = true, online, domain, offered(services), nodes
 	r.mu.Unlock()
 	r.current()
@@ -68,11 +70,11 @@ func (r *Rule) Nodes() []localapi.ExitNode {
 	return slices.Clone(r.nodes)
 }
 
-func offered(services []api.MachineServicesMachine) map[string]bool {
-	allowed := map[string]bool{}
+func offered(services []api.MachineServicesMachine) map[string][]string {
+	allowed := map[string][]string{}
 	for _, item := range services {
 		if item.ExitNode {
-			allowed[item.MachineID] = true
+			allowed[item.MachineID] = item.ExitWorkspaces
 		}
 	}
 	return allowed
@@ -91,7 +93,7 @@ func (r *Rule) current() (selection Selection, selected bool, status Status, own
 	default: // someone may have chosen an exit node: refuse, never go direct unseen. pb exit status names the repair
 		selection, selected = Selection{}, true
 	}
-	status = Evaluate(selection, selected, r.allowed[selection.MachineID], r.online[selection.MachineID])
+	status = Evaluate(selection, selected, slices.Contains(r.allowed[selection.MachineID], selection.Workspace), r.online[selection.MachineID])
 	if r.observed && (status.State != r.last || status.MachineID != r.lastID) {
 		r.last, r.lastID = status.State, status.MachineID
 		if r.report != nil {
@@ -101,13 +103,13 @@ func (r *Rule) current() (selection Selection, selected bool, status Status, own
 	return selection, selected, status, append([]string{r.domain}, selection.Direct...)
 }
 
-// MachineID is the selected exit machine, else "".
-func (r *Rule) MachineID() string {
+// Selected is the selected exit machine and the workspace it was chosen in, else "".
+func (r *Rule) Selected() (machine, workspace string) {
 	selection, selected, _, _ := r.current()
 	if !selected {
-		return ""
+		return "", ""
 	}
-	return selection.MachineID
+	return selection.MachineID, selection.Workspace
 }
 
 // Unusable is why the selected exit carries nothing now, or nil. Before the first list from the server it is nil: the

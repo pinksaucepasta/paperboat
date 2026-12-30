@@ -112,6 +112,18 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 	if p, err = policies.Upsert(ctx, member, change); err != nil || p.AccessMode != "team" {
 		t.Fatalf("changed after the enroller left: %+v, %v", p, err)
 	}
+	// The ID of a port on another machine that the same person added is one that does not exist here.
+	second := machine + "_second"
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,configured_capabilities,owner_team_id)
+ VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,ARRAY['tunnel_host'],$3)`, second, enroller, team)
+	defer exec(`DELETE FROM paperboat.user_machines WHERE id=$1`, second)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, second, enroller)
+	teamstest.SetMachineAccess(t, database, team, second, member, "tunnel_manage")
+	elsewhereChange := change
+	elsewhereChange.MachineID, elsewhereChange.ExpectedGeneration = second, p.Generation
+	if _, err := policies.Upsert(ctx, member, elsewhereChange); !errors.Is(err, ErrDenied) {
+		t.Errorf("changed through another machine: %v", err)
+	}
 	if listed, err := policies.List(ctx, member); err != nil || len(listed) != 1 || listed[0].ID != p.ID {
 		t.Errorf("listed after the enroller left: %+v, %v", listed, err)
 	}

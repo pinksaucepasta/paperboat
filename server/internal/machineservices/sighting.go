@@ -120,39 +120,39 @@ func reopenFormerTx(ctx context.Context, tx *sql.Tx, machine string, items []byt
 	return e
 }
 
-type publishedHost struct{ id, target, mac string }
+type publishedHost struct{ id, workspace, target, mac string }
 
 type publishedSubnet struct {
-	id     string
-	prefix netip.Prefix
+	id, workspace string
+	prefix        netip.Prefix
 }
 
 // publishedDevicesTx are the hosts and subnets the machine publishes from the networks it is in now.
 func publishedDevicesTx(ctx context.Context, tx *sql.Tx, machine string) (hosts []publishedHost, subnets []publishedSubnet, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT id,kind,target,coalesce(mac::text,'') FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind IN ('host','subnet') AND NOT elsewhere ORDER BY id`, machine)
+	rows, e := tx.QueryContext(ctx, `SELECT id,coalesce(owner_team_id,owner_account_id),kind,target,coalesce(mac::text,'') FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind IN ('host','subnet') AND NOT elsewhere ORDER BY id`, machine)
 	if e != nil {
 		return nil, nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
-		var id, kind, target, mac string
-		if e = rows.Scan(&id, &kind, &target, &mac); e != nil {
+		var id, workspace, kind, target, mac string
+		if e = rows.Scan(&id, &workspace, &kind, &target, &mac); e != nil {
 			return nil, nil, e
 		}
 		if kind == wire.KindHost {
-			hosts = append(hosts, publishedHost{id, target, mac})
+			hosts = append(hosts, publishedHost{id, workspace, target, mac})
 		} else if prefix, e := netip.ParsePrefix(target); e == nil {
-			subnets = append(subnets, publishedSubnet{id, prefix})
+			subnets = append(subnets, publishedSubnet{id, workspace, prefix})
 		}
 	}
 	return hosts, subnets, rows.Err()
 }
 
-// heldByAnother reports whether a host service that stays at its target publishes ip for another device than mac.
-func heldByAnother(hosts []publishedHost, moving map[string]netip.Addr, ip netip.Addr, mac string) bool {
+// heldByAnother reports whether a host service of workspace that stays at its target publishes ip for another device than mac.
+func heldByAnother(hosts []publishedHost, moving map[string]netip.Addr, workspace string, ip netip.Addr, mac string) bool {
 	return slices.ContainsFunc(hosts, func(h publishedHost) bool {
 		_, leaves := moving[h.id]
-		return !leaves && h.target == ip.String() && !strings.EqualFold(h.mac, mac)
+		return !leaves && h.workspace == workspace && h.target == ip.String() && !strings.EqualFold(h.mac, mac)
 	})
 }
 
@@ -169,7 +169,7 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 	for refused := true; refused; { // one that stays keeps its address closed to the others
 		refused = false
 		for _, h := range hosts {
-			if to, ok := moving[h.id]; ok && heldByAnother(hosts, moving, to, h.mac) {
+			if to, ok := moving[h.id]; ok && heldByAnother(hosts, moving, h.workspace, to, h.mac) {
 				delete(moving, h.id)
 				refused = true
 			}
@@ -249,7 +249,7 @@ func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet
 	}
 	moves := subnetMoves(rows, func(h foundHost) (netip.Addr, bool) {
 		to, ok := wire.MovedTo(h.mac, h.ip, seen)
-		return to, ok && subnet.prefix.Contains(to) && !heldByAnother(hosts, nil, to, h.mac)
+		return to, ok && subnet.prefix.Contains(to) && !heldByAnother(hosts, nil, subnet.workspace, to, h.mac)
 	})
 	if len(moves) == 0 {
 		return nil, nil

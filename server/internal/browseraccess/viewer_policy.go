@@ -288,7 +288,7 @@ func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, pers
 // policyRight is the account's right itself (accessrights), which an access key it made also rests on: a key is used without
 // its maker, so it does not wait for their next sign-in.
 func policyRight(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) (accessrights.Right, error) {
-	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	right, _, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
 	if errors.Is(err, accessrights.ErrNoRight) {
 		return right, ErrNotAuthorized
 	}

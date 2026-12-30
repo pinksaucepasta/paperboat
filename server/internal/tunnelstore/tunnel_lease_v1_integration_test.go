@@ -183,7 +183,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET seat_state='occupied' WHERE id=$1`, dueInput.OwnerMachineID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, ofService.ServiceID, ofService.OwnerMachineID, accountID); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$3,'nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, ofService.ServiceID, ofService.OwnerMachineID, accountID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CreateTunnelLeaseV1(ctx, ofService); err != nil {

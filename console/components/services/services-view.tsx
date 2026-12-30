@@ -25,6 +25,8 @@ import {
   allServicesQuery,
   browserUrl,
   exitId,
+  exitOffered,
+  mayOfferExit,
   readableName,
   runsOn,
   servicesQuery,
@@ -90,7 +92,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const page = Math.min(pages.page, Math.max(1, Math.ceil(total / cursorPageSize)))
   const items = kept ? kept.slice((page - 1) * cursorPageSize, page * cursorPageSize) : list.data?.items
   const exits = useExitNodes(!machine)
-  const offered = machine ? (machine.exit_node_offered ? [machine] : []) : exits.items
+  const offered = machine ? (exitOffered(machine, ws) ? [machine] : []) : exits.items
   // After the last service, so a page of fifty stays one.
   const shownExits =
     items && (!type || type === "exit") && page * cursorPageSize >= total
@@ -497,10 +499,11 @@ function ExitMenu({
   row: (menu: React.ReactNode) => React.ReactElement
 }) {
   const [stopping, setStopping] = useShellState(`services/services-view.tsx:stopping:${machine.id}`, false)
+  const me = useApiQuery(meQuery).data
   const command = exitCommand(machine, workspace)
   const entries: Entry[] = [
     entry("Copy command", TerminalWindowIcon, () => void copyWithToast(command, "Command")),
-    ...(machine.can_manage
+    ...(mayOfferExit(machine, me)
       ? ([
           { kind: "separator" as const },
           { ...entry("Stop offering", TrashIcon, () => setStopping(true)), destructive: true },

@@ -23,7 +23,7 @@ WHERE client_session.id = $2
     SELECT 1
     FROM user_machines AS machine
     WHERE machine.id = $1
-      AND machine.user_id = $3
+      AND (machine.user_id = $3 OR machine.owner_team_id IS NOT NULL AND machine_management_allowed($3, machine.id))
       AND machine.deleted_at IS NULL
       AND machine.revoked_at IS NULL
       AND machine.state NOT IN ('revoked', 'disconnected')
@@ -340,21 +340,19 @@ SET revoked_at = coalesce(access_token.revoked_at, $1)
 FROM cli_client_sessions AS client_session
 WHERE access_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = $2
-  AND client_session.user_id = $3
   AND access_token.revoked_at IS NULL
 `
 
 type RevokeCLIClientAccessTokensForUserMachineParams struct {
 	RevocationTime  sql.NullTime
 	TargetMachineID sql.NullString
-	TargetUserID    string
 }
 
 // Keep token revocation explicit even though the session state trigger also
 // revokes them. This remains correct if a session was already revoked or a
 // trigger is disabled during a future migration.
 func (q *Queries) RevokeCLIClientAccessTokensForUserMachine(ctx context.Context, arg RevokeCLIClientAccessTokensForUserMachineParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeCLIClientAccessTokensForUserMachine, arg.RevocationTime, arg.TargetMachineID, arg.TargetUserID)
+	result, err := q.db.Exec(ctx, revokeCLIClientAccessTokensForUserMachine, arg.RevocationTime, arg.TargetMachineID)
 	if err != nil {
 		return 0, err
 	}
@@ -368,18 +366,16 @@ SET state = 'revoked',
 FROM cli_client_sessions AS client_session
 WHERE refresh_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = $2
-  AND client_session.user_id = $3
   AND refresh_token.state <> 'revoked'
 `
 
 type RevokeCLIClientRefreshTokensForUserMachineParams struct {
 	RevocationTime  sql.NullTime
 	TargetMachineID sql.NullString
-	TargetUserID    string
 }
 
 func (q *Queries) RevokeCLIClientRefreshTokensForUserMachine(ctx context.Context, arg RevokeCLIClientRefreshTokensForUserMachineParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeCLIClientRefreshTokensForUserMachine, arg.RevocationTime, arg.TargetMachineID, arg.TargetUserID)
+	result, err := q.db.Exec(ctx, revokeCLIClientRefreshTokensForUserMachine, arg.RevocationTime, arg.TargetMachineID)
 	if err != nil {
 		return 0, err
 	}
@@ -393,7 +389,6 @@ SET state = 'revoked',
     revocation_reason = coalesce(client_session.revocation_reason, $2),
     version = client_session.version + 1
 WHERE client_session.user_machine_id = $3
-  AND client_session.user_id = $4
   AND client_session.state = 'active'
 `
 
@@ -401,16 +396,11 @@ type RevokeCLIClientSessionsForUserMachineParams struct {
 	RevocationTime  sql.NullTime
 	RevocationCause sql.NullString
 	TargetMachineID sql.NullString
-	TargetUserID    string
 }
 
+// Every sign-in bound to the machine, whoever's: an admin who set up a team's machine is signed in on it.
 func (q *Queries) RevokeCLIClientSessionsForUserMachine(ctx context.Context, arg RevokeCLIClientSessionsForUserMachineParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeCLIClientSessionsForUserMachine,
-		arg.RevocationTime,
-		arg.RevocationCause,
-		arg.TargetMachineID,
-		arg.TargetUserID,
-	)
+	result, err := q.db.Exec(ctx, revokeCLIClientSessionsForUserMachine, arg.RevocationTime, arg.RevocationCause, arg.TargetMachineID)
 	if err != nil {
 		return 0, err
 	}

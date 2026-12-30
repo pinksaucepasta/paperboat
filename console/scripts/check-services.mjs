@@ -436,7 +436,7 @@ try {
   )
 
   // A scan that finds nobody says what to do.
-  await page.route("**/machines/m1/discovered", (route) =>
+  await page.route(/\/machines\/m1\/discovered(\?|$)/, (route) =>
     route.fulfill({ json: { data: { state: "done", warm: true, finished_at: new Date().toISOString(), items: [] } } }),
   )
   await button(page, "New service").click()
@@ -444,7 +444,7 @@ try {
   log(await seen(dialog.getByText(/^Nothing found\. .*type its address below/)), "an empty scan says what to do")
   await button(dialog, "Cancel").click()
   await gone(dialog)
-  await page.unroute("**/machines/m1/discovered")
+  await page.unroute(/\/machines\/m1\/discovered(\?|$)/)
 
   // Search lands in the right place.
   const land = async (words, option, check, step) => {
@@ -533,6 +533,24 @@ try {
     "Allow access opens the policy with its rule written",
   )
   log(await button(page, "Review changes").isEnabled(), "unsaved until it is reviewed")
+
+  // A team's scan asks for that workspace, so Personal's published names are not shown as published there.
+  reads.length = 0
+  await goto("/machines/m1/services")
+  await button(page, "New service").click()
+  await button(dialog, "Device").click()
+  log(
+    (await seen(dialog.getByRole("button", { name: /^nas/ }))) &&
+      (await dialog.getByRole("button", { name: "Copy 127.100.128.7" }).count()) === 0,
+    "a team's scan does not show Personal's published names",
+  )
+  log(
+    reads.includes("GET machines/m1/discovered?workspace=acme"),
+    "the scan read sends the team workspace",
+    reads.filter((r) => r.includes("discovered")).join(", "),
+  )
+  await button(dialog, "Cancel").click()
+  await gone(dialog)
 
   // A phone: nothing is wider than the screen.
   const phone = await open({ width: 390, height: 844 })

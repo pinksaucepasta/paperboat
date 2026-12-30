@@ -3,6 +3,7 @@ import type { components } from "@/lib/api-schema"
 type Machine = components["schemas"]["MainServer"]
 type MainServers = components["schemas"]["MainServers"]
 type PartKind = Machine["parts"][number]
+type OpenProblem = Machine["open_problems"][number]
 
 export const partNames: Record<PartKind, string> = {
   server: "Server",
@@ -14,8 +15,9 @@ export const partNames: Record<PartKind, string> = {
   watcher: "Watcher",
 }
 
-// Service rows follow this fixed order; "node" (tunnels and relay) lives under Regions instead.
-const serviceOrder = ["server", "database", "console", "admin", "storage", "mail", "watcher"] as const
+// Order for the Overview Servers panel; "node" lives under Regions and "watcher" is omitted.
+const overviewOrder = ["server", "database", "console", "admin", "storage"] as const
+const levelRank: Record<OpenProblem["level"], number> = { now: 0, today: 1, later: 2 }
 
 export type ServicePart = {
   key: string
@@ -36,40 +38,63 @@ export function fullestDisk(disks: Machine["disks"]) {
 export const runs = (parts: Machine["parts"]) =>
   parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 
+/** "Server, database, console, admin panel, file storage": only the parts shown under Servers on Overview. */
+export const serviceRuns = (parts: Machine["parts"]) => runs(overviewOrder.filter((part) => parts.includes(part)))
+
+/** Open problems ordered worst first, keeping the server's order for ties. */
+export const sortedProblems = (problems: OpenProblem[]) =>
+  problems.toSorted((a, b) => levelRank[a.level] - levelRank[b.level])
+
+/** A machine's worst open problem in words, with "+N more" when there are others. */
+export function machineProblemState(
+  problems: OpenProblem[],
+): { state: string; tone: OpenProblem["level"] } | undefined {
+  const ordered = sortedProblems(problems)
+  const worst = ordered[0]
+  if (!worst) return undefined
+  const more = ordered.length - 1
+  return {
+    state: more > 0 ? `${worst.title}, +${more} more` : worst.title,
+    tone: worst.level,
+  }
+}
+
 /**
- * One row for each part of the installation that runs on a machine or elsewhere, in fixed order,
- * with its machines (and addresses) under it. A silent machine or unreachable address makes its
- * parts "Not answering". Tunnels and relay nodes are shown under Regions instead.
+ * One row per machine that runs this installation, plus any database or storage elsewhere.
+ * Watcher-only and node-only machines are omitted (nodes live under Regions).
+ * Falls back to the server status row only when no machine reports running the server.
  */
-export function serviceParts(own: MainServers, server: ServicePart, mail: ServicePart): ServicePart[] {
+export function serviceMachines(own: MainServers, server: ServicePart): ServicePart[] {
   const out: ServicePart[] = []
-  for (const kind of serviceOrder) {
-    if (kind === "mail") {
-      out.push(mail)
-      continue
-    }
-    const machines = own.machines.filter((m) => m.parts.includes(kind))
-    const away = own.elsewhere.filter((e) => e.kind === kind)
-    if (machines.length === 0 && away.length === 0) {
-      if (kind === "server") out.push(server)
-      continue
-    }
-    const target = machines.find((m) => m.silent) ?? machines.find((m) => m.problems > 0) ?? machines[0]
-    const [state, tone] =
-      machines.some((m) => m.silent) || away.some((e) => !e.reachable)
-        ? (["Not answering", "now"] as const)
-        : kind === "server" && server.tone !== "ok"
-          ? ([server.state, server.tone] as const)
-          : machines.some((m) => m.problems > 0)
-            ? (["Has a problem", "today"] as const)
-            : (["Running", "ok"] as const)
+  if (!own.machines.some((m) => m.parts.includes("server"))) out.push(server)
+  for (const m of own.machines) {
+    const note = serviceRuns(m.parts)
+    if (!note) continue
+    const problem = machineProblemState(m.open_problems)
+    const [state, tone] = m.silent
+      ? (["Not answering", "now"] as const)
+      : m.parts.includes("server") && server.tone !== "ok"
+        ? ([server.state, server.tone] as const)
+        : problem
+          ? ([problem.state, problem.tone] as const)
+          : (["Running", "ok"] as const)
     out.push({
-      key: kind,
-      name: partNames[kind],
-      note: [...machines.map((m) => m.name), ...away.map((e) => e.address)].filter(Boolean).join(", "),
-      href: target ? `/servers?machine=${encodeURIComponent(target.machine_id)}` : "/servers",
+      key: m.machine_id,
+      name: m.name,
+      note,
+      href: `/servers?machine=${encodeURIComponent(m.machine_id)}`,
       state,
       tone,
+    })
+  }
+  for (const away of own.elsewhere) {
+    out.push({
+      key: `elsewhere:${away.kind}`,
+      name: partNames[away.kind],
+      note: away.address,
+      href: "/servers",
+      state: away.reachable ? "Reachable" : "Not reachable",
+      tone: away.reachable ? "ok" : "now",
     })
   }
   return out

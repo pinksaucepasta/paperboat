@@ -12,6 +12,7 @@ import (
 type (
 	PortName       = wire.PortName
 	FrontDesk      = wire.FrontDesk
+	BlockedService = wire.BlockedService
 	Service        = wire.Service
 	ServicePublish = wire.ServicePublish
 	Neighbor       = wire.Neighbor

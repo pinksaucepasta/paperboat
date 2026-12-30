@@ -9,6 +9,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { Copied, Facts, Panel } from "@/components/page"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
+import { LevelDot } from "@/components/problems/level-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
@@ -17,7 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/d
 import { Label } from "@/components/label"
 import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { fullestDisk, partNames, runs } from "@/lib/main-servers"
+import { fullestDisk, machineProblemState, partNames, runs, sortedProblems } from "@/lib/main-servers"
 import { useUrlParam } from "@/lib/url-state"
 
 type Machine = Schemas["MainServer"]
@@ -60,22 +61,26 @@ export function InstallationMachines() {
           columns={[
             {
               header: "Server",
-              cell: (m) => (
-                <Name
-                  onOpen={() => setOpened(m.machine_id)}
-                  title={m.name}
-                  state={
-                    m.silent || m.problems > 0
-                      ? {
-                          label: m.silent
-                            ? "Not reporting"
-                            : `${m.problems} open ${m.problems === 1 ? "problem" : "problems"}`,
-                          bad: true,
-                        }
-                      : undefined
-                  }
-                />
-              ),
+              cell: (m) => {
+                const problem = machineProblemState(m.open_problems)
+                return (
+                  <Name
+                    onOpen={() => setOpened(m.machine_id)}
+                    title={m.name}
+                    state={
+                      m.silent
+                        ? { label: "Not reporting", bad: true }
+                        : problem
+                          ? {
+                              label: problem.state,
+                              bad: problem.tone === "now",
+                              warn: problem.tone === "today",
+                            }
+                          : undefined
+                    }
+                  />
+                )
+              },
             },
             {
               header: "Runs",
@@ -175,16 +180,30 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
 
 function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: boolean; close: () => void }) {
   const [removing, setRemoving] = useState(false)
+  const openProblems = sortedProblems(m.open_problems)
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{m.name}</DialogTitle>
         </DialogHeader>
+        {openProblems.length > 0 && (
+          <ul className="divide-y divide-divider border-t border-divider" data-machine-problems={openProblems.length}>
+            {openProblems.map((problem) => (
+              <li key={problem.problem_id} className="flex items-start gap-3 py-2.5 text-sm">
+                <LevelDot tone={problem.level} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
+                  <span className="font-medium">{problem.title}</span>
+                  {problem.detail && <span className="text-xs text-muted-foreground">{problem.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
         <Facts
           single
           rows={[
-            ["Runs", runs(m.parts)],
+            ["Runs", runs(m.parts), true],
             ["Address", <Copied key="a" value={m.address} />],
             [
               "Version",
@@ -231,7 +250,6 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
               "Folder to back up files",
               <Copied key="f" value={m.storage_folder ?? ""} />,
             ],
-            m.problems > 0 && ["Open problems", m.problems],
           ]}
         />
         {admin && !m.parts.includes("server") && (
