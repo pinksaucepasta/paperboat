@@ -18,7 +18,7 @@ var ErrVaultChanged = errors.New("ENV vault changed; unlock the current vault be
 var ErrVaultLocked = errors.New("ENV vault is locked; run `pb env unlock` before changing ENV keys or values")
 var ErrVaultPending = errors.New("ENV vault publication is pending; run `pb env resume` before retrying")
 
-// ErrVaultPasskeysChanged: a passkey was added in the console while the password was being changed; nothing was changed.
+// ErrVaultPasskeysChanged means a passkey was added in the console while the password was being changed; nothing was changed.
 var ErrVaultPasskeysChanged = errors.New("a passkey was added to your vault meanwhile, so the password was not changed; run the command again")
 
 // ErrVaultNotSetUp means this computer holds no ENV vault for the signed-in account.
