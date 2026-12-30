@@ -6624,6 +6624,13 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "team_request": {
+                  "$ref": "#/components/schemas/ConfigTeamSyncRequest"
+                },
+                "team_failure": {
+                  "type": "string",
+                  "description": "Why config sync the team's policy starts did not start."
+                },
                 "pending_clean_path_count": {
                   "type": "integer",
                   "minimum": 0
@@ -17749,6 +17756,10 @@
                 "apex_note": {
                   "type": "string",
                   "description": "ANAME records only: what to do, or how the root name stands, in one line."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address)."
                 }
               }
             }
@@ -18952,6 +18963,9 @@
           },
           "text": {
             "type": "string"
+          },
+          "syncs_from": {
+            "$ref": "#/components/schemas/ConfigSyncSource"
           }
         },
         "required": [
@@ -19647,6 +19661,69 @@
           }
         }
       },
+      "ConfigSyncSource": {
+        "type": "object",
+        "description": "The repository a machine syncs from now.",
+        "required": [
+          "repository_id",
+          "name",
+          "branch"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          }
+        }
+      },
+      "ConfigTeamSyncRequest": {
+        "type": "object",
+        "required": [
+          "machine_id",
+          "machine_name",
+          "team_id",
+          "team_name",
+          "repository_id",
+          "repository_name",
+          "branch",
+          "changed"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "team_name": {
+            "type": "string"
+          },
+          "repository_id": {
+            "type": "string"
+          },
+          "repository_name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "Accepted before, and the paths it writes changed since."
+          },
+          "replaces": {
+            "$ref": "#/components/schemas/ConfigSyncSource"
+          }
+        }
+      },
       "ConfigMachineRule": {
         "type": "object",
         "additionalProperties": false,
@@ -19687,6 +19764,13 @@
               "connect_on_apply"
             ],
             "description": "connect_on_apply: pb config sync apply connects the repository for the owner."
+          },
+          "sync": {
+            "type": "string",
+            "enum": [
+              "pull_only"
+            ],
+            "description": "The team's policy starts config sync by itself; absent when the owner starts it."
           },
           "allow_other_repository": {
             "type": "boolean",
@@ -24379,6 +24463,31 @@
           }
         }
       },
+      "SignInProviderCallbacks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider_id",
+          "callback_url",
+          "admin_callback_url"
+        ],
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "callback_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider."
+          },
+          "admin_callback_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider too, for signing in to the admin panel."
+          }
+        }
+      },
       "SignInProviderInput": {
         "type": "object",
         "additionalProperties": false,
@@ -24391,6 +24500,11 @@
           "trusts_email"
         ],
         "properties": {
+          "provider_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "description": "Optional pre-allocated ID for creating a provider so its callback addresses can be registered first."
+          },
           "name": {
             "type": "string",
             "maxLength": 80
@@ -34948,6 +35062,144 @@
               "type": "string",
               "maxLength": 63
             }
+          }
+        ]
+      }
+    },
+    "/v1/config-sync/team-requests": {
+      "get": {
+        "summary": "List the teams that want to sync their config to your own machines",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ConfigTeamSyncRequest"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_config_sync_team_requests",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
+      }
+    },
+    "/v1/machines/{machine_id}/config-assignment/team-request": {
+      "put": {
+        "summary": "Accept or decline a team's request to sync its config to your own machine",
+        "description": "Declining also takes an earlier acceptance back. Agents and API tokens cannot answer.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "repository_id",
+                  "accept"
+                ],
+                "properties": {
+                  "repository_id": {
+                    "type": "string",
+                    "description": "The repository_id of the request that was shown."
+                  },
+                  "accept": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Answer saved. An accepted sync starts when the machine is online."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "put_v1_machines_machine_id_config_assignment_team_request",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
       }
@@ -62662,7 +62914,7 @@
       "get": {
         "operationId": "team_bucket",
         "summary": "The team's bucket",
-        "description": "Owners and admins. 404 bucket_not_configured when the team has none.",
+        "description": "Owners and admins. Null when the team has none.",
         "security": [
           {
             "cookieSession": []
@@ -62686,7 +62938,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The bucket.",
+            "description": "The bucket, or null when the team has none.",
             "content": {
               "application/json": {
                 "schema": {
@@ -62697,19 +62949,16 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/TeamBucket"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/TeamBucket"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "bucket_not_configured.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -68550,7 +68799,7 @@
             }
           },
           "503": {
-            "description": "No PostHog to read (analytics_not_configured: only PostHog has the website's visits), PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused); evidence, provider or audit unavailable",
+            "description": "No PostHog to read (analytics_not_configured: only PostHog has the website's visits), PostHog unavailable (analytics_unavailable) or its key refused or no longer readable (analytics_key_needed); evidence, provider or audit unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -68639,7 +68888,7 @@
             }
           },
           "503": {
-            "description": "PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused), or the server's own counters unreadable (analytics_read_failed); evidence, provider or audit unavailable",
+            "description": "PostHog unavailable (analytics_unavailable) or its key refused or no longer readable (analytics_key_needed), or the server's own counters unreadable (analytics_read_failed); evidence, provider or audit unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -74884,10 +75133,23 @@
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "maxItems": 20,
-                      "items": {
-                        "$ref": "#/components/schemas/SignInProvider"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "next"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "$ref": "#/components/schemas/SignInProvider"
+                          }
+                        },
+                        "next": {
+                          "$ref": "#/components/schemas/SignInProviderCallbacks"
+                        }
                       }
                     }
                   }
@@ -74921,7 +75183,7 @@
       "post": {
         "operationId": "post_v1_admin_settings_sign_in_providers",
         "summary": "Add a sign-in provider",
-        "description": "Error codes: provider_unreachable.",
+        "description": "Error codes: provider_unreachable, provider_id_taken.",
         "security": [
           {
             "operatorCookie": [],
@@ -75463,7 +75725,7 @@
       "get": {
         "operationId": "get_v1_me_bucket",
         "summary": "Read your own bucket",
-        "description": "Error codes: no_bucket.",
+        "description": "Null when you have none.",
         "security": [
           {
             "cookieSession": []
@@ -75471,7 +75733,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Result in a data envelope.",
+            "description": "The bucket, or null when you have none.",
             "content": {
               "application/json": {
                 "schema": {
@@ -75481,7 +75743,14 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/TeamBucket"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/TeamBucket"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
@@ -75495,9 +75764,6 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {

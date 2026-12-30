@@ -28,7 +28,7 @@ const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activi
   result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
  FROM events WHERE created_at>=now()-make_interval(secs=>$2)
   AND ($3::bigint=0 OR cursor_sequence<$3)
-  AND ($4='' OR activity_machine_id=$4)
+  AND ($4='' OR activity_machine_id=$4 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'type'='machine' AND t->>'id'=$4))
   AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
   AND ($6='' OR event_type=ANY($15::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
   AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
-import { apiAction, meQuery, useApiQuery } from "@/lib/api"
+import { meQuery, useApiQuery } from "@/lib/api"
 import { isAnalyticsOff } from "@/lib/privacy"
 import { serverReporting } from "@/lib/reporting"
 
@@ -132,7 +132,8 @@ let seenAt = 0
 function seen() {
   if (Date.now() - seenAt < 60_000) return
   seenAt = Date.now()
-  void apiAction("me/activity", { method: "POST" }).catch(() => {})
+  // Not keepalive: lost with the page it is no loss.
+  void fetch("/api/v1/me/activity", { method: "POST" }).catch(() => {})
 }
 
 function send(account: string, event: string, properties: Properties) {

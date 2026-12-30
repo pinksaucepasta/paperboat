@@ -3312,6 +3312,17 @@ type TeamConfigRepository struct {
 	AppRemoved           bool
 }
 
+type TeamConfigSync struct {
+	MachineID     string
+	TeamID        string
+	OwnerAccount  sql.NullString
+	RepositoryID  sql.NullString
+	Accepted      sql.NullBool
+	AnsweredAt    sql.NullTime
+	Failure       string
+	NextAttemptAt time.Time
+}
+
 type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string

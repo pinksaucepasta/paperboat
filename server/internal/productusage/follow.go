@@ -38,8 +38,9 @@ func followOnce(ctx context.Context, store *db.DB, keep time.Duration) (more boo
 	err = store.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		clear(uses)
 		// An entry of the last seconds can be stored before one with a lower sequence, which would then be missed.
-		if err := tx.QueryRow(ctx, `SELECT audit_sequence,greatest(audit_sequence,(SELECT max(last_sequence) FROM audit_chunks),
- (SELECT max(cursor_sequence) FROM audit_events WHERE created_at<=now()-make_interval(secs=>$1))) FROM product_usage_progress`,
+		if err := tx.QueryRow(ctx, `SELECT done,greatest(done,(SELECT max(last_sequence) FROM audit_chunks),
+ (SELECT max(cursor_sequence) FROM audit_events WHERE created_at<=now()-make_interval(secs=>$1)))
+ FROM (SELECT coalesce((SELECT audit_sequence FROM product_usage_progress),0) AS done) p`,
 			posthogcapture.TailLag.Seconds()).Scan(&after, &end); err != nil {
 			return err
 		}
@@ -64,7 +65,8 @@ func followOnce(ctx context.Context, store *db.DB, keep time.Duration) (more boo
 	if err = write(ctx, store, uses); err != nil {
 		return false, err
 	}
-	if _, err = store.Pool().Exec(ctx, `UPDATE paperboat.product_usage_progress SET audit_sequence=$1 WHERE audit_sequence<$1`, end); err != nil {
+	if _, err = store.Pool().Exec(ctx, `INSERT INTO paperboat.product_usage_progress AS p(audit_sequence) VALUES($1)
+ ON CONFLICT (only_row) DO UPDATE SET audit_sequence=excluded.audit_sequence WHERE p.audit_sequence<excluded.audit_sequence`, end); err != nil {
 		return false, fmt.Errorf("count the audit log: %w", err)
 	}
 	return more, nil

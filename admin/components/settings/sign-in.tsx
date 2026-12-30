@@ -5,10 +5,11 @@ import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { OneLine } from "@/components/one-line"
-import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
+import { ChoiceField, FieldName, LongField, optionsOf, TextField } from "@/components/fields"
 import { Facts, Panel } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Button } from "@/components/button"
@@ -16,6 +17,7 @@ import { Choice } from "@/components/choice"
 import { SettingRow } from "@/components/section"
 import { Switch } from "@/components/switch"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Field } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { teamName } from "@/components/links"
@@ -25,7 +27,9 @@ import { useSave } from "@/lib/use-save"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
 type Rules = Settings["rules"]
-type Provider = Data<"/v1/admin/settings/sign-in/providers">[number]
+type ProviderList = Data<"/v1/admin/settings/sign-in/providers">
+type Provider = ProviderList["items"][number]
+type NextProvider = ProviderList["next"]
 type Edit = "join" | "addresses"
 
 const registrations = {
@@ -192,7 +196,7 @@ function Ways({ settings }: { settings: Settings }) {
   const [asking, setAsking] = useState(false)
   const rules = shown?.rules ?? settings.rules
   const set = (change: Partial<Rules>) => save({ rules: { ...rules, ...change } })
-  const other = providers.data?.some((p) => p.on) ?? false
+  const other = providers.data?.items.some((p) => p.on) ?? false
   return (
     <Panel title="Signing in">
       <div className="border-t border-divider">
@@ -304,16 +308,18 @@ const callbacks = (provider: Provider) => [provider.callback_url, provider.admin
 
 const providerPath = (id: string) => `/v1/admin/settings/sign-in/providers/${encodeURIComponent(id)}`
 
-const useProviders = () => useApiQuery<Provider[]>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
+const useProviders = () => useApiQuery<ProviderList>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
 
 function Providers() {
   const providers = useProviders()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<NextProvider>()
+  // Asked again each time: another admin may have used the address this page got earlier.
+  const add = async () => setAdding((await providers.refetch()).data?.next)
   return (
     <Panel
       title="Sign-in providers"
       action={
-        <Button size="lg" onClick={() => setAdding(true)}>
+        <Button size="lg" disabled={!providers.data?.next || providers.isFetching} onClick={add}>
           <PlusIcon data-icon="inline-start" />
           Add provider
         </Button>
@@ -323,7 +329,7 @@ function Providers() {
         <ErrorBlock what="the providers" error={providers.error} retry={() => providers.refetch()} />
       ) : (
         <Table
-          items={providers.data}
+          items={providers.data?.items}
           placeholders={1}
           rowKey={(p) => p.provider_id}
           empty="No sign-in provider."
@@ -365,12 +371,12 @@ function Providers() {
           ]}
         />
       )}
-      {adding && <ProviderDialog open onOpenChange={setAdding} />}
+      {adding && <ProviderDialog open onOpenChange={(open) => !open && setAdding(undefined)} next={adding} />}
     </Panel>
   )
 }
 
-function ProviderDialog({ provider, ...control }: { provider?: Provider } & DialogControl) {
+function ProviderDialog({ provider, next, ...control }: { provider?: Provider; next?: NextProvider } & DialogControl) {
   const [name, setName] = useState(provider?.name ?? "")
   const [issuer, setIssuer] = useState(provider?.issuer ?? "")
   const [clientId, setClientId] = useState(provider?.client_id ?? "")
@@ -379,6 +385,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
   const [newAccounts, setNewAccounts] = useState(provider?.registrations ? "yes" : "no")
   const [trusted, setTrusted] = useState(provider?.trusts_email ? "yes" : "no")
   const yesNo = { yes: "Yes", no: "No" }
+  const addresses = provider ?? next
   return (
     <ActionDialog<Provider>
       {...control}
@@ -396,6 +403,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
           provider ? providerPath(provider.provider_id) : "/v1/admin/settings/sign-in/providers",
           h,
           {
+            ...(next && { provider_id: next.provider_id }),
             name: name.trim(),
             issuer: issuer.trim(),
             client_id: clientId.trim(),
@@ -406,17 +414,22 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
           },
         )
       }
-      // A new one shows the addresses to enter at the provider.
-      secrets={
-        provider
-          ? undefined
-          : (made) =>
-              callbacks(made).map((url, index) => ({
-                label: index === 0 ? "Callback address" : "Admin callback address",
-                value: url,
-              }))
-      }
     >
+      {addresses && (
+        <div className="flex flex-col gap-3 border-b border-divider pb-4" data-provider-callbacks>
+          {(
+            [
+              ["Callback address", addresses.callback_url, "Copy callback address"],
+              ["Admin callback address", addresses.admin_callback_url, "Copy admin callback address"],
+            ] as const
+          ).map(([label, url, copyLabel]) => (
+            <Field key={label} className="gap-1.5">
+              <FieldName>{label}</FieldName>
+              <CommandBlock command={url} label={copyLabel} />
+            </Field>
+          ))}
+        </div>
+      )}
       <TextField label="Name" value={name} onChange={setName} maxLength={60} autoComplete="off" />
       <TextField label="Issuer address" type="url" value={issuer} onChange={setIssuer} autoComplete="off" />
       <TextField label="Client ID" value={clientId} onChange={setClientId} autoComplete="off" />

@@ -608,8 +608,8 @@ func TestAnalyticsRoutesAreAdminOnlyAndSayWhatIsMissing(t *testing.T) {
 		{analyticsRead(off, consoleRead), "/x", 200, `"online":4`},
 		{analyticsRead(off, consoleRead), "/x?days=90", 503, `analytics_read_failed`},
 		{analyticsRead(on, consoleRead), "/x", 503, `analytics_unavailable`},
-		{analyticsRead(set(project(refuses), nil), consoleRead), "/x", 503, `analytics_key_refused`},
-		{analyticsRead(set(posthogquery.Config{}, analytics.ErrKeyLost), consoleRead), "/x", 503, `analytics_key_refused`},
+		{analyticsRead(set(project(refuses), nil), consoleRead), "/x", 503, `analytics_key_needed`},
+		{analyticsRead(set(posthogquery.Config{}, analytics.ErrKeyLost), consoleRead), "/x", 503, `analytics_key_needed`},
 		{analyticsRead(off, siteRead), "/x?days=nope", 400, `invalid_request`},
 		{analyticsRead(on, consoleRead), "/x?days=5", 400, `invalid_request`},
 	} {

@@ -44,7 +44,7 @@ func testStore(t *testing.T) (*db.DB, func(string, ...any)) {
 	}
 	clean := func() {
 		exec(`TRUNCATE audit_events,audit_chunks,product_usage_days`)
-		exec(`UPDATE product_usage_progress SET audit_sequence=0`)
+		exec(`DELETE FROM product_usage_progress`)
 		exec(`DELETE FROM teams WHERE team_id LIKE 'pu_%'`)
 		exec(`DELETE FROM users WHERE id LIKE 'pu_%'`)
 	}
@@ -77,7 +77,7 @@ func TestPostgresNumbersFromTheAuditLogAreTheSameOncePacked(t *testing.T) {
 	event := func(actor, kind, resource, result, metadata string, daysAgo int) {
 		n++
 		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata,created_at,result)
- VALUES('pu_'||$1::text,nullif($2,''),'user',$3,'test',$4,$5::jsonb,now()-make_interval(days=>$6),$7)`, n, actor, kind, resource, metadata, daysAgo, result)
+ VALUES($1,nullif($2,''),'user',$3,'test',$4,$5::jsonb,now()-make_interval(days=>$6),$7)`, fmt.Sprint("pu_", n), actor, kind, resource, metadata, daysAgo, result)
 	}
 	event("pu_new", "user.signed_in", "", "success", `{}`, 20)
 	event("pu_new", "machine.set_up", "", "success", `{}`, 20)
@@ -95,7 +95,7 @@ func TestPostgresNumbersFromTheAuditLogAreTheSameOncePacked(t *testing.T) {
 	check := func(name string) {
 		t.Helper()
 		exec(`TRUNCATE product_usage_days`)
-		exec(`UPDATE product_usage_progress SET audit_sequence=0`)
+		exec(`DELETE FROM product_usage_progress`)
 		for range 2 { // counting again adds nothing
 			if err := Follow(t.Context(), store, keep); err != nil {
 				t.Fatal(err)

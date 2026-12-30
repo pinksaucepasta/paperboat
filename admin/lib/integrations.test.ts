@@ -19,7 +19,7 @@ test("the error tracker is only ever down: a server without one does not offer i
 })
 
 test("a refused key needs another key, not another try", () => {
-  expect(integrationState("analytics_key_refused")).toEqual({ kind: "key_refused" })
+  expect(integrationState("analytics_key_needed")).toEqual({ kind: "key_needed" })
 })
 
 test("an ordinary failure is neither", () => {

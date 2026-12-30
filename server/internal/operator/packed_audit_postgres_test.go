@@ -240,8 +240,9 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 				}
 			case "aud_an_" + x + "_tunnel":
 				seen++
-				if e.Target.Name != "Shop demo" || len(e.Targets) != 3 ||
-					e.Targets[0].Name != "fra-1.example.test" || e.Targets[1].Name != "control-1" || e.Targets[2].Name != "CI deploy" {
+				if e.Target.Name != "Shop demo" || len(e.Targets) != 4 ||
+					e.Targets[0].Name != "fra-1.example.test" || e.Targets[1].Name != "control-1" || e.Targets[2].Name != "CI deploy" ||
+					e.Targets[3].Kind != "machine" || e.Targets[3].ID != machineID || e.Targets[3].Name != "prod-box-01" {
 					t.Errorf("tunnel event = %+v / %+v", e.Target, e.Targets)
 				}
 			case "aud_an_" + x + "_team":

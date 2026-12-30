@@ -40,7 +40,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The repository's "+SharedSourceConfigPath)
 	}
-	effective, err := MergeSourceConfigs(shared, machine, request.MachineName)
+	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy)
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The config sync files together")
 	}
@@ -52,7 +52,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		if machine, err = ParseSourceConfig(changed, limits); err != nil {
 			return wire.Plan{}, err
 		}
-		if effective, err = MergeSourceConfigs(shared, machine, request.MachineName); err != nil {
+		if effective, err = MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy); err != nil {
 			return wire.Plan{}, err
 		}
 	}
@@ -90,6 +90,10 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 
 // planRefusal says what the person fixes; any other failure stays the machine's.
 func planRefusal(err error, file string) error {
+	var rule *PathRuleError
+	if errors.As(err, &rule) {
+		return &PlanRefusal{rule.Error()}
+	}
 	for _, known := range []struct {
 		err     error
 		message string

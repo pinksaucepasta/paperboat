@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -115,6 +117,11 @@ func testOperatorAnalytics(t *testing.T, store *db.DB,
 	call("PUT", `{"host":"https://other.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`)
 	exec(`UPDATE installation_settings SET sealed='\x00' WHERE name='analytics'`) // the server's encryption key is another one now
 	call("GET", "", 200, `"key_lost":true`)
+	page := httptest.NewRecorder()
+	analyticsRead(&posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}, siteRead).ServeHTTP(page, httptest.NewRequest("GET", "/x", nil))
+	if page.Code != 503 || !strings.Contains(page.Body.String(), "Enter it again under Settings, Server") {
+		t.Fatalf("the Analytics page says %d %s", page.Code, page.Body)
+	}
 	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, "can no longer be read")
 	call("PUT", `{"host":"https://ph.example.test","project_id":"1","personal_key":"phx_2"}`, 200, `"project_id":"1"`)
 	if got := key(); got != "https://ph.example.test 1 phx_2" {
@@ -238,7 +245,7 @@ func testOperatorLinks(t *testing.T, store *db.DB,
 	}
 	for _, bad := range []string{"not-a-url", "http://site.example.test/", "https://user:pass@site.example.test/", "https:///privacy", "javascript:alert(1)"} {
 		call("PUT", `{"support_email":"","privacy_url":"`+bad+`","status_url":""}`, 400, "privacy policy must start with https")
-		call("PUT", `{"support_email":"","privacy_url":"","status_url":"`+bad+`"}`, 400, "status page must start with https")
+		call("PUT", `{"support_email":"","privacy_url":"https://site.example.test/privacy","status_url":"`+bad+`"}`, 400, "status page must start with https")
 	}
 	call("PUT", good, 200, `"help@example.test"`)
 	if out := published(); !strings.Contains(out, `"support_email":"help@example.test","privacy_url":"https://site.example.test/privacy","status_url":"https://status.example.test"`) {
@@ -247,7 +254,10 @@ func testOperatorLinks(t *testing.T, store *db.DB,
 	if _, err := links.Save(t.Context(), store, true, operatorID, links.Links{SupportEmail: "help@example.test"}); err == nil || !strings.Contains(err.Error(), "privacy policy cannot be empty") {
 		t.Fatalf("a server with plans went without a privacy policy: %v", err)
 	}
-	call("PUT", `{"support_email":"","privacy_url":"","status_url":""}`, 200, `"support_email":""`)
+	call("PUT", `{"support_email":"","privacy_url":"","status_url":""}`, 400, "privacy policy cannot be empty") // it sells plans
+	if _, err := links.Save(t.Context(), store, false, operatorID, links.Links{}); err != nil {
+		t.Fatalf("a server without plans needs a privacy policy: %v", err)
+	}
 }
 
 // testOperatorFileStorage: a place that does not work is refused, the keys never come back, and the next use goes to the new place.

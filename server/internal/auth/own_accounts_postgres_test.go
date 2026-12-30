@@ -25,7 +25,7 @@ func TestSignInsGroupingPagingAndExpiryPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { _ = store.Close() })
 	if err = db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}

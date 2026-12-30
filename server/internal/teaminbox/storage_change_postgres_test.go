@@ -35,9 +35,6 @@ func TestPostgresWaitingFilesAfterAStorageChange(t *testing.T) {
 	buckets := teambucket.New(f.db, "test-bucket-custody-key")
 	buckets.WithoutPlans(files.Storage)
 	f.s.SetBuckets(buckets)
-	if _, err := f.s.SetPolicy(f.ctx, f.recipient, Policy{Acceptance: "automatic"}, 1); err != nil {
-		t.Fatal(err)
-	}
 
 	first, second := bytes.Repeat([]byte{4}, 30), bytes.Repeat([]byte{5}, 31) // 2 and 3 bytes sealed
 	send := func() string {
@@ -86,14 +83,28 @@ func TestPostgresWaitingFilesAfterAStorageChange(t *testing.T) {
 		return found == 2
 	}
 
-	waiting, cut := send(), send()
-	for _, err := range []error{put(waiting, 0), put(waiting, 1), f.s.StoredUploaded(f.ctx, f.sender, waiting), put(cut, 0)} {
+	accept := func(id string) error {
+		r, err := f.s.Get(f.ctx, f.recipient, id)
+		if err == nil {
+			_, err = f.s.Decide(f.ctx, f.recipient, id, "approved", r.DecisionGeneration, f.destination)
+		}
+		return err
+	}
+
+	waiting, cut, taken := send(), send(), send()
+	for _, err := range []error{put(waiting, 0), put(waiting, 1), f.s.StoredUploaded(f.ctx, f.sender, waiting), accept(waiting), put(cut, 0),
+		put(taken, 0), put(taken, 1), f.s.StoredUploaded(f.ctx, f.sender, taken)} {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Taken back while the storage deletes nothing: that waits, and is done before the change.
+	s3.Refuse(http.MethodDelete)
+	_, _ = f.s.CancelStored(f.ctx, f.sender, taken)
+	s3.Refuse("")
+	held := s3.Objects()
 	var left *filestorage.LeftError
-	if err := change("two", false); !errors.As(err, &left) || left.Files != 2 || !opens(waiting) {
+	if err := change("two", false); !errors.As(err, &left) || left.Files != 2 || left.Deletions != 0 || s3.Objects() != held-2 || !opens(waiting) {
 		t.Fatalf("a change that leaves files = %v", err)
 	}
 	if err := change("two", true); err != nil {
@@ -114,7 +125,7 @@ func TestPostgresWaitingFilesAfterAStorageChange(t *testing.T) {
 	if err := f.s.StoredUploaded(f.ctx, f.sender, cut); !errors.Is(err, ErrRestart) {
 		t.Fatalf("the cut upload counts: %v", err)
 	}
-	for _, err := range []error{put(cut, 0), put(cut, 1), f.s.StoredUploaded(f.ctx, f.sender, cut)} {
+	for _, err := range []error{put(cut, 0), put(cut, 1), f.s.StoredUploaded(f.ctx, f.sender, cut), accept(cut)} {
 		if err != nil {
 			t.Fatal(err)
 		}

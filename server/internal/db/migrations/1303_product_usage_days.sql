@@ -14,12 +14,11 @@ CREATE TABLE paperboat.product_usage_days (
 CREATE INDEX product_usage_days_account ON paperboat.product_usage_days (account_id, feature, day);
 CREATE INDEX product_usage_days_day ON paperboat.product_usage_days (day);
 
--- How far the audit log is counted: one row.
+-- How far the audit log is counted: one row, once there is something to count.
 CREATE TABLE paperboat.product_usage_progress (
     only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
     audit_sequence bigint NOT NULL
 );
-INSERT INTO paperboat.product_usage_progress (audit_sequence) VALUES (0);
 
 -- +goose Down
 DROP TABLE paperboat.product_usage_progress;

@@ -28,7 +28,7 @@ export function ErrorBlock({
         error={error}
         retry={retry}
         className={className}
-        final={state.kind === "not_configured" || state.kind === "key_refused" || undefined}
+        final={state.kind === "not_configured" || state.kind === "key_needed" || undefined}
         sentence={state.kind === "down" ? `${state.provider} isn’t answering.` : undefined}
       />
     </div>

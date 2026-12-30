@@ -38,7 +38,7 @@ func recordingReplayAdmission(t *testing.T, shared bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { _ = store.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {

@@ -52,7 +52,7 @@ func analyticsRead(sources analytics.Sources, read func(context.Context, analyti
 		}
 		source, err := sources.Current(r.Context())
 		if errors.Is(err, analytics.ErrKeyLost) {
-			writeError(w, r, 503, "analytics_key_refused", "The saved personal API key can no longer be read. Enter it again under Settings, Server.", err)
+			writeError(w, r, 503, "analytics_key_needed", "The saved personal API key can no longer be read. Enter it again under Settings, Server.", err)
 			return
 		}
 		if err != nil {
@@ -68,7 +68,7 @@ func analyticsRead(sources analytics.Sources, read func(context.Context, analyti
 		case errors.Is(err, posthogquery.ErrInvalid):
 			writeError(w, r, 400, "invalid_request", "Use days=7, 30 or 90.")
 		case errors.Is(err, posthogquery.ErrKeyRefused):
-			writeError(w, r, 503, "analytics_key_refused", "PostHog refused the personal API key. Enter another one under Settings, Server.", err)
+			writeError(w, r, 503, "analytics_key_needed", "PostHog refused the personal API key. Enter another one under Settings, Server.", err)
 		case errors.Is(err, posthogquery.ErrProvider):
 			writeError(w, r, 503, "analytics_unavailable", "PostHog did not answer. Try again in a minute.", err)
 		default:
