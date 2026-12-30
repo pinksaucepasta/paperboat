@@ -48,16 +48,21 @@ func captureFilter(text string, now time.Time) (matches captureTest, wrong []str
 	words = strings.TrimSpace(words + text[end:])
 	// A time of day is the last one that passed, and the end of a range comes after its start (23:50 to 00:10).
 	var from time.Time
+	yesterday := false
 	for _, moment := range after {
-		if moment.clock && moment.at.After(now) {
+		shifted := moment.clock && moment.at.After(now)
+		if shifted {
 			moment.at = moment.at.AddDate(0, 0, -1)
 		}
 		if moment.at.After(from) {
-			from = moment.at
+			from, yesterday = moment.at, shifted
 		}
 	}
 	for _, moment := range before {
 		until := moment.at
+		if moment.clock && yesterday {
+			until = until.AddDate(0, 0, -1)
+		}
 		if moment.clock && !until.After(from) {
 			until = until.AddDate(0, 0, 1)
 		}

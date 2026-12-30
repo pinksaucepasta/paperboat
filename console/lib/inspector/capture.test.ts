@@ -43,7 +43,7 @@ test("a replay stands above the request it repeats, also a replay of a replay", 
     record({ id: "orphan", replay_of: "gone" }),
     record({ id: "first" }),
   ]
-  expect(withReplays(list).map((each) => `${each.under ? "-" : ""}${each.record.id}`)).toEqual([
+  expect(withReplays(list).map((each) => `${each.original ? "-" : ""}${each.record.id}`)).toEqual([
     "newer",
     "orphan",
     "-again",

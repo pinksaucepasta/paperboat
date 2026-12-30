@@ -58,7 +58,7 @@ export const allHeaderLines = (headers: Headers | null) =>
     .flatMap((name) => headers![name].map((value) => `${name}: ${value}`))
 
 /** The list with each replay directly above the request it repeats, where that one stands (newest first, like `records`). */
-export function withReplays(records: Capture[]): { record: Capture; under: boolean }[] {
+export function withReplays(records: Capture[]): { record: Capture; original?: Capture }[] {
   const byId = new Map(records.map((record) => [record.id, record]))
   const originalOf = (record: Capture) => {
     let found = record
@@ -78,8 +78,8 @@ export function withReplays(records: Capture[]): { record: Capture; under: boole
     else replays.set(original.id, [...(replays.get(original.id) ?? []), record])
   }
   return originals.flatMap((record) => [
-    ...(replays.get(record.id) ?? []).map((replay) => ({ record: replay, under: true })),
-    { record, under: false },
+    ...(replays.get(record.id) ?? []).map((replay) => ({ record: replay, original: record })),
+    { record },
   ])
 }
 

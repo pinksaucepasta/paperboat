@@ -16,10 +16,10 @@ import (
 // Captures as HAR 1.2, the same file the console exports (console/lib/inspector/har.ts), held to it by
 // testdata/inspector_shared.json.
 var (
-	secretHeader       = regexp.MustCompile(`(?i)authorization|cookie|signature|token|secret|passw|api-?key`)
-	secretParameter    = regexp.MustCompile(`(?i)token|passw|secret|signature|(^|[^a-z])sig$|key$`)
-	addressCredentials = regexp.MustCompile(`://[^/?#@\s]*@`)
-	addressParameter   = regexp.MustCompile(`([?&#])([^=&#\s]+)=[^&#\s]*`)
+	secretHeader       = regexp.MustCompile(`(?i)authorization|cookie|signature|token|secret|passw|api[-_]?key`)
+	secretParameter    = regexp.MustCompile(`(?i)token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]`)
+	addressCredentials = regexp.MustCompile(`://[^/?#\s]*@`)
+	addressParameter   = regexp.MustCompile(`([?&#])([^=&#\s]+)=([^&#\s]*)`)
 )
 
 type harPair struct {
@@ -89,16 +89,19 @@ type harFile struct {
 }
 
 // withoutSecrets takes the values of tokens, passwords, secrets and keys, and a sign-in before the host, out of the
-// addresses in a text.
+// addresses in a text. A parameter that is itself an address with one of these is taken out whole.
 func withoutSecrets(text string) string {
 	text = addressCredentials.ReplaceAllString(text, "://")
 	return addressParameter.ReplaceAllStringFunc(text, func(all string) string {
 		part := addressParameter.FindStringSubmatch(all)
-		name, err := url.PathUnescape(part[2])
-		if err != nil {
-			name = part[2]
+		name, value := part[2], part[3]
+		if decoded, err := url.PathUnescape(name); err == nil {
+			name = decoded
 		}
-		if !secretParameter.MatchString(name) {
+		if decoded, err := url.PathUnescape(value); err == nil && decoded != value {
+			value = decoded
+		}
+		if !secretParameter.MatchString(name) && (value == part[3] || withoutSecrets(value) == value) {
 			return all
 		}
 		return part[1] + part[2] + "=removed"
@@ -212,5 +215,9 @@ func writeCaptureHAR(path string, records []inspectorCapture, secrets bool) erro
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(content, '\n'), 0o600)
+	if err := os.WriteFile(path, append(content, '\n'), 0o600); err != nil {
+		return err
+	}
+	// A file that was there keeps its mode when it is written over.
+	return os.Chmod(path, 0o600)
 }

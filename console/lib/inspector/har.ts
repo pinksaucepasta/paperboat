@@ -6,8 +6,8 @@ import type { Capture } from "@/lib/inspector/feed"
  * cli/cmd/pb/testdata/inspector_shared.json).
  */
 
-const secretHeader = /authorization|cookie|signature|token|secret|passw|api-?key/i
-const secretParameter = /token|passw|secret|signature|(^|[^a-z])sig$|key$/i
+const secretHeader = /authorization|cookie|signature|token|secret|passw|api[-_]?key/i
+const secretParameter = /token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]/i
 
 const decoded = (text: string) => {
   try {
@@ -17,12 +17,18 @@ const decoded = (text: string) => {
   }
 }
 
+/** Whether a parameter is a secret, or an address that has one. */
+const isSecret = (name: string, value: string): boolean => {
+  const inner = decoded(value)
+  return secretParameter.test(decoded(name)) || (inner !== value && withoutSecrets(inner) !== inner)
+}
+
 /** Takes the values of tokens, passwords, secrets and keys, and a sign-in before the host, out of the addresses in a text. */
-export const withoutSecrets = (text: string) =>
+export const withoutSecrets = (text: string): string =>
   text
-    .replace(/:\/\/[^/?#@\s]*@/g, "://")
-    .replace(/([?&#])([^=&#\s]+)=[^&#\s]*/g, (all, lead: string, name: string) =>
-      secretParameter.test(decoded(name)) ? `${lead}${name}=removed` : all,
+    .replace(/:\/\/[^/?#\s]*@/g, "://")
+    .replace(/([?&#])([^=&#\s]+)=([^&#\s]*)/g, (all, lead: string, name: string, value: string) =>
+      isSecret(name, value) ? `${lead}${name}=removed` : all,
     )
 
 const bodyComment = (state: string, bytes: number, text?: string) => {

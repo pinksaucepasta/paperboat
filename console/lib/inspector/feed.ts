@@ -201,7 +201,8 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
           route,
         }).then(
           (record) => merge([record as Capture]),
-          () => undefined,
+          // It ran, but there is nothing to show of it yet.
+          () => delete result.replay_record_id,
         )
       return result
     },

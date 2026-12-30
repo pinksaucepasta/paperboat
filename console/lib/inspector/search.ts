@@ -30,7 +30,7 @@ function moment(value: string, now: number): { at: number; clock: boolean } | un
     return { at: new Date(now).setHours(hour, minute, second, 0), clock: true }
   }
   if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/i.test(value)) return undefined
-  const at = Date.parse(value.includes("T") || value.includes("t") ? value : `${value}T00:00`)
+  const at = Date.parse(value.length > 10 ? value.toUpperCase() : `${value}T00:00`)
   return Number.isNaN(at) ? undefined : { at, clock: false }
 }
 
@@ -75,11 +75,17 @@ export function captureMatcher(text: string, now: number): Test {
     .trim()
   // A time of day is the last one that passed, and the end of a range comes after its start (23:50 to 00:10).
   let from = -Infinity
-  for (const time of times.filter((each) => each.after))
-    from = Math.max(from, time.clock && time.at > now ? dayLater(time.at, -1) : time.at)
+  let yesterday = false
+  for (const time of times.filter((each) => each.after)) {
+    const passed = time.clock && time.at > now ? dayLater(time.at, -1) : time.at
+    if (passed <= from) continue
+    from = passed
+    yesterday = passed !== time.at
+  }
   if (from > -Infinity) tests.push((record) => Date.parse(record.started_at) >= from)
   for (const time of times.filter((each) => !each.after)) {
-    const until = time.clock && time.at <= from ? dayLater(time.at, 1) : time.at
+    const sameDay = time.clock && yesterday ? dayLater(time.at, -1) : time.at
+    const until = time.clock && sameDay <= from ? dayLater(sameDay, 1) : sameDay
     tests.push((record) => Date.parse(record.started_at) < until)
   }
   if (words) {

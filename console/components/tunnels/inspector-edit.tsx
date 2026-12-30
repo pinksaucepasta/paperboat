@@ -63,19 +63,14 @@ export function EditReplay({
   const headers = changedHeaders(draft)
   const lines = captured.headers ? captured.headers.split("\n").length : 0
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!run.isPending) run.mutate()
-      }}
-    >
+    // Not a form: a browser would offer to save the signing secret with it.
+    <div className="flex flex-col gap-3">
       {head(
         <>
           <Button type="button" variant="outline" disabled={run.isPending} onClick={() => onDraft()}>
             Cancel
           </Button>
-          <Button type="submit" disabled={run.isPending}>
+          <Button type="button" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending ? "Sending…" : "Send"}
           </Button>
         </>,
@@ -113,6 +108,7 @@ export function EditReplay({
             className="min-w-0 flex-1 font-mono"
             value={draft.path}
             onChange={(event) => set({ path: event.target.value })}
+            onKeyDown={(event) => event.key === "Enter" && !run.isPending && run.mutate()}
             spellCheck={false}
             autoCapitalize="none"
             autoComplete="off"
@@ -182,6 +178,6 @@ export function EditReplay({
           />
         </Fold>
       </div>
-    </form>
+    </div>
   )
 }

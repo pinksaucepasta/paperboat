@@ -49,6 +49,8 @@ function bodyToSend(draft: Draft): string | undefined {
 export async function editOf(draft: Draft, secret: string, now: number): Promise<ReplayEdit | undefined> {
   const { record } = draft
   const edit: ReplayEdit = {}
+  // An empty path would mean the captured one to the machine.
+  if (!draft.path.trim()) throw new Error("Write a path, starting with /.")
   if (draft.method !== record.method) edit.method = draft.method
   if (draft.path !== pathOf(record.url)) edit.path = draft.path.trim()
   const headers = headerEdits(record.request_headers, draft.headers)

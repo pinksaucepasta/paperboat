@@ -20,7 +20,21 @@ test("words are literal", () => {
 test("HAR as pb writes it, without what signs in", () => {
   const har = JSON.stringify(harOf(records, "test"))
   expect(JSON.parse(har)).toEqual(shared.har)
-  for (const secret of ["sk_live_1", "session=1", "v1=ab", "a=1", "k1", "pw@", "zz", "abc", "s1"])
+  for (const secret of [
+    "sk_live_1",
+    "session=1",
+    "v1=ab",
+    "a=1",
+    "k1",
+    "pw@",
+    "zz",
+    "abc",
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "ss@",
+  ])
     expect(har).not.toContain(secret)
   expect(JSON.stringify(harOf(records, "test", true))).toContain("sk_live_1")
 })

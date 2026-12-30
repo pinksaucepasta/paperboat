@@ -11,7 +11,6 @@ import { resultOf, span } from "@/components/tunnels/inspector-result"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { count } from "@/lib/format"
 
 type Shown = {
   before: string
@@ -29,6 +28,7 @@ function TextDiff({ before, after, lang }: { before: string; after: string; lang
     const stop = new AbortController()
     import("@/components/code-view")
       .then(async (code) => {
+        if (stop.signal.aborted) return
         const diff = await code.loadDiff(before, after, lang, stop.signal)
         if (!stop.signal.aborted) setShown({ before, after, diff, view: code.CodeDiff })
       })
@@ -93,7 +93,12 @@ export function Compare({ original, replay }: { original: Capture; replay: Captu
           <TextDiff before={headers.before} after={headers.after} lang="text" />
         ) : (
           <p className="text-sm text-muted-foreground">
-            {count(headers.before.split("\n").length, "header", "headers")}, all the same.
+            {headers.before ? "The same headers." : "Neither has headers."}
+          </p>
+        )}
+        {headers.cut && (
+          <p className="pt-1.5 text-xs text-muted-foreground">
+            Some headers weren’t kept, so changes in them don’t show.
           </p>
         )}
       </Fold>

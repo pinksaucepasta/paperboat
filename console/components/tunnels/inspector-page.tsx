@@ -2,7 +2,7 @@
 
 import { PauseIcon, PlayIcon, RecordIcon, TextAlignLeftIcon, TrashIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useCallback, useDeferredValue, useMemo, useState } from "react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useApiQuery, useMachine } from "@/lib/api"
 import { withReplays, type ReplayEdit } from "@/lib/inspector/capture"
@@ -220,8 +220,10 @@ function Inspector({
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
   const now = useNow(10_000)
   const { records, load } = feed
+  // Only a filter by time has to look at every request again as time passes.
+  const clock = /(^|\s)(after|before):/i.test(text) ? now : 0
   const shown = useMemo(() => {
-    const matches = captureMatcher(text, now)
+    const matches = captureMatcher(text, clock)
     return records.filter(
       (record) =>
         (!response || record.response_bytes > Number(response)) &&
@@ -229,11 +231,18 @@ function Inspector({
         (!slower || durationMs(record) > Number(slower)) &&
         matches(record),
     )
-  }, [records, text, now, response, request, slower])
+  }, [records, text, clock, response, request, slower])
+  /** The request on screen, for what ends after it was left. */
+  const shownId = useRef("")
   const select = useCallback((id: string) => {
     setPicked(id)
     setTab((current) => (current === "compare" ? "response" : current))
   }, [])
+  const pickedRecord = records.find((record) => record.id === picked) ?? drafts[picked]?.record
+  const current = pickedRecord ?? shown.find((record) => record.id === first) ?? shown[0]
+  useEffect(() => {
+    shownId.current = current?.id ?? ""
+  }, [current?.id])
   // Until one is picked the newest request at that moment is shown; it stays while others arrive.
   if (feed.records.length > 0 && !feed.records.some((record) => record.id === first)) setFirst(feed.records[0].id)
 
@@ -249,13 +258,11 @@ function Inspector({
   }
 
   const filtered = Boolean(slower || response || request || text)
-  const pickedRecord = records.find((record) => record.id === picked) ?? drafts[picked]?.record
-  const current = pickedRecord ?? shown.find((record) => record.id === first) ?? shown[0]
-  /** Narrowing the list lets go of the picked request, so what is open is one of those listed. */
+  /** Narrowing the list lets go of the picked request, so what is open is one of those listed; an edit stays open. */
   const narrow =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
-      setPicked("")
+      setPicked((id) => (drafts[id] ? id : ""))
       set(value)
     }
 
@@ -268,11 +275,15 @@ function Inspector({
   }
   const replay = async (id: string, edit?: ReplayEdit) => {
     const { replay_record_id } = await feed.replay(id, edit)
-    setDraft(id)
+    if (!replay_record_id) {
+      toast.success("Replayed", { description: "Its answer couldn’t be kept to show here." })
+      return
+    }
     toast.success("Replayed")
-    if (!replay_record_id) return
+    setDraft(id)
     // Someone who went on to another request meanwhile stays there.
-    setPicked((current) => (current && current !== id ? current : replay_record_id))
+    if (shownId.current !== id) return
+    setPicked(replay_record_id)
     setTab("compare")
     // The button that had the focus is gone with the edit: the tab that shows the outcome takes it.
     requestAnimationFrame(() => document.getElementById("request-tab-compare")?.focus())
@@ -397,6 +408,7 @@ function Inspector({
         <Panes open={filtered ? [] : feed.open} shown={shown} picked={pickedRecord} current={current} onSelect={select}>
           {current && (
             <CaptureDetail
+              key={current.id}
               record={current}
               pair={pairOf(current, records)}
               tab={tab}

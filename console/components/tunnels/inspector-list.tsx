@@ -26,6 +26,7 @@ const CaptureRow = memo(function CaptureRow({
 }) {
   const result = resultOf(record)
   const path = pathOf(record.url)
+  const took = span(record.started_at, record.finished_at)
   return (
     <tr
       data-capture-id={record.id}
@@ -39,15 +40,14 @@ const CaptureRow = memo(function CaptureRow({
         <button
           type="button"
           aria-current={selected || undefined}
+          aria-label={`${record.replay_of ? "Replay, " : ""}${record.method} ${path}, ${result.label}, ${took}`}
           className="block max-w-full truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         >
           {record.replay_of && <span className={under && !edited ? "" : "text-muted-foreground"}>Replay </span>}
           {(!under || edited) && path}
         </button>
       </td>
-      <td className="truncate text-right text-xs text-muted-foreground">
-        {span(record.started_at, record.finished_at)}
-      </td>
+      <td className="truncate text-right text-xs text-muted-foreground">{took}</td>
       <td className={`text-right font-medium ${result.tone}`} title={result.label}>
         {result.label}
       </td>
@@ -81,7 +81,7 @@ export function CaptureList({
   onSelect,
 }: {
   open: OpenRequest[]
-  rows: { record: Capture; under: boolean }[]
+  rows: { record: Capture; original?: Capture }[]
   selected?: string
   onSelect: (id: string) => void
 }) {
@@ -90,7 +90,6 @@ export function CaptureList({
   useEffect(() => {
     list.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" })
   }, [selected])
-  const byId = new Map(rows.map(({ record }) => [record.id, record]))
   const move = (event: React.KeyboardEvent) => {
     const buttons = [...(list.current?.querySelectorAll<HTMLElement>("[data-capture-id] button") ?? [])]
     const at = buttons.indexOf(document.activeElement as HTMLElement)
@@ -122,19 +121,16 @@ export function CaptureList({
           {open.map((request) => (
             <OpenRow key={request.id} request={request} />
           ))}
-          {rows.map(({ record, under }) => {
-            const original = record.replay_of ? byId.get(record.replay_of) : undefined
-            return (
-              <CaptureRow
-                key={record.id}
-                record={record}
-                under={under}
-                edited={Boolean(original && pathOf(original.url) !== pathOf(record.url))}
-                selected={record.id === selected}
-                onSelect={onSelect}
-              />
-            )
-          })}
+          {rows.map(({ record, original }) => (
+            <CaptureRow
+              key={record.id}
+              record={record}
+              under={Boolean(original)}
+              edited={Boolean(original && pathOf(original.url) !== pathOf(record.url))}
+              selected={record.id === selected}
+              onSelect={onSelect}
+            />
+          ))}
         </tbody>
       </ListTable>
       {rows.length === 0 && open.length === 0 && (

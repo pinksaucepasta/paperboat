@@ -30,7 +30,13 @@ const laidOut = (text: string) => {
 export function compareBodies(original: Capture, replay: Capture, part: Part): Comparison {
   const [a, b] = [bodyOf(original, part), bodyOf(replay, part)]
   if (part === "response" && !(original.response_status && replay.response_status))
-    return { said: original.response_status ? "The replay got no answer." : "The first request got no answer." }
+    return {
+      said: original.response_status
+        ? "The replay got no answer."
+        : replay.response_status
+          ? "The first request got no answer."
+          : "Neither got an answer.",
+    }
   if (a.lost || b.lost)
     return {
       said: a.lost && b.lost ? "Neither body was kept." : `The ${a.lost ? "first" : "replay’s"} body wasn’t kept.`,
@@ -54,5 +60,10 @@ export function compareHeaders(original: Capture, replay: Capture, part: Part) {
   const changed = [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].filter(
     (name) => (a?.[name] ?? []).join("\n") !== (b?.[name] ?? []).join("\n"),
   ).length
-  return { before: before.join("\n"), after: after.join("\n"), changed }
+  return {
+    before: before.join("\n"),
+    after: after.join("\n"),
+    changed,
+    cut: original.headers_truncated || replay.headers_truncated,
+  }
 }

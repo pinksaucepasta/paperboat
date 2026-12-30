@@ -35,6 +35,7 @@ test("what wasn’t changed isn’t sent, and JSON goes out spaced as it came", 
     path: "/hooks?a=2",
     body: '{"id":12345678901234567890,"n":2}',
   })
+  expect(editOf({ ...draft, path: " " }, "", at)).rejects.toThrow("Write a path")
   // Half-typed JSON is sent as typed: a broken body may be the test.
   expect((await editOf({ ...draft, body: "{" }, "", at))?.body).toBe("{")
   expect(editOf({ ...draft, body: "x".repeat(50_000) }, "", at)).rejects.toThrow("48 KB")
