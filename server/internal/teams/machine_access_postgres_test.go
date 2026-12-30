@@ -141,6 +141,18 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	if err != nil || own.Items[0].BlockedPorts != "22,8000-8100" || own.Items[1].BlockedPorts != "22,5432,8000-8100" || own.Items[2].BlockedPorts != "22,8000-8100" || slices.Contains(own.Items[1].Blocked, "private_access") {
 		t.Errorf("blocked ports: %+v %v", own, err)
 	}
+	// The team's policy denies some ports, to everybody on every machine and to one person on one: a line of its own.
+	for i, deny := range [][5]string{{"role", "member", "all_machines", "", "[25,26)"}, {"account", f.other, "machine", f.web1, "[3306,3308)"}} {
+		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+		 SELECT id,$2,true,$3,$4,$5,$6,'private_access',$7::int4range FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, 100+i, deny[0], deny[1], deny[2], deny[3], deny[4])
+	}
+	own, err = f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other})
+	if err != nil || own.Items[0].TeamBlockedPorts != "25" || own.Items[1].TeamBlockedPorts != "25" || own.Items[2].TeamBlockedPorts != "25,3306-3307" || own.Items[0].BlockedPorts != "22,8000-8100" {
+		t.Errorf("ports the team blocks: %+v %v", own, err)
+	}
+	if teams, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.db1, nil); err != nil || teams.Items[0].TeamBlockedPorts != "25" || teams.Items[0].BlockedPorts != "" {
+		t.Errorf("ports blocked on the team's own machine: %+v %v", teams, err)
+	}
 	for name, r := range map[string]MachineAccessChange{"nobody named": {MachineID: f.db1, Add: []string{"exec"}}, "nothing named": {MachineID: f.db1, Everyone: true},
 		"given and taken": {MachineID: f.db1, Everyone: true, Add: []string{"exec"}, Remove: []string{"exec"}}, "no such action": {MachineID: f.db1, Everyone: true, Add: []string{"exit_node"}},
 		"too many people": {MachineID: f.db1, AccountIDs: strings.Split(strings.Repeat("a,", 100)+"a", ","), Add: []string{"exec"}}} {

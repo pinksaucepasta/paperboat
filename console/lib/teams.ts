@@ -351,11 +351,10 @@ export function accessBox(entries: MachineAccessEntry[], id: MachineCapability, 
   }
 }
 
-/** The ports of private access the machine's owner denies in Personal, once for everybody chosen it is the same for. */
-export function blockedPorts(entries: Pick<Schemas["TeamMachineAccess"]["items"][number], "blocked_ports">[]) {
+/** Each list of blocked ports in words, once for everybody chosen it is the same for. */
+export function blockedPorts(lists: string[]) {
   const people = new Map<string, number>()
-  for (const { blocked_ports } of entries)
-    if (blocked_ports) people.set(blocked_ports, (people.get(blocked_ports) ?? 0) + 1)
+  for (const ports of lists) if (ports) people.set(ports, (people.get(ports) ?? 0) + 1)
   return [...people].map(([ports, count]) => ({
     text: `${/[,-]/.test(ports) ? "Ports" : "Port"} ${ports.replaceAll(",", ", ")}`,
     count,

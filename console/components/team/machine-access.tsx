@@ -279,12 +279,19 @@ function AccessForm({
                       </span>
                     )}
                     {capability.id === "private_access" &&
-                      blockedPorts(entries).map(({ text, count }) => (
-                        <span key={text} className="text-xs text-muted-foreground">
-                          {text} blocked{count === entries.length ? "" : ` for ${count} of ${entries.length}`} by the
-                          machine’s owner
-                        </span>
-                      ))}
+                      (
+                        [
+                          ["blocked_ports", "machine’s owner"],
+                          ["team_blocked_ports", "team’s policy"],
+                        ] as const
+                      ).map(([field, by]) =>
+                        blockedPorts(entries.map((entry) => entry[field])).map(({ text, count }) => (
+                          <span key={field + text} className="text-xs text-muted-foreground">
+                            {text} blocked{count === entries.length ? "" : ` for ${count} of ${entries.length}`} by the{" "}
+                            {by}
+                          </span>
+                        )),
+                      )}
                     {capability.id === "private_access" && !team.allow_private_access && (
                       <span className="text-xs text-muted-foreground">
                         The team has not allowed private access yet. An owner or admin turns it on in Settings.

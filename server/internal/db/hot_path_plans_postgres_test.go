@@ -58,7 +58,7 @@ func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
 		"machines_audience_accounts", "peer_mesh_signal",
 		"peer_network_access_sessions", "peer_network_config_compares", "peer_network_recording_admissions", "publish_machines_audience", "waited_topics", "node_pool_eligible", "node_preview_eligible",
 		"team_machine_bound_for", "team_machine_capability_allowed", "team_member_sso_ok", "team_paid_entitled",
-		"workspace_edge_set_allows", "workspace_navigation_gated", "workspace_policy_ports", "workspace_policy_rule_ports",
+		"workspace_edge_set_allows", "workspace_navigation_gated", "workspace_policy_port_rules", "workspace_policy_ports", "workspace_policy_rule_ports",
 		"workspace_publisher_host_capability_allowed", "workspace_tunnel_stands"}
 	rows, err := store.SQL().QueryContext(t.Context(), `SELECT p.proname FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang
 WHERE p.pronamespace='paperboat'::regnamespace AND l.lanname='plpgsql' AND 'plan_cache_mode=force_generic_plan'=ANY(p.proconfig)`)

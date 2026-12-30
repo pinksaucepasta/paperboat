@@ -60,10 +60,8 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
 })
 
 test("ports the machine's owner blocks are one line, and one more where they differ", () => {
-  expect(blockedPorts([{ blocked_ports: "" }])).toEqual([])
-  expect(
-    blockedPorts([{ blocked_ports: "22,8000-8100" }, { blocked_ports: "22" }, { blocked_ports: "22,8000-8100" }]),
-  ).toEqual([
+  expect(blockedPorts([""])).toEqual([])
+  expect(blockedPorts(["22,8000-8100", "22", "22,8000-8100"])).toEqual([
     { text: "Ports 22, 8000-8100", count: 2 },
     { text: "Port 22", count: 1 },
   ])
