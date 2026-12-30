@@ -192,7 +192,7 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 			}
 		}
 		// Nor when the request is wrong too: the answer is the same, whatever else they ask for.
-		if _, err := service.Setup(ctx, account, SetupInput{Alias: "shared", Platform: "darwin", Architecture: "arm64", WorkspaceRoot: "/workspace", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}); !errors.Is(err, ErrMachineIdentityConflict) {
+		if _, err := service.Setup(ctx, account, SetupInput{Alias: "shared", Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/workspace", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}); !errors.Is(err, ErrMachineIdentityConflict) {
 			t.Errorf("%s, setup as another system: %v", when, err)
 		}
 		if _, places, ok, err := service.EnrolledMachineWorkspaces(ctx, account, machine.ID); err != nil || ok || len(places) != 0 {
@@ -217,7 +217,7 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 	session := again("an admin, the enroller left", admin)
 
 	// An admin at their own machine limit still sets up a team's machine whose seat was released.
-	exec(`UPDATE paperboat.user_machines SET seat_state='released',state='disconnected',online=false WHERE id=$1`, machine.ID)
+	exec(`UPDATE paperboat.user_machines SET seat_state='released',state='offline',online=false WHERE id=$1`, machine.ID)
 	service.seats = limitSeatAuthorizer{}
 	if got, err := setup(admin); err != nil || got.ID != machine.ID {
 		t.Errorf("a team's released machine, the admin at their limit: %q, %v", got.ID, err)

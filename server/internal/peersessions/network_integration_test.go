@@ -951,7 +951,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		if _, err := identityService.MachineTransportSigner(ctx, userID, machineID, time.Now().UTC()); err != nil {
 			t.Errorf("the machine's key, its enroller %s: %v", status, err)
 		}
-		if keys, err := identityService.ResolveTransportKeys(ctx, userID, time.Now().UTC()); err != nil || len(keys.Keys) != 1 {
+		if keys, err := identityService.TransportKeys(ctx, userID, time.Now().UTC()); err != nil || len(keys.Keys) != 1 {
 			t.Errorf("signers with the enroller %s: %d, %v; want the machine's only", status, len(keys.Keys), err)
 		}
 		enroller(status, "")

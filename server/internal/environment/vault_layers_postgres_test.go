@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -387,25 +388,6 @@ func TestPostgresVaultLayersFanoutSignedPublicationAndWorkspaceIsolation(t *test
 	if resolved, err := service.VaultLayerContext(ctx, member, memberHost, member, ""); err != nil || resolved.WorkspaceID != team || len(resolved.Layers) != 3 {
 		t.Fatalf("team machine launch without a workspace: %+v %v", resolved, err)
 	}
-	// Who enrolled a team's machine may write its team ENV only as a writer of the team's ENV.
-	if len(list(member, sharedCoordinate, "", 20, 0, 0)) != 0 {
-		t.Error("a member who only reads the team's ENV is asked to deliver it to the machine they enrolled")
-	}
-	for _, r := range list(owner, sharedCoordinate, "", 20, 0, 4) {
-		if r.MachineID != memberHost {
-			continue
-		}
-		put := func(account string) error {
-			_, err := service.PutVaultLayer(ctx, account, team, memberHost, VaultLayerPut{OperationID: nextOperation(), Envelope: b64Vault(signedVaultLayerFixture(t, sharedSource, r, vaults[account]))})
-			return err
-		}
-		if err := put(member); !errors.Is(err, ErrKeyAuthorizationRequired) {
-			t.Errorf("a reader overwrote the team's ENV on the machine they enrolled: %v", err)
-		}
-		if err := put(owner); err != nil {
-			t.Errorf("a writer of the team: %v", err)
-		}
-	}
 	if _, err := service.VaultLayerContext(ctx, member, memberHost, outsider, ""); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("nonmember launch on a team machine: %v", err)
 	}
@@ -673,4 +655,32 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	}
 	contextFor(owner, ownerA, owner, team, 1)
 	contextFor(noVault, noVaultHost, noVault, team, 1)
+	// Who enrolled a team's machine may write its team ENV only as a writer of the team's ENV.
+	exec(`UPDATE user_machines SET owner_team_id=$1 WHERE id=$2`, team, noVaultHost)
+	put := func(account string) error {
+		items, _, err := service.VaultLayerRecipients(ctx, owner, sharedCoordinate, "", 20, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(items, func(r VaultLayerRecipient) bool { return r.MachineID == noVaultHost })
+		if at < 0 {
+			t.Fatal("the team's machine is no recipient of its ENV")
+		}
+		_, err = service.PutVaultLayer(ctx, account, team, noVaultHost, VaultLayerPut{OperationID: nextOperation(), Envelope: b64Vault(signedVaultLayerFixture(t, sharedSource, items[at], vaults[account]))})
+		return err
+	}
+	if err := put(noVault); err != nil {
+		t.Errorf("a writer on the team's machine they enrolled: %v", err)
+	}
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+SELECT p.id,(SELECT max(rule)+1 FROM workspace_policy_rules WHERE policy_id=p.id),true,'account',$2,'env',$1,'env_write',int4range(1,65536) FROM workspace_policies p WHERE p.team_id=$1`, team, noVault)
+	if len(list(noVault, sharedCoordinate, "", 20, 0, 0)) != 0 {
+		t.Error("a member who only reads the team's ENV is asked to deliver it to the machine they enrolled")
+	}
+	if err := put(noVault); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Errorf("a reader overwrote the team's ENV on the machine they enrolled: %v", err)
+	}
+	if err := put(owner); err != nil {
+		t.Errorf("a writer of the team: %v", err)
+	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 type fixture struct {
@@ -519,7 +520,7 @@ func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
 			VALUES($1,$2,'machine',$2,1,1,1,$3,$4,$5::inet,now(),now())`, u.ID, id, digest("wg_"+id), fingerprint, f.virtualAddress())
 		f.exec(`INSERT INTO peer_endpoint_certificate_operations(operation_id,user_id,request_hash,certificate_fingerprint,created_at) VALUES($1,$2,$3,$3,now())`, operation, u.ID, fingerprint)
 		f.exec(`INSERT INTO peer_network_registration_operations(operation_id,user_id,endpoint_id,request_hash,key_generation,created_at) VALUES($1,$2,$3,$4,1,now())`, operation, u.ID, id, fingerprint)
-		f.exec(`INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public,writer_public) VALUES($1,$2,1,1,$3,$3)`, id, u.ID, fingerprint)
+		f.exec(`INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, u.ID, hybridkemtest.Public(3))
 	}
 	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
 		t.Fatal(err)
