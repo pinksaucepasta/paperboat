@@ -88,7 +88,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `groups` | Team only. `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
-| `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
+| `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `sync` (teams only, `pull_only`: config sync starts by itself on machines the team owns, and on a member's own machine once that member accepts; the team must have connected the repository; without it the owner starts it), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and without `sync` the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
 | `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>`, `service:<machine>/<network>/<IP or range>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
@@ -193,6 +193,7 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
 | `invalid_repository` | a `config_sync` repository is not a Git URL or absolute path |
 | `invalid_branch` | a `config_sync` branch is not a Git branch name |
+| `invalid_sync` | a `config_sync` rule's `sync` is not `pull_only` |
 | `test_failed` | a test's expectation does not hold; the message says what the policy decides and why |
 
 ## HTTP API

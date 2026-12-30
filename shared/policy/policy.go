@@ -190,15 +190,17 @@ func (d Document) ConfigSyncFor(machineTags []string) (ConfigSyncRule, string, b
 }
 
 // ConfigSyncRule picks the config sync repository for the machines in Dst (tag:<name>, machine:* or
-// added-by:<user or group>). The first matching rule wins. It only chooses the repository: the machine owner
-// still applies it, and an explicit per-machine choice comes first.
+// added-by:<user or group>). The first matching rule wins. Without Sync it only chooses the repository: the machine
+// owner still applies it, and an explicit per-machine choice comes first.
 type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:*, a tag:<name> defined in tags, added-by:user:<email> or added-by:group:<name>." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Repository string   `json:"repository" required:"true" minLength:"1" doc:"The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path." examples:"[\"https://git.example.test/team/config.git\", \"git@git.example.test:team/config.git\"]"`
 	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
 	// AllowOtherRepository nil is the default, true.
-	AllowOtherRepository *bool  `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
-	Note                 string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
+	AllowOtherRepository *bool `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
+	// Sync empty: a machine's owner starts config sync.
+	Sync string `json:"sync,omitempty" pattern:"^pull_only$" doc:"Starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts. pull_only, the only mode, takes files from a repository the team connected and writes nothing back; a team setting." examples:"[\"pull_only\"]"`
+	Note string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
 
 // Rule allows or denies actions: it has exactly one of Allow and Deny. A deny always wins

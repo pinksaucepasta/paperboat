@@ -422,4 +422,6 @@ export const configSyncProblems: Record<string, string> = {
   unknown_target: "Use machine:* or a tag this policy defines.",
   invalid_repository: "Use a Git URL (https://, ssh://, user@host:path) or an absolute path.",
   invalid_branch: "Not a valid Git branch name.",
+  invalid_sync: "Only pull_only: a team's repository is read only.",
+  team_only: "Only in a team's policy.",
 }

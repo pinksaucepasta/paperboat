@@ -8,11 +8,12 @@ import type { MachineAdmission, TeamInvitation, TeamSummary } from "@/lib/teams"
 /** Rows per page in the Requests list. */
 export const requestsPageSize = 10
 
-export type RequestKind = "files" | "invitations" | "machines" | "announcements"
+export type RequestKind = "files" | "invitations" | "machines" | "config_sync" | "announcements"
 export const requestKinds: { id: RequestKind; label: string }[] = [
   { id: "files", label: "Files" },
   { id: "invitations", label: "Invitations" },
   { id: "machines", label: "Machines" },
+  { id: "config_sync", label: "Config sync" },
   { id: "announcements", label: "Announcements" },
 ]
 
@@ -63,6 +64,13 @@ export const teamRequestsQuery = (team: string) =>
     queryFn: ({ signal }) => api<TeamSummary>(`teams/${encodeURIComponent(team)}`, { signal }),
     refetchInterval: 60_000,
   })
+
+/** Teams that want to sync their config to your own machines, waiting for your answer. */
+export const waitingConfigSyncQuery = queryOptions({
+  queryKey: ["config-sync", "team-requests"] as const,
+  queryFn: ({ signal }) => api<Data<"/v1/config-sync/team-requests">>("config-sync/team-requests", { signal }),
+  refetchInterval: 60_000,
+})
 
 /** Teams where you can answer machine requests. */
 export const answersMachines = (workspace: Workspace) =>
