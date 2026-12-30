@@ -99,7 +99,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
         </Button>
       }
     >
-      <div className="flex flex-col gap-4 pt-3">
+      <div className="flex flex-col gap-4 pt-3" data-unsaved={dirty || undefined}>
         <ChipField
           label="Allow"
           field="ip-rules-allow"

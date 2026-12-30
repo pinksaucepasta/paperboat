@@ -29,6 +29,7 @@ import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { noteBuildHeader } from "@/lib/app-version"
 import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
 export { ApiError, idempotencyKey, isFinalRefusal }
@@ -59,6 +60,7 @@ export function send(input: string, init?: RequestInit): Promise<Response> {
         const response = reads
           ? await fetch(input, bounded(init))
           : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        noteBuildHeader(response)
         const found = await maintenanceFrom(response)
         if (!found) return response
         startMaintenance(found)
