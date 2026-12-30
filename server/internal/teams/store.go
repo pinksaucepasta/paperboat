@@ -16,9 +16,8 @@ import (
 )
 
 type Service struct {
-	db          *db.DB
-	mail        config.TransactionalMail
-	mailEnabled bool
+	db   *db.DB
+	mail config.TransactionalMail
 	// links: an invitation is a one-time link that also makes the account (package signinlinks).
 	links  bool
 	policy config.WorkspacePolicy
@@ -36,9 +35,8 @@ func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
 func (s *Service) UseLinks() { s.links = true }
 
 // ConfigureMail supplies deployment policy before serving requests.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
 	s.mail = policy
-	s.mailEnabled = enabled
 }
 
 // Lock serializes team-touching writes; call it first in the transaction (see db.LockTeamWrites).

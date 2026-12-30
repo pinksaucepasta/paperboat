@@ -42,7 +42,6 @@ Choose **New installation**. Setup then asks:
 4. **Where is its DNS managed?** Then that company's token, which setup checks.
 5. **What is your email address?** It is the first admin's address and the one certificates are made for.
 6. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
-7. **Do you want to add a mail server?** You can skip it.
 
 If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
 can change it or take it out.
@@ -71,7 +70,7 @@ setsid -w sh -c 'curl -fsSL https://get.pprbt.dev/selfhost | sh' </dev/null
 ```
 
 **2.** Write the DNS key and the settings, each in a file that only root can read. This is everything on one machine, without
-backups or a mail server:
+backups:
 
 ```sh
 sudo install -d -m 0755 /etc/paperboat
@@ -244,18 +243,15 @@ pbh restore --to '2026-12-22 14:30'
 
 ## Mail
 
-Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer
-yes in setup, or add these to the settings file and run `pbh apply`:
+Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. Set one in the admin
+panel under **Settings**, **Server**: its name, port 587 (STARTTLS) or 465 (TLS), the user name, the password and the address
+mail comes from. It works at once, without a restart. **Send test mail** sends one to you and shows what the mail server
+answered if it fails. The password is stored encrypted and never shown again.
 
-```sh
-PAPERBOAT_SMTP_HOST=smtp.example.com
-# 587 for STARTTLS, 465 for TLS
-PAPERBOAT_SMTP_PORT=587
-PAPERBOAT_SMTP_USERNAME=paperboat
-PAPERBOAT_SMTP_PASSWORD_FILE=/etc/paperboat/smtp-password
-PAPERBOAT_MAIL_FROM=Paperboat <noreply@mail.example.com>
-PAPERBOAT_SUPPORT_EMAIL=contact@mail.example.com
-```
+The watcher gets the mail server from the server with its next report and keeps it in a file only root can read, so that it can
+mail you when the server is down.
+
+`PAPERBOAT_SUPPORT_EMAIL` in the settings file is the address people write to for help. Setup asks for it.
 
 ## Optional
 

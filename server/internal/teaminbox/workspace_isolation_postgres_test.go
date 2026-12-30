@@ -2,6 +2,7 @@ package teaminbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -112,5 +113,24 @@ VALUES($1,$1,$4,$5,$5,$6,$7,$1,repeat('a',64),decode(repeat('ab',64),'hex'),1,1,
 	// Opening a request from a notification works even while another workspace is selected.
 	if got, err := service.Get(workspace.WithContext(ctx, workspace.Scope{ID: teamA, TeamID: teamA}), owner, reqB); err != nil || got.RequestID != reqB {
 		t.Fatalf("Get reqB while in teamA: %+v %v", got, err)
+	}
+	// The team's log names the team's machine, never the member's own computer the file came from.
+	rollback := errors.New("rollback")
+	err = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := auditLifecycleTx(ctx, tx, owner, Request{RequestID: reqA, TeamID: teamA, SenderAccount: sender, RecipientAccount: owner,
+			SourceMachineID: otherMachine, DestinationMachineID: ownMachine}, "completed", reqA, "completed"); err != nil {
+			return err
+		}
+		var event string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(targets::text,'')||metadata::text FROM paperboat.audit_events WHERE event_type='file.completed' AND resource_id=$1`, teamA).Scan(&event); err != nil {
+			return err
+		}
+		if !strings.Contains(event, ownMachine) || strings.Contains(event, otherMachine) {
+			t.Errorf("event names the wrong machines: %s", event)
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal(err)
 	}
 }

@@ -130,6 +130,24 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	}
 }
 
+// The mail server an admin changes or removes in the panel reaches the watcher with the next report, and nothing of the old one stays.
+func TestTheWatcherForgetsARemovedMailServer(t *testing.T) {
+	w := newWatcher(Options{StateDir: t.TempDir()})
+	for _, step := range []struct{ host, password string }{{"smtp.example.test", "first-password"}, {"other.example.test", "second-password"}, {}} {
+		if err := w.keep(installation.Watch{Mail: installation.WatchMail{Host: step.host, Password: step.password}}); err != nil {
+			t.Fatal(err)
+		}
+		files, err := os.ReadDir(w.o.StateDir)
+		if err != nil || len(files) != 1 {
+			t.Fatalf("files %v, %v", files, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(w.o.StateDir, watchFile))
+		if err != nil || strings.Count(string(raw), "-password") != min(1, len(step.password)) || !strings.Contains(string(raw), step.password) || CannotTell(w.o.StateDir) != (step.host == "") {
+			t.Fatalf("after %q: %v, cannot tell %v", step.host, err, CannotTell(w.o.StateDir))
+		}
+	}
+}
+
 func TestTheWatcherTellsAfterThreeMinutesOnceAndWhenItIsBack(t *testing.T) {
 	o := Options{MachineID: "w", ServerURL: "https://api.example.test", StateDir: t.TempDir()}
 	var sent []string

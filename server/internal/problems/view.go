@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 const (
@@ -74,7 +75,11 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		return out, fmt.Errorf("read the last check: %w", err)
 	}
 	out.CheckedAt = out.CheckedAt.UTC()
-	if s.Mail.Enabled() {
+	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return out, err
+	}
+	if mailOn {
 		to, err := s.recipients(ctx)
 		if err != nil {
 			return out, err

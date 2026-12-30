@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
@@ -85,7 +86,10 @@ func (s Settings) valid() bool {
 }
 
 func (s *Service) settings(ctx context.Context) (Settings, error) {
-	out, err := installed.Setting(ctx, s.Store, settingName, Settings{Hour: 3})
+	out, _, set, err := serversettings.Get[Settings](ctx, s.Store.Pool(), settingName)
+	if !set {
+		out.Hour = 3
+	}
 	if out.RegionOrder == nil {
 		out.RegionOrder = []string{}
 	}
@@ -98,7 +102,7 @@ func (s *Service) SetSettings(ctx context.Context, operator string, in Settings)
 		return Settings{}, ErrInvalid
 	}
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := installed.SetTx(ctx, tx, settingName, in, operator); err != nil {
+		if err := serversettings.SetTx(ctx, tx, settingName, in, nil, operator); err != nil {
 			return err
 		}
 		if err := wake(ctx, tx); err != nil {
