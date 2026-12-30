@@ -1,8 +1,9 @@
 "use client"
 
 import { Fragment } from "react"
-import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
+import { CaretRightIcon, CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
 import { CommandBlock } from "@/components/command-block"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { recordName, type Domain, type DomainRecord, type Domains } from "@/lib/domains"
 import { cn } from "@/lib/utils"
 
@@ -110,16 +111,8 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
 function Record({ record, useZone }: { record: DomainRecord } & Pick<Domains, "useZone">) {
   // The root record's line and wrong-record notes (e.g. Cloudflare proxy) are the server's, the same as pb prints.
   const note = record.apex_note ?? record.note ?? problem(record)
-  return (
-    <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
-      <div className="flex min-h-5 items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
-          {record.record_status === "not_checked"
-            ? `Optional: only to use ${record.name} itself`
-            : (purposes[record.purpose] ?? record.purpose)}
-        </p>
-        {record.record_status !== "not_checked" && <Pill status={record.record_status} />}
-      </div>
+  const details = (
+    <>
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Type</dt>
         <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
@@ -140,6 +133,25 @@ function Record({ record, useZone }: { record: DomainRecord } & Pick<Domains, "u
           {note}
         </p>
       )}
+    </>
+  )
+  if (record.record_status === "not_checked")
+    return (
+      <Collapsible className="group flex flex-col gap-1.5" data-dns-record={record.purpose}>
+        <CollapsibleTrigger className="flex min-h-5 cursor-pointer items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+          <CaretRightIcon className="size-3.5 shrink-0 group-data-open:rotate-90" aria-hidden />
+          {`Optional: only to use ${record.name} itself`}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-1.5">{details}</CollapsibleContent>
+      </Collapsible>
+    )
+  return (
+    <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
+      <div className="flex min-h-5 items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">{purposes[record.purpose] ?? record.purpose}</p>
+        <Pill status={record.record_status} />
+      </div>
+      {details}
     </div>
   )
 }
