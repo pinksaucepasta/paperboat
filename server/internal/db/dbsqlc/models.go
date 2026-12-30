@@ -3274,6 +3274,14 @@ type Team struct {
 	AllowPrivateAccounts bool
 }
 
+type TeamAgent struct {
+	TeamID     string
+	ConsentID  string
+	AccountID  string
+	ApprovedAt sql.NullTime
+	RemovedAt  sql.NullTime
+}
+
 type TeamBucket struct {
 	TeamID      string
 	Endpoint    string
@@ -3285,6 +3293,17 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type TeamCompanyIdentity struct {
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
 }
 
 type TeamConfigRepository struct {
@@ -3317,6 +3336,13 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDomainProof struct {
+	TeamID    string
+	Domain    string
+	Token     string
+	CreatedAt time.Time
 }
 
 type TeamIdentityState struct {
@@ -3463,6 +3489,16 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
+}
+
+type TeamOidcProvider struct {
+	TeamID             string
+	Live               bool
+	Kind               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	ChangedAt          time.Time
 }
 
 type TeamOperation struct {
