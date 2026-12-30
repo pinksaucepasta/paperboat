@@ -17,6 +17,7 @@ import {
   maximumAccessPeople,
   moveMachine,
   teamQuery,
+  whichPeople,
   type MachineCapability,
   type Team,
 } from "@/lib/teams"
@@ -194,6 +195,14 @@ function AccessForm({
     },
   })
   const nameOf = (account: string) => names.get(account) ?? account
+  /** " for Ben Osei": who a line is about when it is not everybody chosen. */
+  const about = (word: "to" | "for", some: typeof entries) => {
+    const which = whichPeople(
+      some.map((entry) => nameOf(entry.account_id)),
+      entries.length,
+    )
+    return which && ` ${word} ${which}`
+  }
   const who = everyone
     ? "Everyone in the team"
     : people.length > 2
@@ -249,6 +258,8 @@ function AccessForm({
         <ul className="flex flex-col gap-3">
           {machineCapabilities.map((capability) => {
             const box = accessBox(entries, capability.id, touched[capability.id])
+            // Until the team allows private access nothing is reachable, so who may reach what is not said.
+            const off = capability.id === "private_access" && !team.allow_private_access
             return (
               <li key={capability.id}>
                 <Label className="flex cursor-pointer items-start gap-2.5 text-sm">
@@ -262,37 +273,37 @@ function AccessForm({
                   <span className="flex flex-col">
                     <span className="font-medium">{capability.label}</span>
                     <span className="text-xs text-muted-foreground">{capability.hint}</span>
-                    {box.byPolicy > 0 && (
+                    {!off && box.byPolicy.length > 0 && (
                       <span className="text-xs text-muted-foreground">
-                        Given{box.fixed ? "" : ` to ${box.byPolicy} of ${entries.length}`} by the{" "}
+                        Given{about("to", box.byPolicy)} by the{" "}
                         <Link href="/access" className="underline underline-offset-4">
                           access policy
                         </Link>
                       </span>
                     )}
-                    {box.blocked > 0 && (
+                    {!off && box.blocked.length > 0 && (
                       <span className="text-xs text-muted-foreground">
-                        Blocked{box.blocked === entries.length ? "" : ` for ${box.blocked} of ${entries.length}`} by the{" "}
+                        Blocked{about("for", box.blocked)} by the{" "}
                         <Link href="/access" className="underline underline-offset-4">
                           access policy
                         </Link>
                       </span>
                     )}
-                    {capability.id === "private_access" &&
+                    {!off &&
+                      capability.id === "private_access" &&
                       (
                         [
                           ["blocked_ports", "machine’s owner"],
                           ["team_blocked_ports", "team’s policy"],
                         ] as const
                       ).map(([field, by]) =>
-                        blockedPorts(entries.map((entry) => entry[field])).map(({ text, count }) => (
+                        blockedPorts(entries, (entry) => entry[field]).map(({ text, people }) => (
                           <span key={field + text} className="text-xs text-muted-foreground">
-                            {text} blocked{count === entries.length ? "" : ` for ${count} of ${entries.length}`} by the{" "}
-                            {by}
+                            {text} blocked{about("for", people)} by the {by}
                           </span>
                         )),
                       )}
-                    {capability.id === "private_access" && !team.allow_private_access && (
+                    {off && (
                       <span className="text-xs text-muted-foreground">
                         The team has not allowed private access yet. An owner or admin turns it on in Settings.
                       </span>

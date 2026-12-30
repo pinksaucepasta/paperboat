@@ -334,14 +334,18 @@ export const maximumAccessPeople = 100
  * One action's box for the chosen people: ticked when all of them have it, mixed when only some do, fixed when the
  * policy gives it to all of them or takes it from all of them. `touched` is what the person ticked (true) or cleared (false).
  */
-export function accessBox(entries: MachineAccessEntry[], id: MachineCapability, touched: boolean | undefined) {
-  const byPolicy = entries.filter((entry) => entry.policy.includes(id)).length
-  const blocked = entries.filter((entry) => entry.blocked.includes(id)).length
+export function accessBox<Entry extends MachineAccessEntry>(
+  entries: Entry[],
+  id: MachineCapability,
+  touched: boolean | undefined,
+) {
+  const byPolicy = entries.filter((entry) => entry.policy.includes(id))
+  const blocked = entries.filter((entry) => entry.blocked.includes(id))
   const have = entries.filter(
     (entry) => entry.policy.includes(id) || (entry.granted.includes(id) && !entry.blocked.includes(id)),
   ).length
-  const given = entries.length > 0 && byPolicy === entries.length
-  const denied = entries.length > 0 && blocked === entries.length
+  const given = entries.length > 0 && byPolicy.length === entries.length
+  const denied = entries.length > 0 && blocked.length === entries.length
   return {
     byPolicy,
     blocked,
@@ -351,14 +355,23 @@ export function accessBox(entries: MachineAccessEntry[], id: MachineCapability, 
   }
 }
 
-/** Each list of blocked ports in words, once for everybody chosen it is the same for. */
-export function blockedPorts(lists: string[]) {
-  const people = new Map<string, number>()
-  for (const ports of lists) if (ports) people.set(ports, (people.get(ports) ?? 0) + 1)
-  return [...people].map(([ports, count]) => ({
+/** Each list of blocked ports in words, once, with everybody chosen it is the same for. */
+export function blockedPorts<Entry>(entries: Entry[], portsOf: (entry: Entry) => string) {
+  const byPorts = new Map<string, Entry[]>()
+  for (const entry of entries) {
+    const ports = portsOf(entry)
+    if (ports) byPorts.set(ports, [...(byPorts.get(ports) ?? []), entry])
+  }
+  return [...byPorts].map(([ports, people]) => ({
     text: `${/[,-]/.test(ports) ? "Ports" : "Port"} ${ports.replaceAll(",", ", ")}`,
-    count,
+    people,
   }))
+}
+
+/** Which of the `chosen` people a line is about, by name up to two; nothing when it is about all of them. */
+export function whichPeople(names: string[], chosen: number) {
+  if (names.length === chosen) return ""
+  return names.length > 2 ? `${names.length} of the ${chosen} people you chose` : names.join(" and ")
 }
 
 /** What saving sends: only the touched actions that change something for somebody chosen. */

@@ -610,6 +610,19 @@ async function accessDialog(context, page, view) {
   const box = (name) => dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) })
   await box("Run commands").waitFor()
   pass(
+    `${view}: a team without private access says only that, not which ports are blocked`,
+    (await dialog.getByText("The team has not allowed private access yet.").isVisible()) &&
+      (await dialog.getByText(/blocked/).count()) === 0,
+  )
+  await shot(page, `access-private-off-${view}`)
+  await context.addCookies([{ name: "pb-stub", value: "teamprivate", url: origin }])
+  await visit(page, "/team#machine-access")
+  await table
+    .getByRole("button", { name: /^Manage access to/ })
+    .first()
+    .click()
+  await box("Run commands").waitFor()
+  pass(
     `${view}: what the policy gives is ticked, fixed and links to the policy`,
     (await box("Run commands").getAttribute("aria-checked")) === "true" &&
       (await box("Run commands").getAttribute("aria-disabled")) === "true" &&
@@ -639,6 +652,11 @@ async function accessDialog(context, page, view) {
       (await box("Tunnels").getAttribute("aria-checked")) === "mixed" &&
       (await box("Files").getAttribute("aria-checked")) === "false",
   )
+  pass(
+    `${view}: a line about one of the chosen people names them`,
+    (await dialog.getByText("Port 25 blocked for Chloe Martin by the team’s policy").isVisible()) &&
+      (await dialog.getByText("Given to Chloe Martin by the access policy").isVisible()),
+  )
   await box("Files").click()
   await shot(page, `access-mixed-${view}`)
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/teams/acme/machine-access"))
@@ -651,6 +669,7 @@ async function accessDialog(context, page, view) {
     JSON.stringify({ account_ids, add, remove, everyone }),
   )
   await dialog.waitFor({ state: "detached" })
+  await context.addCookies([{ name: "pb-stub", value: "none", url: origin }])
 }
 
 /** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
