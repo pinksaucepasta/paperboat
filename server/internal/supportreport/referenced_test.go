@@ -39,3 +39,44 @@ func TestRecordReferencedIgnoresAReferenceThatIsNotOne(t *testing.T) {
 		t.Fatalf("%d records queued for invalid references", len(s.queue))
 	}
 }
+
+func TestNormalAnswersAreNotRecorded(t *testing.T) {
+	store := &memoryStore{}
+	s, err := New(store, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, tc := range []struct {
+		status int
+		code   string
+		skip   bool
+	}{
+		{400, "authorization_pending", true},
+		{404, "not_on_this_server", true},
+		{404, "edge_error_page", true},
+		{404, "config_not_assigned", true},
+		{401, "unauthenticated", false},
+		{403, "forbidden", false},
+		{409, "bucket_not_configured", false},
+		{502, "edge_error_page", false},
+	} {
+		if got := NormalAnswer(tc.status, tc.code); got != tc.skip {
+			t.Errorf("NormalAnswer(%d, %q) = %v, want %v", tc.status, tc.code, got, tc.skip)
+		}
+		ref := NewReference()
+		ctx := WithFailureIdentity(context.Background(), "usr_1", "req_1", ref)
+		s.RecordRejection(ctx, "paperboat-server", "http_other", tc.code, WithDiagnosticStatus(tc.status, nil))
+		s.RecordReferenced(ctx, ref, "http_edge", tc.code, tc.status)
+		want := 2
+		if tc.skip {
+			want = 0
+		}
+		if len(s.queue) != want {
+			t.Fatalf("%d %s queued %d records, want %d", tc.status, tc.code, len(s.queue), want)
+		}
+		for len(s.queue) > 0 {
+			<-s.queue
+		}
+	}
+}

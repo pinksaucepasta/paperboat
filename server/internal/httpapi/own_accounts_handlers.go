@@ -55,6 +55,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},
+	signin.ErrProviderIDTaken:     {409, "This provider ID is already in use. Close and reopen the dialog to get a new one."},
 }
 
 // writeSignInError answers every refusal of package signin and what it calls.
@@ -133,9 +134,6 @@ func signInStep(w http.ResponseWriter, opts Options, out signin.Outcome) {
 	data := map[string]any{"state": out.State}
 	if out.JoinedTeam != nil {
 		data["joined_team"] = out.JoinedTeam
-	}
-	if out.Groups != nil {
-		data["groups"] = out.Groups
 	}
 	if out.Session != nil {
 		opts.Auth.SetSessionCookies(w, *out.Session)
@@ -566,27 +564,6 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 			return err
 		}
 		return data(w, out)
-	})
-	admin("PUT /v1/admin/settings/sign-in/providers/{provider_id}/groups", func(w http.ResponseWriter, r *http.Request, p principal) error {
-		var in struct {
-			Groups []signin.GroupRole `json:"groups"`
-		}
-		if !operatorSecretBody(w, r, 1<<18, &in) {
-			return signin.ErrInvalid
-		}
-		out, err := s.SaveGroups(r.Context(), p.User.ID, r.PathValue("provider_id"), in.Groups)
-		if err != nil {
-			return err
-		}
-		return data(w, out)
-	})
-	admin("POST /v1/admin/settings/sign-in/providers/{provider_id}/test", func(w http.ResponseWriter, r *http.Request, _ principal) error {
-		address, browser, err := s.TestProvider(r.Context(), r.PathValue("provider_id"))
-		if err != nil {
-			return err
-		}
-		opts.Auth.SetOAuthStateCookie(w, browser)
-		return data(w, map[string]string{"url": address})
 	})
 	admin("DELETE /v1/admin/settings/sign-in/providers/{provider_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		if err := s.RemoveProvider(r.Context(), p.User.ID, r.PathValue("provider_id")); err != nil {

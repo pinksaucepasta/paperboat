@@ -167,18 +167,19 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID          string
-	AccountID   string
-	TeamID      sql.NullString
-	Name        string
-	SecretHash  []byte
-	Scope       []byte
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  sql.NullTime
-	RevokedAt   sql.NullTime
-	RevokedBy   sql.NullString
-	Permissions []byte
+	ID            string
+	AccountID     string
+	TeamID        sql.NullString
+	Name          string
+	SecretHash    []byte
+	Scope         []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    sql.NullTime
+	RevokedAt     sql.NullTime
+	RevokedBy     sql.NullString
+	Permissions   []byte
+	SsoApprovedAt sql.NullTime
 }
 
 type ApiTokenCreateRequest struct {
@@ -1803,6 +1804,7 @@ type InstallationSetting struct {
 	Value     []byte
 	UpdatedAt time.Time
 	UpdatedBy string
+	Sealed    []byte
 }
 
 type InstallationUpdate struct {
@@ -3160,16 +3162,6 @@ type SignInProvider struct {
 	Registrations      bool
 	TrustsEmail        bool
 	CreatedAt          time.Time
-	GroupsTestedAt     sql.NullTime
-	GroupsTested       []string
-	GroupsProblem      sql.NullString
-}
-
-type SignInProviderGroup struct {
-	ProviderID string
-	GroupName  string
-	TeamID     string
-	Role       string
 }
 
 type SignInProviderTrip struct {
@@ -3282,6 +3274,14 @@ type Team struct {
 	AllowPrivateAccounts bool
 }
 
+type TeamAgent struct {
+	TeamID     string
+	ConsentID  string
+	AccountID  string
+	ApprovedAt sql.NullTime
+	RemovedAt  sql.NullTime
+}
+
 type TeamBucket struct {
 	TeamID      string
 	Endpoint    string
@@ -3320,6 +3320,17 @@ type TeamConfigRepository struct {
 	TokenCiphertext      []byte
 	TokenExpiresAt       sql.NullTime
 	AppRemoved           bool
+}
+
+type TeamConfigSync struct {
+	MachineID     string
+	TeamID        string
+	OwnerAccount  sql.NullString
+	RepositoryID  sql.NullString
+	Accepted      sql.NullBool
+	AnsweredAt    sql.NullTime
+	Failure       string
+	NextAttemptAt time.Time
 }
 
 type TeamDirectoryGroupRole struct {
@@ -4038,7 +4049,6 @@ type UserIdentity struct {
 	Email           string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
-	Groups          []string
 }
 
 type UserMachine struct {

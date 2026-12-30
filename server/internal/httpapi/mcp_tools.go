@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
@@ -71,6 +72,9 @@ func mcpReplay(routes http.Handler, p principal, bearer string) mcpcatalog.API {
 				return mcpcatalog.Answer{}, errors.New("the request is too large")
 			}
 			body = bytes.NewReader(raw)
+		}
+		if p.MCPGrant != nil {
+			ctx = db.WithCredential(ctx, p.User.ID, p.MCPGrant.ConsentID)
 		}
 		req, err := http.NewRequestWithContext(context.WithValue(ctx, authContextKey{}, p), call.Method, address, body)
 		if err != nil {

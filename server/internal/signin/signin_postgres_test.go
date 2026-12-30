@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 const (
@@ -314,7 +316,7 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	s, ctx := testService(t)
 	_, taken := s.account(t, ctx)
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	fresh := address("fresh")
 	for _, email := range []string{taken, fresh} {
@@ -575,7 +577,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	if err := s.Forgot(ctx, email); err != nil {
 		t.Fatal(err)
 	}
@@ -647,5 +649,59 @@ func TestSignUpDoesNotUseUpTheMailsForAForgottenPassword(t *testing.T) {
 	}
 	if may("sign-up") || !may("forgot") {
 		t.Fatal("each form has its own count")
+	}
+}
+
+// whileMailIsRemoved runs act while another transaction takes the mail server away, and ends that one once act waits for it.
+func (s *Service) whileMailIsRemoved(t *testing.T, ctx context.Context, act func() error) {
+	t.Helper()
+	t.Cleanup(mailtest.On(t, s.Store))
+	tx, err := s.Store.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(ctx, `DELETE FROM paperboat.installation_settings WHERE name='mail_server'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- act() }()
+	for deadline := time.Now().Add(20 * time.Second); s.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing waited for the removal")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An invitation or a sign-up that meets the removal of the mail server ends as without mail: no mail stays behind, and nobody
+// waits for one.
+func TestTheMailServerIsRemovedDuringAnInvitationAndASignUp(t *testing.T) {
+	s, ctx := testService(t)
+	s.Mail = config.Default().Mail
+	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	invited, fresh := address("invited"), address("fresh")
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, err := s.Invite(ctx, "operator_test", invited, "", "")
+		if err == nil && (out.Mailed || out.URL == "") {
+			err = fmt.Errorf("invitation: %+v", out)
+		}
+		return err
+	})
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, _, err := s.SignUp(ctx, fresh, "New", testPassword)
+		if err == nil && out.State != StateSignedIn {
+			err = fmt.Errorf("sign-up: %+v", out)
+		}
+		return err
+	})
+	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload::text LIKE '%'||$1||'%' OR payload::text LIKE '%'||$2||'%'`, invited, fresh); n != 0 {
+		t.Fatalf("%d mails stayed behind", n)
 	}
 }

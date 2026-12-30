@@ -100,8 +100,7 @@ func cloneValues(in url.Values) url.Values {
 
 // TeamIdentity is a team's SSO and directory sync state.
 type TeamIdentity struct {
-	SSOAddon     bool `json:"sso_addon"`
-	SCIMAddon    bool `json:"scim_addon"`
+	SAMLAddon    bool `json:"saml_addon"`
 	Organization bool `json:"organization"`
 	CanManage    bool `json:"can_manage"`
 	SSO          struct {

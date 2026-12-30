@@ -2,8 +2,7 @@
 
 import { Logo } from "@/components/logo"
 import { OneTimeLink, ProviderReturnCard, useProviderReturn } from "@/components/sign-in-links"
-import { post, type Schemas } from "@/lib/api"
-import { useParams } from "next/navigation"
+import { post } from "@/lib/api"
 
 // The sign-in ways of a server with its own accounts. Whatever opens the session here ends at /login, which asks for the
 // second factor it still needs.
@@ -25,12 +24,7 @@ function Frame({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function ProviderReturn() {
-  const { providerId } = useParams<{ providerId: string }>()
-  const { error, failed } = useProviderReturn<Schemas["SignInStep"]>(send, ({ state }) =>
-    state === "tested"
-      ? window.location.assign(`/settings?${new URLSearchParams({ tab: "sign-in", groups: providerId })}`)
-      : toSignIn(),
-  )
+  const { error, failed } = useProviderReturn(send, toSignIn)
   return <ProviderReturnCard Card={Frame} failed={failed} failedTitle="Sign-in failed" error={error} />
 }
 

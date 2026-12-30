@@ -6,19 +6,18 @@ import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 /*
  * Team SSO and directory sync (F19, server/docs/teams-business.md). The shape is OpenAPI's
  * TeamIdentityStatus as the server sends it (teamidentity.Status): every list is present, possibly
- * empty; only `directory.directory` can be null. Owners and admins change it (`security.manage`);
+ * empty. Owners and admins change it (`security.manage`);
  * auditors see it.
  */
 
-/** `type` is WorkOS's connection type, e.g. OktaSAML, AzureSAML, GoogleOAuth, GenericOIDC. */
 export type TeamIdentity = Schemas["TeamIdentityStatus"]
-export type SsoConnection = TeamIdentity["sso"]["connections"][number]
+export type OidcKind = NonNullable<TeamIdentity["sso"]["oidc"]>["kind"]
 export type SsoDomain = TeamIdentity["sso"]["domains"][number]
 /** `role` "" means the group gives no role. */
 export type DirectoryGroup = TeamIdentity["directory"]["groups"][number]
 
-/** What the WorkOS Admin Portal opens for: verify a domain, set up SSO, connect a directory. */
-export type PortalIntent = "domain_verification" | "sso" | "dsync"
+/** What the WorkOS Admin Portal opens for: verify a domain, set up SAML. */
+export type PortalIntent = "domain_verification" | "sso"
 
 const path = (team: string) => `teams/${encodeURIComponent(team)}/identity`
 const json = { "content-type": "application/json" }
@@ -38,7 +37,39 @@ export const openPortal = (team: string, intent: PortalIntent) =>
     body: JSON.stringify({ intent }),
   })
 
-export type SsoChange = { required?: boolean; confirm?: string; session_seconds?: number; jit?: boolean }
+export type SsoChange = {
+  required?: boolean
+  confirm?: string
+  session_seconds?: number
+  jit?: boolean
+  allow_private_accounts?: boolean
+}
+
+const change = <T = TeamIdentity>(team: string, method: "PUT" | "POST" | "DELETE", at: string, body?: object) =>
+  api<T>(`${path(team)}/${at}`, {
+    method,
+    headers: { ...json, "idempotency-key": idempotencyKey() },
+    ...(body && { body: JSON.stringify(body) }),
+  })
+
+export type OidcSettings = { kind: OidcKind; address?: string; client_id: string; client_secret?: string }
+
+export const saveOidc = (team: string, settings: OidcSettings) => change(team, "PUT", "oidc", settings)
+export const removeOidc = (team: string) => change(team, "DELETE", "oidc")
+/** The address of the provider's page, for a test sign-in that comes back to /login/team/<team>/callback. */
+export const startOidcTest = (team: string) => change<{ url: string }>(team, "POST", "oidc/test")
+
+const domainPath = (domain: string) => `domains/${encodeURIComponent(domain)}`
+export const addDomain = (team: string, domain: string) => change(team, "POST", "domains", { domain })
+export const verifyDomain = (team: string, domain: string) => change(team, "POST", `${domainPath(domain)}/verify`)
+export const removeDomain = (team: string, domain: string) => change(team, "DELETE", domainPath(domain))
+
+export const oidcNames: Record<OidcKind, string> = {
+  okta: "Okta",
+  microsoft: "Microsoft Entra ID",
+  google: "Google Workspace",
+  other: "OpenID Connect",
+}
 
 export const updateSso = (team: string, change: SsoChange) =>
   api<TeamIdentity>(`${path(team)}/sso`, {
@@ -54,6 +85,13 @@ export const setExempt = (team: string, accountId: string, exempt: boolean) =>
     body: JSON.stringify({ account_id: accountId, exempt }),
   })
 
+/** The token is in this answer only. */
+export const createScimToken = (team: string) =>
+  change<Data<"/v1/teams/{team_id}/identity/scim/tokens", "post">>(team, "POST", "scim/tokens")
+export const removeScimToken = (team: string, id: string) =>
+  change(team, "DELETE", `scim/tokens/${encodeURIComponent(id)}`)
+export const stopScim = (team: string) => change(team, "DELETE", "scim")
+
 export const updateDirectory = (team: string, groupRoles: Record<string, string>, mappedOnly: boolean) =>
   api<TeamIdentity>(`${path(team)}/directory`, {
     method: "PUT",
@@ -61,8 +99,15 @@ export const updateDirectory = (team: string, groupRoles: Record<string, string>
     body: JSON.stringify({ group_roles: groupRoles, mapped_only: mappedOnly }),
   })
 
-/** Members who would lose access when SSO becomes required (409 sso_review_required details). */
-export type SsoReview = { members: { account_id: string; email: string }[]; digest: string }
+/**
+ * Who would lose access when company sign-in becomes required, or private accounts are no longer allowed (409
+ * sso_review_required details); `access` are the API tokens and AI agents that wait for their person's approval then.
+ */
+export type SsoReview = {
+  members: { account_id: string; email: string }[]
+  access: { kind: "token" | "agent"; id: string; name: string; account_id: string; email: string }[]
+  digest: string
+}
 
 /** WorkOS type names as people know them: "OktaSAML" → "Okta SAML", "GenericOIDC" → "OIDC". */
 export function providerName(type: string): string {
@@ -72,17 +117,13 @@ export function providerName(type: string): string {
     GoogleOAuth: "Google",
     MicrosoftOAuth: "Microsoft",
     AzureSAML: "Microsoft Entra ID (SAML)",
-    AzureSCIMV2_0: "Microsoft Entra ID",
-    OktaSCIMV2_0: "Okta",
-    GenericSCIMV2_0: "SCIM",
-    GoogleWorkspace: "Google Workspace",
   }
   // Vendor names keep their own spelling (OneLogin, JumpCloud); only the protocol is set apart.
   return (
     known[type] ??
     type
       .replace(/V\d_\d$/, "")
-      .replace(/(SAML|OIDC|SCIM|OAuth)$/, " $1")
+      .replace(/(SAML|OIDC|OAuth)$/, " $1")
       .trim()
   )
 }

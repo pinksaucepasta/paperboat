@@ -142,6 +142,11 @@ func registerCompanySignIn(mux *http.ServeMux, opts httpapi.Options, s *teamiden
 				return nil, err
 			}
 		}
+		if in.Account == teamidentity.AccountWork {
+			if organization, err := s.SAMLOrganization(r.Context(), team); err != nil || organization != "" {
+				return map[string]string{"organization": organization}, err
+			}
+		}
 		address, browser, err := s.StartCompanySignIn(r.Context(), team, in.Account, user, in.Invitation)
 		if err != nil {
 			return nil, err

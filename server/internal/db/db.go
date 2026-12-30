@@ -708,6 +708,9 @@ func runInTxOn(ctx context.Context, sealer sealer, conn txBeginner, options pgx.
 	if options.BeginQuery != "" { // more setup of the caller's
 		begin.BeginQuery += "; " + options.BeginQuery
 	}
+	if setup := credentialSetup(ctx); setup != "" {
+		begin.BeginQuery += "; " + setup
+	}
 	tx, err := conn.BeginTx(ctx, begin)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)

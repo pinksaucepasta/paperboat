@@ -30,10 +30,12 @@ WHERE g.team_id=$1 AND g.active AND EXISTS(SELECT 1 FROM team_resource_bindings 
 WHERE team_id=$1 AND status IN ('pending','approved','consumed') AND ($2='' OR sender_account=$2 OR recipient_account=$2
 OR NOT team_machine_capability_allowed(sender_account,team_id,destination_machine_id,'files'))`,
 		`UPDATE control_config_assignments a SET consent_state='revoked',revoked_at=now(),approved_pull_revision=NULL,approved_at=NULL,version=a.version+1,updated_at=now()
-FROM user_machines m WHERE a.machine_id=m.id AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND ($2='' OR m.user_id=$2)`,
+FROM user_machines m WHERE a.machine_id=m.id AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND ($2='' OR m.user_id=$2 AND m.owner_team_id IS NULL)`,
 		`DELETE FROM team_config_repositories WHERE team_id=$1 AND $2=''`,
 		// Who comes back connects their company account anew.
 		`DELETE FROM team_company_identities WHERE team_id=$1 AND ($2='' OR account_id=$2)`,
+		// So does an agent. One that an admin removed stays removed.
+		`DELETE FROM team_agents WHERE team_id=$1 AND ($2='' OR account_id=$2 AND removed_at IS NULL)`,
 		`DELETE FROM team_receipt_smtp WHERE team_id=$1 AND $2=''`,
 	} {
 		if _, err := tx.Exec(ctx, query, team, account); err != nil {

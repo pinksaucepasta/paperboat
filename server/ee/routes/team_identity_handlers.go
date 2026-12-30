@@ -113,7 +113,7 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	var provider teamidentity.ErrWorkOS
 	switch {
 	case errors.As(err, &review):
-		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "digest": review.Digest})
+		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "access": review.Access, "digest": review.Digest})
 	case errors.Is(err, teamidentity.ErrNotFound):
 		writeError(w, r, 404, "not_found", "Team is unavailable.")
 	case errors.Is(err, teamidentity.ErrForbidden):

@@ -23,20 +23,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := overlayLogDays(&c.Business, lookup); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
-	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
-		parsed, err := strconv.Atoi(v)
-		if err != nil {
-			return errors.New("PAPERBOAT_SMTP_PORT must be a number")
-		}
-		c.Mail.SMTPPort = parsed
-	}
-	setString("PAPERBOAT_SMTP_USERNAME", &c.Mail.SMTPUsername)
 	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
-	if err := setSecret("PAPERBOAT_SMTP_PASSWORD", &c.Secrets.SMTPPassword); err != nil {
-		return err
-	}
-	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_SUPPORT_EMAIL", &c.Mail.SupportEmail)
 	setString("PAPERBOAT_PRIVACY_URL", &c.Mail.PrivacyURL)

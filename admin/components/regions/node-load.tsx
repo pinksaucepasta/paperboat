@@ -2,10 +2,10 @@
 
 import { allItems } from "@/lib/all-items"
 import { WarningIcon, WarningOctagonIcon } from "@phosphor-icons/react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ErrorBlock } from "@/components/error-block"
 import { PanelSection } from "@/components/panel-section"
-import { api, useCan, type ApiError, type Schemas } from "@/lib/api"
+import { api, checkOperatorOnRefusal, pollInterval, useCan, type ApiError, type Schemas } from "@/lib/api"
 import { formatBytes, formatCount } from "@/lib/format"
 
 type Capacity = Schemas["OperatorCapacityPage"]
@@ -19,18 +19,25 @@ const levels = {
 
 /** Every page of the capacity report; the thresholds and the fleet's summary are the same on each. */
 function useCapacity(enabled: boolean) {
+  const client = useQueryClient()
+  const path = "/v1/admin/infrastructure/capacity"
   return useQuery<Capacity, ApiError>({
     queryKey: ["capacity"],
     enabled,
-    refetchInterval: 30_000,
+    refetchInterval: pollInterval(30_000),
     queryFn: async ({ signal }) => {
-      let first: Capacity | undefined
-      const items = await allItems<Capacity["items"][number]>(async (at) => {
-        const page = await api<Capacity>(`/v1/admin/infrastructure/capacity?${new URLSearchParams(at)}`, signal)
-        first ??= page
-        return page
-      })
-      return { ...first!, items }
+      try {
+        let first: Capacity | undefined
+        const items = await allItems<Capacity["items"][number]>(async (at) => {
+          const page = await api<Capacity>(`${path}?${new URLSearchParams(at)}`, signal)
+          first ??= page
+          return page
+        })
+        return { ...first!, items }
+      } catch (error) {
+        checkOperatorOnRefusal(client, path, error)
+        throw error
+      }
     },
   })
 }

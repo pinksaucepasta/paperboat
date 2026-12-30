@@ -48,6 +48,66 @@ export interface paths {
         patch: operations["patch_v1_mcp_client"];
         trace?: never;
     };
+    "/v1/teams/{team_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the AI agents of a team's members
+         * @description Members see their own connected agents, the owner and admins everybody's, newest first. One removed from the team is left out.
+         */
+        get: operations["get_v1_team_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/agents/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve your AI agent for a team that requires its company sign-in
+         * @description Your own agent, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.
+         */
+        post: operations["post_v1_team_agent_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an AI agent from a team
+         * @description By the owner, an admin or its own person. The agent stays connected to its person's account and is refused in this team until they connect it anew.
+         */
+        delete: operations["delete_v1_team_agent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/mcp-tool-calls": {
         parameters: {
             query?: never;
@@ -1933,6 +1993,43 @@ export interface paths {
          * @description Updates one favorite. At most five favorites may exist across all supported resource kinds.
          */
         put: operations["put_v1_favorites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/config-sync/team-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the teams that want to sync their config to your own machines */
+        get: operations["get_v1_config_sync_team_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/config-assignment/team-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept or decline a team's request to sync its config to your own machine
+         * @description Declining also takes an earlier acceptance back. Agents and API tokens cannot answer.
+         */
+        put: operations["put_v1_machines_machine_id_config_assignment_team_request"];
         post?: never;
         delete?: never;
         options?: never;
@@ -7589,6 +7686,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{ws}/api-tokens/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve your API token for a team that requires its company sign-in
+         * @description Your own token, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.
+         */
+        post: operations["post_v1_workspace_api_token_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity": {
         parameters: {
             query?: never;
@@ -7620,7 +7737,7 @@ export interface paths {
         put?: never;
         /**
          * Open the WorkOS Admin Portal
-         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. Needs the SSO add-on (domain verification, sso) or the SCIM add-on (dsync): 409 sso_needs_addon or scim_needs_addon. A removed add-on runs to the end of the paid period.
+         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.
          */
         post: operations["team_identity_portal"];
         delete?: never;
@@ -7638,8 +7755,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Require SSO, session length, JIT
-         * @description Turning Require SSO on answers 409 sso_review_required with details.members and details.digest until confirm equals that digest.
+         * Require SSO, session length, JIT, private accounts
+         * @description Turning Require SSO on, or private accounts off, answers 409 sso_review_required with details.members, details.access (the API tokens and AI agents that wait for their person's approval) and details.digest until confirm equals that digest. One of the two at a time: 409 company_one_review.
          */
         put: operations["team_identity_sso"];
         post?: never;
@@ -7679,11 +7796,71 @@ export interface paths {
         get?: never;
         /**
          * Directory group roles
-         * @description Map directory groups to roles ("" removes) and choose whether only mapped groups are provisioned.
+         * @description Map groups of the provider to roles ("" removes) and choose whether only members of mapped groups join.
          */
         put: operations["team_identity_directory"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Turn SCIM off
+         * @description Ends the tokens and forgets the people and groups the provider sent. Everybody stays, as an ordinary member.
+         */
+        delete: operations["team_identity_scim_off"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a SCIM token
+         * @description The token is shown once. The first one turns SCIM on. 409 scim_token_limit with two tokens, 409 sso_needs_plan without a paid Team plan.
+         */
+        post: operations["team_identity_scim_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a SCIM token
+         * @description The provider gets no answer with it from then on.
+         */
+        delete: operations["team_identity_scim_token_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7698,7 +7875,7 @@ export interface paths {
         };
         /**
          * The team's bucket
-         * @description Owners and admins. 404 bucket_not_configured when the team has none.
+         * @description Owners and admins. Null when the team has none.
          */
         get: operations["team_bucket"];
         /**
@@ -9203,8 +9380,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Purchase, switch or removal of the SSO/SCIM add-on
-         * @description Sets the team add-on (sso, scim, sso_scim; empty removes it) on the team subscription. Adding or switching charges the prorated difference now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period.
+         * Purchase or removal of the SAML add-on
+         * @description Sets the team add-on (saml; empty removes it) on the team subscription. Adding charges the prorated amount now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period.
          */
         put: operations["workspace_team_addon_change"];
         post?: never;
@@ -9981,6 +10158,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The mail server
+         * @description Never with its password. Without one this server sends no mail.
+         */
+        get: operations["get_v1_admin_settings_mail"];
+        /**
+         * Set or change the mail server
+         * @description The next mail uses it, on every server process and without a restart. The password is stored encrypted and never answered. Error codes: mail_password_needed, mail_unavailable.
+         */
+        put: operations["put_v1_admin_settings_mail"];
+        post?: never;
+        /**
+         * Remove the mail server
+         * @description This server sends no mail from then on, and mail that still waits is dropped.
+         */
+        delete: operations["delete_v1_admin_settings_mail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test mail
+         * @description Sends one mail to the signed-in operator through the stored mail server and waits up to 10 seconds. Error codes: mail_off, mail_test_failed (its message holds the mail server's reply).
+         */
+        post: operations["post_v1_admin_settings_mail_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -10014,7 +10239,7 @@ export interface paths {
         put?: never;
         /**
          * Add a sign-in provider
-         * @description Error codes: provider_unreachable.
+         * @description Error codes: provider_unreachable, provider_id_taken.
          */
         post: operations["post_v1_admin_settings_sign_in_providers"];
         delete?: never;
@@ -10110,7 +10335,7 @@ export interface paths {
         };
         /**
          * Read your own bucket
-         * @description Error codes: no_bucket.
+         * @description Null when you have none.
          */
         get: operations["get_v1_me_bucket"];
         /**
@@ -11303,6 +11528,170 @@ export interface paths {
          * @description For workspaces without a ready domain of their own. One that is not ready is shown only once it is.
          */
         post: operations["post_v1_admin_private_domains_domain_id_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the team's own sign-in provider
+         * @description Keeps the settings as sso.oidc_untested until a test sign-in goes through. address is Okta's domain, Microsoft's tenant ID or the issuer of any other provider; Google needs none. Without client_secret the saved one stays, for the same address and client ID only. Error codes: company_provider_invalid, company_provider_unreachable, company_saml_active, sso_needs_plan.
+         */
+        put: operations["team_identity_oidc"];
+        post?: never;
+        /**
+         * Remove the team's own sign-in provider
+         * @description Removes the settings that wait for a test, or else the provider members sign in with. 409 company_still_required while Require SSO is on.
+         */
+        delete: operations["team_identity_oidc_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/oidc/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a test sign-in
+         * @description Browser only. It sets a cookie that binds the way back to this browser; the answer comes to the callback of every company sign-in, with state tested. Needs a verified domain: 409 company_domain_missing.
+         */
+        post: operations["team_identity_oidc_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a company domain
+         * @description The answer names the TXT record that proves it. 400 company_domain_invalid.
+         */
+        post: operations["team_identity_domain_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains/{domain}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a company domain
+         * @description Asks the domain's own name servers for the TXT record. Error codes: company_domain_record_missing, company_domain_lookup_failed, company_domain_taken.
+         */
+        post: operations["team_identity_domain_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains/{domain}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a company domain
+         * @description 409 company_still_required for the last one while Require SSO is on.
+         */
+        delete: operations["team_identity_domain_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The team's sign-in page
+         * @description For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.
+         */
+        get: operations["get_v1_auth_teams_team_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a company sign-in
+         * @description It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.
+         */
+        post: operations["post_v1_auth_teams_team_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a company sign-in
+         * @description signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_private_first, company_connected_elsewhere, company_other_user, company_unconfirmed, account_exists.
+         */
+        post: operations["post_v1_auth_teams_team_id_callback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13131,6 +13520,9 @@ export interface components {
                 manifest_health?: "healthy" | "empty" | "missing" | "invalid";
                 manifest_revision?: string;
                 managed_path_count: number;
+                team_request?: components["schemas"]["ConfigTeamSyncRequest"];
+                /** @description Why config sync the team's policy starts did not start. */
+                team_failure?: string;
                 pending_clean_path_count: number;
                 skipped: components["schemas"]["ConfigSyncPathSummary"][];
                 conflicts: components["schemas"]["ConfigSyncPathSummary"][];
@@ -14225,21 +14617,19 @@ export interface components {
             /** @description An operator's override of the team's seats. */
             seats_granted?: number;
             /**
-             * @description The SSO/SCIM add-on the team pays for.
+             * @description The SAML add-on the team pays for.
              * @enum {string}
              */
-            addon?: "sso" | "scim" | "sso_scim";
+            addon?: "saml";
             /**
              * Format: date-time
              * @description Set once the add-on was removed: it keeps working until then.
              */
             addon_until?: string;
-            /** @description The team may use single sign-on (paid add-on or operator grant). */
-            sso_addon: boolean;
-            /** @description The team may use directory sync (paid add-on or operator grant). */
-            scim_addon: boolean;
             /** @description A new public web tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
+            /** @description The team may use SAML: it pays for the add-on, or an operator granted it. */
+            saml_addon: boolean;
         };
         WorkspaceBillingProduct: {
             code: string;
@@ -14614,10 +15004,10 @@ export interface components {
             period_end?: string;
             cancel_at_period_end: boolean;
             /**
-             * @description Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
+             * @description Addon is the team's paid add-on (saml), empty without one.
              * @enum {string}
              */
-            addon?: "sso" | "scim" | "sso_scim";
+            addon?: "saml";
             /** @description Granted is a support comp: an active plan with no Stripe subscription behind it. */
             granted: boolean;
             revision: number;
@@ -15995,7 +16385,7 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** @description Team SSO and directory sync (PLAN F19), as last read from WorkOS. */
+        /** @description How a team's people come from their company (PLAN F19): the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM. */
         TeamIdentityStatus: {
             organization: boolean;
             can_manage: boolean;
@@ -16008,6 +16398,13 @@ export interface components {
                 domains: {
                     domain: string;
                     state: string;
+                    /**
+                     * @description dns for a domain this server checks by the TXT record named here; absent for one at WorkOS.
+                     * @enum {string}
+                     */
+                    source?: "dns";
+                    record_name?: string;
+                    record_value?: string;
                 }[];
                 required: boolean;
                 session_seconds: number;
@@ -16016,26 +16413,55 @@ export interface components {
                 jit: boolean;
                 exempt: string[];
                 exempt_max: number;
+                /**
+                 * @description How members sign in at the company now; empty: not at all.
+                 * @enum {string}
+                 */
+                kind: "" | "oidc" | "saml";
+                /** @description People may connect the company to an account with another address. */
+                allow_private_accounts: boolean;
+                /** @description The provider members sign in with; its test sign-in went through. */
+                oidc: components["schemas"]["TeamOIDCProvider"] | null;
+                /** @description Settings that wait for a test sign-in. Members use the ones before until then. */
+                oidc_untested: components["schemas"]["TeamOIDCProvider"] | null;
+                /** @description The address to enter at the provider. */
+                callback_url: string;
+                /** @description The team's direct link. */
+                sign_in_url: string;
             };
             directory: {
-                directory: null | {
+                /** @description SCIM is on. */
+                enabled: boolean;
+                /** @description The address of the SCIM server for the provider's settings. */
+                base_url: string;
+                tokens: {
                     id: string;
-                    type: string;
-                    state: string;
-                };
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    last_used_at: string | null;
+                }[];
                 users: number;
                 groups: {
                     id: string;
                     name: string;
                     role: string;
+                    members: number;
                 }[];
                 mapped_only: boolean;
                 /** Format: date-time */
                 synced_at?: string;
                 error?: string;
+                /**
+                 * @description Where the groups come from: SCIM, the groups claim at sign-in, or nothing that can send any.
+                 * @enum {string}
+                 */
+                source: "" | "scim" | "sign_in";
+                tested: components["schemas"]["TeamTestedGroups"] | null;
             };
-            sso_addon: boolean;
-            scim_addon: boolean;
+            /** @description The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of. */
+            paid: boolean;
+            saml_addon: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -16168,6 +16594,8 @@ export interface components {
                 observed_values: string[];
                 /** @description ANAME records only: what to do, or how the root name stands, in one line. */
                 apex_note?: string;
+                /** @description Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address). */
+                note?: string;
             }[];
             observed_records: string[];
             /**
@@ -16489,6 +16917,7 @@ export interface components {
         ConfigWarning: {
             revision: string;
             text: string;
+            syncs_from?: components["schemas"]["ConfigSyncSource"];
         };
         ConfigRepositoryCandidate: {
             provider: string;
@@ -16655,6 +17084,10 @@ export interface components {
             revoked_at?: string;
             scope?: components["schemas"]["ApiTokenScopeEntry"][];
             permissions?: components["schemas"]["ApiTokenPermissions"];
+            /** @description The team refuses the token until its person approves it once after a company sign-in. */
+            needs_approval?: boolean;
+            /** @description The caller made it, and so is the one who can approve it. */
+            mine: boolean;
         };
         EnvVaultWrap: {
             /** @enum {string} */
@@ -16692,6 +17125,24 @@ export interface components {
                 }[];
             };
         };
+        /** @description The repository a machine syncs from now. */
+        ConfigSyncSource: {
+            repository_id: string;
+            name: string;
+            branch: string;
+        };
+        ConfigTeamSyncRequest: {
+            machine_id: string;
+            machine_name: string;
+            team_id: string;
+            team_name: string;
+            repository_id: string;
+            repository_name: string;
+            branch: string;
+            /** @description Accepted before, and the paths it writes changed since. */
+            changed: boolean;
+            replaces?: components["schemas"]["ConfigSyncSource"];
+        };
         ConfigMachineRule: {
             matched: boolean;
             /** @description Team whose policy has the rule; empty for the personal policy. */
@@ -16708,6 +17159,11 @@ export interface components {
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply";
+            /**
+             * @description The team's policy starts config sync by itself; absent when the owner starts it.
+             * @enum {string}
+             */
+            sync?: "pull_only";
             /** @description False: the server refuses another repository for this machine. */
             allow_other_repository: boolean;
             /** @description The team's GitHub connection reads the repository; nothing is written to it. */
@@ -18111,7 +18567,22 @@ export interface components {
              */
             admin_callback_url: string;
         };
+        SignInProviderCallbacks: {
+            provider_id: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider.
+             */
+            callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
+        };
         SignInProviderInput: {
+            /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
+            provider_id?: string;
             name: string;
             /** Format: uri */
             issuer: string;
@@ -18454,6 +18925,17 @@ export interface components {
             /** @description Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that. */
             servers_on_by_file: string[];
         };
+        MailServer: {
+            /** @description False: no mail server is set, and the other fields are missing. */
+            on: boolean;
+            host?: string;
+            /** @enum {integer} */
+            port?: 465 | 587;
+            username?: string;
+            sender?: string;
+            /** @description The saved password can no longer be decrypted: no mail goes out until it is entered again. */
+            password_lost?: boolean;
+        };
         MaintenanceInput: {
             on: boolean;
             text?: string;
@@ -18494,6 +18976,37 @@ export interface components {
             port: number;
             /** @enum {string} */
             scheme: "http" | "https";
+        };
+        TeamOIDCProvider: {
+            /** @enum {string} */
+            kind: "okta" | "microsoft" | "google" | "other";
+            issuer: string;
+            client_id: string;
+            /** Format: date-time */
+            changed_at: string;
+        };
+        /** @description The groups the provider sent in the last test sign-in. */
+        TeamTestedGroups: {
+            /** Format: date-time */
+            at: string;
+            /** @description False when there was no groups claim. */
+            sent: boolean;
+            names: string[];
+        };
+        TeamAgent: {
+            id: string;
+            /** @description What the agent calls itself; empty when it never said. */
+            name: string;
+            account_id: string;
+            email: string;
+            display_name: string;
+            /** Format: date-time */
+            connected_at: string;
+            /** Format: date-time */
+            last_used_at: string;
+            /** @description The team refuses the agent until its person approves it once after a company sign-in. */
+            needs_approval: boolean;
+            mine: boolean;
         };
     };
     responses: {
@@ -18642,6 +19155,97 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_team_agents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["TeamAgent"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_team_agent_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            agent: components["schemas"]["TeamAgent"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_team_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
@@ -23367,6 +23971,68 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_config_sync_team_requests: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["ConfigTeamSyncRequest"][];
+                        };
+                    };
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_machines_machine_id_config_assignment_team_request: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository_id of the request that was shown. */
+                    repository_id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Answer saved. An accepted sync starts when the machine is online. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_config_sync_status: {
@@ -36705,6 +37371,37 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_workspace_api_token_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            api_token: components["schemas"]["ApiToken"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_identity_status: {
         parameters: {
             query?: never;
@@ -36748,7 +37445,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    intent: "domain_verification" | "sso" | "dsync";
+                    intent: "domain_verification" | "sso";
                 };
             };
         };
@@ -36791,6 +37488,7 @@ export interface operations {
                     session_seconds?: number;
                     jit?: boolean;
                     confirm?: string;
+                    allow_private_accounts?: boolean;
                 };
             };
         };
@@ -36890,6 +37588,102 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    team_identity_scim_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_scim_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            token: string;
+                            /** @description The address of the SCIM server for the provider's settings. */
+                            base_url: string;
+                            status: components["schemas"]["TeamIdentityStatus"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_scim_token_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_bucket: {
         parameters: {
             query?: never;
@@ -36901,14 +37695,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The bucket. */
+            /** @description The bucket, or null when the team has none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
@@ -36923,15 +37717,6 @@ export interface operations {
             };
             /** @description forbidden: only owners and admins manage the team bucket; team_sso_required: sign in through the team's SSO. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description bucket_not_configured. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -40917,7 +41702,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    addon: "" | "sso" | "scim" | "sso_scim";
+                    addon: "" | "saml";
                     accept_refund_policy: boolean;
                 };
             };
@@ -42706,6 +43491,146 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A host name or address without scheme or port. It may be inside a private network. */
+                    host: string;
+                    /**
+                     * @description 587 is STARTTLS, 465 is TLS from the first byte.
+                     * @enum {integer}
+                     */
+                    port: 465 | 587;
+                    username: string;
+                    /** @description Empty or missing keeps the stored one, which is only for the host it was entered for. */
+                    password?: string;
+                    /** @description The address mail comes from, with or without a name: Paperboat <paperboat@example.com>. */
+                    sender: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MailServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_mail: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_mail_test: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            sent_to: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_admin_settings_sign_in: {
         parameters: {
             query?: never;
@@ -42803,7 +43728,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SignInProvider"][];
+                        data: {
+                            items: components["schemas"]["SignInProvider"][];
+                            next: components["schemas"]["SignInProviderCallbacks"];
+                        };
                     };
                 };
             };
@@ -43052,21 +43980,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Result in a data envelope. */
+            /** @description The bucket, or null when you have none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["TeamBucket"];
+                        data: components["schemas"]["TeamBucket"] | null;
                     };
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
@@ -45957,6 +46884,335 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "okta" | "microsoft" | "google" | "other";
+                    address?: string;
+                    client_id: string;
+                    client_secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    domain: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_teams_team_id: {
+        parameters: {
+            query?: {
+                invitation?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
+                            name: string;
+                            /** @enum {string} */
+                            kind: "oidc" | "saml";
+                            /** @enum {string} */
+                            next: "sign_in" | "choose" | "work_only" | "no_access" | "signed_in" | "joining";
+                            /** @description The address of the account that is open in this browser. */
+                            email?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    account: "this" | "work";
+                    invitation?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url?: string;
+                            organization?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    state: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "signed_in" | "joining" | "tested";
+                            team_id: string;
+                            groups?: components["schemas"]["TeamTestedGroups"];
+                        };
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

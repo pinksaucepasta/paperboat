@@ -2,6 +2,7 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { ApiError, type Me } from "@/lib/api"
@@ -53,23 +54,26 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   }
   const signedIn = me.data
   const ssoDue = access.error instanceof ApiError && access.error.code === "team_sso_required"
-  if (!askCode) return <NoAccess id={id} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
-  return <JoinForm id={id} signedIn={signedIn} ssoDue={ssoDue} />
+  const signInAt = ssoDue ? companyHref(id, teamToSignIn(access.error)) : signInHref(id)
+  if (!askCode)
+    return <NoAccess signInAt={signInAt} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
+  return <JoinForm id={id} signInAt={signInAt} signedIn={signedIn} ssoDue={ssoDue} />
 }
 
 const signInHref = (id: string) => `/auth/sign-in?return_to=${encodeURIComponent(`/terminal/${id}`)}`
 
-/** Signs out first: the SSO sign-in is a new one. */
-const signInAgainHref = (id: string) => `/auth/switch?return_to=${encodeURIComponent(`/terminal/${id}`)}`
+/** The team's own sign-in page, or signing in anew when the server names no team. */
+const companyHref = (id: string, team?: string) =>
+  team ? teamSignInPath(team, `/terminal/${id}`) : `/auth/switch?return_to=${encodeURIComponent(`/terminal/${id}`)}`
 
 /** A plain link: the terminal is shared with particular people, so signing in comes first. */
 function NoAccess({
-  id,
+  signInAt,
   signedIn,
   ssoDue,
   onCode,
 }: {
-  id: string
+  signInAt: string
   signedIn?: Me
   ssoDue: boolean
   onCode: () => void
@@ -81,15 +85,11 @@ function NoAccess({
         <div className="flex w-full max-w-sm flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">
-              {ssoDue
-                ? "Sign in with your company’s SSO"
-                : signedIn
-                  ? "You don’t have access"
-                  : "Sign in to open this terminal"}
+              {ssoDue ? "Company sign-in" : signedIn ? "You don’t have access" : "Sign in to open this terminal"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {ssoDue ? (
-                "The team this terminal is shared with requires it. Use your work email."
+                "The team this terminal is shared with needs your company sign-in."
               ) : signedIn ? (
                 <>
                   You’re signed in as <span className="font-medium text-foreground">{signedIn.email}</span>. Ask the
@@ -106,11 +106,7 @@ function NoAccess({
             </Button>
           ) : (
             <>
-              <Button
-                size="lg"
-                render={<a href={ssoDue ? signInAgainHref(id) : signInHref(id)} />}
-                nativeButton={false}
-              >
+              <Button size="lg" render={<a href={signInAt} />} nativeButton={false}>
                 Sign in
               </Button>
               <p className="text-center text-sm text-muted-foreground">
@@ -211,11 +207,8 @@ function JoinForm({ id, signedIn, ssoDue }: { id: string; signedIn?: Me; ssoDue:
           {(ssoDue || !signedIn) && (
             <p className="text-center text-sm text-muted-foreground">
               {ssoDue ? "It’s shared with your team." : "Was it shared with your email?"}{" "}
-              <a
-                className="font-medium text-foreground underline-offset-4 hover:underline"
-                href={ssoDue ? signInAgainHref(id) : signInHref(id)}
-              >
-                {ssoDue ? "Sign in with your company’s SSO" : "Sign in instead"}
+              <a className="font-medium text-foreground underline-offset-4 hover:underline" href={signInAt}>
+                {ssoDue ? "Sign in" : "Sign in instead"}
               </a>
             </p>
           )}

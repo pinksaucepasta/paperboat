@@ -44,30 +44,31 @@ const (
 
 // ssoOpenRoutes answer a member whose SSO sign-in is due, each for the reason given, and give nothing of the team's away.
 var ssoOpenRoutes = map[string]string{
-	"GET /v1/teams":                                       "that the sign-in is due is seen here",
-	"GET /v1/workspaces":                                  "that the sign-in is due is seen here",
-	"GET /v1/team-invitations":                            "one's own invitations",
-	"GET /v1/machine-services":                            "leaves the team's machines out",
-	"GET /v1/lazy-policies":                               "one's own machines",
-	"GET /v1/private-names/{name}":                        "says whether a name is a private one, to anybody",
-	"POST /v1/terminal-sessions/details":                  "leaves the team's terminals out",
-	"POST /v1/machines/setup":                             "one's own computer in Personal, whatever the workspace",
-	"DELETE /v1/inspector/credentials/{credential_id}":    "giving one's own credential back",
-	"DELETE /v1/machines/{machine_id}":                    "removing a machine",
-	"POST /v1/machines/{machine_id}/disconnect":           "disconnecting a machine",
-	"POST /v1/machine-enrollments/{enrollment_id}/cancel": "taking an install line back",
-	"POST /v1/auth/device/requests/{user_code}/deny":      "refusing a sign-in of one's own",
-	"POST /v1/team-invitations/{invitation_id}/accept":    "one's own invitation",
-	"POST /v1/team-invitations/{invitation_id}/decline":   "one's own invitation",
-	"GET /v1/machines/events":                             "only says that one's list changed",
-	"POST /v1/machines/{machine_id}/replace":              "removing the old record of one's own computer",
-	"DELETE /v1/config-repositories/{repository_id}":      "taking a repository off one's own list",
-	"GET /v1/team-inbox/policy":                           ssoInboxOwn,
-	"PUT /v1/team-inbox/policy":                           ssoInboxOwn,
-	"GET /v1/team-inbox/manifest-grants":                  ssoInboxList,
-	"GET /v1/team-inbox/requests":                         ssoInboxList,
-	"POST /v1/teams":                                      "a new team of one's own",
-	"POST /v1/team-inbox/requests/{request_id}/cancel":    "taking a send of one's own back",
+	"GET /v1/teams":                      "that the sign-in is due is seen here",
+	"GET /v1/workspaces":                 "that the sign-in is due is seen here",
+	"GET /v1/team-invitations":           "one's own invitations",
+	"GET /v1/machine-services":           "leaves the team's machines out",
+	"GET /v1/lazy-policies":              "one's own machines",
+	"GET /v1/private-names/{name}":       "says whether a name is a private one, to anybody",
+	"POST /v1/terminal-sessions/details": "leaves the team's terminals out",
+	"POST /v1/machines/setup":            "one's own computer in Personal, whatever the workspace",
+	"PUT /v1/machines/{machine_id}/config-assignment/team-request": "one's own answer about one's own computer; a request that needs the sign-in is not shown",
+	"DELETE /v1/inspector/credentials/{credential_id}":             "giving one's own credential back",
+	"DELETE /v1/machines/{machine_id}":                             "removing a machine",
+	"POST /v1/machines/{machine_id}/disconnect":                    "disconnecting a machine",
+	"POST /v1/machine-enrollments/{enrollment_id}/cancel":          "taking an install line back",
+	"POST /v1/auth/device/requests/{user_code}/deny":               "refusing a sign-in of one's own",
+	"POST /v1/team-invitations/{invitation_id}/accept":             "one's own invitation",
+	"POST /v1/team-invitations/{invitation_id}/decline":            "one's own invitation",
+	"GET /v1/machines/events":                                      "only says that one's list changed",
+	"POST /v1/machines/{machine_id}/replace":                       "removing the old record of one's own computer",
+	"DELETE /v1/config-repositories/{repository_id}":               "taking a repository off one's own list",
+	"GET /v1/team-inbox/policy":                                    ssoInboxOwn,
+	"PUT /v1/team-inbox/policy":                                    ssoInboxOwn,
+	"GET /v1/team-inbox/manifest-grants":                           ssoInboxList,
+	"GET /v1/team-inbox/requests":                                  ssoInboxList,
+	"POST /v1/teams":                                               "a new team of one's own",
+	"POST /v1/team-inbox/requests/{request_id}/cancel":             "taking a send of one's own back",
 }
 
 const (
@@ -170,6 +171,8 @@ func ssoBodies() map[string]string {
 		"PUT /v1/teams/{team_id}/bucket":                                           `{"endpoint":"https://s3.example.test","region":"auto","bucket":"team-files","prefix":"","path_style":true,"access_key_id":"AKIAEXAMPLE","secret_access_key":"not-a-secret"}`,
 		"POST /v1/teams/{team_id}/grants":                                          `{` + change + `,"account_id":"` + ssoBoss + `","resource_kind":"env","resource_id":"` + ssoTeam + `","permission":"read","active":true}`,
 		"PUT /v1/teams/{team_id}/identity/exempt":                                  `{"account_id":"` + ssoAdmin + `","exempt":true}`,
+		"PUT /v1/teams/{team_id}/identity/oidc":                                    `{"kind":"other","address":"https://idp.example.test","client_id":"client","client_secret":"not-a-secret"}`,
+		"POST /v1/teams/{team_id}/identity/domains":                                `{"domain":"example.test"}`,
 		"POST /v1/teams/{team_id}/identity/portal":                                 `{"intent":"sso"}`,
 		"PUT /v1/teams/{team_id}/identity/sso":                                     `{"required":false}`,
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
@@ -382,6 +385,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	cfg := config.Default()
 	cfg.Database, cfg.Extension = config.Database{Driver: "postgres", DSN: dsn}, own
 	cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.AllowedOrigins = rolesOrigin, []string{rolesOrigin}
+	cfg.MCP.AuthorizationServer = "https://sign-in.example.test" // or a team's agents are not on this server
 	cfg.Secrets.EdgeControlCredential = "sso-walk-edge-credential-0123456789"
 	cfg.Secrets.SessionKeys, cfg.Secrets.EncryptionKey = []string{ssoSessionKey}, "sso-walk-encryption-key-0123456789"
 	seed, err := db.Open(cfg.Database)

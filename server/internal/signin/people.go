@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // ProviderName is a provider as the sign-in page lists it.
@@ -32,7 +33,10 @@ func (s *Service) Options(ctx context.Context) (Options, error) {
 	if err != nil {
 		return Options{}, err
 	}
-	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}, Mail: s.Mail.Enabled()}
+	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}}
+	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
+		return Options{}, err
+	}
 	rows, err := s.Store.Pool().Query(ctx, `SELECT id,name FROM paperboat.sign_in_providers WHERE enabled ORDER BY name,id LIMIT $1`, maxProviders)
 	if err != nil {
 		return Options{}, err
@@ -122,9 +126,6 @@ func (s *Service) Disconnect(ctx context.Context, userID, providerID string) err
 			return ErrLastMethod
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM user_identities WHERE user_id=$1 AND provider='oidc:'||$2`, userID, providerID); err != nil {
-			return err
-		}
-		if _, err = s.followGroupsTx(ctx, tx, userID, ""); err != nil {
 			return err
 		}
 		if err = s.eventTx(ctx, tx, userID, "user.provider_disconnected", map[string]any{"provider": name}); err != nil {

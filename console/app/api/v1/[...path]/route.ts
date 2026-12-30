@@ -27,11 +27,11 @@ const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
 const guestWrites =
   /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
 /**
- * Signing in to a server with its own accounts: these writes may come before there is a session, so they pass without a
+ * Signing in to a server with its own accounts, or at a team's company: these writes may come before there is a session, so they pass without a
  * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
  */
 const signInWrites =
-  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
+  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|(providers|teams)\/[A-Za-z0-9_-]{1,128}\/(start|callback))$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",

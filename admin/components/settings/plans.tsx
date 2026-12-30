@@ -19,7 +19,7 @@ type Product = Schemas["AdminBillingProduct"]
 type Plan = Schemas["AdminPlan"]
 
 const names = { free: "Free", pro: "Pro", team: "Team" } satisfies Record<Plan["plan"], string>
-const addons = { sso: "SSO", scim: "SCIM", sso_scim: "SSO + SCIM" }
+const addons = { saml: "SAML" }
 
 function planPrice(p: Plan): string {
   if (p.plan === "free") return "Free"

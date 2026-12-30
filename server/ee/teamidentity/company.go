@@ -57,6 +57,8 @@ type Company struct {
 	EncryptionKey string
 	// ConsoleOrigin has the page the provider sends people back to.
 	ConsoleOrigin string
+	// AgentLifetime ends the authorization of an AI agent (config MCP.MaxAuthorizationAge).
+	AgentLifetime time.Duration
 	// Google and Microsoft are the issuers' addresses; Microsoft's without the tenant.
 	Google, Microsoft string
 	// TXT reads the TXT records of a name from the domain's own name servers.
@@ -449,7 +451,7 @@ func refusePrivateTx(ctx context.Context, tx *db.Tx, team, confirm string) error
 	if err != nil {
 		return err
 	}
-	if err = confirmed("private", team, confirm, &ReviewRequired{Members: members}); err != nil {
+	if err = confirmed("private", team, confirm, &ReviewRequired{Members: members, Access: []ReviewAccess{}}); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_members m SET sso_verified_at=NULL FROM team_company_identities i JOIN users u ON u.id=i.account_id WHERE m.team_id=$1 AND i.team_id=$1 AND i.account_id=m.account_id AND `+privateSQL, team); err != nil {

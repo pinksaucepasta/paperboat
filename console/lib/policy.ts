@@ -279,6 +279,15 @@ export function revokeApiToken(workspace: string, id: string) {
   )
 }
 
+/** The person's own word, after signing in at the company, for a token from before the team required that. */
+export function approveApiToken(workspace: string, id: string) {
+  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}/approve", "post">>(
+    "Approving the token",
+    `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}/approve`,
+    { method: "POST" },
+  )
+}
+
 /** Machine actions in the order the console lists them; `*` is all of them. */
 export const machineActions = [
   "terminal",
@@ -324,7 +333,7 @@ export const reasonLabels: Record<string, string> = {
 
 export const guardrailLabels: Record<string, string> = {
   team_suspended: "The team is suspended",
-  team_sso_required: "Must sign in with team SSO first",
+  team_sso_required: "Needs company sign-in",
   membership_inactive: "The member is not active in this workspace",
   machine_not_in_workspace: "The machine is not in this workspace",
   team_not_entitled: "The team’s plan does not include this",
@@ -421,4 +430,6 @@ export const configSyncProblems: Record<string, string> = {
   unknown_target: "Use machine:* or a tag this policy defines.",
   invalid_repository: "Use a Git URL (https://, ssh://, user@host:path) or an absolute path.",
   invalid_branch: "Not a valid Git branch name.",
+  invalid_sync: "Only pull_only: a team's repository is read only.",
+  team_only: "Only in a team's policy.",
 }

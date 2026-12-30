@@ -151,6 +151,58 @@ export function formatExact(iso: string): { local: string; utc: string } {
   return { local: exactLocal.format(date), utc: exactUtc.format(date) }
 }
 
+/** The instant a `datetime-local` value names in `timeZone` (the browser's zone when omitted). */
+function localDateTime(value: string | undefined, timeZone?: string): Date | undefined {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/)
+  if (!match) return undefined
+  if (!timeZone) {
+    const at = new Date(value!)
+    return Number.isNaN(at.getTime()) ? undefined : at
+  }
+  const [, y, mo, d, h, mi, s = "0"] = match
+  const wall = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  })
+  const offsetMs = (instant: number) => {
+    const p = Object.fromEntries(parts.formatToParts(new Date(instant)).map((part) => [part.type, part.value]))
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - instant
+  }
+  const guess = wall - offsetMs(wall)
+  return new Date(wall - offsetMs(guess))
+}
+
+function formatUtcOffset(raw: string | undefined): string {
+  const match = raw?.match(/^GMT([+-])(\d{2}):(\d{2})$/)
+  if (!match) return "UTC+0"
+  const [, sign, h, m] = match
+  const hours = Number(h)
+  if (hours === 0 && m === "00") return "UTC+0"
+  return `UTC${sign}${hours}${m === "00" ? "" : `:${m}`}`
+}
+
+/** "Your time (IST, UTC+5:30)" for a `datetime-local` value (falling back to `now` when empty). */
+export function formatTimeZoneHint(value: string | undefined, now: number, timeZone?: string, locale?: string): string {
+  const date = localDateTime(value, timeZone) ?? new Date(now)
+  const name = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "short" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value
+  const rawOffset = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value
+  const offset = formatUtcOffset(rawOffset)
+  if (name === "UTC" && offset === "UTC+0") return "Your time (UTC)"
+  if (!name || /^(?:GMT|UTC)(?:[+-]\d|$)/.test(name)) return `Your time (${offset})`
+  return `Your time (${name}, ${offset})`
+}
+
 const platforms: Record<string, string> = {
   darwin: "macOS",
   macos: "macOS",

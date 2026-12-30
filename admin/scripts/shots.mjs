@@ -218,7 +218,6 @@ export const pages = [
       },
     ],
     ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
-    ["selfhost-provider-groups", "/settings?tab=sign-in&groups=company"],
     [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",
@@ -237,7 +236,16 @@ export const pages = [
         await press("Remove")(p)
       },
     ],
-    ["selfhost-file", "/settings?tab=file"],
+    ["selfhost-server", "/settings?tab=server"],
+    [
+      "selfhost-mail",
+      "/settings?tab=server",
+      async (p) => {
+        await p.getByRole("button", { name: "Mail server actions" }).click()
+        await p.getByRole("menuitem", { name: "Change" }).click()
+        await p.getByRole("dialog").waitFor()
+      },
+    ],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"],
   ["admin-login-code", "/login", toCode, undefined, "nobody"],

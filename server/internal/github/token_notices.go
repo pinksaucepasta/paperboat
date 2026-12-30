@@ -110,7 +110,7 @@ func (s *Service) tellTx(ctx context.Context, tx *db.Tx, user, email, key, title
 	if err := announcements.SystemNoticeTx(ctx, tx, announcements.AudienceUser, user, key, title, body, link, &ends); err != nil {
 		return err
 	}
-	if email == "" || !s.cfg.Mail.Enabled() {
+	if email == "" {
 		return nil
 	}
 	_, err := transactionalmail.EnqueueOnceTx(ctx, tx, key, transactionalmail.Compose(s.cfg.Mail, email, "Paperboat: "+title, transactionalmail.Content{

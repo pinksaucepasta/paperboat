@@ -572,7 +572,6 @@ type Diagnostics struct {
 }
 
 type Secrets struct {
-	SMTPPassword       string   `json:"smtp_password"`
 	SentryAPIToken     string   `json:"sentry_api_token"`
 	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
 	StatusNodesToken   string   `json:"status_nodes_token"`
@@ -685,7 +684,7 @@ func Default() Config {
 			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
 		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{SMTPPort: 587, InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
@@ -804,7 +803,7 @@ func (c Config) Validate() error {
 	if c.ServerInstances > 1 && len(c.Secrets.MintSigningKeys) == 0 {
 		errs = append(errs, errors.New("server_instances above 1 requires shared mint signing keys (secrets.mint_signing_keys); generated keys differ per instance"))
 	}
-	if err := c.Mail.Validate(c.Secrets.SMTPPassword); err != nil {
+	if err := c.Mail.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {

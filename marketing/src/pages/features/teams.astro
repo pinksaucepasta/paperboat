@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { addonPrices, addons, auditRetention, flowLogRetention, plans, schemaUrl } from "../../site"
+import { samlAddon, auditRetention, flowLogRetention, plans, schemaUrl } from "../../site"
 
 const faq = [
   {
@@ -10,7 +10,7 @@ const faq = [
   },
   {
     q: "Do I need the Team plan for tags, rules and API tokens?",
-    a: `No. They work on Free and Pro too, for example to give a CI token nothing but commands on machines tagged ci. Team adds members, roles and audit log export, and single sign-on and directory sync as add-ons (${addonPrices}).`,
+    a: `No. They work on Free and Pro too, for example to give a CI token nothing but commands on machines tagged ci. Team adds members, roles, audit log export, company sign-in and directory sync.`,
   },
   {
     q: "Can an AI agent write the policy file?",
@@ -22,7 +22,7 @@ const faq = [
   },
   {
     q: "Which identity providers work for single sign-on?",
-    a: `Any SAML or OpenID Connect provider, including Okta, Microsoft Entra ID and Google Workspace, on a team of any size, as an add-on (SSO $${addons.sso}/mo).`,
+    a: `Any SAML or OpenID Connect provider, including Okta, Microsoft Entra ID and Google Workspace, on a team of any size. OpenID Connect is included in Team; SAML is an add-on (${samlAddon.price}).`,
   },
   {
     q: "What does the audit log record?",
@@ -220,7 +220,7 @@ const permissions: [string, boolean][] = [
     points={[
       "Any SAML or OpenID Connect provider",
       "Okta, Microsoft Entra ID, Google Workspace",
-      `Add-ons on a team of any size: ${addonPrices}`,
+      `OpenID Connect and SCIM included in Team, SAML ${samlAddon.price}`,
     ]}
   >
     <p>

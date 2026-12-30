@@ -21,7 +21,7 @@ const renewalWarning = 14 * 24 * time.Hour
 // told again. A first certificate that never came is not mailed: the person is at the console then.
 func (w *Worker) tellRenewalFailed(ctx context.Context, row dbsqlc.WorkspaceDomain, code string) error {
 	now, ends := w.now(), row.CertificateExpiresAt.Time
-	if !w.wc.Mail.Enabled() || !row.CertificateExpiresAt.Valid || ends.After(now.Add(renewalWarning)) {
+	if !row.CertificateExpiresAt.Valid || ends.After(now.Add(renewalWarning)) {
 		return nil
 	}
 	ended := !ends.After(now)
@@ -38,9 +38,6 @@ func (w *Worker) tellRenewalFailed(ctx context.Context, row dbsqlc.WorkspaceDoma
 // tellVerificationLost mails that a verified domain's record is gone, so its tunnels are not served. The key names the
 // last check that found the record, so a later loss is told again and a second look at this one is not.
 func (w *Worker) tellVerificationLost(ctx context.Context, row dbsqlc.WorkspaceDomain, name, value string) error {
-	if !w.wc.Mail.Enabled() {
-		return nil
-	}
 	key := "domain-unverified:" + row.ID + ":" + row.DnsLastCheckedAt.Time.UTC().Format(time.RFC3339Nano)
 	return w.tellHolders(ctx, row, key, func(address, link string) transactionalmail.Message {
 		return lostMessage(w.wc.Mail, address, row.Hostname, name, value, link, row.OwnerTeamID.Valid)

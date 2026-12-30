@@ -19,8 +19,8 @@ const loadPrivateDomains = () => import("@/components/settings/private-domains")
 const PrivateDomains = dynamic(orReload(loadPrivateDomains), { loading: () => <Skeleton className="h-24 w-full" /> })
 const loadPlans = () => import("@/components/settings/plans").then((m) => m.Plans)
 const Plans = dynamic(orReload(loadPlans), { loading: () => <Skeleton className="h-24 w-full" /> })
-const loadSettingsFile = () => import("@/components/settings/settings-file").then((m) => m.SettingsFile)
-const SettingsFile = dynamic(orReload(loadSettingsFile), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadServer = () => import("@/components/settings/server").then((m) => m.Server)
+const Server = dynamic(orReload(loadServer), { loading: () => <Skeleton className="h-24 w-full" /> })
 const loadGitHub = () => import("@/components/settings/github-app").then((m) => m.GitHubApp)
 const GitHubApp = dynamic(orReload(loadGitHub), { loading: () => <Skeleton className="h-24 w-full" /> })
 const loadSignIn = () => import("@/components/settings/sign-in").then((m) => m.SignIn)
@@ -33,7 +33,7 @@ const ahead = {
   updates: loadUpdates,
   "sign-in": loadSignIn,
   github: loadGitHub,
-  file: loadSettingsFile,
+  server: loadServer,
   domains: loadPrivateDomains,
   plans: loadPlans,
   me: loadMySignIn,
@@ -45,7 +45,7 @@ const titles = {
   "sign-in": "Sign-in",
   github: "GitHub",
   updates: "Updates",
-  file: "Settings file",
+  server: "Server",
   domains: "Domains",
   plans: "Plans",
   me: "My sign-in",
@@ -59,14 +59,14 @@ export default function SettingsPage() {
   const admin = useCan("admin")
   const operate = useCan("operate")
   const billing = useCan("billing")
-  // A server with its own accounts sets its sign-in rules here and keeps the rest in its settings file.
+  // A server with its own accounts sets its sign-in rules here.
   const own = useFeature("own_accounts")
   const publishes = useFeature("releases")
   const tabs = [
     ...(admin ? (["operators"] as const) : []),
     ...(admin && own ? (["sign-in", "github"] as const) : []),
     ...(operate && !publishes ? (["updates"] as const) : []),
-    ...(admin && own ? (["file"] as const) : []),
+    ...(admin ? (["server"] as const) : []),
     ...(operate ? (["domains"] as const) : []),
     ...(billing ? (["plans"] as const) : []),
     "me" as const,
@@ -90,8 +90,8 @@ export default function SettingsPage() {
           <GitHubApp />
         ) : tab === "updates" ? (
           <Updates />
-        ) : tab === "file" ? (
-          <SettingsFile />
+        ) : tab === "server" ? (
+          <Server />
         ) : tab === "domains" ? (
           <PrivateDomains />
         ) : tab === "plans" ? (

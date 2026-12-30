@@ -59,7 +59,7 @@ func (c HTTPStripeClient) seatSchedule(ctx context.Context, in SeatChange) (stri
 	if current.ID != in.SubscriptionID || current.Customer != in.CustomerID {
 		return "", ErrProviderOutcomeUnknown
 	}
-	// The plan item, plus the SSO/SCIM add-on item when the team has one.
+	// The plan item, plus the SAML add-on item when the team has one.
 	if len(current.Items.Data) < 1 || len(current.Items.Data) > 2 || (len(current.Items.Data) == 2) != (in.AddonPriceID != "") {
 		return "", ErrProviderOutcomeUnknown
 	}
