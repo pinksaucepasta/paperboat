@@ -39,11 +39,24 @@ const withGitHubApp = async (p) => {
   await p.reload()
   await p.getByRole("link", { name: app.name }).waitFor()
 }
-const toCode = async (p) => {
+const signIn = async (p, password) => {
   await p.getByLabel("Email").fill("root@example.test")
-  await p.getByRole("button", { name: "Continue", exact: true }).click()
-  await p.getByLabel("Password").fill("correct horse battery")
-  await p.getByRole("button", { name: "Continue", exact: true }).click()
+  await p.getByLabel("Password").fill(password)
+  await p.getByRole("button", { name: "Sign in", exact: true }).click()
+}
+const invited = (token) => async (p) => {
+  await p.getByLabel("Your name").fill("Nadia Brandt")
+  await p.getByLabel("Choose a password").fill("a sufficiently long password")
+  await p.getByRole("button", { name: "Set password and continue" }).click()
+  await (token ? p.getByAltText("Code for your authenticator app") : p.getByRole("alert")).waitFor()
+}
+const invitation = (token) => `/login#invite=${token}&email=nadia%40example.test`
+const toForgot = async (p) => {
+  await p.getByRole("button", { name: "Forgot password?" }).click()
+  await p.getByRole("button", { name: "Send link" }).waitFor()
+}
+const toCode = async (p) => {
+  await signIn(p, "correct horse battery")
   await p.getByLabel("6-digit code").waitFor()
 }
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
@@ -238,7 +251,48 @@ export const pages = [
     ],
     ["selfhost-file", "/settings?tab=file"],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
+  ["admin-login", "/login", undefined, undefined, "nobody"],
+  [
+    "admin-login-password-wrong",
+    "/login",
+    async (p) => {
+      await signIn(p, "wrong")
+      await p.getByRole("alert").waitFor()
+    },
+    undefined,
+    "nobody",
+  ],
+  ["admin-login-invited", invitation("invite-FIXTURE-token"), undefined, undefined, "nobody"],
+  ["admin-login-invited-used", invitation("used"), invited(false), undefined, "nobody"],
+  ["admin-login-enroll", invitation("invite-FIXTURE-token"), invited(true), undefined, "nobody"],
+  [
+    "admin-login-recovery-codes",
+    invitation("invite-FIXTURE-token"),
+    async (p) => {
+      await invited(true)(p)
+      await p.getByLabel("6-digit code").fill("123456")
+      await p.getByRole("button", { name: "I saved them" }).waitFor()
+    },
+    undefined,
+    "nobody",
+  ],
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login-code", "/login", toCode, undefined, "nobody-selfhost"],
+  ["selfhost-login-forgot", "/login", toForgot, undefined, "nobody-selfhost"],
+  [
+    "selfhost-login-forgot-sent",
+    "/login",
+    async (p) => {
+      await toForgot(p)
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByRole("button", { name: "Send link" }).click()
+      await p.getByText("a link is on its way").waitFor()
+    },
+    undefined,
+    "nobody-selfhost",
+  ],
+  ["selfhost-provider-refused", "/login/provider/company?error=access_denied", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-link-missing", "/link", undefined, undefined, "nobody-selfhost"],
   ["admin-login-code", "/login", toCode, undefined, "nobody"],
   [
     "admin-login-half",
@@ -269,7 +323,7 @@ export const pages = [
       await p.unroute("**/mfa/verify")
       await toCode(p)
       await p.getByLabel("6-digit code").fill("000000")
-      await p.locator("[data-login-error]").waitFor()
+      await p.getByRole("alert").waitFor()
     },
     undefined,
     "nobody",

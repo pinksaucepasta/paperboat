@@ -2,7 +2,7 @@
 
 import { accountCall, type SignInResult } from "@/lib/accounts"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
-import { AccountCard } from "@/components/accounts/parts"
+import { SignInCard } from "@/components/sign-in-card"
 import { OneTimeLink } from "@/components/sign-in-links"
 
 // `first_admin` and `admin` links open on the admin panel.
@@ -18,7 +18,7 @@ export function AccountLink() {
   if (pending) return <AfterSignIn result={pending} accept={accept} returnTo="/" />
   return (
     <OneTimeLink<SignInResult>
-      Card={AccountCard}
+      Card={SignInCard}
       send={(path, body) => accountCall("POST", path, body)}
       onUsed={accept}
       says={({ kind, team_name }) => {

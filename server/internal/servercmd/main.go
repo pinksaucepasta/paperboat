@@ -198,10 +198,7 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		if used {
-			_, err = fmt.Fprintln(stdout, "There is an admin already, so the setup token no longer works. Sign in to the admin panel with that account.")
-			return err
-		}
-		if _, err := fmt.Fprintln(stdout, "The first admin signs in to the admin panel with this setup token:"); err != nil {
+			_, err = fmt.Fprintln(stdout, "There is an admin already, so the first admin's link no longer works. Sign in to the admin panel with that account.")
 			return err
 		}
 		return runAdminOperatorSetupToken(nil, stdout, stderr)
@@ -267,7 +264,7 @@ func setupTokenUsed() (used bool, err error) {
 	return used, err
 }
 
-// runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
+// runAdminOperatorSetupToken prints the link that makes the first operator.
 func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin operator-setup-token", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -282,11 +279,14 @@ func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 	if cfg.OperatorBootstrapEmail == "" || cfg.Secrets.EncryptionKey == "" {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL and PAPERBOAT_ENCRYPTION_KEY must be set as they are for the running server")
 	}
-	token, err := (&operatorauth.Service{BootstrapEmail: cfg.OperatorBootstrapEmail, SecretKey: cfg.Secrets.EncryptionKey}).SetupToken()
+	if cfg.HTTP.AdminOrigin == "" {
+		return errors.New("set PAPERBOAT_ADMIN_ORIGIN or PAPERBOAT_DOMAIN, so that the link leads to the admin panel")
+	}
+	link, err := (&operatorauth.Service{BootstrapEmail: cfg.OperatorBootstrapEmail, SecretKey: cfg.Secrets.EncryptionKey}).SetupLink(cfg.HTTP.AdminOrigin)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stdout, token)
+	_, err = fmt.Fprintf(stdout, "%s\nIt makes the first admin, and works until there is one. Give it to nobody else.\n", link)
 	return err
 }
 

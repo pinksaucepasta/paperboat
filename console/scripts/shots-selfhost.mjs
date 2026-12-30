@@ -35,6 +35,31 @@ export const pages = [
   ["login-signup", "/login", press("Create account"), true],
   ["login-forgot", "/login", press("Forgot password?"), true],
   [
+    "login-forgot-sent",
+    "/login",
+    all(press("Forgot password?"), async (p) => {
+      await p.getByLabel("Email").fill("lisa@example.test")
+      await press("Send link")(p)
+      await p.getByText("a link is on its way").waitFor()
+    }),
+    true,
+  ],
+  [
+    "login-confirm-email",
+    "/login",
+    all(signIn("confirm@example.test"), (p) => p.getByRole("heading", { name: "Check your email" }).waitFor()),
+    true,
+  ],
+  ["login-failed", "/login/failed?ref=support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64", undefined, true],
+  ["link-reset", "/link#token=reset", (p) => p.getByRole("heading", { name: "Choose a new password" }).waitFor(), true],
+  [
+    "link-confirm",
+    "/link#token=confirm",
+    (p) => p.getByRole("heading", { name: "Confirm your email" }).waitFor(),
+    true,
+  ],
+  ["link-missing", "/link", undefined, true],
+  [
     "login-second-factor",
     "/login",
     all(signIn("factor@example.test"), (p) => p.getByRole("heading", { name: "Second factor" }).waitFor()),

@@ -257,7 +257,10 @@ async function shoot(tree, look, out, port) {
     executablePath: process.env.PW_CHROMIUM,
   });
   const found = {};
-  const photograph = async (title, { origin, path, act, cookies, prepare }) => {
+  const photograph = async (
+    title,
+    { origin, path, act, cookies, prepare, selfHosted },
+  ) => {
     const name = `${title}-${look}`;
     if (!new RegExp(process.env.ONLY ?? "").test(name)) return;
     const notes = (found[name] = []);
@@ -278,6 +281,14 @@ async function shoot(tree, look, out, port) {
         ),
       );
       await prepare?.(context);
+      // What PAPERBOAT_SELF_HOSTED=true makes of this script (packages/ui/lib/runtime-config.ts): the self-hosted look.
+      if (selfHosted)
+        await context.route("**/runtime-config.js", (route) =>
+          route.fulfill({
+            contentType: "text/javascript",
+            body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+          }),
+        );
       const page = await context.newPage();
       page.on("pageerror", (error) =>
         notes.push(`page error: ${error.message.slice(0, 120)}`),
@@ -346,6 +357,7 @@ async function shoot(tree, look, out, port) {
         origin: origins.admin,
         path,
         act,
+        selfHosted: session.endsWith("-selfhost"),
         cookies: {
           "pb-operator-session": session,
           "pb-admin-csrf": "csrf-fixture",
@@ -393,6 +405,7 @@ async function shoot(tree, look, out, port) {
       origin: origins.console,
       path,
       act,
+      selfHosted: server.startsWith("selfhost"),
       cookies: {
         "pb-stub": server,
         ...(!signedOut && {

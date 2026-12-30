@@ -5931,23 +5931,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/operator/email": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Check operator email */
-        post: operations["operator_email"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/operator/setup": {
         parameters: {
             query?: never;
@@ -32918,46 +32901,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    operator_email: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: email */
-                    email: string;
-                    password?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Operator authentication step or session */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     operator_setup: {
         parameters: {
             query?: never;
@@ -32971,7 +32914,7 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
+                    /** @description The setup token: from an admin's invitation, or for the first operator from the link that `paperboat-server admin operator-setup-token` prints on the server. */
                     token: string;
                     /** @description What colleagues see; 1 to 80 characters. */
                     name: string;

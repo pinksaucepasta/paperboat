@@ -78,6 +78,15 @@ async function signedIn(session) {
   return page
 }
 
+/** What PAPERBOAT_SELF_HOSTED=true makes of this script: the page of a self-hosted server. */
+const selfHost = (page) =>
+  page.route("**/runtime-config.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+    }),
+  )
+
 const open = async (path) => {
   await p.goto(ORIGIN + path)
   await p.locator("main main").waitFor()
@@ -180,16 +189,26 @@ try {
   await step(
     "a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours",
     async () => {
+      const asked = []
+      p.on("request", (r) => r.url().includes("/api/v1/auth/") && asked.push(r.url()))
       await p.goto(`${ORIGIN}/teams`)
       await p.waitForURL(/\/login/)
-      await p.fill("#email", "root@example.test")
-      await p.getByRole("button", { name: "Continue" }).click()
-      await p.fill("#password", "wrong")
-      await p.getByRole("button", { name: "Continue" }).click()
-      const said = await p.locator("[data-login-error]").textContent()
-      expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
-      await p.fill("#password", "correct horse battery")
-      await p.getByRole("button", { name: "Continue" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("wrong")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      const said = await p.locator("main").getByRole("alert").textContent()
+      expect(said.startsWith("The address or the password is wrong.") && !said.includes("support_"), `said ${said}`)
+      expect(
+        asked.length === 0 && (await p.getByRole("button", { name: /Forgot password|Continue with/ }).count()) === 0,
+        "our own cloud's panel offers a provider or a forgotten password",
+      )
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      await p.getByLabel("6-digit code").waitFor()
+      await p.getByRole("button", { name: "Start again" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
       await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
       await p.waitForURL(`${ORIGIN}/teams`)
       await has("Northwind Robotics")
@@ -206,9 +225,9 @@ try {
       await p.goto(`${ORIGIN}/login#invite=invite-FIXTURE-token&email=new%40example.test`)
       await p.getByText("Welcome").waitFor()
       expect(!p.url().includes("invite"), "the invitation stays in the address bar")
-      expect((await p.inputValue("#email")) === "new@example.test", "the email is not filled in")
-      await p.fill("#name", "Nadia Brandt")
-      await p.fill("#password", "a sufficiently long password")
+      expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the email is not filled in")
+      await p.getByLabel("Your name").fill("Nadia Brandt")
+      await p.getByLabel("Choose a password").fill("a sufficiently long password")
       await p.getByRole("button", { name: "Set password and continue" }).click()
       for (const width of [360, 1440]) {
         await p.setViewportSize({ width, height: 1000 })
@@ -239,13 +258,40 @@ try {
       }
       await p.getByLabel("6-digit code").fill("123456")
       await p.locator("[data-recovery-codes]").waitFor()
-      expect(
-        await p.getByRole("button", { name: "Open the panel" }).isDisabled(),
-        "it goes on before the codes were saved",
-      )
-      await p.getByRole("checkbox", { name: "I saved it" }).check()
-      await p.getByRole("button", { name: "Open the panel" }).click()
+      await p.getByRole("button", { name: "I saved them" }).click()
       await p.waitForURL(/\/overview/)
+    },
+  )
+
+  await step(
+    "the sign-in card: the other theme's on our own cloud, the page's own on a self-hosted server",
+    async () => {
+      p = await signedIn()
+      const looks = {}
+      for (const selfHosted of [false, true]) {
+        if (selfHosted) await selfHost(p)
+        for (const colorScheme of ["dark", "light"]) {
+          await p.emulateMedia({ colorScheme })
+          await p.goto(`${ORIGIN}/login`)
+          await p.locator(".sign-in-card h1").waitFor()
+          const [page, card, bar] = await p
+            .locator(".sign-in-page, .sign-in-card, [data-slot=sign-in-bar]")
+            .evaluateAll((all) =>
+              all.map((el) => getComputedStyle(el)).map((s) => [s.backgroundColor, s.backgroundImage]),
+            )
+          looks[`${selfHosted ? "own" : "cloud"}-${colorScheme}`] = { page, card, bar }
+        }
+      }
+      const { "cloud-dark": cd, "cloud-light": cl, "own-dark": od, "own-light": ol } = looks
+      expect(
+        cd.card[0] === ol.card[0] && cl.card[0] === od.card[0] && od.card[0] !== ol.card[0],
+        `the card's colour ${JSON.stringify(looks)}`,
+      )
+      expect(
+        [cd.bar, cl.bar, od.page, ol.page].every((s) => s[1].includes("gradient")) &&
+          [cd.page, cl.page, od.bar, ol.bar].every((s) => s[1] === "none"),
+        `where the brand's blue is ${JSON.stringify(looks)}`,
+      )
     },
   )
 
@@ -384,6 +430,22 @@ try {
   )
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
+    await step("a self-hosted server's panel offers its providers and a new password, and the way back", async () => {
+      p = await signedIn("nobody-selfhost")
+      await selfHost(p)
+      await p.goto(`${ORIGIN}/login`)
+      await p.getByRole("button", { name: "Continue with Pocket ID" }).waitFor()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByRole("button", { name: "Forgot password?" }).click()
+      const asked = p.waitForRequest((r) => r.url().endsWith("/api/v1/auth/password/forgot"))
+      await p.getByRole("button", { name: "Send link" }).click()
+      expect((await asked).postDataJSON().email === "root@example.test", "the address was not sent")
+      await p.getByText("If that address has an account, a link is on its way. It works for 20 minutes.").waitFor()
+      await p.getByRole("button", { name: "Back to sign-in" }).click()
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      await p.getByLabel("6-digit code").waitFor()
+    })
     p = await signedIn("admin-selfhost")
     try {
       await open("/overview")

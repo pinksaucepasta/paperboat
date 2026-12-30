@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -142,35 +143,9 @@ func checkAddress(ctx context.Context, q queryer, userID *string, anyAddress boo
 	return nil
 }
 
-func (s *Service) Discover(ctx context.Context, email string) (string, error) {
-	email = canonicalEmail(email)
-	if email == "" || len(email) > 254 || !strings.Contains(email, "@") {
-		return "", ErrInvalid
-	}
-	if s.OwnAccounts {
-		return "password", nil
-	}
-	var role string
-	err := s.Store.SQL().QueryRowContext(ctx, `SELECT role FROM paperboat.operator_accounts WHERE email=$1 AND status='active'`, email).Scan(&role)
-	if err == nil {
-		return "password", nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	var consumed bool
-	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operator_bootstrap)`).Scan(&consumed); err != nil {
-		return "", err
-	}
-	if !consumed && email == canonicalEmail(s.BootstrapEmail) {
-		return "setup_password", nil
-	}
-	return "", ErrInvalid
-}
-
-// SetupToken is what the first operator enters besides their email: it follows from the server's encryption key, so
-// only someone who can read this server has it (`paperboat-server admin operator-setup-token` prints it). The first
-// setup consumes it for good.
+// SetupToken is the secret in the first operator's link: it follows from the server's encryption key, so only someone who
+// can read this server has it (`paperboat-server admin operator-setup-token` prints the link). The first setup consumes
+// it for good.
 func (s *Service) SetupToken() (string, error) {
 	if s.SecretKey == "" {
 		return "", ErrMFAUnavailable
@@ -178,6 +153,16 @@ func (s *Service) SetupToken() (string, error) {
 	mac := hmac.New(sha256.New, []byte(s.SecretKey))
 	mac.Write([]byte("operator-setup:" + canonicalEmail(s.BootstrapEmail)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// SetupLink opens the admin panel's sign-in page for the first operator, like the link of an invitation: what follows the #
+// reaches no server.
+func (s *Service) SetupLink(adminOrigin string) (string, error) {
+	token, err := s.SetupToken()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(adminOrigin, "/") + "/login#" + url.Values{"invite": {token}, "email": {canonicalEmail(s.BootstrapEmail)}}.Encode(), nil
 }
 
 // Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
