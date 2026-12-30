@@ -20,11 +20,11 @@ func TestPasskeyOpensTheVaultAcrossPasswords(t *testing.T) {
 	if _, err := e.run(ctx, add); err == nil {
 		t.Fatal("a wrong password added a passkey to an open vault")
 	}
-	if _, err := e.run(ctx, request{Action: "password-check", Vault: v, Password: "wrong"}); err == nil {
-		t.Fatal("a wrong password passed")
-	}
-	if _, err := e.run(ctx, request{Action: "password-check", Vault: v, Password: "browser password"}); err != nil {
-		t.Fatal(err)
+	for password, right := range map[string]bool{"wrong": false, "browser password": true} {
+		out, err := e.run(ctx, request{Action: "password-check", Vault: v, Password: password})
+		if err != nil || out.(map[string]bool)["right"] != right {
+			t.Fatalf("%q: %v %v", password, out, err)
+		}
 	}
 	add.Password, add.PRF = "browser password", prf()
 	out, err := e.run(ctx, add)

@@ -344,10 +344,10 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		if r.Action == "password-check" {
 			payload, err := env.OpenPasswordVault(ctx, h, password, raw)
 			clear(payload)
-			if err != nil {
-				return nil, errors.New("That password isn’t right.")
+			if err != nil && !errors.Is(err, env.ErrVaultUnlock) {
+				return nil, err
 			}
-			return true, nil
+			return map[string]bool{"right": err == nil}, nil
 		}
 		return env.NewVaultPasskey(ctx, h, password, raw, r.Passkey.ID, r.PRF)
 	case "unlock", "recover", "passkey-unlock":

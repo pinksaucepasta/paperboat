@@ -2,7 +2,7 @@
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
-import { api, useApiQuery, type Me, type Schemas } from "@/lib/api"
+import { api, ApiError, useApiQuery, type Me, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { currentVault, unlockVault } from "@/lib/envvault/vault"
 
@@ -104,6 +104,9 @@ const text = (raw: Uint8Array) => btoa(String.fromCharCode(...raw))
 const fromId = (id: string) =>
   Uint8Array.from(atob(id.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
 
+/** What the person can solve themselves: shown without a reference for support, like a refusal of the server. */
+const refusal = (message: string) => new ApiError(422, "vault_passkey_refused", message)
+
 /** The browser's own prompt; undefined when the person closed it or let it run out. */
 async function prompt(ask: Promise<Credential | null>): Promise<PublicKeyCredential | undefined> {
   try {
@@ -159,8 +162,11 @@ export function passkeyName(taken: string[], attachment: string | null, transpor
 }
 
 /** Refuses a wrong password before the browser asks for anything. */
-export const checkPassword = async (password: string) =>
-  vaultCrypto<true>({ action: "password-check", vault: await currentVault(), password })
+export async function checkPassword(password: string) {
+  const vault = await currentVault()
+  const { right } = await vaultCrypto<{ right: boolean }>({ action: "password-check", vault, password })
+  if (!right) throw refusal("That password isn’t right.")
+}
 
 /**
  * Makes a passkey and proves that it opens the vault. Nothing is saved yet (`savePasskey`). Undefined when the person
@@ -183,7 +189,7 @@ export async function makePasskey(password: string): Promise<NewPasskey | undefi
     }),
   ).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === "InvalidStateError")
-      throw new Error("This device already has a passkey for your vault.")
+      throw refusal("This device already has a passkey for your vault.")
     throw error
   })
   if (!made) return undefined
@@ -196,7 +202,7 @@ export async function makePasskey(password: string): Promise<NewPasskey | undefi
     if (!answer) return undefined
     prf = valueOf(answer)
   }
-  if (!prf) throw new Error("This passkey can’t unlock your vault. Try your device’s own passkey or a security key.")
+  if (!prf) throw refusal("This passkey can’t unlock your vault. Try your device’s own passkey or a security key.")
   const wrapped = await vaultCrypto<Wrapped>({ action: "passkey-add", vault, password, passkey: { id: made.id }, prf })
   const name = passkeyName(
     passkeys.map((passkey) => passkey.name),
@@ -214,8 +220,8 @@ export async function unlockWithPasskey(passkeys: VaultPasskey[]): Promise<boole
   const prf = valueOf(answer)
   // As it is now: it may have been removed, or wrapped for a new password, since the card was shown.
   const passkey = (await readPasskeys()).passkeys.find(({ id }) => id === answer.id)
-  if (!passkey) throw new Error("This passkey was removed from your vault. Enter your password.")
-  if (!prf) throw new Error("This passkey can’t unlock your vault in this browser. Enter your password.")
+  if (!passkey) throw refusal("This passkey was removed from your vault. Enter your password.")
+  if (!prf) throw refusal("This passkey can’t unlock your vault in this browser. Enter your password.")
   await unlockVault({ passkey, prf })
   void change(`${one(passkey.id)}/used`, "POST").catch(() => {}) // only its "last used"
   return true
