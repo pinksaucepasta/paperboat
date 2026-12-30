@@ -356,7 +356,7 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 		return err
 	}
 	for _, other := range others {
-		if err := refreshPolicyTx(ctx, tx, Workspace{TeamID: other}, account); err != nil {
+		if err := refreshPolicyTx(ctx, tx, Workspace{TeamID: other}, owner); err != nil {
 			return err
 		}
 	}
