@@ -46,7 +46,7 @@ func TestSSOSummaryReadsAsSettings(t *testing.T) {
 func TestTeamF19RefusalsExplainThemselves(t *testing.T) {
 	for code, want := range map[string]string{
 		"invitation_domain_not_verified": "verified domains",
-		"team_sso_required":              "single sign-on",
+		"team_sso_required":              "company sign-in",
 		"directory_managed":              "company directory",
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

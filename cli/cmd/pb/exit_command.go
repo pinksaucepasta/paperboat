@@ -189,7 +189,7 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	machine, err := lookup.GetUserMachine(command.Context(), selection.MachineID)
 	var refused *api.APIError
 	if errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode {
-		return exitnode.WaitsForSignIn(selection), nil
+		return exitnode.WaitsForSignIn(selection, refused.Error()), nil
 	}
 	var noWorkspace *api.WorkspaceAccessError
 	if err != nil && !errors.As(err, &noWorkspace) && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
@@ -313,7 +313,7 @@ func doctorExitNodeCheck(status exitnode.Status, err error) doctorpkg.Check {
 	case status.State == exitnode.Active:
 		check.Recovery, check.Fix = "Run `pb exit status` for what goes through it, or `pb exit off` to stop using it.", "pb exit status"
 	case status.State == exitnode.SignInDue:
-		check.Recovery, check.Fix = "Run `pb login`, or `pb exit off` to stop using it.", "pb login"
+		check.Recovery, check.Fix = "Run `pb switch` and choose the team to sign in again, or `pb exit off` to stop using it.", "pb switch"
 	default:
 		check.Recovery, check.Fix = "Bring "+status.Machine+" back online, or run `pb exit off` to stop using it.", "pb exit off"
 	}

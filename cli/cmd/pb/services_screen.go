@@ -530,7 +530,7 @@ func exitItems(machines []api.MachineServicesMachine, status exitnode.Status, se
 		about := "For browsers and apps that use the system proxy"
 		if m.MachineID == status.MachineID {
 			about = map[exitnode.State]string{exitnode.Active: "In use", exitnode.Offline: "In use, but offline: browsing is blocked", exitnode.NotAllowed: "In use, but not offered to you any more: browsing is blocked",
-				exitnode.SignInDue: "In use, but your team's sign-in is due: browsing is blocked until you run pb login"}[status.State]
+				exitnode.SignInDue: "In use, but your company sign-in has run out: browsing is blocked until you sign in again"}[status.State]
 		}
 		items = append(items, selector.Item{ID: m.MachineID, Title: m.Alias, Description: about})
 	}

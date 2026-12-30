@@ -291,7 +291,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		}
 		if typed.Code == api.TeamSSORequiredCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = api.TeamSSORequiredCode, "authorization_or_entitlement", false, false
-			result.Recovery = "Run `pb login` and sign in through your company's identity provider, then retry."
+			result.Recovery = typed.Message
 		}
 		if typed.Code == localapi.RecipeReachCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.RecipeReachCode, "authorization_or_entitlement", false, false

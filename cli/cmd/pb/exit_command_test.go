@@ -273,7 +273,7 @@ func TestExitStatusAsksInTheChoicesWorkspace(t *testing.T) {
 		{"the team's sign-in is due", func(w http.ResponseWriter) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"This team requires single sign-on."}}`))
+			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"This team requires single sign-on.","details":{"team_id":"team-a"}}}`))
 		}, exitnode.SignInDue},
 		{"machine missing in the choice workspace", func(w http.ResponseWriter) {
 			w.Header().Set("Content-Type", "application/json")
@@ -290,8 +290,8 @@ func TestExitStatusAsksInTheChoicesWorkspace(t *testing.T) {
 			if code != 0 || json.Unmarshal([]byte(stdout), &status) != nil || status.State != tc.want || status.MachineID != "mch_exit1" {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want state %s", code, stdout, stderr, tc.want)
 			}
-			if says := strings.Contains(status.Line, "`pb login`"); says != (tc.want == exitnode.SignInDue) {
-				t.Errorf("the status names pb login: %v, in %q", says, status.Line)
+			if says := strings.Contains(status.Line, "`pb switch team-a`"); says != (tc.want == exitnode.SignInDue) {
+				t.Errorf("the status names the sign-in command: %v, in %q", says, status.Line)
 			}
 			mu.Lock()
 			got := append([]string(nil), saw...)

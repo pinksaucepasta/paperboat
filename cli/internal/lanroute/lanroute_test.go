@@ -277,16 +277,16 @@ func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
 	}
 }
 
-// A due SSO sign-in reads the same on every route, the exit node included, and says what to do.
-func TestEveryRouteSaysTheSSOSignInIsDue(t *testing.T) {
+// A due company sign-in reads the same on every route, the exit node included, and says what to do.
+func TestEveryRouteSaysTheCompanySignInIsDue(t *testing.T) {
 	r := testRouter()
 	r.SetExit(testExit{})
 	r.dial = func(context.Context, Target) (net.Conn, error) {
-		return nil, errors.Join(ErrNoAccess, &api.APIError{Status: 403, Code: api.TeamSSORequiredCode})
+		return nil, errors.Join(ErrNoAccess, &api.APIError{Status: 403, Code: api.TeamSSORequiredCode, Details: map[string]any{"team_id": "acme"}})
 	}
 	for _, host := range []string{"nas.home.example.test", "192.168.1.5.home.example.test", "example.org"} {
 		var refusal *Refusal
-		if _, err := r.OpenLAN(t.Context(), host, 443); !errors.As(err, &refusal) || refusal.Err != ErrSignInDue || !strings.Contains(refusal.Message, "pb login") || refusal.Title() != "Sign in with your company's SSO" {
+		if _, err := r.OpenLAN(t.Context(), host, 443); !errors.As(err, &refusal) || refusal.Err != ErrSignInDue || !strings.Contains(refusal.Message, "`pb switch acme`") || refusal.Title() != "Needs company sign-in" {
 			t.Errorf("%s: %v", host, err)
 		}
 	}

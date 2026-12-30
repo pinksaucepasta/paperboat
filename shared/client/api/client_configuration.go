@@ -36,6 +36,15 @@ type ClientConfiguration struct {
 	} `json:"purchase_consent"`
 }
 
+// TeamSignInURL is a team's own sign-in page in the console, or "" when the server has no console address.
+func (c ClientConfiguration) TeamSignInURL(team string) string {
+	console, err := url.Parse(c.ConsoleURL)
+	if err != nil || console.Scheme != "https" && console.Scheme != "http" || console.Host == "" || console.User != nil || !ValidWorkspaceSelector(team) {
+		return ""
+	}
+	return console.JoinPath("login", "team", team).String()
+}
+
 func FetchClientConfiguration(ctx context.Context, do func(context.Context, string, string, any, any) error) (ClientConfiguration, error) {
 	var out ClientConfiguration
 	if err := do(ctx, http.MethodGet, "/v1/client-configuration", nil, &out); err != nil {

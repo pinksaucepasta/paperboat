@@ -105,6 +105,10 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if noun, ok := teamLimitNouns[kind]; ok && limit >= 1 && used == float64(int64(used)) && limit == float64(int64(limit)) {
 			return fmt.Sprintf("Team limit reached: %d of %d %s. Remove one the team no longer uses, then retry.", int64(used), int64(limit), noun)
 		}
+	case TeamSSORequiredCode:
+		if team, _ := details["team_id"].(string); team != "personal" && clientapi.ValidWorkspaceSelector(team) {
+			return "Your company sign-in for " + team + " has run out. Run `pb switch " + team + "` to sign in again."
+		}
 	case "transfer_too_large":
 		total, _ := details["total_bytes"].(float64)
 		limit, _ := details["max_bytes"].(float64)
@@ -224,7 +228,7 @@ var teamLimitNouns = map[string]string{
 	"terminal_session": "shared terminal sessions", "member": "members", "invitation": "pending invitations", "team": "teams for this account",
 }
 
-// TeamSSORequiredCode is the server's refusal while only the team's SSO sign-in is missing.
+// TeamSSORequiredCode is the server's refusal while only the team's company sign-in is missing.
 const TeamSSORequiredCode = "team_sso_required"
 
 func PublicMessage(code string) string { return publicAPIMessages[code] }
@@ -314,7 +318,7 @@ var publicAPIMessages = map[string]string{
 	"outside_recipe_reach":            "This machine's recipe does not reach that machine or action. Add it to the recipe's \"reach\" list and run `pb recipe update`.",
 	"outside_token_scope":             "This API token's scope does not cover this. Use a token whose scope includes it, or sign in with `pb login`.",
 	"viewer_policy_needs_person":      "Only a signed-in person can see or change the people who can open a tunnel. Sign in as yourself with `pb login`, or do it on the tunnel's page in the console.",
-	"team_sso_required":               "This team requires single sign-on. Run `pb login` and sign in through your company's identity provider, then retry.",
+	"team_sso_required":               "Your company sign-in for a team has run out. Run `pb switch` to see which one and sign in again.",
 	"directory_managed":               "This member is managed by your company directory. Change their membership or role in your identity provider.",
 	"already_member":                  "Invite step: this person is already a member of the team, so no invitation was sent. Nothing to do; `pb team get <team>` lists the members.",
 	"invitation_domain_not_verified":  "This team requires SSO, so invitations go only to its verified domains. Invite an address at a verified domain, or verify the domain with `pb team sso setup <team> --step domain`.",
