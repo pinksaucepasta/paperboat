@@ -107,7 +107,9 @@ test("polling stops on 401 and 403 but continues on other errors", () => {
 
 test("auth refusals on admin paths re-check the operator session, except /v1/operator/me itself", () => {
   const invalidated: unknown[] = []
-  const client = { invalidateQueries: (filters: { queryKey: readonly unknown[] }) => invalidated.push(filters.queryKey) }
+  const client = {
+    invalidateQueries: (filters: { queryKey: readonly unknown[] }) => invalidated.push(filters.queryKey),
+  }
   checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(403, "forbidden", "Forbidden."))
   checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(401, "unauthenticated", "Sign in."))
   checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(503, "unavailable", "Down."))
