@@ -226,10 +226,10 @@ function Groups({ team, identity }: Props) {
         </p>
       )}
       {mapped.map((group) => (
-        <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
+        <Row key={group.id} label={<span className="wrap-anywhere">{group.name}</span>} htmlFor={`group-${group.id}`}>
           <SimpleSelect
             id={`group-${group.id}`}
-            className="w-40 shrink-0"
+            className="w-28 sm:w-40"
             value={group.role || none}
             disabled={off}
             onValueChange={(next) => change.mutate({ groups: { [group.id]: next === none ? "" : next } })}

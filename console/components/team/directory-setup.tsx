@@ -7,6 +7,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Failed } from "@/components/error-reference"
 import { ChoiceField, LongField } from "@/components/fields"
+import { CommandBlock } from "@/components/command-block"
 import { OneTimeSecret } from "@/components/one-time-secret"
 import { useSaveIdentity } from "@/components/team/team-security"
 
@@ -84,15 +85,12 @@ export function DirectorySetup({ team, google, close }: { team: string; google: 
           <DialogTitle>{google ? "New Google key" : "Set up directory sync"}</DialogTitle>
         </DialogHeader>
         {made ? (
-          <OneTimeSecret
-            secrets={[
-              { label: "Address", value: made.base_url, copyLabel: "Copy address" },
-              { label: "Token", value: made.token, copyLabel: "Copy token" },
-            ]}
-            onDone={close}
-          >
-            <Steps provider={provider} />
-          </OneTimeSecret>
+          <>
+            <CommandBlock command={made.base_url} label="Copy address" />
+            <OneTimeSecret secrets={[{ label: "Token", value: made.token, copyLabel: "Copy token" }]} onDone={close}>
+              <Steps provider={provider} />
+            </OneTimeSecret>
+          </>
         ) : (
           <form
             className="flex min-w-0 flex-col gap-4"
