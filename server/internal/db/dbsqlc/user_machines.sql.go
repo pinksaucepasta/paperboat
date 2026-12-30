@@ -497,28 +497,6 @@ func (q *Queries) ClaimUserMachinesPresence(ctx context.Context, arg ClaimUserMa
 	return items, nil
 }
 
-const clearTerminalSessionTransferDestination = `-- name: ClearTerminalSessionTransferDestination :one
-WITH machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = NULL, version = s.version + 1, updated_at = now()
-  FROM user_machines owner
-  WHERE s.id = $1 AND s.user_machine_id = owner.id AND s.owner_account = $2 AND s.deleted_at IS NULL
-  RETURNING s.id
-)
-SELECT id FROM machine_updated LIMIT 1
-`
-
-type ClearTerminalSessionTransferDestinationParams struct {
-	SessionID string
-	UserID    string
-}
-
-func (q *Queries) ClearTerminalSessionTransferDestination(ctx context.Context, arg ClearTerminalSessionTransferDestinationParams) (string, error) {
-	row := q.db.QueryRow(ctx, clearTerminalSessionTransferDestination, arg.SessionID, arg.UserID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const clearUserTransferDestinationDefault = `-- name: ClearUserTransferDestinationDefault :execrows
 DELETE FROM user_transfer_destination_defaults
 WHERE user_id = $1 AND workspace_team_id = $2
@@ -2193,7 +2171,7 @@ func (q *Queries) GetManagedUserMachine(ctx context.Context, arg GetManagedUserM
 
 const getOwnedActiveUserMachineForControl = `-- name: GetOwnedActiveUserMachineForControl :one
 SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since FROM user_machines
-WHERE id = $1 AND (user_id = $2 OR owner_team_id IS NOT NULL AND machine_management_allowed($2,id))
+WHERE id = $1 AND machine_management_allowed($2,id)
   AND deleted_at IS NULL AND revoked_at IS NULL AND public_identity_key IS NOT NULL AND seat_state = 'occupied'
 `
 
@@ -2202,7 +2180,7 @@ type GetOwnedActiveUserMachineForControlParams struct {
 	UserID string
 }
 
-// A team's machine is also its owner's and admins' to sign in again, with the machine's own key as for everybody.
+// A team's machine is its owner's and admins' to sign in again, with the machine's own key as for everybody.
 func (q *Queries) GetOwnedActiveUserMachineForControl(ctx context.Context, arg GetOwnedActiveUserMachineForControlParams) (UserMachine, error) {
 	row := q.db.QueryRow(ctx, getOwnedActiveUserMachineForControl, arg.ID, arg.UserID)
 	var i UserMachine
@@ -2353,87 +2331,6 @@ func (q *Queries) GetSharedUserMachineTerminalSession(ctx context.Context, arg G
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
 		&i.InUse,
-	)
-	return i, err
-}
-
-const getTerminalSessionTransferDestination = `-- name: GetTerminalSessionTransferDestination :one
-SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machine_terminal_sessions s
-JOIN user_machines owner ON owner.id = s.user_machine_id
-JOIN user_machines m ON m.id = s.transfer_destination_machine_id
-WHERE s.id = $1 AND s.owner_account = $2 AND s.deleted_at IS NULL
-LIMIT 1
-`
-
-type GetTerminalSessionTransferDestinationParams struct {
-	SessionID string
-	UserID    string
-}
-
-func (q *Queries) GetTerminalSessionTransferDestination(ctx context.Context, arg GetTerminalSessionTransferDestinationParams) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, getTerminalSessionTransferDestination, arg.SessionID, arg.UserID)
-	var i UserMachine
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.EnvironmentID,
-		&i.Platform,
-		&i.Architecture,
-		&i.WorkspaceRoot,
-		&i.State,
-		&i.SeatState,
-		&i.Online,
-		&i.ProviderRouteRouteID,
-		&i.ProviderRouteClientID,
-		&i.ProviderRouteHttpBaseUrl,
-		&i.ProviderRouteWebsocketBaseUrl,
-		&i.RuntimeVersions,
-		&i.EnrolledAt,
-		&i.LastSeenAt,
-		&i.RevokedAt,
-		&i.DisconnectedAt,
-		&i.DeletedAt,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvailabilityMode,
-		&i.AvailabilityDesiredVersion,
-		&i.AvailabilityObservedMode,
-		&i.AvailabilityObservedVersion,
-		&i.AvailabilityObservedAt,
-		&i.AvailabilityStatus,
-		&i.AvailabilityErrorCode,
-		&i.HostServiceVersion,
-		&i.HostServiceScope,
-		&i.WorkerGeneration,
-		&i.OsBootID,
-		&i.WorkerServiceScope,
-		&i.ConnectorState,
-		&i.ConnectorGeneration,
-		&i.HostUpdateRollbacks,
-		&i.RuntimeDiagnosticsObservedAt,
-		&i.PublicIdentityKey,
-		&i.InstallationGeneration,
-		&i.ConfiguredCapabilities,
-		&i.ObservedCapabilities,
-		&i.Alias,
-		&i.UpdateHealth,
-		&i.CapabilitiesDesiredVersion,
-		&i.CapabilitiesObservedVersion,
-		&i.CapabilitiesStatus,
-		&i.CapabilitiesErrorCode,
-		&i.OwnerTeamID,
-		&i.PersonalAutoEnabled,
-		&i.MachineServicePolicyGeneration,
-		&i.CapabilitiesApplied,
-		&i.ReporterVersion,
-		&i.ReporterSha256,
-		&i.ReporterProtocolVersion,
-		&i.ReporterCapabilityVersion,
-		&i.DeviceTypeDetected,
-		&i.DeviceTypeOverride,
-		&i.PresenceServer,
-		&i.OwnedSince,
 	)
 	return i, err
 }
@@ -6330,96 +6227,6 @@ func (q *Queries) RuntimeObservationUnchanged(ctx context.Context, arg RuntimeOb
 	var unchanged bool
 	err := row.Scan(&unchanged)
 	return unchanged, err
-}
-
-const setTerminalSessionTransferDestination = `-- name: SetTerminalSessionTransferDestination :one
-WITH destination AS (
-  SELECT candidate.id FROM user_machines candidate
-  WHERE candidate.id = $1 AND candidate.user_id = $2
-    AND candidate.deleted_at IS NULL AND candidate.state NOT IN ('revoked','disconnected','deleted')
-    AND candidate.seat_state = 'occupied'
-), machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = destination.id, version = s.version + 1, updated_at = now()
-  FROM user_machines owner, destination
-  WHERE s.id = $3 AND s.user_machine_id = owner.id AND s.owner_account = $2 AND s.deleted_at IS NULL
-  RETURNING destination.id
-)
-SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machines m
-WHERE m.id = (SELECT id FROM machine_updated LIMIT 1)
-`
-
-type SetTerminalSessionTransferDestinationParams struct {
-	MachineID string
-	UserID    string
-	SessionID string
-}
-
-func (q *Queries) SetTerminalSessionTransferDestination(ctx context.Context, arg SetTerminalSessionTransferDestinationParams) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, setTerminalSessionTransferDestination, arg.MachineID, arg.UserID, arg.SessionID)
-	var i UserMachine
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.EnvironmentID,
-		&i.Platform,
-		&i.Architecture,
-		&i.WorkspaceRoot,
-		&i.State,
-		&i.SeatState,
-		&i.Online,
-		&i.ProviderRouteRouteID,
-		&i.ProviderRouteClientID,
-		&i.ProviderRouteHttpBaseUrl,
-		&i.ProviderRouteWebsocketBaseUrl,
-		&i.RuntimeVersions,
-		&i.EnrolledAt,
-		&i.LastSeenAt,
-		&i.RevokedAt,
-		&i.DisconnectedAt,
-		&i.DeletedAt,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvailabilityMode,
-		&i.AvailabilityDesiredVersion,
-		&i.AvailabilityObservedMode,
-		&i.AvailabilityObservedVersion,
-		&i.AvailabilityObservedAt,
-		&i.AvailabilityStatus,
-		&i.AvailabilityErrorCode,
-		&i.HostServiceVersion,
-		&i.HostServiceScope,
-		&i.WorkerGeneration,
-		&i.OsBootID,
-		&i.WorkerServiceScope,
-		&i.ConnectorState,
-		&i.ConnectorGeneration,
-		&i.HostUpdateRollbacks,
-		&i.RuntimeDiagnosticsObservedAt,
-		&i.PublicIdentityKey,
-		&i.InstallationGeneration,
-		&i.ConfiguredCapabilities,
-		&i.ObservedCapabilities,
-		&i.Alias,
-		&i.UpdateHealth,
-		&i.CapabilitiesDesiredVersion,
-		&i.CapabilitiesObservedVersion,
-		&i.CapabilitiesStatus,
-		&i.CapabilitiesErrorCode,
-		&i.OwnerTeamID,
-		&i.PersonalAutoEnabled,
-		&i.MachineServicePolicyGeneration,
-		&i.CapabilitiesApplied,
-		&i.ReporterVersion,
-		&i.ReporterSha256,
-		&i.ReporterProtocolVersion,
-		&i.ReporterCapabilityVersion,
-		&i.DeviceTypeDetected,
-		&i.DeviceTypeOverride,
-		&i.PresenceServer,
-		&i.OwnedSince,
-	)
-	return i, err
 }
 
 const setUserMachineAvailabilityPolicy = `-- name: SetUserMachineAvailabilityPolicy :execrows

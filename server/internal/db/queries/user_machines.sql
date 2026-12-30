@@ -331,9 +331,9 @@ WHERE id = sqlc.arg(id) AND deleted_at IS NULL AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: GetOwnedActiveUserMachineForControl :one
--- A team's machine is also its owner's and admins' to sign in again, with the machine's own key as for everybody.
+-- A team's machine is its owner's and admins' to sign in again, with the machine's own key as for everybody.
 SELECT * FROM user_machines
-WHERE id = sqlc.arg(id) AND (user_id = sqlc.arg(user_id) OR owner_team_id IS NOT NULL AND machine_management_allowed(sqlc.arg(user_id),id))
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id)
   AND deleted_at IS NULL AND revoked_at IS NULL AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: CreateMachineControlRenewal :one
@@ -1044,37 +1044,6 @@ SELECT m.* FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id = s.user_machine_id
 WHERE s.id = sqlc.arg(session_id) AND s.owner_account = sqlc.arg(user_id)
   AND s.deleted_at IS NULL AND m.deleted_at IS NULL;
-
--- name: GetTerminalSessionTransferDestination :one
-SELECT m.* FROM user_machine_terminal_sessions s
-JOIN user_machines owner ON owner.id = s.user_machine_id
-JOIN user_machines m ON m.id = s.transfer_destination_machine_id
-WHERE s.id = sqlc.arg(session_id) AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-LIMIT 1;
-
--- name: SetTerminalSessionTransferDestination :one
-WITH destination AS (
-  SELECT candidate.id FROM user_machines candidate
-  WHERE candidate.id = sqlc.arg(machine_id) AND candidate.user_id = sqlc.arg(user_id)
-    AND candidate.deleted_at IS NULL AND candidate.state NOT IN ('revoked','disconnected','deleted')
-    AND candidate.seat_state = 'occupied'
-), machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = destination.id, version = s.version + 1, updated_at = now()
-  FROM user_machines owner, destination
-  WHERE s.id = sqlc.arg(session_id) AND s.user_machine_id = owner.id AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-  RETURNING destination.id
-)
-SELECT m.* FROM user_machines m
-WHERE m.id = (SELECT id FROM machine_updated LIMIT 1);
-
--- name: ClearTerminalSessionTransferDestination :one
-WITH machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = NULL, version = s.version + 1, updated_at = now()
-  FROM user_machines owner
-  WHERE s.id = sqlc.arg(session_id) AND s.user_machine_id = owner.id AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-  RETURNING s.id
-)
-SELECT id FROM machine_updated LIMIT 1;
 
 -- name: RevokeUserMachineAccessSessions :many
 -- For a machine that has ended (every caller): its expired signed sessions carry no authority, need no helper call
