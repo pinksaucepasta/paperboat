@@ -104,7 +104,7 @@ func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
 // Without a mail server the deleted person's address must not wait in the mail queue.
 func TestAccountDeletionQueuesNoMailWhenMailIsOff(t *testing.T) {
 	f := newFixture(t)
-	f.svc.mail.SMTPHost = ""
+	f.exec(`DELETE FROM installation_settings WHERE name='mail_server'`)
 	userID, _ := f.deletedAccount("mailoff")
 	providers := &fakeProviders{}
 	f.dispatchAll(f.svc.Worker(providers, providers), 4)

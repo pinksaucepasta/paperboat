@@ -1784,6 +1784,7 @@ decode_failures
 decoded_bytes
 decoding
 decrypt
+decrypted
 decryption
 dedicated
 deep
@@ -3397,6 +3398,7 @@ installation_not_found
 installation_report_stale
 installation_report_unavailable
 installation_revoked
+installation_settings
 installation_signature_refused
 installation_unauthorized
 installed
@@ -3544,6 +3546,7 @@ invalid_subdomain
 invalid_subject
 invalid_support_lookup
 invalid_support_reference
+invalid_sync
 invalid_target
 invalid_team_bucket
 invalid_team_inbox_request
@@ -4184,6 +4187,10 @@ mail_id
 mail_mode
 mail_not_failed
 mail_off
+mail_password_needed
+mail_server
+mail_server_unavailable
+mail_test_failed
 mail_unavailable
 main
 main_existed
@@ -5036,6 +5043,7 @@ output_stream_open_failed
 output_symlink
 outside
 outside_container
+outside_home
 outside_recipe_reach
 outside_token_scope
 outside_validity
@@ -5307,10 +5315,6 @@ paperboat_server_tunnel_lease_cleanup_total
 paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
-paperboat_smtp_host
-paperboat_smtp_password
-paperboat_smtp_port
-paperboat_smtp_username
 paperboat_state_directory
 paperboat_team
 paperboat_topup_operation
@@ -5889,6 +5893,7 @@ provider_failure
 provider_github
 provider_http_error
 provider_id
+provider_id_taken
 provider_in_use
 provider_outcome_uncertain
 provider_outcome_unknown
@@ -6533,6 +6538,7 @@ repository_contents_write
 repository_credentials_required
 repository_id
 repository_ids
+repository_name
 repository_not_allowed
 repository_not_private
 repository_path
@@ -7143,6 +7149,7 @@ sends
 sendto
 sent
 sent_at
+sent_to
 sentry
 sentry_api_token
 sentry_delivery_failed
@@ -7204,6 +7211,7 @@ servernodes
 servers
 servers_on
 servers_on_by_file
+serversettings
 serves
 serves_detached
 serves_foreground
@@ -7426,11 +7434,7 @@ small
 smaller
 smallest
 smtp
-smtp_host
 smtp_idempotency_header
-smtp_password
-smtp_port
-smtp_username
 smtpmail
 snapshot
 snapshot_apply
@@ -7593,7 +7597,6 @@ starting
 starting_after
 starts
 starts_at
-starttls
 startup
 startup_params
 startuptype
@@ -7795,6 +7798,7 @@ sync_revision
 sync_revision_floor
 sync_uncertain
 syncs
+syncs_from
 syntax
 sys_vendor
 syscall
@@ -7912,12 +7916,14 @@ team_jit_requests
 team_limit
 team_machine_requests
 team_members
+team_name
 team_name_taken
 team_not_entitled
 team_not_found
 team_only
 team_owned
 team_plan_required
+team_policy
 team_private_access_off
 team_receipt_smtp
 team_receipt_too_large
@@ -8992,6 +8998,7 @@ worker_service_scope
 worker_stale_nodes
 worker_stall_timeout
 worker_team_billing
+worker_team_config_sync
 worker_team_entitlements
 worker_team_identity
 worker_team_inbox

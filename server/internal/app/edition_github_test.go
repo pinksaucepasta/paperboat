@@ -11,7 +11,7 @@ import (
 // A server connects GitHub in one way: through its app, or with access tokens.
 func TestGitHubFeatures(t *testing.T) {
 	has := func(cfg config.Config) [2]bool {
-		features := connected(cfg, false)
+		features := connected(cfg)
 		return [2]bool{slices.Contains(features, serverfeature.GitHub), slices.Contains(features, serverfeature.GitHubToken)}
 	}
 	cfg := config.Default()

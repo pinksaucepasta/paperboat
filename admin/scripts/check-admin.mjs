@@ -100,6 +100,23 @@ const shot = async (name) => {
   }
   await p.setViewportSize(size)
 }
+/** Pictures at 1280 and 360 px, dark and light, when SHOTS names a folder. */
+const shotPair = async (name) => {
+  if (!process.env.SHOTS) return
+  const size = p.viewportSize()
+  for (const [suffix, view] of [
+    ["1280", { width: 1280, height: 800 }],
+    ["360", { width: 360, height: 780 }],
+  ]) {
+    await p.setViewportSize(view)
+    for (const colorScheme of ["dark", "light"]) {
+      await p.emulateMedia({ colorScheme })
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: `${process.env.SHOTS}/${name}-${suffix}-${colorScheme}.png` })
+    }
+  }
+  await p.setViewportSize(size)
+}
 const ready = () =>
   p.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
 const main = () => p.locator("main main")
@@ -999,7 +1016,11 @@ try {
         .getByLabel(/^Reason/)
         .fill(REASON)
       await dialog().getByLabel(/^Type/).fill("127.0.0.1")
+      await dialog()
+        .getByText(/^Your time \(/)
+        .waitFor()
       await shot("admin-maintenance-dialog")
+      await shotPair("admin-maintenance-dialog")
       await dialog().getByLabel(/^Type/).fill("")
       const [on] = await confirm("Turn on", { reason: REASON, name: "127.0.0.1" })
       expect(
@@ -1158,6 +1179,7 @@ try {
       "analytics",
       "audit",
       "settings",
+      "settings?tab=server",
       "settings?tab=domains",
       "settings?tab=plans",
       "settings?tab=me",
@@ -1425,7 +1447,172 @@ try {
     await open("/settings?tab=sign-in")
     await p.getByRole("switch", { name: "Sign in with a password" }).click()
     await dialog().getByText("could not sign in any more").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
   })
+  await step("Add and Change provider show both callback addresses before saving", async () => {
+    await open("/settings?tab=sign-in")
+    let posted
+    await p.route("**/v1/admin/settings/sign-in/providers", async (route) => {
+      if (route.request().method() !== "POST") return route.continue()
+      posted = JSON.parse(route.request().postData() ?? "{}")
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            ...posted,
+            callback_url: `https://app.boat.example.test/login/provider/${posted.provider_id}`,
+            admin_callback_url: `https://admin.boat.example.test/login/provider/${posted.provider_id}`,
+          },
+        }),
+      })
+    })
+    await button("Add provider")
+    const cb = dialog().locator("[data-provider-callbacks]")
+    await cb.getByText("Callback address", { exact: true }).waitFor()
+    await cb.getByText("Admin callback address", { exact: true }).waitFor()
+    await cb.getByText("https://app.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByText("https://admin.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByRole("button", { name: "Copy callback address" }).waitFor()
+    await cb.getByRole("button", { name: "Copy admin callback address" }).waitFor()
+    const aboveFields = await dialog().evaluate((el) => {
+      const box = el.querySelector("[data-provider-callbacks]")
+      const input = el.querySelector("input")
+      return Boolean(box && input && box.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    expect(aboveFields, "callback addresses are not above the fields")
+    await shotPair("admin-provider-add")
+    await dialog().getByLabel("Name").fill("Okta")
+    await dialog().getByLabel("Issuer address").fill("https://okta.example.test")
+    await dialog().getByLabel("Client ID").fill("okta-client")
+    await dialog().getByLabel("Client secret").fill("okta-secret")
+    await dialog().getByRole("button", { name: "Add", exact: true }).click()
+    await gone()
+    expect(posted?.provider_id === "0123456789abcdef", JSON.stringify(posted))
+    await p.unroute("**/v1/admin/settings/sign-in/providers")
+    await inMenu("Pocket ID", "Change")
+    const editCb = dialog().locator("[data-provider-callbacks]")
+    await editCb.getByText("https://app.boat.example.test/login/provider/company").waitFor()
+    await editCb.getByText("https://admin.boat.example.test/login/provider/company").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
+  })
+  await step("the mail server is set, tested, changed and removed, and setup is told in plain names", async () => {
+    const mail = selfhostReads["/v1/admin/settings/mail"]
+    const before = structuredClone(mail)
+    const menu = async (name) => {
+      await main().getByRole("button", { name: "Mail server actions" }).click()
+      await p.getByRole("menuitem", { name }).click()
+      await dialog().waitFor()
+    }
+    const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    const sent = (method) =>
+      p.waitForRequest((r) => r.method() === method && r.url().endsWith("/v1/admin/settings/mail"))
+    let answer = { json: { data: { sent_to: "root@example.test" } } }
+    await p.route("**/v1/admin/settings/mail/test", (route) => route.fulfill(answer))
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        for (const key of Object.keys(mail)) delete mail[key]
+        mail.on = false
+        await open("/settings?tab=server")
+        await button("Set mail server")
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Mail server").fill("smtp.example.test")
+        await dialog().getByLabel("User name").fill("boat")
+        await dialog().getByLabel("Sender").fill("boat@example.test")
+        expect(await save.isDisabled(), "a new server is saved without its password")
+        await dialog().getByLabel("Password").fill("not-a-real-password")
+        expect(await fits(), `the form is wider than ${width}`)
+        await shot(`mail-form-${width}`)
+        const [put] = await Promise.all([sent("PUT"), save.click()])
+        await dialog().waitFor({ state: "detached" })
+        const body = put.postDataJSON()
+        expect(body.port === 587 && body.password === "not-a-real-password", `port ${body.port}`)
+        Object.assign(mail, before)
+        await open("/settings?tab=server")
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await button("Send test mail")
+        await main().getByText("The mail server took a test mail to root@example.test.").waitFor()
+        answer = {
+          status: 409,
+          json: {
+            error: { code: "mail_test_failed", message: "Mail server refused the sign-in: 535 Bad credentials" },
+          },
+        }
+        await button("Send test mail")
+        await main().getByText("535 Bad credentials").waitFor()
+        answer = { json: { data: { sent_to: "root@example.test" } } }
+        // The saved password stays only with the host it was entered for.
+        await menu("Change")
+        expect(await dialog().getByRole("button", { name: "Save" }).isEnabled(), "a change needs the password again")
+        await dialog().getByLabel("Mail server").fill("smtp.other.test")
+        expect(
+          await dialog().getByRole("button", { name: "Save" }).isDisabled(),
+          "another host gets the saved password",
+        )
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        mail.password_lost = true
+        await open("/settings?tab=server")
+        await button("Enter password")
+        expect(await dialog().getByRole("button", { name: "Save" }).isDisabled(), "a lost password is kept")
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        await shot(`mail-password-lost-${width}`)
+        delete mail.password_lost
+        await open("/settings?tab=server")
+        await menu("Remove")
+        await Promise.all([sent("DELETE"), dialog().getByRole("button", { name: "Remove" }).click()])
+        await dialog().waitFor({ state: "detached" })
+        const said = await main().innerText()
+        expect(
+          said.includes("DNS provider") && !/PAPERBOAT_|Support email|Error reports/.test(said),
+          said.replaceAll("\n", " | "),
+        )
+        expect(await fits(), `the page is wider than ${width}`)
+        const cut = await main()
+          .locator("dl dt span")
+          .evaluateAll((all) =>
+            all.filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth).map((el) => el.textContent),
+          )
+        expect(cut.length === 0, `cut at ${width}: ${cut}`)
+        await shot(`server-${width}`)
+      }
+      await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()
+      await p.getByText("PAPERBOAT_DOMAIN", { exact: true }).waitFor()
+    } finally {
+      Object.assign(mail, before)
+      await p.unroute("**/v1/admin/settings/mail/test")
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step(
+    "without a mail server the problems lead to its settings, and an unknown one promises no mail",
+    async () => {
+      const problems = selfhostReads["/v1/admin/problems"]
+      const status = {
+        observed_at: new Date().toISOString(),
+        readiness: "unavailable",
+        configuration: { mail_mode: "unknown" },
+      }
+      problems.mail = false
+      try {
+        await open("/overview?tab=problems")
+        await main().locator("a", { hasText: "Set mail server" }).click()
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await p.route("**/v1/admin/status", (route) => route.fulfill({ json: { data: status } }))
+        await open("/users")
+        await inMenu("aiko.tanabe", "Ban")
+        await dialog().getByText("cannot tell right now whether it sends mail").waitFor()
+        expect((await dialog().locator("[data-mail-preview]").count()) === 0, "a mail is promised")
+      } finally {
+        problems.mail = true
+        await p.unroute("**/v1/admin/status")
+      }
+    },
+  )
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({
@@ -1500,7 +1687,7 @@ try {
       "/audit",
       "/settings?tab=sign-in",
       "/settings?tab=github",
-      "/settings?tab=file",
+      "/settings?tab=server",
       "/settings?tab=domains",
       "/settings?tab=me",
       "/settings?tab=emergency",

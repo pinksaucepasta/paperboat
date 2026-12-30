@@ -133,6 +133,21 @@ export function RunsOnPicker({
     : machine
       ? `machine:${machine.id}`
       : undefined
+  // The list loads in parts, and the menu would keep the highlight on whichever part came first, often the last row.
+  // Once it is loaded, for each search, the highlight starts at the current choice or the first row.
+  const [highlighted, setHighlighted] = useState("")
+  const [startedFor, setStartedFor] = useState<string | null>(null)
+  const ready = open && !loading && q === search.trim()
+  if (ready && startedFor !== q) {
+    setStartedFor(q)
+    const first = machines[0] ? `machine:${machines[0].id}` : devices[0] ? `device:${devices[0].id}` : undefined
+    const start = searching ? first : (current ?? first)
+    if (start) setHighlighted(start)
+  }
+  if (!open && startedFor !== null) {
+    setStartedFor(null)
+    setHighlighted("")
+  }
   const choose = (machineId: string, next: Place | null) => {
     setOpen(false)
     setSearch("")
@@ -164,7 +179,7 @@ export function RunsOnPicker({
         )}
       </FieldPickerTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) max-w-(--available-width) gap-0 p-0">
-        <Command shouldFilter={false} defaultValue={current}>
+        <Command shouldFilter={false} value={highlighted} onValueChange={setHighlighted}>
           <CommandInput
             ref={inputRef}
             placeholder="Search machines or devices"

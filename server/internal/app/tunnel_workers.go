@@ -129,6 +129,9 @@ func periodicTunnelWorker(interval time.Duration, run func(context.Context) erro
 	return pausedWorker(interval, interval, run)
 }
 
+// teamConfigSyncInterval is how soon a change of a team's policy reaches the machines whose config sync it starts or stops.
+const teamConfigSyncInterval = 15 * time.Second
+
 // listenerWorker runs LISTEN sessions of at most session back to back. Pausing between them (periodicTunnelWorker
 // waited 25 s after every 24 s session) left the listener detached about half the time: a NOTIFY in that half woke no
 // waiting host, which then learned of a grant or revocation only at its 5 s recheck (Linux test VM 2026-11-09: 5 of 12 team

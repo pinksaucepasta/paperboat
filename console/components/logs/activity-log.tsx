@@ -223,7 +223,11 @@ function EventDrawer({
     place.go(next, machine)
     onClose()
   }
-  const also = event.targets?.filter((target) => targetLabel(target)) ?? []
+  const also =
+    event.targets?.filter(
+      (target) =>
+        targetLabel(target) && (!event.machine || target.kind !== "machine" || target.id !== event.machine.id),
+    ) ?? []
   return (
     <LogDrawer
       open

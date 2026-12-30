@@ -29,6 +29,7 @@ var sealedTargets = []struct{ table, column string }{
 	{"github_app", "client_secret_ciphertext"},
 	{"github_app", "private_key_ciphertext"},
 	{"team_receipt_smtp", "password_ciphertext"},
+	{"installation_settings", "sealed"},
 	{"operator_totp", "secret_cipher"},
 	{"operator_totp", "next_secret_cipher"},
 	{"user_totp", "secret_cipher"},
