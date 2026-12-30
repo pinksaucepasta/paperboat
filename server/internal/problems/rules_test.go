@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -272,6 +273,12 @@ func TestAServerWithoutFileStorageSaysSo(t *testing.T) {
 		t.Fatalf("findings = %+v", out)
 	}
 	if out := Findings(World{Now: testNow, StorageKeyLost: true}); len(out) != 1 || out[0].Key != "storage:key" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+}
+
+func TestOnAServerWithPlansOnlySupportFilesMissTheStorage(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoStorage: true, Plans: true}); len(out) != 1 || strings.Contains(out[0].Detail, "ecordings") || !strings.Contains(out[0].Detail, "Support files have") {
 		t.Fatalf("findings = %+v", out)
 	}
 }

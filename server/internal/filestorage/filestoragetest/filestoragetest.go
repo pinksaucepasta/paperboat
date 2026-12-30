@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,19 +26,31 @@ import (
 type S3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
-	refuse  string // the method that answers 403
+	refuse  string // the method, or LIST, that answers 403
 	client  *http.Client
 }
 
 func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := r.Host + r.URL.Path
+	key, method := r.Host+r.URL.Path, r.Method
+	if r.URL.Query().Get("list-type") != "" {
+		method = "LIST"
+	}
 	switch body, ok := s.objects[key]; {
-	case r.Method == s.refuse:
+	case method == s.refuse:
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>not allowed</Message></Error>`)
-	case r.Method == http.MethodPut:
+	case method == "LIST":
+		_, _ = io.WriteString(w, `<ListBucketResult>`)
+		bucket := strings.TrimRight(key, "/") + "/"
+		for name := range s.objects {
+			if object, in := strings.CutPrefix(name, bucket); in && strings.HasPrefix(object, r.URL.Query().Get("prefix")) {
+				_, _ = io.WriteString(w, `<Contents><Key>`+object+`</Key></Contents>`)
+			}
+		}
+		_, _ = io.WriteString(w, `</ListBucketResult>`)
+	case method == http.MethodPut:
 		body, _ = io.ReadAll(r.Body)
 		if sum := r.Header.Get("X-Amz-Checksum-Sha256"); sum != "" {
 			if got := sha256.Sum256(body); base64.StdEncoding.EncodeToString(got[:]) != sum {
@@ -61,6 +74,9 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func New(t *testing.T, store *db.DB) (*filestorage.Service, *S3) {
 	t.Helper()
 	store.SetEncryptionKey("test-encryption-key")
+	if _, err := store.SQL().ExecContext(t.Context(), `DELETE FROM paperboat.storage_cleanup`); err != nil { // of other tests
+		t.Fatal(err)
+	}
 	s3 := &S3{objects: map[string][]byte{}}
 	server := httptest.NewTLSServer(s3)
 	t.Cleanup(server.Close)

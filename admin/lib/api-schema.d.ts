@@ -40448,7 +40448,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -40508,7 +40508,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

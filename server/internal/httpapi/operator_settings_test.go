@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -115,6 +117,11 @@ func testOperatorAnalytics(t *testing.T, store *db.DB,
 	call("PUT", `{"host":"https://other.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`)
 	exec(`UPDATE installation_settings SET sealed='\x00' WHERE name='analytics'`) // the server's encryption key is another one now
 	call("GET", "", 200, `"key_lost":true`)
+	page := httptest.NewRecorder()
+	analyticsRead(&posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}, siteRead).ServeHTTP(page, httptest.NewRequest("GET", "/x", nil))
+	if page.Code != 503 || !strings.Contains(page.Body.String(), "Enter it again under Settings, Server") {
+		t.Fatalf("the Analytics page says %d %s", page.Code, page.Body)
+	}
 	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, "can no longer be read")
 	call("PUT", `{"host":"https://ph.example.test","project_id":"1","personal_key":"phx_2"}`, 200, `"project_id":"1"`)
 	if got := key(); got != "https://ph.example.test 1 phx_2" {

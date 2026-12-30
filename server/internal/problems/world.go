@@ -327,6 +327,7 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 		elsewhere = append(elsewhere, database)
 	}
 	files, err := s.Files.Current(ctx, s.Store.Pool())
+	w.Plans = s.Plans
 	w.StorageKeyLost = errors.Is(err, ownstorage.ErrKeyLost)
 	if err != nil && !w.StorageKeyLost {
 		return w, nil, err

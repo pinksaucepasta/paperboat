@@ -111,6 +111,9 @@ func TestPostgresRecordingsAfterAStorageChange(t *testing.T) {
 	if opens(whole, 0) || archivedOf(t, f, whole) != 1 {
 		t.Fatal("a recording of the old storage is found in the new one, or marked as gone")
 	}
+	if _, err := f.s.Replay(f.ctx, f.member, half, recording.ReplayRequest{Source: recording.SourceBucket}); !errors.Is(err, ErrNotArchived) {
+		t.Fatalf("a recording that is copied anew is looked for in the new storage: %v", err)
+	}
 	// What was uploaded to the old storage does not count in the new one, and nothing joins it there.
 	if err := f.s.Archived(f.ctx, machine, half, 2); !errors.Is(err, ErrRestart) {
 		t.Fatalf("the old storage's upload counts: %v", err)
@@ -125,6 +128,18 @@ func TestPostgresRecordingsAfterAStorageChange(t *testing.T) {
 	}
 	if !opens(half, 0) || !opens(half, 1) {
 		t.Fatal("the recording copied anew does not open")
+	}
+
+	// A deletion that waits is carried out in the old storage before the change, or the admin is told that it was not.
+	held := s3.Objects()
+	f.exec(`DELETE FROM paperboat.session_recordings WHERE id=$1`, half)
+	s3.Refuse("LIST")
+	if err := change("one", false); !errors.As(err, &left) || left.Deletions != 1 || s3.Objects() != held {
+		t.Fatalf("a deletion that cannot be carried out = %v", err)
+	}
+	s3.Refuse("")
+	if err := change("one", false); !errors.As(err, &left) || left.Deletions != 0 || s3.Objects() != held-2 {
+		t.Fatalf("a deletion that waits = %v, %d objects of %d", err, s3.Objects(), held)
 	}
 
 	if err := change("one", true); err != nil {

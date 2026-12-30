@@ -169,16 +169,17 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 }
 
 // archiveReplayTx fills out for an archive replay of recording id (already authorized); out.Final says that the archive
-// holds every segment of an ended recording. With complete, any other archive is ErrNotArchived.
+// holds every segment of an ended recording. With complete, any other archive is ErrNotArchived. A copy that starts again in
+// another storage is none: what was counted is in the old one, and its machine still has all of it.
 func (s *Service) archiveReplayTx(ctx context.Context, tx *db.Tx, t target, id string, complete bool, out *recording.Replay) error {
 	var archived, segments int64
 	var state string
-	var onServer bool
-	if err := tx.QueryRow(ctx, `SELECT archived_segments, segments, state, archive_on_server FROM session_recordings WHERE id = $1`, id).Scan(&archived, &segments, &state, &onServer); err != nil {
+	var onServer, restart bool
+	if err := tx.QueryRow(ctx, `SELECT archived_segments, segments, state, archive_on_server, archive_restart FROM session_recordings WHERE id = $1`, id).Scan(&archived, &segments, &state, &onServer, &restart); err != nil {
 		return err
 	}
 	out.Final = state != recording.StateRecording && archived >= segments
-	if archived < 1 || complete && !out.Final {
+	if restart || archived < 1 || complete && !out.Final {
 		return ErrNotArchived
 	}
 	store, _, err := s.archiveTx(ctx, tx, t.team, onServer, archived)

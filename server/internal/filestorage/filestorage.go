@@ -30,25 +30,41 @@ type Invalid string
 func (e Invalid) Error() string { return string(e) }
 
 // LeftError: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
-type LeftError struct{ Recordings, Files int }
+type LeftError struct {
+	Recordings, Files, SupportFiles int
+	// Deletions could not be carried out in the old place before the change.
+	Deletions int
+}
 
 func (e *LeftError) Error() string {
-	var parts []string
+	var parts, said []string
 	for _, p := range []struct {
 		n         int
 		one, many string
-	}{{e.Recordings, "recording", "recordings"}, {e.Files, "waiting file", "waiting files"}} {
+	}{{e.Recordings, "recording", "recordings"}, {e.Files, "waiting file", "waiting files"}, {e.SupportFiles, "support file", "support files"}} {
 		if p.n == 1 {
 			parts = append(parts, "1 "+p.one)
 		} else if p.n > 1 {
 			parts = append(parts, grouped(p.n)+" "+p.many)
 		}
 	}
-	are, them, they := "are", "them", "they"
-	if e.Recordings+e.Files == 1 {
-		are, them, they = "is", "it", "it"
+	if n := len(parts); n > 0 {
+		are, them, they := "are", "them", "they"
+		if e.Recordings+e.Files+e.SupportFiles == 1 {
+			are, them, they = "is", "it", "it"
+		}
+		list := parts[n-1]
+		if n > 1 {
+			list = strings.Join(parts[:n-1], ", ") + " and " + list
+		}
+		said = append(said, fmt.Sprintf("%s %s in the old storage. Copy %s to the new one first, or %s can't be opened.", list, are, them, they))
 	}
-	return fmt.Sprintf("%s %s in the old storage. Copy %s to the new one first, or %s can't be opened.", strings.Join(parts, " and "), are, them, they)
+	if e.Deletions == 1 {
+		said = append(said, "1 deletion could not be carried out in the old storage, so its files stay there.")
+	} else if e.Deletions > 1 {
+		said = append(said, grouped(e.Deletions)+" deletions could not be carried out in the old storage, so their files stay there.")
+	}
+	return strings.Join(said, " ")
 }
 
 // grouped is 2310 as "2,310".
@@ -196,6 +212,7 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	if err = store.Probe(ctx); err != nil {
 		return Settings{}, err
 	}
+	s.drain(ctx, set, place)
 	var out Settings
 	err = s.Storage.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('file-storage',0))`); err != nil {
@@ -210,7 +227,7 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 			old = s.Storage.Here
 		}
 		if old == nil || !old.Same(place) {
-			if err := leaveTx(ctx, tx, in.LeaveFiles); err != nil {
+			if err := s.leaveTx(ctx, tx, in.LeaveFiles); err != nil {
 				return err
 			}
 		}
@@ -222,7 +239,7 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 		if err != nil {
 			return err
 		}
-		if before.Place == None && len(s.Origins) > 0 {
+		if before.Place == None && s.keepsFiles() {
 			// Machines stopped asking while there was no storage; their recording policy's notice makes them ask again.
 			if _, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((SELECT array_agg(id) FROM user_machines WHERE deleted_at IS NULL AND revoked_at IS NULL), '{}'::text[]), 'recording_policy')`); err != nil {
 				return err
@@ -245,16 +262,44 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	return out, nil
 }
 
+// drain carries out the deletions that wait in the place set (nil: Here) when next is another one. leaveTx counts what it could not.
+func (s *Service) drain(ctx context.Context, set *ownstorage.Place, next ownstorage.Place) {
+	old := set
+	if old == nil {
+		old = s.Storage.Here
+	}
+	if old == nil || old.Same(next) || old.SecretKey == "" || !s.keepsFiles() {
+		return
+	}
+	store, err := teambucket.OpenServer(ctx, *old, s.Storage.Client(*old), "")
+	if err == nil {
+		err = teambucket.Drain(ctx, s.Storage.DB, store)
+	}
+	if err != nil {
+		s.Logger.Warn("not every waiting deletion was carried out in the old file storage", "error", err)
+	}
+}
+
+// keepsFiles: workspaces keep recordings and waiting files here (a server without plans), not only support files.
+func (s *Service) keepsFiles() bool { return len(s.Origins) > 0 }
+
 // leaveTx is a *LeftError when files stay in the old place unless leave, and has every upload that is not finished start again in
 // the new one.
-func leaveTx(ctx context.Context, tx *db.Tx, leave bool) error {
+func (s *Service) leaveTx(ctx context.Context, tx *db.Tx, leave bool) error {
 	const waiting = `stored_prefix IS NOT NULL AND stored_prefix||'/'=paperboat.workspace_folder(team_id) AND stored_deleted_at IS NULL AND status IN('pending','approved','consumed') AND expires_at>now()`
+	if s.keepsFiles() {
+		if err := teambucket.QueueEnded(ctx, tx); err != nil {
+			return err
+		}
+	}
 	var left LeftError
 	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM session_recordings WHERE archive_on_server AND archived_segments>0),
- (SELECT coalesce(sum(coalesce(file_count,1)),0) FROM team_inbox_requests WHERE stored_uploaded AND `+waiting+`)`).Scan(&left.Recordings, &left.Files); err != nil {
+ (SELECT coalesce(sum(coalesce(file_count,1)),0) FROM team_inbox_requests WHERE stored_uploaded AND `+waiting+`),
+ (SELECT count(*) FROM diagnostic_upload_intents WHERE state='uploaded'),
+ (SELECT count(*) FROM storage_cleanup WHERE $1)`, s.keepsFiles()).Scan(&left.Recordings, &left.Files, &left.SupportFiles, &left.Deletions); err != nil {
 		return fmt.Errorf("count what is in the file storage: %w", err)
 	}
-	if left.Recordings+left.Files > 0 && !leave {
+	if left != (LeftError{}) && !leave {
 		return &left
 	}
 	if _, err := tx.Exec(ctx, `UPDATE session_recordings SET archive_restart=true WHERE archive_on_server AND (state='recording' OR state='ended' AND archived_segments<segments)`); err != nil {

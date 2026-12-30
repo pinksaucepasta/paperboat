@@ -161,6 +161,8 @@ type World struct {
 	NoPrivacy bool
 	// NoStorage: nobody set where files are stored, and pbh runs no storage beside the server.
 	NoStorage bool
+	// Plans: workspaces keep recordings and waiting files elsewhere, so only support files miss it.
+	Plans bool
 	// StorageKeyLost: the stored secret key can no longer be decrypted (ownstorage.ErrKeyLost).
 	StorageKeyLost bool
 	// Storage is nil when this server has no file storage to check.
@@ -444,7 +446,11 @@ func Findings(w World) []Finding {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
 	}
 	if w.NoStorage {
-		out = append(out, finding("storage_missing", "storage:none", "storage", "There is no file storage", "Settings, Server. Recordings, waiting files and support files have no place to go.", time.Time{}))
+		missing := "Recordings, waiting files and support files"
+		if w.Plans {
+			missing = "Support files"
+		}
+		out = append(out, finding("storage_missing", "storage:none", "storage", "There is no file storage", "Settings, Server. "+missing+" have no place to go.", time.Time{}))
 	}
 	if w.StorageKeyLost {
 		out = append(out, finding("storage_key_lost", "storage:key", "storage", "The file storage needs its secret key again", "Settings, Server. The saved key can no longer be read, so no file is stored or opened.", time.Time{}))
