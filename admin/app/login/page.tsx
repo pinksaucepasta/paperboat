@@ -5,8 +5,10 @@ export const metadata = { title: "Sign in" }
 
 export default function LoginPage() {
   return (
-    <Suspense>
-      <LoginForm />
-    </Suspense>
+    <div className="flex min-h-svh items-center justify-center p-6">
+      <Suspense>
+        <LoginForm />
+      </Suspense>
+    </div>
   )
 }

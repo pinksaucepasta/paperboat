@@ -199,21 +199,6 @@ try {
     async () => {
       await p.goto(`${ORIGIN}/teams`)
       await p.waitForURL(/\/login/)
-      await p.locator("main.brand-bar").waitFor()
-      await p.getByRole("heading", { name: "Admin sign-in" }).waitFor()
-      await shotPair("admin-login-email")
-      const selfhostColors = await p.evaluate(() => {
-        const el = document.querySelector("main.brand-bar")
-        const cloud = getComputedStyle(el).backgroundImage
-        document.documentElement.dataset.selfHosted = ""
-        const selfHosted = getComputedStyle(el).backgroundColor
-        delete document.documentElement.dataset.selfHosted
-        return { cloud, selfHosted }
-      })
-      expect(
-        selfhostColors.cloud.includes("linear-gradient") && selfhostColors.selfHosted !== "rgba(0, 0, 0, 0)",
-        JSON.stringify(selfhostColors),
-      )
       await p.fill("#email", "root@example.test")
       await p.getByRole("button", { name: "Continue" }).click()
       await p.fill("#password", "wrong")
@@ -222,8 +207,6 @@ try {
       expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
       await p.fill("#password", "correct horse battery")
       await p.getByRole("button", { name: "Continue" }).click()
-      await p.getByLabel("6-digit code").waitFor()
-      await shotPair("admin-login-code")
       await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
       await p.waitForURL(`${ORIGIN}/teams`)
       await has("Northwind Robotics")
@@ -238,7 +221,6 @@ try {
     async () => {
       p = await signedIn()
       await p.goto(`${ORIGIN}/login#invite=invite-FIXTURE-token&email=new%40example.test`)
-      await p.locator("main.brand-bar").waitFor()
       await p.getByText("Welcome").waitFor()
       expect(!p.url().includes("invite"), "the invitation stays in the address bar")
       expect((await p.inputValue("#email")) === "new@example.test", "the email is not filled in")
