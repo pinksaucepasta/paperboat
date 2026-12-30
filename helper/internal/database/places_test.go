@@ -75,7 +75,7 @@ func TestParseBackups(t *testing.T) {
 		settings map[string]string
 		want     string
 	}{
-		"unknown type":      {values(to, "TYPE", "ftp"), "must be one of"},
+		"unknown type":      {values(to, "TYPE", "ftp"), "one of s3"},
 		"missing bucket":    {merge(s3Place(to), map[string]string{to + "BUCKET": ""}), to + "BUCKET is missing"},
 		"other type field":  {merge(s3Place(to), values(to, "DIR", "/mnt")), to + "DIR does not belong"},
 		"none and a field":  {values(to, "TYPE", "none", "BUCKET", "x"), to + "BUCKET is set but"},

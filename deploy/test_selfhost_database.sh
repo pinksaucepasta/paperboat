@@ -123,11 +123,11 @@ plan() { # JSON: what an admin sets, and the check that cron runs every five min
 }
 runs() { on a grep -qF "$1 root pbh database backup auto" /etc/cron.d/paperboat-backup; }
 plan '{"schedule":"0 1 * * *","any_second":true,"keep_days":28}'
-[ "$(q 'show archive_timeout')" = 1min ] && on a grep -q 'retention-full=28' /etc/pgbackrest/pgbackrest.conf || fail "the times of the panel are not in use"
+if [ "$(q 'show archive_timeout')" != 1min ] || ! on a grep -q 'retention-full=28' /etc/pgbackrest/pgbackrest.conf; then fail "the times of the panel are not in use"; fi
 plan '{"schedule":"0 */6 * * *","any_second":true,"keep_days":28}'
 runs '0 */6 * * *' || fail "a changed schedule is not in use"
 plan '{"schedule":"* * * * * root x","any_second":true,"keep_days":28}' # nobody can set it, and it would be a command
-runs '0 */6 * * *' && ! on a grep -q 'root x' /etc/cron.d/paperboat-backup || fail "a wrong schedule changed something"
+if ! runs '0 */6 * * *' || on a grep -q 'root x' /etc/cron.d/paperboat-backup; then fail "a wrong schedule changed something"; fi
 q "alter table paperboat.installation_settings rename to away" # nobody says anything: the last times stay
 on a pbh database check >/dev/null 2>&1 || true
 sftp_place set-backups a >/dev/null

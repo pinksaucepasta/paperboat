@@ -37,7 +37,6 @@ const words: Record<string, string> = {
 const defaults: Record<string, string> = {
   DEBUG: "0",
   ENV: "production",
-  RELEASE_CHANNEL: "stable",
   TELEMETRY: "on",
 }
 
@@ -55,6 +54,27 @@ export function plainName(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** Whether a setting tells somebody something: it has a value, and not the one it has anyway. */
+/** Why it stands in the file and not on this page; the first that fits. */
+const reasons: [RegExp, string][] = [
+  [/^(SENTRY|PAGES_SENTRY)_|^TELEMETRY$/, "Errors are reported while the database is down, too."],
+  [/^BACKUP_/, "Backups go on while the server is down."],
+  [/^DATABASE_/, "This page’s settings are stored there."],
+  [/_PROXY$|^TRUSTED_PROXY/, "The server reaches the internet with it before it starts."],
+  [/^DNS_|^CERTIFICATES_/, "This page needs its certificate first."],
+  [/^OPERATOR_EMAIL$/, "Used once, for the first sign-in."],
+  [/^LOG_|^DEBUG$/, "The machine’s own log follows it."],
+  [/KEY|SECRET/, "It protects what this page stores."],
+  [/IMAGE|REGISTRY/, "The server is installed from it."],
+  [/^(PARTS|JOIN|REGION_|NODE_)/, "The machine is set up by it."],
+  [/DOMAIN|ORIGIN|ADDRESS|URL$|^SSH_ENDINGS$/, "Names and certificates are made from it."],
+]
+
+export const reason = (name: string) =>
+  reasons.find(([fits]) => fits.test(bare(name)))?.[1] ?? "The server reads it when it starts."
+
+/** Not shown at all: the update channel, and what signs in to the DNS provider (the provider itself is). */
+const unshown = /^RELEASE_CHANNEL$|^DNS_(?!PROVIDER$)/
+
+/** Whether a setting tells somebody something: it is shown, has a value, and not the one it has anyway. */
 export const isTelling = ({ name, value, secret }: { name: string; value?: string; secret: boolean }) =>
-  secret || (Boolean(value) && value !== defaults[bare(name)])
+  !unshown.test(bare(name)) && (secret || (Boolean(value) && value !== defaults[bare(name)]))
