@@ -144,13 +144,7 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		f.askRefresh()
 		return nil
 	case tray.ActionWorkspace:
-		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
-		defer cancel()
-		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
-			return err
-		}
-		f.askRefresh()
-		return nil
+		return f.switchWorkspace(ctx, target)
 	case tray.ActionExitNode:
 		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 		defer cancel()
@@ -208,6 +202,49 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		return f.hide()
 	}
 	return errors.New("this menu item is unknown to this pb (" + id + ")")
+}
+
+// switchWorkspace makes target the active workspace. A team that needs company sign-in opens its page in the browser, and
+// the switch follows once that is done; choosing any workspace meanwhile ends the wait.
+func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
+	signIn, stop := context.WithCancel(ctx)
+	f.mu.Lock()
+	previous := f.stopTeam
+	f.stopTeam = stop
+	f.mu.Unlock()
+	if previous != nil {
+		previous()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	page := ""
+	if target != "personal" {
+		var err error
+		if page, err = f.deps.teamPage(runCtx, target); err != nil {
+			return err
+		}
+	}
+	if page == "" {
+		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
+			return err
+		}
+		f.askRefresh()
+		return nil
+	}
+	if err := f.openWeb(page); err != nil {
+		return err
+	}
+	go func() {
+		err := f.deps.teamSignedIn(signIn, target)
+		switch {
+		case signIn.Err() != nil: // another choice, or the app ends
+		case err != nil:
+			f.notify("Couldn't sign in to "+target, err.Error(), "")
+		default:
+			f.do(ctx, tray.ActionWorkspace+":"+target)
+		}
+	}()
+	return nil
 }
 
 // admin runs one paperboatd operation as this account. A role refusal means another account installed Paperboat

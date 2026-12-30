@@ -65,7 +65,8 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 	defer cancel()
 	c.mu.Lock()
 	known := c.workspaces
-	if workspaces || c.stale {
+	// A company sign-in runs out without a topic, so an account in such a team asks each time.
+	if workspaces || c.stale || slices.ContainsFunc(known, func(w clientapi.Workspace) bool { return w.SSORequired }) {
 		known = nil
 	}
 	c.mu.Unlock()
@@ -102,7 +103,7 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		for _, machine := range machines {
 			names[machine.ID] = machine.Alias
 		}
-		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names})
+		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names, NeedsSignIn: workspace.NeedsSignIn()})
 	}
 	held := c.inbox
 	c.mu.Unlock()
@@ -110,6 +111,9 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
 	var wait sync.WaitGroup
 	for index := range account.Workspaces {
+		if account.Workspaces[index].NeedsSignIn {
+			continue
+		}
 		if count, known := held[account.Workspaces[index].ID]; known && !readInbox {
 			account.Workspaces[index].Inbox = count
 			continue
@@ -138,7 +142,9 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	}
 	counts := make(map[string]int, len(account.Workspaces))
 	for _, workspace := range account.Workspaces {
-		counts[workspace.ID] = workspace.Inbox
+		if !workspace.NeedsSignIn { // read once the account is signed in
+			counts[workspace.ID] = workspace.Inbox
+		}
 	}
 	c.mu.Lock()
 	c.inbox = counts
@@ -241,7 +247,8 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 	}
 	var teams []string
 	for _, workspace := range known {
-		if workspace.Kind == "team" {
+		// A team whose company sign-in is due shows this account nothing, and must not hold up the other teams.
+		if workspace.Kind == "team" && !workspace.NeedsSignIn() {
 			teams = append(teams, workspace.ID)
 		}
 	}
@@ -279,6 +286,11 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 	}
 	for index, team := range teams {
 		lookup.machines[team] = results[index]
+	}
+	for _, workspace := range known {
+		if workspace.NeedsSignIn() {
+			lookup.machines[workspace.ID] = nil // known, without machines
+		}
 	}
 	return lookup, nil
 }

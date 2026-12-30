@@ -31,6 +31,8 @@ type Workspace struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
 	Active bool   `json:"active"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
 }
 
 // Update is the part of paperboatd's update state (adminapi OpUpdateState, rootupdate.Status) the menu shows.
@@ -323,7 +325,11 @@ func accountItems(s State) []Item {
 		var children []Item
 		active := ""
 		for _, w := range s.Workspace {
-			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: w.Name, Checkbox: true, Checked: w.Active})
+			name := w.Name
+			if w.NeedsSignIn {
+				name += " (needs company sign-in)"
+			}
+			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: name, Checkbox: true, Checked: w.Active})
 			if w.Active {
 				active = w.Name
 			}
