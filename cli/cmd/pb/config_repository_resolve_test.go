@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -22,5 +23,26 @@ func TestResolveConfigRepositoryAcceptsShortName(t *testing.T) {
 	}
 	if got, err := resolveConfigRepository(items, "owner/paperboat-config"); err != nil || got.ID != "cfg_1" {
 		t.Fatalf("full name: %v %v", got.ID, err)
+	}
+}
+
+// A config sync file names a repository by its name only, one's own before one a team's policy gave the machine.
+func TestConfigRepositoryTargetIsAName(t *testing.T) {
+	items := []api.ConfigRepository{
+		{ID: "cfg_team", DisplayName: "acme/dotfiles", TeamID: "acme"},
+		{ID: "cfg_mine", DisplayName: "me/dotfiles", ExternalRef: "https://git.example.test/me/dotfiles.git"},
+	}
+	for name, want := range map[string]string{"dotfiles": "cfg_mine", "me/dotfiles": "cfg_mine", "acme/dotfiles": "cfg_team", "#cfg_team": "cfg_team"} {
+		if got, err := configRepositoryTarget(items, name); err != nil || got.ID != want {
+			t.Errorf("%s: %q %v", name, got.ID, err)
+		}
+	}
+	for _, name := range []string{"cfg_mine", "https://git.example.test/me/dotfiles.git", "#gone", "other"} {
+		if got, err := configRepositoryTarget(items, name); err == nil {
+			t.Errorf("%s named %q", name, got.ID)
+		}
+	}
+	if _, err := resolveConfigRepository(append(items, api.ConfigRepository{ID: "cfg_2", DisplayName: "else/dotfiles"}), "dotfiles"); err == nil || !strings.Contains(err.Error(), "whole name") {
+		t.Errorf("two repositories of that name: %v", err)
 	}
 }

@@ -23,7 +23,7 @@ func canonicalDir(t *testing.T) string {
 func consolePlan(t *testing.T, path, shared string, mode AssignmentMode) (wire.Plan, error) {
 	t.Helper()
 	return PlanForConsole(context.Background(), path, canonicalDir(t), canonicalDir(t), canonicalDir(t), wire.PlanRequest{
-		MachineName: "laptop", RepositoryID: "cfgrepo_1", CloneURL: "https://git.example.test/me/dotfiles.git", Branch: "main", Transport: "https",
+		MachineName: "laptop", RepositoryID: "cfgrepo_1", RepositoryName: "me/dotfiles", CloneURL: "https://git.example.test/me/dotfiles.git", Branch: "main", Transport: "https",
 		Mode: mode, SharedConfig: &wire.SharedFile{Revision: "head", Content: shared},
 	})
 }
@@ -52,6 +52,7 @@ func TestPlanForConsoleMatchesWhatTheWorkerReads(t *testing.T) {
 		"no file, a direction": {"", ModePullOnly, ModePullOnly, ""},
 		"only comments":        {"// mine\n", ModePushOnly, ModePushOnly, "// mine"},
 		"the files decide":     {`{"mode": "pull_only"}`, "", ModePullOnly, ""},
+		"named in the file":    {`{"pull": {"repository": "dotfiles"}}`, "", ModeBidirectional, ""},
 		"another direction":    {"{\n  // why\n  \"mode\": \"pull_only\", // here\n  \"automatic_updates\": true,\n}\n", ModeBidirectional, ModeBidirectional, "// why"},
 	} {
 		path := machineSource(t, tc.file)
@@ -79,7 +80,7 @@ func TestPlanForConsoleMatchesWhatTheWorkerReads(t *testing.T) {
 
 func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 	for name, tc := range map[string]struct{ file, shared, says string }{
-		"another repository in the file": {`{"pull": {"repository_id": "cfgrepo_2"}}`, `{}`, "name a repository"},
+		"another repository in the file": {`{"pull": {"repository": "other"}}`, `{}`, "name another repository"},
 		"turned off":                     {`{"enabled": false}`, `{}`, "turned off"},
 		"the direction twice":            {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "twice"},
 		"a path too long":                {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
@@ -105,7 +106,7 @@ func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 	outside := filepath.ToSlash(filepath.Join(canonicalDir(t), "hosts"))
 	plan := func(path, shared string) (wire.Plan, error) {
 		return PlanForConsole(context.Background(), path, home, canonicalDir(t), canonicalDir(t), wire.PlanRequest{
-			MachineName: "laptop", RepositoryID: "cfgrepo_1", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
+			MachineName: "laptop", RepositoryID: "cfgrepo_1", RepositoryName: "me/dotfiles", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
 			Mode: ModePullOnly, TeamPolicy: true, SharedConfig: &wire.SharedFile{Revision: "head", Content: shared},
 		})
 	}

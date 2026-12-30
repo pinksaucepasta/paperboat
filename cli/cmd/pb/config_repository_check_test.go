@@ -63,7 +63,7 @@ func TestCheckConfigRepositoryAcceptsAnyValidRepositoryAndNamesWhatIsWrong(t *te
 // repository the owner has not connected is connected with the rule's branch.
 func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	var connected map[string]string
-	rule := map[string]any{"matched": true, "team_id": "acme", "target": "tag:prod", "repository": "https://git.example.test/acme/prod.git", "branch": "live", "state": "connect_on_apply", "allow_other_repository": true}
+	rule := map[string]any{"matched": true, "team_id": "acme", "target": "tag:prod", "repository": "servers", "repository_url": "https://git.example.test/acme/prod.git", "branch": "live", "state": "connect_on_apply", "allow_other_repository": true}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/machines/m1/config-rule":
@@ -91,7 +91,7 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	if id, r := choose(configsync.SourceConfig{}, "mine", api.ConfigAssignment{}); id != "mine" || r.Matched {
 		t.Fatalf("--repository: %q %+v", id, r)
 	}
-	if id, _ := choose(configsync.SourceConfig{Pull: &configsync.RepositoryTarget{RepositoryID: "file"}}, "", api.ConfigAssignment{}); id != "" {
+	if id, _ := choose(configsync.SourceConfig{Pull: &configsync.RepositoryTarget{Repository: "file"}}, "", api.ConfigAssignment{}); id != "" {
 		t.Fatalf("machine file: %q", id)
 	}
 	if id, _ := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "machine"}); id != "" {
@@ -99,7 +99,7 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	}
 	// No assignment: the rule decides and its repository is connected for the owner.
 	id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{})
-	if id != "cfgrepo_prod" || r.RepositoryID != "cfgrepo_prod" || connected["external_ref"] != "https://git.example.test/acme/prod.git" || connected["branch"] != "live" || connected["display_name"] != "prod" {
+	if id != "cfgrepo_prod" || r.RepositoryID != "cfgrepo_prod" || connected["external_ref"] != "https://git.example.test/acme/prod.git" || connected["branch"] != "live" || connected["display_name"] != "" {
 		t.Fatalf("connect on apply: %q %+v %v", id, r, connected)
 	}
 	// A rule-chosen assignment follows the current rule; a connected repository is reused.
@@ -116,12 +116,22 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 			t.Fatalf("policy sync, read only %v: %q %+v", readOnly, id, r)
 		}
 	}
+	// One that is connected no more connects nothing, and the refusal says who connects it.
+	gone := rule
+	rule = map[string]any{"matched": true, "target": "machine:*", "repository": "servers", "branch": "main", "state": "not_connected", "allow_other_repository": true}
+	for team, says := range map[string]string{"acme": "An owner or admin connects it", "": "Your policy chooses"} {
+		rule["team_id"] = team
+		if _, _, err := configSyncRuleChoice(ctx, client, "m1", configsync.SourceConfig{}, "", api.ConfigAssignment{}); err == nil || !strings.Contains(err.Error(), says) || connected != nil {
+			t.Fatalf("a repository that is gone: %v %v", err, connected)
+		}
+	}
+	rule = gone
 	// A rule that allows no other repository beats every machine choice.
 	rule["allow_other_repository"] = false
 	if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "machine"}); id != "cfgrepo_live" || !r.Matched {
 		t.Fatalf("machine-chosen assignment under a fixed rule: %q %+v", id, r)
 	}
-	for _, machine := range []configsync.SourceConfig{{}, {Pull: &configsync.RepositoryTarget{RepositoryID: "file"}}} {
+	for _, machine := range []configsync.SourceConfig{{}, {Pull: &configsync.RepositoryTarget{Repository: "file"}}} {
 		requested := "mine"
 		if machine.Pull != nil {
 			requested = ""

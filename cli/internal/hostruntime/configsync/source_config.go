@@ -23,17 +23,17 @@ var ErrMachineNameUnavailable = errors.New("config sync shared file has [machine
 var ErrConfigurationChanged = errors.New("config sync configuration changed; run pb config sync apply to approve the current files")
 
 type RepositoryTarget struct {
-	RepositoryID string `json:"repository_id" required:"true" minLength:"1" maxLength:"1024" doc:"The registered config sync repository to use, by id or name (pb config repository list)." examples:"[\"dotfiles\"]"`
-	URL          string `json:"url,omitempty" maxLength:"4096" doc:"The repository's Git URL, normally left out because the registered repository's own URL is used." examples:"[\"https://git.example.test/me/dotfiles.git\"]"`
-	Branch       string `json:"branch,omitempty" maxLength:"1024" doc:"The Git branch to sync; the repository's branch when left out." examples:"[\"main\"]"`
+	Repository string `json:"repository" required:"true" minLength:"1" maxLength:"253" doc:"The name of a connected config sync repository (pb config repository list)." examples:"[\"dotfiles\"]"`
+	URL        string `json:"url,omitempty" maxLength:"4096" doc:"Where this machine reaches that repository when it is not the connected address, like a mounted folder; it never chooses another repository, and a GitHub repository has none." examples:"[\"/mnt/shared/dotfiles.git\"]"`
+	Branch     string `json:"branch,omitempty" maxLength:"1024" doc:"The Git branch to sync; the repository's branch when left out." examples:"[\"main\"]"`
 }
 type SourceConfig struct {
 	Schema           string                  `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/config-sync.schema.json\"]"`
 	OS               map[string]SourceConfig `json:"os,omitempty" keys:"^(linux|darwin|windows)$" doc:"Settings for one operating system, keyed linux, darwin or windows, overriding the file's top-level settings on that system; a section holds the same keys except os and machine." examples:"[{\"windows\": {\"paths\": {\"editor/settings.json\": {\"local_path\": \"%APPDATA%/editor/settings.json\"}}}}]"`
 	Machine          map[string]SourceConfig `json:"machine,omitempty" keys:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"Settings for one machine, keyed by its Paperboat name, overriding the os section; only in the repository's shared file, never in a machine's own file, and a section holds the same keys except os and machine." examples:"[{\"laptop\": {\"mode\": \"pull_only\"}}]"`
 	Enabled          *bool                   `json:"enabled,omitempty" default:"true" doc:"Whether config sync runs on this machine." examples:"[false]"`
-	Pull             *RepositoryTarget       `json:"pull,omitempty" doc:"The repository this machine pulls from." examples:"[{\"repository_id\": \"dotfiles\"}]"`
-	Push             *RepositoryTarget       `json:"push,omitempty" doc:"The repository this machine pushes to; the pull repository when left out." examples:"[{\"repository_id\": \"dotfiles\", \"branch\": \"laptop\"}]"`
+	Pull             *RepositoryTarget       `json:"pull,omitempty" doc:"The repository this machine pulls from." examples:"[{\"repository\": \"dotfiles\"}]"`
+	Push             *RepositoryTarget       `json:"push,omitempty" doc:"The repository this machine pushes to; the pull repository when left out." examples:"[{\"repository\": \"dotfiles\", \"branch\": \"laptop\"}]"`
 	Version          *int                    `json:"version,omitempty" minimum:"1" maximum:"1" doc:"The file format version; only 1 exists." default:"1" examples:"[1]"`
 	Mode             *AssignmentMode         `json:"mode,omitempty" ref:"mode" doc:"Which way files move: pull_only, push_only or bidirectional." default:"\"bidirectional\"" examples:"[\"pull_only\"]"`
 	AutomaticUpdates *bool                   `json:"automatic_updates,omitempty" default:"false" doc:"Whether changes found in the repository are applied without asking." examples:"[true]"`
@@ -46,6 +46,12 @@ type RuleConfig struct {
 	Exclude   *[]string `json:"exclude,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"The patterns of files that never sync, with the same rules as include." examples:"[[\"**/*.tmp\", \"private/**\"]]"`
 }
 type SourceConfigLimits struct{ MaxBytes, MaxPaths, MaxPatterns, MaxPatternBytes int }
+
+// Names reports whether the target is the repository called name.
+func (t RepositoryTarget) Names(name string) bool {
+	at, _ := wire.Named(t.Repository, []string{name})
+	return at == 0
+}
 
 func DefaultSourceConfigLimits() SourceConfigLimits {
 	return SourceConfigLimits{MaxBytes: 256 << 10, MaxPaths: 256, MaxPatterns: 64, MaxPatternBytes: 1024}
@@ -136,6 +142,9 @@ func exactKeys(value any, t reflect.Type, path string) error {
 		}
 		for key, child := range object {
 			field, known := fields[key]
+			if !known && key == "repository_id" {
+				return fmt.Errorf("unknown key %q at %s; name the repository: \"repository\": \"dotfiles\"", key, path+"/"+key)
+			}
 			if !known {
 				return fmt.Errorf("unknown key %q at %s", key, path+"/"+key)
 			}
@@ -151,7 +160,10 @@ func validateSourceConfig(config SourceConfig, limits SourceConfigLimits) error 
 		return ErrSourceConfigInvalid
 	}
 	for _, target := range []*RepositoryTarget{config.Pull, config.Push} {
-		if target != nil && (target.RepositoryID == "" || len(target.RepositoryID) > 1024 || len(target.URL) > 4096 || len(target.Branch) > 1024 || strings.ContainsAny(target.RepositoryID+target.URL+target.Branch, "\x00\r\n")) {
+		if target != nil && strings.HasPrefix(target.Repository, "#") {
+			return fmt.Errorf("%w: a repository is named by its name, not by an ID", ErrSourceConfigInvalid)
+		}
+		if target != nil && (strings.TrimSpace(target.Repository) == "" || len(target.Repository) > 253 || len(target.URL) > 4096 || len(target.Branch) > 1024 || strings.ContainsAny(target.Repository+target.URL+target.Branch, "\x00\r\n")) {
 			return ErrSourceConfigInvalid
 		}
 	}

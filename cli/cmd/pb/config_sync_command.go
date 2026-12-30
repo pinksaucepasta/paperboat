@@ -188,6 +188,22 @@ func stringPointerValue(value *string) string {
 	}
 	return *value
 }
+
+// configRepositoryTarget finds the repository of a target: a file writes its name, and pb writes "#" and the ID for one
+// that was chosen before (validateSourceConfig refuses that in a file).
+func configRepositoryTarget(items []api.ConfigRepository, name string) (api.ConfigRepository, error) {
+	id, chosen := strings.CutPrefix(name, "#")
+	if !chosen {
+		return namedConfigRepository(items, name)
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return api.ConfigRepository{}, configSyncRefusal("The repository this machine syncs from is no longer connected. Choose another with --repository (see `pb config repository list`).")
+}
+
 func assignmentBootstrapTarget(current api.ConfigAssignment) *configsync.RepositoryTarget {
 	id := stringPointerValue(current.PullRepositoryID)
 	if current.Mode == string(configsync.ModePushOnly) {
@@ -199,7 +215,7 @@ func assignmentBootstrapTarget(current api.ConfigAssignment) *configsync.Reposit
 	if id == "" {
 		return nil
 	}
-	target := &configsync.RepositoryTarget{RepositoryID: id}
+	target := &configsync.RepositoryTarget{Repository: "#" + id}
 	for _, binding := range current.RepositoryBindings {
 		if binding.RepositoryID == id {
 			target.URL = binding.URL
@@ -296,7 +312,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 		if err != nil {
 			return configSyncProjection{}, err
 		}
-		bootstrap = &configsync.RepositoryTarget{RepositoryID: repository.ID}
+		bootstrap = &configsync.RepositoryTarget{Repository: "#" + repository.ID}
 	}
 	if primary == nil {
 		primary = bootstrap
@@ -304,7 +320,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	shared := configsync.SourceConfig{}
 	grants := map[string]configsync.RepositoryReadAccess{}
 	resolve := func(target *configsync.RepositoryTarget) (api.ConfigRepository, configsync.RepositoryReadAccess, error) {
-		repository, err := resolveConfigRepository(repos, target.RepositoryID)
+		repository, err := configRepositoryTarget(repos, target.Repository)
 		if err != nil {
 			return api.ConfigRepository{}, configsync.RepositoryReadAccess{}, err
 		}
@@ -378,7 +394,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 				id = stringPointerValue(current.PushRepositoryID)
 			}
 			if id != "" {
-				targets[direction] = &configsync.RepositoryTarget{RepositoryID: id}
+				targets[direction] = &configsync.RepositoryTarget{Repository: "#" + id}
 				for _, binding := range current.RepositoryBindings {
 					if binding.RepositoryID == id {
 						targets[direction].URL = binding.URL
@@ -397,7 +413,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 			continue
 		}
 		if target == nil {
-			return configSyncProjection{}, configSyncRefusal("No repository is selected for config sync. Run `pb config sync validate --repository <repository>` (see `pb config repository list`), or set pull/push repository_id in the machine configuration (`pb config sync path`).")
+			return configSyncProjection{}, configSyncRefusal("No repository is selected for config sync. Run `pb config sync validate --repository <repository>` (see `pb config repository list`), or set \"pull\" or \"push\" to {\"repository\": \"<name>\"} in the machine configuration (`pb config sync path`).")
 		}
 		repository, _, err := resolve(target)
 		if err != nil {
@@ -614,27 +630,20 @@ func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID str
 	if !rule.ReadOnly {
 		rule.Sync = "" // it starts only from a repository the team connected
 	}
+	if rule.RepositoryID == "" && rule.RepositoryURL == "" {
+		if rule.TeamID != "" {
+			return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("The policy of team %s chooses the config repository %s, which the team has not connected. An owner or admin connects it on Config sync in the console, or with `pb config repository connect --workspace %s`.", rule.TeamID, rule.Repository, rule.TeamID))
+		}
+		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("Your policy chooses the config repository %s, which is not connected. Connect it with `pb config repository connect`, or choose another with --repository.", rule.Repository))
+	}
 	if rule.RepositoryID == "" {
-		repository, err := client.ConnectCustomConfigRepository(ctx, rule.Repository, configRuleRepositoryName(rule.Repository), rule.Branch)
+		repository, err := client.ConnectCustomConfigRepository(ctx, rule.RepositoryURL, "", rule.Branch)
 		if err != nil {
 			return "", api.ConfigMachineRule{}, friendlyCommandError(err)
 		}
 		rule.RepositoryID = repository.ID
 	}
 	return rule.RepositoryID, rule, nil
-}
-
-// configRuleRepositoryName is the display name a rule repository gets when it is connected for
-// the owner: the last path element without .git.
-func configRuleRepositoryName(endpoint string) string {
-	name := strings.TrimSuffix(strings.TrimRight(endpoint, "/"), ".git")
-	if i := strings.LastIndexAny(name, "/:\\"); i >= 0 {
-		name = name[i+1:]
-	}
-	if name == "" || len(name) > 128 {
-		return "config"
-	}
-	return name
 }
 
 func configSyncProjectionConfirmationScope(machineID string, version int64, projection configSyncProjection) string {

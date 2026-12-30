@@ -164,17 +164,17 @@ func TestConfigSyncSourceProjectionActualFilesOnlyAndMachineOverride(t *testing.
 }
 func TestConfigSyncSourceRedirectPrimaryBoundedAndBranchStrict(t *testing.T) {
 	t.Setenv("PATH", "")
-	backend := configSyncSourceBackendFixture(t, map[string]string{"one": `{"pull": {"repository_id": "two"}}`, "two": `{"pull": {"repository_id": "two"}}`})
+	backend := configSyncSourceBackendFixture(t, map[string]string{"one": `{"pull": {"repository": "two"}}`, "two": `{"pull": {"repository": "two"}}`})
 	projection, err := buildConfigSyncProjection(context.Background(), backend, configsync.SourceConfig{}, "one", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
 	if err != nil || projection.PullRepositoryID != "two" {
 		t.Fatal("author-selected primary not followed", err)
 	}
-	backend = configSyncSourceBackendFixture(t, map[string]string{"one": `{"pull": {"repository_id": "two"}}`, "two": `{"pull": {"repository_id": "one"}}`})
+	backend = configSyncSourceBackendFixture(t, map[string]string{"one": `{"pull": {"repository": "two"}}`, "two": `{"pull": {"repository": "one"}}`})
 	if _, err := buildConfigSyncProjection(context.Background(), backend, configsync.SourceConfig{}, "one", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false); err == nil || !strings.Contains(err.Error(), "repeatedly") {
 		t.Fatal("primary loop accepted", err)
 	}
 	backend = configSyncSourceBackendFixture(t, map[string]string{"one": ""})
-	machine, _ := configsync.ParseSourceConfig([]byte(`{"pull": {"repository_id": "one", "branch": "other"}}`), configsync.DefaultSourceConfigLimits())
+	machine, _ := configsync.ParseSourceConfig([]byte(`{"pull": {"repository": "one", "branch": "other"}}`), configsync.DefaultSourceConfigLimits())
 	if _, err := buildConfigSyncProjection(context.Background(), backend, machine, "", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false); err == nil {
 		t.Fatal("unauthorized branch accepted")
 	}
@@ -354,8 +354,8 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 func TestConfigSyncSourcePushOnlyIgnoresInheritedPull(t *testing.T) {
 	t.Setenv("PATH", "")
 	backend := configSyncSourceBackendFixture(t, map[string]string{
-		"bootstrap":   `{"mode": "push_only", "pull": {"repository_id": "inactive-pull"}, "push": {"repository_id": "active-push"}}`,
-		"active-push": `{"mode": "push_only", "pull": {"repository_id": "inactive-pull"}, "push": {"repository_id": "active-push"}}`,
+		"bootstrap":   `{"mode": "push_only", "pull": {"repository": "inactive-pull"}, "push": {"repository": "active-push"}}`,
+		"active-push": `{"mode": "push_only", "pull": {"repository": "inactive-pull"}, "push": {"repository": "active-push"}}`,
 	})
 	projection, err := buildConfigSyncProjection(context.Background(), backend, configsync.SourceConfig{}, "bootstrap", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
 	if err != nil || projection.PullRepositoryID != "" || projection.PushRepositoryID != "active-push" {
@@ -366,7 +366,7 @@ func TestConfigSyncSourcePushOnlyIgnoresInheritedPull(t *testing.T) {
 			t.Fatal("inactive inherited pull was authorized or fetched")
 		}
 	}
-	machine, _ := configsync.ParseSourceConfig([]byte(`{"mode": "push_only", "pull": {"repository_id": "inactive-pull"}, "push": {"repository_id": "active-push"}}`), configsync.DefaultSourceConfigLimits())
+	machine, _ := configsync.ParseSourceConfig([]byte(`{"mode": "push_only", "pull": {"repository": "inactive-pull"}, "push": {"repository": "active-push"}}`), configsync.DefaultSourceConfigLimits())
 	if _, err := buildConfigSyncProjection(context.Background(), backend, machine, "", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false); err != nil {
 		t.Fatal("inactive machine pull selected for bootstrap", err)
 	}
@@ -491,7 +491,7 @@ func TestConfigSyncSourceIgnoresARevokedAssignmentsRepositories(t *testing.T) {
 	backend := configSyncSourceBackendFixture(t, map[string]string{"one": ""})
 	team := "team-repository"
 	current := api.ConfigAssignment{ID: "cfgteam", Version: 4, ConsentState: "revoked", PullRepositoryID: &team, Mode: "pull_only"}
-	machine, _ := configsync.ParseSourceConfig([]byte(`{"pull": {"repository_id": "one"}}`), configsync.DefaultSourceConfigLimits())
+	machine, _ := configsync.ParseSourceConfig([]byte(`{"pull": {"repository": "one"}}`), configsync.DefaultSourceConfigLimits())
 	projection, err := buildConfigSyncProjection(context.Background(), backend, machine, "", current, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
 	if err != nil {
 		t.Fatal(err)

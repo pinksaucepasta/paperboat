@@ -218,6 +218,8 @@ func (r *PlaintextWorkspaceReconciler) ObservedLocalFile(name string) (FileState
 	return state, ok
 }
 
+// targetsMatch checks each address the files give against the approved ones. The names were resolved when this revision
+// was approved, so a repository renamed since stays the approved one.
 func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool {
 	for direction, entry := range []struct {
 		target *RepositoryTarget
@@ -232,9 +234,6 @@ func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool
 		id := entry.id
 		if id == "" {
 			id = r.approvedConfiguration.RepositoryID
-		}
-		if entry.target.RepositoryID != id {
-			return false
 		}
 		if entry.target.URL != "" {
 			matched := false

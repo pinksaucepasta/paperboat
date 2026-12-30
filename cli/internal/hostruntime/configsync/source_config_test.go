@@ -43,7 +43,7 @@ func TestSourceConfigStrictPresentAndOptionalMissing(t *testing.T) {
 	}
 }
 func TestSourceConfigPresenceInheritanceAndOSPrecedence(t *testing.T) {
-	shared := SourceConfig{Mode: modePointer(ModePullOnly), AutomaticUpdates: boolPointer(true), Pull: &RepositoryTarget{RepositoryID: "shared"}, Paths: map[string]RuleConfig{"editor": {LocalPath: stringPointer("~/default"), Kind: stringPointer("directory"), Include: patternsPointer("*.json"), Exclude: patternsPointer("private/**")}}, OS: map[string]SourceConfig{"windows": {Paths: map[string]RuleConfig{"editor": {LocalPath: stringPointer("%APPDATA%/editor")}}}}}
+	shared := SourceConfig{Mode: modePointer(ModePullOnly), AutomaticUpdates: boolPointer(true), Pull: &RepositoryTarget{Repository: "shared"}, Paths: map[string]RuleConfig{"editor": {LocalPath: stringPointer("~/default"), Kind: stringPointer("directory"), Include: patternsPointer("*.json"), Exclude: patternsPointer("private/**")}}, OS: map[string]SourceConfig{"windows": {Paths: map[string]RuleConfig{"editor": {LocalPath: stringPointer("%APPDATA%/editor")}}}}}
 	inherited, err := MergeSourceConfigsForOS(shared, SourceConfig{}, "windows", "")
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestSourceConfigPresenceInheritanceAndOSPrecedence(t *testing.T) {
 	if inherited.Mode != ModePullOnly || !inherited.AutomaticUpdates || rule.Source != "os" || rule.LocalPath != "%APPDATA%/editor" || len(rule.Exclude) != 1 || inherited.Pull.RepositoryID != "shared" {
 		t.Fatalf("shared/OS inheritance %#v", inherited)
 	}
-	machine := SourceConfig{AutomaticUpdates: boolPointer(false), Pull: &RepositoryTarget{RepositoryID: "machine"}, Paths: map[string]RuleConfig{"editor": {Exclude: patternsPointer(), Include: patternsPointer(), LocalPath: stringPointer("~/custom")}}}
+	machine := SourceConfig{AutomaticUpdates: boolPointer(false), Pull: &RepositoryTarget{Repository: "machine"}, Paths: map[string]RuleConfig{"editor": {Exclude: patternsPointer(), Include: patternsPointer(), LocalPath: stringPointer("~/custom")}}}
 	effective, err := MergeSourceConfigsForOS(shared, machine, "windows", "")
 	if err != nil {
 		t.Fatal(err)
@@ -484,12 +484,12 @@ func TestMachineSectionNeedsMachineNameAndKnownSyntax(t *testing.T) {
 	if _, err := MergeSourceConfigsForOS(shared, SourceConfig{Machine: map[string]SourceConfig{"workstation": {}}}, "linux", "workstation"); !errors.Is(err, ErrSourceConfigInvalid) {
 		t.Fatal("machine file accepted a [machine] section")
 	}
-	for _, data := range []string{`{"machine": {"WORKSTATION": {}}}`, `{"machine": {"-workstation": {}}}`, `{"machine": {"workstation-": {}}}`, `{"machine": {"a b": {}}}`, `{"machine": {"workstation": {"os": {"linux": {}}}}}`, `{"machine": {"workstation": {"machine": {"other": {}}}}}`, `{"os": {"linux": {"machine": {"workstation": {}}}}}`, `{"machine": 3}`, `{"machine": {"workstation": {"mode": 3}}}`, `{"machine": {"workstation": {"unknown": 1}}}`, `{"machine": {"workstation": {"pull": {"repository_id": 3}}}}`} {
+	for _, data := range []string{`{"machine": {"WORKSTATION": {}}}`, `{"machine": {"-workstation": {}}}`, `{"machine": {"workstation-": {}}}`, `{"machine": {"a b": {}}}`, `{"machine": {"workstation": {"os": {"linux": {}}}}}`, `{"machine": {"workstation": {"machine": {"other": {}}}}}`, `{"os": {"linux": {"machine": {"workstation": {}}}}}`, `{"machine": 3}`, `{"machine": {"workstation": {"mode": 3}}}`, `{"machine": {"workstation": {"unknown": 1}}}`, `{"machine": {"workstation": {"pull": {"repository": 3}}}}`} {
 		if _, err := ParseSourceConfig([]byte(data), DefaultSourceConfigLimits()); !errors.Is(err, ErrSourceConfigInvalid) {
 			t.Fatalf("accepted %q: %v", data, err)
 		}
 	}
-	if _, err := ParseSourceConfig([]byte(`{"machine": {"workstation": {"pull": {"repository_id": "r"}, "paths": {"a": {"local_path": "x", "kind": "file"}}}}}`), DefaultSourceConfigLimits()); err != nil {
+	if _, err := ParseSourceConfig([]byte(`{"machine": {"workstation": {"pull": {"repository": "r"}, "paths": {"a": {"local_path": "x", "kind": "file"}}}}}`), DefaultSourceConfigLimits()); err != nil {
 		t.Fatalf("valid section rejected: %v", err)
 	}
 }
@@ -546,5 +546,18 @@ func TestTeamPolicySyncNeverWritesWhereItMayNot(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A file names a repository by its name; the old key and an ID are refused with what to write.
+func TestSourceConfigNamesARepository(t *testing.T) {
+	for source, says := range map[string]string{
+		`{"pull": {"repository_id": "cfgrepo_1"}}`: `"repository": "dotfiles"`,
+		`{"pull": {"repository": "#cfgrepo_1"}}`:   "by its name",
+		`{"pull": {"repository": " "}}`:            "invalid",
+	} {
+		if _, err := ParseSourceConfig([]byte(source), DefaultSourceConfigLimits()); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", source, err)
+		}
 	}
 }
