@@ -189,6 +189,12 @@ class AppModels {
     unawaited(cert.refresh());
   }
 
+  /// The account is signed in to the team in use again: what was refused meanwhile is read again.
+  void companySignedIn() {
+    _loadLists();
+    lists.refresh();
+  }
+
   /// Another workspace is in use: drop its predecessor's lists and fetch these. The VPN keeps running; the core has
   /// already pointed its names at the new workspace, so only the state shown is read again.
   void _switched() {
@@ -251,6 +257,7 @@ class AppModels {
   void resumed() {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
+    unawaited(workspace.load());
     unawaited(machines.load(silent: true));
     unawaited(loadFeatures());
     unawaited(files.loadInbox());
@@ -297,6 +304,7 @@ class AppModels {
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
+        if (e.kinds.contains('workspaces')) unawaited(workspace.load());
         if (e.kinds.contains('files')) unawaited(files.loadShared());
         if (e.kinds.contains('preferences')) {
           unawaited(loadTerminalTheme());

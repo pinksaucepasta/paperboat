@@ -931,12 +931,12 @@ class Workspace {
   final bool ssoRequired;
   final bool ssoSignedIn;
 
-  /// The team demands an SSO sign-in this device has not done: the core refuses the switch.
+  /// The team wants a company sign-in the account does not have, or whose time has run out.
   bool get needsSso => ssoRequired && !ssoSignedIn;
 
-  /// What a row says under the name: "Needs SSO sign-in", or the role (a personal workspace says "Personal").
+  /// What a row says under the name: "Needs company sign-in", or the role (a personal workspace says "Personal").
   String get detail => needsSso
-      ? 'Needs SSO sign-in'
+      ? 'Needs company sign-in'
       : roleLabels[role] ?? (kind == 'personal' ? 'Personal' : '');
 }
 
