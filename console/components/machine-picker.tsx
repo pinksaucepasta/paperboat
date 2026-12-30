@@ -26,7 +26,7 @@ type Props = {
 }
 
 /** Without a search the picker shows a short list; typing searches every machine on the server. */
-const suggestionLimit = 6
+export const suggestionLimit = 6
 
 export function MachinePicker({ value, onChange, allowAll = false, field = false }: Props) {
   const [open, setOpen] = useShellState("machine-picker.tsx:open", false)
@@ -45,7 +45,7 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
   const suggestions = useMemo(
     () =>
       page.data
-        ? suggest(
+        ? suggestMachines(
             page.data.items.filter((machine) => !isPhone(machine)),
             value,
             workspace ? recentMachines(workspace.id) : [],
@@ -134,7 +134,7 @@ function MachineOption({ machine, current, onSelect }: { machine: Machine; curre
 }
 
 /** Current first, then recently picked, then online, then the rest, capped. */
-function suggest(machines: Machine[], current: string | null, recent: string[]): Machine[] {
+export function suggestMachines(machines: Machine[], current: string | null, recent: string[]): Machine[] {
   const rank = (machine: Machine) =>
     machine.id === current ? 0 : recent.includes(machine.id) ? 1 + recent.indexOf(machine.id) : machine.online ? 10 : 20
   return [...machines].sort((a, b) => rank(a) - rank(b) || a.alias.localeCompare(b.alias)).slice(0, suggestionLimit)

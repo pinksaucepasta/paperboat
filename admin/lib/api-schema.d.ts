@@ -18067,6 +18067,8 @@ export interface components {
             last_seen_at?: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description Number of active sign-ins represented by this row (1 for the current browser). */
+            count: number;
         };
         /** @description Who may sign up, and from where. */
         SignInRules: {
@@ -41200,6 +41202,8 @@ export interface operations {
                 workspace?: string;
                 /** @description Only this machine's services. */
                 machine_id?: string;
+                /** @description Only services of this kind. */
+                kind?: "port" | "host" | "subnet" | "host_port";
                 /** @description Search text, at most 160 UTF-8 bytes: matches the name, fqdn, target or machine alias. */
                 q?: string;
                 limit?: number;
@@ -42509,7 +42513,10 @@ export interface operations {
     };
     delete_v1_auth_sessions_session_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When 1, ends every active non-current sign-in sharing this session's client label. */
+                group?: "1";
+            };
             header?: never;
             path: {
                 session_id: string;

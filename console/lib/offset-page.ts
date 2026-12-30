@@ -8,8 +8,8 @@ export type OffsetPage<T> = { items: T[]; total: number; page: number }
 type Answer = { items: unknown[]; pagination: { total: number; next_offset?: number | null } }
 
 /** The query for page `page`, added to a path that may already have one. */
-export const pagePath = (path: string, page = 1) =>
-  `${path}${path.includes("?") ? "&" : "?"}limit=${listPageSize}&offset=${(page - 1) * listPageSize}`
+export const pagePath = (path: string, page = 1, size = listPageSize) =>
+  `${path}${path.includes("?") ? "&" : "?"}limit=${size}&offset=${(page - 1) * size}`
 
 /** What the server's answer keeps as page `page`; the server prefetch seeds page 1 with it too. */
 export const asPage = (answer: unknown, page = 1) => {

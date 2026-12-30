@@ -14,10 +14,11 @@ const log = (ok, step, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${!ok && detail ? `  (${detail})` : ""}`)
 }
 const browser = await chromium.launch({ executablePath: CHROME })
-const open = async (viewport) => {
+const open = async (viewport, colorScheme = "light") => {
   const context = await browser.newContext({
     storageState: STATE,
     viewport,
+    colorScheme,
     permissions: ["clipboard-read", "clipboard-write"],
   })
   const page = await context.newPage()
@@ -219,15 +220,37 @@ try {
   await gone(dialog)
   await goto("/?tab=services")
 
-  // New service asks for the machine first, then offers what listens there; the address follows every change.
+  // New service puts What first and always shows Runs on for App (machines, all published devices, and network devices).
   const chooseMachine = async (name) => {
     await button(dialog, "Choose machine").click()
     await page.getByRole("option", { name: new RegExp(name) }).click()
   }
+  const chooseRunsOn = async (current, name) => {
+    await button(dialog, current).click()
+    await page.getByRole("option", { name }).click()
+  }
   const shows = (address) => dialog.getByRole("button", { name: `Address: ${address}` })
   await button(page, "New service").click()
-  log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
-  await chooseMachine("homelab")
+  log(
+    (await seen(dialog.getByText("What", { exact: true }))) &&
+      (await seen(dialog.getByText("Runs on", { exact: true }))) &&
+      (await dialog.getByLabel("Port", { exact: true }).count()) === 0,
+    "What and Runs on show before anything is chosen, and nothing else is asked",
+  )
+  await button(dialog, "Choose machine or device").click()
+  log(
+    (await seen(page.getByRole("option", { name: /^homelab/ }))) &&
+      (await seen(page.getByRole("option", { name: /^nas.*via homelab/ }))) &&
+      (await seen(page.getByRole("option", { name: /^box.*192\.168\.2\.15 · via victus/ }))),
+    "Runs on lists machines and published devices of every machine at once",
+  )
+  await page.getByRole("option", { name: /^box/ }).click()
+  log(
+    (await seen(dialog.getByRole("group", { name: "Open ports" }).getByRole("button", { name: /^Port 8080/ }))) &&
+      (await seen(shows("<name>.box.victus.boats.example.test"))),
+    "picking a device on another machine sets its machine and address",
+  )
+  await chooseRunsOn("box", /^homelab/)
   const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
@@ -267,8 +290,8 @@ try {
 
   // A device is named without its machine unless the other name is chosen; every machine is an app's choice only.
   await button(page, "New service").click()
-  await chooseMachine("homelab")
   await button(dialog, "Device").click()
+  await chooseMachine("homelab")
   await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
   await dialog.getByLabel("Name", { exact: true }).fill("tv")
   log(await seen(shows("tv.boats.example.test")), "a device has the short name")
@@ -311,6 +334,19 @@ try {
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "it is published as an app and opens")
   await closePanel()
+  await button(row("nas"), "nas").click()
+  log(
+    (await seen(panel.getByRole("heading", { name: "Apps", exact: true }))) &&
+      (await seen(panel.getByRole("button", { name: /coolify.*8000/ }))),
+    "the device panel lists the apps published on it",
+  )
+  await panel.getByRole("button", { name: /coolify.*8000/ }).click()
+  log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "clicking an app opens its panel")
+  await button(panel, "nas").click()
+  await button(panel, "New app").click()
+  log(await seen(runsOn("nas")), "the device panel's New app button opens the dialog filled in")
+  await button(dialog, "Cancel").click()
+  await gone(dialog)
   await menu("coolify", "Change port")
   await dialog.getByLabel("Port").fill("8001")
   await button(dialog, "Save").click()
@@ -327,8 +363,8 @@ try {
 
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
-  await chooseMachine("homelab")
   await button(dialog, "Exit node").click()
+  await chooseMachine("homelab")
   log(
     (await dialog.getByRole("switch").count()) === 0 && (await button(dialog, "Cancel").isVisible()),
     "an exit node has Cancel and one button, no switch",
@@ -390,11 +426,20 @@ try {
   log(await gone(panel.getByText(/^homelab is in another network now\./)), "a replaced router is confirmed there")
   await closePanel()
 
-  // The machine's tab: the same dialog without the machine; a scan, a device from it, its port check.
+  // The machine's tab: the same dialog without the machine; Runs on only offers that machine and its devices; a scan, a device from it, its port check.
   await goto("/machines/m1/services")
   log((await row("grafana").count()) === 0 && (await seen(row("nas"))), "a machine's tab lists only its services")
   await button(page, "New service").click()
   log(await seen(dialog.getByText("New service on homelab")), "New service there is for that machine")
+  await button(dialog, "homelab").click()
+  log(
+    (await seen(page.getByRole("option", { name: /^nas/ }))) &&
+      (await page.getByRole("option", { name: /victus/ }).count()) === 0 &&
+      (await page.getByRole("option", { name: /^box/ }).count()) === 0,
+    "a machine's own dialog offers only that machine and its devices",
+  )
+  await page.keyboard.press("Escape")
+  await gone(page.getByRole("option", { name: /^nas/ }))
   await button(dialog, "Device").click()
   await button(dialog, "Scan").click()
   log(await seen(dialog.getByText("Looking around.")), "a scan says it is running")
@@ -535,6 +580,18 @@ try {
   log(await button(page, "Review changes").isEnabled(), "unsaved until it is reviewed")
 
   // A team's scan asks for that workspace, so Personal's published names are not shown as published there.
+  await goto("/?tab=services")
+  await button(page, "New service").click()
+  await button(dialog, "Choose machine or device").click()
+  log(
+    (await seen(page.getByRole("option", { name: /^db/ }))) &&
+      (await page.getByRole("option", { name: /^nas/ }).count()) === 0 &&
+      (await page.getByRole("option", { name: /^box/ }).count()) === 0,
+    "a team's Runs on picker shows only that team's published devices",
+  )
+  await page.keyboard.press("Escape")
+  await button(dialog, "Cancel").click()
+  await gone(dialog)
   reads.length = 0
   await goto("/machines/m1/services")
   await button(page, "New service").click()
@@ -552,13 +609,286 @@ try {
   await button(dialog, "Cancel").click()
   await gone(dialog)
 
-  // A phone: nothing is wider than the screen.
+  // RunsOnPicker: loading state, error with Retry, kind filter past 50 port services, and arrow-key Load more.
+  await page.context().addCookies([{ name: "pb-workspace", value: "personal", domain: hostname, path: "/" }])
+  {
+    const checkPage = await open({ width: 1280, height: 800 })
+    const checkDialog = checkPage.locator("[data-slot=dialog-content]")
+    let releaseLoad
+    const held = new Promise((resolve) => (releaseLoad = resolve))
+    let shouldFail = true
+    await checkPage.route("**/api/v1/services?**", async (route) => {
+      const reqUrl = new URL(route.request().url())
+      const kind = reqUrl.searchParams.get("kind")
+      const cursor = reqUrl.searchParams.get("cursor")
+      if (kind === "host") {
+        await held
+        if (shouldFail) {
+          return route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "bad_request", message: "boom" } }),
+          })
+        }
+        const hostBase = {
+          machine_id: "m1",
+          machine_alias: "homelab",
+          kind: "host",
+          scope: "machine",
+          ports: "22,80",
+          ports_checking: false,
+          created_by: { id: "usr_1", display_name: "Ana" },
+          created_at: new Date().toISOString(),
+          can_manage: true,
+          reachable_by_you: true,
+        }
+        const items = cursor
+          ? [
+              {
+                ...hostBase,
+                id: "svc_late_2",
+                name: "late-nas-2",
+                target: "192.168.10.21",
+                address: "127.100.128.221",
+                fqdn: "late-nas-2.homelab.boats.example.test",
+              },
+            ]
+          : [
+              {
+                ...hostBase,
+                id: "svc_late_1",
+                name: "late-nas",
+                target: "192.168.10.20",
+                address: "127.100.128.220",
+                fqdn: "late-nas.homelab.boats.example.test",
+              },
+            ]
+        return route.fulfill({
+          json: {
+            data: {
+              items,
+              total: 2,
+              pagination: { limit: 50, offset: 0, total: 2, next_offset: null },
+              ...(cursor ? {} : { next_cursor: "p2" }),
+            },
+          },
+        })
+      }
+      if (kind === "subnet") {
+        return route.fulfill({
+          json: {
+            data: {
+              items: [
+                {
+                  id: "svc_late_sub",
+                  machine_id: "m1",
+                  machine_alias: "homelab",
+                  name: "late-office",
+                  fqdn: "late-office.homelab.boats.example.test",
+                  kind: "subnet",
+                  scope: "machine",
+                  target: "192.168.10.0/24",
+                  ports_checking: false,
+                  created_by: { id: "usr_1", display_name: "Ana" },
+                  created_at: new Date().toISOString(),
+                  can_manage: true,
+                  reachable_by_you: true,
+                  host_count: 1,
+                },
+              ],
+              total: 1,
+              pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+            },
+          },
+        })
+      }
+      // Unfiltered list returns 50 port services with no host or subnet on page 1.
+      const ports = Array.from({ length: 50 }, (_, i) => ({
+        id: `svc_port_${i}`,
+        machine_id: "m1",
+        machine_alias: "homelab",
+        name: `a-port-${i}`,
+        fqdn: `a-port-${i}.homelab.boats.example.test`,
+        kind: "port",
+        scope: "machine",
+        port: 10000 + i,
+        ports_checking: false,
+        created_by: { id: "usr_1", display_name: "Ana" },
+        created_at: new Date().toISOString(),
+        can_manage: true,
+        reachable_by_you: true,
+      }))
+      return route.fulfill({
+        json: {
+          data: {
+            items: ports,
+            total: 53,
+            pagination: { limit: 50, offset: 0, total: 53, next_offset: 50 },
+            next_cursor: "more-ports",
+          },
+        },
+      })
+    })
+    await checkPage.route("**/api/v1/services/svc_late_sub/hosts?**", (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            items: [
+              { ip: "192.168.10.55", address: "127.100.128.155", name: "late-pi", ports: "22", ports_checking: false },
+            ],
+            total: 1,
+            pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+          },
+        },
+      }),
+    )
+    await checkPage.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+    await button(checkPage, "New service").click()
+    await button(checkDialog, "Choose machine or device").click()
+    log(
+      (await seen(checkPage.getByRole("status").getByText("Loading…"))) &&
+        (await checkPage.getByText("No machines or devices found").count()) === 0,
+      "Runs on shows Loading while first page loads, never No machines or devices found",
+    )
+    releaseLoad()
+    log(
+      (await seen(checkPage.getByRole("alert").getByText("Couldn’t load machines or devices."))) &&
+        (await seen(button(checkPage, "Retry"))) &&
+        (await checkPage.getByText("No machines or devices found").count()) === 0,
+      "Runs on shows error and Retry when a query fails, never No machines or devices found",
+    )
+    shouldFail = false
+    await button(checkPage, "Retry").click()
+    log(
+      (await seen(checkPage.getByRole("option", { name: /^late-nas\b/ }))) &&
+        (await seen(checkPage.getByRole("option", { name: /^late-pi\b/ }))),
+      "Runs on finds published devices and subnet devices past the first 50 services via kind filter",
+    )
+    // Load more devices is a CommandItem reachable with ArrowDown + Enter.
+    const loadMore = checkPage.getByRole("option", { name: "Load more devices" })
+    await seen(loadMore)
+    const input = checkPage.getByPlaceholder("Search machines or devices")
+    await input.focus()
+    const steps = []
+    let reached = false
+    for (let i = 0; i < 12; i++) {
+      const selected = await checkPage.evaluate(
+        () => document.querySelector('[cmdk-item][aria-selected="true"]')?.getAttribute("data-value") ?? "none",
+      )
+      steps.push(selected)
+      if ((await loadMore.getAttribute("aria-selected")) === "true") {
+        reached = true
+        break
+      }
+      await checkPage.keyboard.press("ArrowDown")
+    }
+    const diag = reached
+      ? ""
+      : await checkPage.evaluate(
+          (s) =>
+            `steps=${s.join(">")} active=${document.activeElement?.getAttribute("data-slot") ?? document.activeElement?.tagName} items=${[
+              ...document.querySelectorAll("[cmdk-item]"),
+            ]
+              .map(
+                (el) =>
+                  `${el.getAttribute("data-value")}(dis=${el.getAttribute("aria-disabled")},sel=${el.getAttribute("aria-selected")})`,
+              )
+              .join(",")}`,
+          steps,
+        )
+    log(reached, "Load more devices is reachable with the arrow keys", diag)
+    await checkPage.keyboard.press("Enter")
+    log(await seen(checkPage.getByRole("option", { name: /^late-nas-2\b/ })), "Enter on Load more loads the next page")
+    await checkPage.context().close()
+  }
+
+  // Screenshots at 1280x800 and 360x740, light and dark.
+  if (SHOTS) {
+    // Seed one app on nas so Device panel Apps section has a row in the pictures.
+    await page.evaluate(() =>
+      fetch("/api/v1/services?workspace=personal", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "coolify", kind: "host_port", machine_id: "m1", on: "svc2", port: 8000 }),
+      }),
+    )
+    for (const [label, viewport] of [
+      ["1280", { width: 1280, height: 800 }],
+      ["360", { width: 360, height: 740 }],
+    ]) {
+      for (const scheme of ["light", "dark"]) {
+        const sp = await open(viewport, scheme)
+        const sd = sp.locator("[data-slot=dialog-content]")
+        const span = sp.locator("[data-slot=sheet-content]")
+        await sp.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+        await button(sp, "New service").click()
+        await sp.screenshot({ path: `${SHOTS}/runs-on-empty-${label}-${scheme}.png`, animations: "disabled" })
+        await button(sd, "Choose machine or device").click()
+        await sp.getByRole("option", { name: /^box\b/ }).waitFor()
+        await sp.getByRole("option", { name: /^raspberrypi\b/ }).waitFor()
+        await sp.screenshot({ path: `${SHOTS}/runs-on-list-${label}-${scheme}.png`, animations: "disabled" })
+        await sp.keyboard.press("Escape")
+        await button(sd, "Cancel").click()
+        await gone(sd)
+        await sp
+          .locator("section#services tbody tr", { has: sp.getByRole("button", { name: "nas", exact: true }) })
+          .getByRole("button", { name: "nas", exact: true })
+          .click()
+        await span.getByRole("heading", { name: "Apps", exact: true }).waitFor()
+        await span.getByRole("button", { name: /coolify.*8000/ }).waitFor()
+        await span.getByRole("heading", { name: "Apps", exact: true }).scrollIntoViewIfNeeded()
+        await sp.screenshot({ path: `${SHOTS}/device-apps-${label}-${scheme}.png`, animations: "disabled" })
+        await sp.context().close()
+
+        // Loading and error shots with held/failing kind=host query.
+        const lp = await open(viewport, scheme)
+        let releaseShot
+        const holdShot = new Promise((resolve) => (releaseShot = resolve))
+        await lp.route("**/api/v1/services?**", async (route) => {
+          if (new URL(route.request().url()).searchParams.get("kind") === "host") {
+            await holdShot
+            return route.fulfill({
+              status: 400,
+              contentType: "application/json",
+              body: JSON.stringify({ error: { code: "bad_request", message: "boom" } }),
+            })
+          }
+          return route.continue()
+        })
+        await lp.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+        await button(lp, "New service").click()
+        await button(lp.locator("[data-slot=dialog-content]"), "Choose machine or device").click()
+        await lp.getByRole("status").getByText("Loading…").waitFor()
+        await lp.screenshot({ path: `${SHOTS}/runs-on-loading-${label}-${scheme}.png`, animations: "disabled" })
+        releaseShot()
+        await lp.getByRole("alert").getByText("Couldn’t load machines or devices.").waitFor()
+        await lp.screenshot({ path: `${SHOTS}/runs-on-error-${label}-${scheme}.png`, animations: "disabled" })
+        await lp.context().close()
+      }
+    }
+    await page.evaluate(() =>
+      fetch("/api/v1/services?workspace=personal")
+        .then((r) => r.json())
+        .then((j) => j.data.items.find((s) => s.name === "coolify" && s.kind === "host_port"))
+        .then((s) => s && fetch(`/api/v1/services/${s.id}?workspace=personal`, { method: "DELETE" })),
+    )
+  }
+
+  // A phone: nothing is wider than the screen, including at 360px.
   const phone = await open({ width: 390, height: 844 })
   for (const path of ["/?tab=services", "/machines/m1/services"]) {
     await phone.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
+  const narrow = await open({ width: 360, height: 740 })
+  await narrow.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+  await button(narrow, "New service").click()
+  await button(narrow.locator("[data-slot=dialog-content]"), "Choose machine or device").click()
+  await narrow.getByRole("option", { name: /^box/ }).waitFor()
+  const pickerOverflow = await narrow.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  log(pickerOverflow <= 0, "Runs on fits 360px", `${pickerOverflow}px wider`)
+  await narrow.close()
   // Machines, From recipes and Services in one row; below, the search on its own line as on every list with a filter, then
   // Filter and the tab's action in one line.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
