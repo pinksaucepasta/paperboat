@@ -26,5 +26,6 @@ by itself. Go dependency licenses are checked by `tools/verify-licenses.sh cli` 
 | gomobile (`golang.org/x/mobile` bind, pinned in `mobile/tool/build-core.sh`): Java bindings for the Go core | `core.aar` in the Android APK | BSD-3-Clause (The Go Authors) | <https://github.com/golang/mobile> |
 | AndroidX Core (`androidx.core:core-ktx` 1.17.0: FileProvider) | Android app (`mobile/android/`) | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/core> |
 | The IEEE Registration Authority's public lists of MAC address blocks (MA-L, MA-M, MA-S), shortened to maker names by `cli/tools/mkmakers.py` | `cli/internal/lanscan/makers.bin` (inside `pb`) | Facts published by the IEEE without a licence text; not Wireshark's GPL file | <https://standards-oui.ieee.org> |
+| `github.com/elimity-com/scim` (pinned to commit `8fd06e39fd23`) with `github.com/scim2/filter-parser`, `github.com/q-uint/xsd-datetime` and `github.com/q-uint/parser`: reads and checks SCIM requests | the server (`server/ee/teamidentity`) | MIT (Elimity NV, Quint Daenen); `q-uint/parser`: Apache-2.0 | <https://github.com/elimity-com/scim>, <https://github.com/scim2/filter-parser>, <https://github.com/q-uint> |
 
 When a new vendored file or asset is added, add its row here in the same commit.

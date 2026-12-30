@@ -80,7 +80,7 @@ func parts(core app.Core) (app.Parts, error) {
 
 	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail, mailEnabled)
 
-	// Team SSO and directory sync (PLAN F19); without a WorkOS API key the status still reads.
+	// How a team's people come from its company (PLAN F19); without a WorkOS API key there is no SAML.
 	var workOSOrganizations teamidentity.WorkOS
 	if own.Secrets.WorkOSAPIKey != "" {
 		workOSOrganizations = teamidentity.HTTPWorkOS{BaseURL: own.Providers.WorkOS.BaseURL, APIKey: own.Secrets.WorkOSAPIKey}
@@ -95,6 +95,8 @@ func parts(core app.Core) (app.Parts, error) {
 			return workspacedomain.OwnServersDNS(ctx, name, dns.TypeTXT)
 		},
 	})
+
+	teamIdentity.ConfigureSCIM(cfg.HTTP.PublicBaseURL)
 
 	services := routes.Services{
 		Billing:             workspaceBilling,
@@ -135,10 +137,8 @@ func parts(core app.Core) (app.Parts, error) {
 				return errors.Join(missed, workspaceBilling.ReconcileExpiredRenewals(ctx, 128), workspaceBilling.ReconcileMemberships(ctx, 128))
 			}})
 	}
-	if workOSOrganizations != nil {
-		workers = append(workers, app.Worker{Name: "worker_team_identity", Job: "team_identity_sync", Code: "team_identity_sync_failed",
-			Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
-	}
+	workers = append(workers, app.Worker{Name: "worker_team_identity", Job: "team_identity_sync", Code: "team_identity_sync_failed",
+		Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
 
 	regional := servernodes.Regional{Domain: own.RegionalDomain, HTTPSAddress: own.RegionalHTTPSAddress}
 	names, err := servernodes.NewRegionalDNS(store, cfg, regional)
@@ -175,13 +175,13 @@ func parts(core app.Core) (app.Parts, error) {
 		// Servers in other regions read their local database copy: a client's own writes are waited for.
 		out.Middleware = func(next http.Handler) http.Handler { return servernodes.CommitPosition(store, next) }
 	}
-	out.Features = []string{serverfeature.AuditStreams, serverfeature.ServerNodes}
+	out.Features = []string{serverfeature.AuditStreams, serverfeature.ServerNodes, serverfeature.TeamSCIM}
 	for _, optional := range []struct {
 		on    bool
 		names []string
 	}{
 		{catalogue != nil, []string{serverfeature.Billing}},
-		{workOSOrganizations != nil, []string{serverfeature.TeamSSO, serverfeature.TeamSCIM}},
+		{workOSOrganizations != nil, []string{serverfeature.TeamSSO}},
 		{cfg.Secrets.StatusNodesToken != "", []string{serverfeature.StatusPage}},
 		{cfg.ReleaseDirectory != "", []string{serverfeature.Releases}},
 	} {

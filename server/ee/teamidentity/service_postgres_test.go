@@ -78,13 +78,13 @@ func testStore(t *testing.T) *db.DB {
 	return store
 }
 
-// PLAN F19-02..06 end to end against PostgreSQL with a fake WorkOS.
-func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
+// PLAN F19-02..04 end to end against PostgreSQL with a fake WorkOS; people and groups are in scim_postgres_test.go.
+func TestPostgresTeamSSO(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	x := fmt.Sprint(time.Now().UnixNano())
 	domain := "acme" + x + ".test"
-	owner, alice, bob, dave := "sso_owner_"+x, "sso_alice_"+x, "sso_bob_"+x, "sso_dave_"+x
+	owner, alice, dave := "sso_owner_"+x, "sso_alice_"+x, "sso_dave_"+x
 	team := "sso-" + x
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -92,18 +92,17 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'owner@'||$5,'active',true),($2,$2,'alice@'||$5,'active',true),($3,$3,'bob@'||$5,'active',true),($4,$4,'dave@'||$5,'active',true)`, owner, alice, bob, dave, domain)
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'owner@'||$4,'active',true),($2,$2,'alice@'||$4,'active',true),($3,$3,'dave@'||$4,'active',true)`, owner, alice, dave, domain)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'SSO team')`, team, owner)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, alice)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,addon,period_start,period_end) VALUES('team:'||$1,$1,'active',2,'saml',now()-interval '1 day',now()+interval '30 days')`, team)
-	exec(`DELETE FROM paperboat.users WHERE id=$1`, bob) // bob has no account yet
 	org := "org_" + x
 	fake := &fakeWorkOS{org: org}
 	seats := &fakeSeats{}
 	s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", seats)
 	tx := func(fn func(context.Context, *db.Tx) error) error { return store.InTx(ctx, fn) }
 
-	if _, err := s.PortalLink(ctx, alice, team, "sso"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.PortalLink(ctx, dave, team, "sso"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("non-member portal: %v", err)
 	}
 	link, err := s.PortalLink(ctx, owner, team, "sso")
@@ -113,83 +112,13 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 	fake.state = OrganizationState{
 		Domains:     []Domain{{Domain: domain, State: "verified"}, {Domain: "other.test", State: "pending"}},
 		Connections: []Connection{{ID: "conn_1", Type: "OktaSAML", State: "active"}},
-		Directory:   &Directory{ID: "directory_1", Type: "okta scim v2.0", State: "linked"},
-		Groups:      []DirectoryGroup{{ID: "g_admins", Name: "Admins"}},
-		Users: []DirectoryUser{
-			{ID: "du_alice", Email: "alice@" + domain, Active: true, Groups: []string{"g_admins"}},
-			{ID: "du_bob", Email: "bob@" + domain, Active: true},
-			{ID: "du_owner", Email: "owner@" + domain, Active: true},
-		},
-	}
-	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_admins": "admin"}}); err != nil {
-		t.Fatal(err)
 	}
 	if err = s.Reconcile(ctx, team); err != nil {
 		t.Fatal(err)
 	}
 	status, err := s.Status(ctx, owner, team)
-	if err != nil || len(status.SSO.Domains) != 2 || len(status.Directory.Groups) != 1 || status.Directory.Groups[0].Role != "admin" || status.Directory.Users != 3 {
+	if err != nil || len(status.SSO.Domains) != 2 || status.SSO.Kind != "saml" || status.Directory.Enabled {
 		t.Fatalf("status=%+v err=%v", status, err)
-	}
-	var role string
-	var managed bool
-	if err = store.SQL().QueryRowContext(ctx, `SELECT role,directory_user_id IS NOT NULL FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active`, team, alice).Scan(&role, &managed); err != nil || role != "admin" || !managed {
-		t.Fatalf("alice role=%s managed=%v err=%v", role, managed, err)
-	}
-	var held int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND recipient_email=$2 AND directory_user_id='du_bob' AND accepted_at IS NULL AND cancelled_at IS NULL`, team, "bob@"+domain).Scan(&held); err != nil || held != 1 {
-		t.Fatalf("bob held invitation=%d err=%v", held, err)
-	}
-	// The held invitation has the normal lifetime (readers scan it; 'infinity' broke the team's
-	// invitation list live) and follows the group mapping on the next reconcile.
-	heldInvitation := func() (string, time.Time) {
-		t.Helper()
-		var role string
-		var expires time.Time
-		if err := store.SQL().QueryRowContext(ctx, `SELECT role,expires_at FROM paperboat.team_invitations WHERE team_id=$1 AND directory_user_id='du_bob' AND accepted_at IS NULL AND cancelled_at IS NULL`, team).Scan(&role, &expires); err != nil {
-			t.Fatal(err)
-		}
-		return role, expires
-	}
-	lifetime := time.Duration(config.Default().Mail.InvitationLifetimeSeconds) * time.Second
-	if role, expires := heldInvitation(); role != "member" || time.Until(expires) < lifetime-time.Hour || time.Until(expires) > lifetime+time.Hour {
-		t.Fatalf("bob held invitation role=%s expires=%v", role, expires)
-	}
-	fake.state.Groups = append(fake.state.Groups, DirectoryGroup{ID: "g_fin", Name: "Finance"})
-	fake.state.Users[1].Groups = []string{"g_fin"}
-	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "billing"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.Reconcile(ctx, team); err != nil {
-		t.Fatal(err)
-	}
-	if role, _ := heldInvitation(); role != "billing" {
-		t.Fatalf("bob held invitation role after mapping = %s", role)
-	}
-	// Every changed group mapping is its own audit event naming the group and role; an unchanged one is not,
-	// and owner can never be mapped.
-	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "billing", "g_admins": ""}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "owner"}}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("owner mapping err=%v", err)
-	}
-	groupEvents := func(group, role string) int {
-		t.Helper()
-		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='directory.group_role_changed' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND coalesce(changes->0->>'after','')=$4`, team, owner, group, role).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if a, f, r := groupEvents("g_admins", "admin"), groupEvents("g_fin", "billing"), groupEvents("g_admins", ""); a != 1 || f != 1 || r != 1 {
-		t.Fatalf("group role audit admins=%d fin=%d removed=%d", a, f, r)
-	}
-	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_admins": "admin"}}); err != nil {
-		t.Fatal(err)
-	}
-	if len(seats.calls) != 1 || seats.calls[0] != 3 {
-		t.Fatalf("seat purchases = %v", seats.calls)
 	}
 
 	// Require SSO: review lists alice (no SSO sign-in), the owner is exempt by definition.
@@ -224,94 +153,6 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 		t.Fatalf("owner bypass audited %d times err=%v", bypass, err)
 	}
 
-	// Bob signs up: the held directory invitation becomes membership.
-	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'bob@'||$2,'active',true)`, bob, domain)
-	if err = tx(func(ctx context.Context, tx *db.Tx) error {
-		return teams.AcceptDirectoryInvitationsTx(ctx, tx, bob, "bob@"+domain)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var bobActive bool
-	if err = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, bob).Scan(&bobActive); err != nil || !bobActive {
-		t.Fatalf("bob member=%v err=%v", bobActive, err)
-	}
-
-	if err = tx(func(ctx context.Context, tx *db.Tx) error {
-		return teams.RecordSSOSignInTx(ctx, tx, org, bob, "bob@"+domain)
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Both of alice's team recipes must be revoked; personal and other members' recipes survive.
-	type credential struct {
-		id      string
-		revoked bool
-	}
-	var credentials []credential
-	for _, item := range []struct {
-		account, name, team string
-		revoked             bool
-	}{
-		{alice, "directory-one", team, true},
-		{alice, "directory-two", team, true},
-		{alice, "personal", "", false},
-		{bob, "retained", team, false},
-	} {
-		id := "recipe_" + item.account + "_" + item.name
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at)
-		 VALUES($1,substr(md5($1),1,10),$2,nullif($3,''),$4,'','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, id, item.account, item.team, item.name); err != nil {
-			t.Fatal(err)
-		}
-		credentials = append(credentials, credential{id, item.revoked})
-	}
-	revoked := func(id string) bool {
-		t.Helper()
-		var gone bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT revoked_at IS NOT NULL FROM paperboat.recipes WHERE id=$1`, id).Scan(&gone); err != nil {
-			t.Fatal(err)
-		}
-		return gone
-	}
-
-	// Deprovisioning: alice suspended in the directory, the owner removed from it.
-	fake.mu.Lock()
-	fake.state.Users = []DirectoryUser{{ID: "du_alice", Email: "alice@" + domain, Active: false}, {ID: "du_bob", Email: "bob@" + domain, Active: true}}
-	fake.mu.Unlock()
-	if err = s.Reconcile(ctx, team); err != nil {
-		t.Fatal(err)
-	}
-	var aliceActive, ownerActive bool
-	_ = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, alice).Scan(&aliceActive)
-	_ = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, owner).Scan(&ownerActive)
-	if aliceActive || !ownerActive {
-		t.Fatalf("after deprovisioning alice=%v owner=%v", aliceActive, ownerActive)
-	}
-
-	for i, credential := range credentials {
-		if revoked(credential.id) != credential.revoked {
-			t.Fatalf("recipe %d: revoked=%v, want %v", i, !credential.revoked, credential.revoked)
-		}
-	}
-
-	// F19-06: a user DELETED from the directory (absent from its listing, not suspended) is removed the same way.
-	var bobBefore bool
-	_ = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, bob).Scan(&bobBefore)
-	fake.mu.Lock()
-	fake.state.Users = []DirectoryUser{{ID: "du_alice", Email: "alice@" + domain, Active: false}}
-	fake.mu.Unlock()
-	if err = s.Reconcile(ctx, team); err != nil {
-		t.Fatal(err)
-	}
-	var bobAfter bool
-	_ = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, bob).Scan(&bobAfter)
-	if !bobBefore || bobAfter {
-		t.Fatalf("a deleted directory user: active before=%v after=%v, want true then false", bobBefore, bobAfter)
-	}
-	// Bob's team recipe goes with his membership.
-	if !revoked(credentials[3].id) {
-		t.Fatal("a deleted directory user's team recipe is still live")
-	}
-
 	// JIT: dave signs in through the team's SSO and becomes a member.
 	jit := true
 	if _, err = s.UpdateSSO(ctx, owner, team, SSOSettings{JIT: &jit}); err != nil {
@@ -329,12 +170,12 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 		t.Fatalf("dave after JIT: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('directory.member_added','directory.member_invited','directory.member_removed','directory.owner_kept','member.joined_by_sso','sso.signed_in')`, team).Scan(&events); err != nil || events < 6 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('member.joined_by_sso','sso.signed_in')`, team).Scan(&events); err != nil || events < 2 {
 		t.Fatalf("audit events=%d err=%v", events, err)
 	}
 }
 
-// The add-on gates SAML only (PLAN F19-02/04): directory sync comes with the paid plan, a removed add-on runs to the end of the
+// The add-on gates SAML only (PLAN F19-02/04): a removed add-on runs to the end of the
 // paid period, and an operator's grant counts like the paid add-on.
 func TestPostgresAddonGatesSAML(t *testing.T) {
 	store := testStore(t)
@@ -360,7 +201,6 @@ func TestPostgresAddonGatesSAML(t *testing.T) {
 	}
 	expect("no add-on", "sso", ErrNeedsSAMLAddon)
 	expect("no add-on", "domain_verification", ErrNeedsSAMLAddon)
-	expect("no add-on", "dsync", nil)
 	exec(`UPDATE paperboat.billing_workspaces SET addon='saml' WHERE team_id=$1`, team)
 	expect("add-on", "sso", nil)
 	st, err := s.Status(ctx, owner, team)
@@ -374,11 +214,10 @@ func TestPostgresAddonGatesSAML(t *testing.T) {
 	expect("removed, period over", "sso", ErrNeedsSAMLAddon)
 	exec(`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_'||$1,'team:'||$1,'saml',1,'test','op')`, team)
 	expect("granted", "sso", nil)
-	// Without the paid plan neither is there.
+	// Without the paid plan it is gone.
 	exec(`DELETE FROM paperboat.billing_workspace_grants WHERE workspace_id='team:'||$1`, team)
 	exec(`UPDATE paperboat.billing_workspaces SET addon_until=NULL,state='canceled' WHERE team_id=$1`, team)
 	expect("plan canceled", "sso", ErrNeedsSAMLAddon)
-	expect("plan canceled", "dsync", ErrNeedsPlan)
 }
 
 // CreateOrganization can return an existing organization (same external id, see

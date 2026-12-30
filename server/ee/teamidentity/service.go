@@ -1,6 +1,6 @@
-// Package teamidentity is team SSO and directory sync (PLAN F19-02..06) through WorkOS: one WorkOS
-// organization per team that sets it up, self-serve setup in the WorkOS Admin Portal, state read
-// from the WorkOS Events API, Require SSO with break-glass exemptions, and member provisioning.
+// Package teamidentity is how a team's people come from its company (PLAN F19-02..06): sign-in with the team's own OIDC
+// provider (company.go) or with SAML through WorkOS (one WorkOS organization per team, set up in its Admin Portal, state read
+// from its Events API), Require SSO with break-glass exemptions, and people and groups over our own SCIM server (scim.go).
 package teamidentity
 
 import (
@@ -24,14 +24,13 @@ import (
 )
 
 var (
-	ErrNotConfigured     = errors.New("SSO is not configured on this server")
-	ErrDirectoryTooLarge = errors.New("the directory has more users than one team can sync")
-	ErrForbidden         = errors.New("your team role cannot manage SSO and directory sync")
-	ErrNotFound          = errors.New("team not found")
-	ErrInvalid           = errors.New("invalid SSO or directory setting")
-	ErrNeedsSAMLAddon    = errors.New("SAML needs the SAML add-on")
-	ErrNotReady          = errors.New("connect an identity provider and verify a domain before requiring SSO")
-	ErrExemptLimit       = errors.New("too many SSO-exempt members")
+	ErrNotConfigured  = errors.New("SSO is not configured on this server")
+	ErrForbidden      = errors.New("your team role cannot manage SSO and directory sync")
+	ErrNotFound       = errors.New("team not found")
+	ErrInvalid        = errors.New("invalid SSO or directory setting")
+	ErrNeedsSAMLAddon = errors.New("SAML needs the SAML add-on")
+	ErrNotReady       = errors.New("connect an identity provider and verify a domain before requiring SSO")
+	ErrExemptLimit    = errors.New("too many SSO-exempt members")
 	// ErrOrganizationTaken: the provider returned an organization another team is linked to.
 	ErrOrganizationTaken = errors.New("the SSO organization for this team is linked to another team")
 )
@@ -64,6 +63,7 @@ type Service struct {
 	returnURL string
 	seats     SeatChanger
 	company   *Company // nil: teams have no provider of their own here
+	scimURL   string   // the SCIM server as providers reach it
 	// invitationLifetime (seconds) is the configured invitation lifetime; held directory
 	// invitations get it and each reconcile renews it.
 	invitationLifetime int64
@@ -106,8 +106,12 @@ type SSO struct {
 	SignInURL   string `json:"sign_in_url"`
 }
 
+// DirStatus is the team's people and groups as its provider sends them over SCIM.
 type DirStatus struct {
-	Directory  *Directory  `json:"directory"`
+	Enabled bool `json:"enabled"`
+	// BaseURL and one of the tokens go into the provider's settings.
+	BaseURL    string      `json:"base_url"`
+	Tokens     []SCIMToken `json:"tokens"`
 	Users      int         `json:"users"`
 	Groups     []GroupRole `json:"groups"`
 	MappedOnly bool        `json:"mapped_only"`
@@ -116,9 +120,10 @@ type DirStatus struct {
 }
 
 type GroupRole struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	Members int    `json:"members"`
 }
 
 type teamRow struct {
@@ -196,11 +201,14 @@ func (s *Service) status(ctx context.Context, team string, read func(context.Con
 		if t.sessionSeconds != nil {
 			out.SSO.SessionSeconds = *t.sessionSeconds
 		}
-		out.Directory = DirStatus{MappedOnly: t.mappedOnly, Groups: []GroupRole{}}
+		out.Directory = DirStatus{MappedOnly: t.mappedOnly, Tokens: []SCIMToken{}, Groups: []GroupRole{}}
 		if err = readExempt(ctx, tx, team, &out.SSO.Exempt); err != nil {
 			return err
 		}
 		if err = readState(ctx, tx, team, &out); err != nil {
+			return err
+		}
+		if err = s.readSCIMTx(ctx, tx, team, &out.Directory); err != nil {
 			return err
 		}
 		return s.readCompanyTx(ctx, tx, team, &out)
@@ -225,12 +233,8 @@ func readExempt(ctx context.Context, tx *db.Tx, team string, out *[]string) erro
 }
 
 func readState(ctx context.Context, tx *db.Tx, team string, out *Status) error {
-	var domains, connections, groups []byte
-	var directory []byte
-	var synced *time.Time
-	var syncError *string
-	err := tx.QueryRow(ctx, `SELECT domains,connections,directory,directory_groups,directory_users,synced_at,sync_error FROM team_identity_state WHERE team_id=$1`, team).
-		Scan(&domains, &connections, &directory, &groups, &out.Directory.Users, &synced, &syncError)
+	var domains, connections []byte
+	err := tx.QueryRow(ctx, `SELECT domains,connections FROM team_identity_state WHERE team_id=$1`, team).Scan(&domains, &connections)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // a team that never set up SSO has no state yet
 	}
@@ -239,37 +243,11 @@ func readState(ctx context.Context, tx *db.Tx, team string, out *Status) error {
 	}
 	_ = json.Unmarshal(domains, &out.SSO.Domains)
 	_ = json.Unmarshal(connections, &out.SSO.Connections)
-	if len(directory) > 0 {
-		_ = json.Unmarshal(directory, &out.Directory.Directory)
-	}
-	var all []DirectoryGroup
-	_ = json.Unmarshal(groups, &all)
-	roles := map[string]string{}
-	rows, err := tx.Query(ctx, `SELECT group_id,role FROM team_directory_group_roles WHERE team_id=$1`, team)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var id, role string
-		if err := rows.Scan(&id, &role); err != nil {
-			rows.Close()
-			return err
-		}
-		roles[id] = role
-	}
-	rows.Close()
-	for _, g := range all {
-		out.Directory.Groups = append(out.Directory.Groups, GroupRole{ID: g.ID, Name: g.Name, Role: roles[g.ID]})
-	}
-	out.Directory.SyncedAt = synced
-	if syncError != nil {
-		out.Directory.Error = *syncError
-	}
-	return rows.Err()
+	return nil
 }
 
 // Intents the Admin Portal supports for team setup.
-var portalIntents = map[string]bool{"domain_verification": true, "sso": true, "dsync": true}
+var portalIntents = map[string]bool{"domain_verification": true, "sso": true}
 
 // PortalLink creates the team's WorkOS organization on first use and returns a short-lived Admin
 // Portal link for one setup step. The team's IT admin finishes setup there.
@@ -287,20 +265,15 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 		if t, _, err = authorizeTx(ctx, tx, account, team, true); err != nil {
 			return err
 		}
-		if intent == "dsync" && !t.paid {
-			return ErrNeedsPlan
+		if !t.saml {
+			return ErrNeedsSAMLAddon
 		}
-		if intent != "dsync" {
-			if !t.saml {
-				return ErrNeedsSAMLAddon
-			}
-			live, err := provider(ctx, tx, team, true)
-			if err != nil {
-				return err
-			}
-			if live != nil {
-				return ErrOIDCActive
-			}
+		live, err := provider(ctx, tx, team, true)
+		if err != nil {
+			return err
+		}
+		if live != nil {
+			return ErrOIDCActive
 		}
 		return tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id) FROM teams WHERE team_id=$1`, team).Scan(&name)
 	})
@@ -516,68 +489,6 @@ func (s *Service) SetExempt(ctx context.Context, account, team, member string, e
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.exemption_changed", map[string]any{"target_account": member}, audit.Change{Field: "exempt", Before: !exempt, After: exempt})
-	})
-	if err != nil {
-		return Status{}, err
-	}
-	return s.changed(ctx, account, team)
-}
-
-// DirectorySettings maps directory groups to roles ("" removes a mapping) and sets whether only
-// members of mapped groups are provisioned.
-type DirectorySettings struct {
-	MappedOnly *bool             `json:"mapped_only,omitempty"`
-	GroupRoles map[string]string `json:"group_roles,omitempty"`
-}
-
-func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in DirectorySettings) (Status, error) {
-	if len(in.GroupRoles) > 500 {
-		return Status{}, ErrInvalid
-	}
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		t, _, err := authorizeTx(ctx, tx, account, team, true)
-		if err != nil {
-			return err
-		}
-		mappedOnly := t.mappedOnly
-		if in.MappedOnly != nil {
-			mappedOnly = *in.MappedOnly
-		}
-		for group, role := range in.GroupRoles {
-			if len(group) == 0 || len(group) > 128 {
-				return ErrInvalid
-			}
-			if role != "" && !teams.AssignableRole(role) {
-				return ErrInvalid
-			}
-			// Each mapping that changes is its own audit event (group and the role it now gives, "" for none), so the
-			// activity log says who changed which group's role; directory_settings alone named only mapped_only.
-			var previous string
-			if err := tx.QueryRow(ctx, `SELECT role FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-			if previous != role {
-				if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.group_role_changed", map[string]any{"group_id": group}, audit.Change{Field: "role", Before: previous, After: role}); err != nil {
-					return err
-				}
-			}
-			if role == "" {
-				if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group); err != nil {
-					return err
-				}
-				continue
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,$3) ON CONFLICT(team_id,group_id) DO UPDATE SET role=EXCLUDED.role`, team, group, role); err != nil {
-				return err
-			}
-		}
-		if _, err = tx.Exec(ctx, `UPDATE teams SET directory_mapped_only=$2 WHERE team_id=$1`, team, mappedOnly); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE team_identity_state SET dirty=true WHERE team_id=$1`, team); err != nil {
-			return err
-		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.settings_changed", nil, audit.Change{Field: "mapped_only", Before: t.mappedOnly, After: mappedOnly})
 	})
 	if err != nil {
 		return Status{}, err

@@ -17137,7 +17137,7 @@
       },
       "TeamIdentityStatus": {
         "type": "object",
-        "description": "Team company sign-in and directory sync (PLAN F19): the team's own OpenID Connect provider, and SAML and the directory as last read from WorkOS.",
+        "description": "How a team's people come from their company (PLAN F19): the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM.",
         "additionalProperties": true,
         "required": [
           "organization",
@@ -17299,31 +17299,40 @@
           "directory": {
             "type": "object",
             "properties": {
-              "directory": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": "string"
-                      },
-                      "state": {
-                        "type": "string"
-                      }
+              "enabled": {
+                "type": "boolean",
+                "description": "SCIM is on."
+              },
+              "base_url": {
+                "type": "string",
+                "description": "The address of the SCIM server for the provider's settings."
+              },
+              "tokens": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "created_at",
+                    "last_used_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
                     },
-                    "required": [
-                      "id",
-                      "type",
-                      "state"
-                    ]
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "last_used_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
                   }
-                ]
+                }
               },
               "users": {
                 "type": "integer"
@@ -17341,12 +17350,16 @@
                     },
                     "role": {
                       "type": "string"
+                    },
+                    "members": {
+                      "type": "integer"
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "role"
+                    "role",
+                    "members"
                   ]
                 }
               },
@@ -17362,7 +17375,9 @@
               }
             },
             "required": [
-              "directory",
+              "enabled",
+              "base_url",
+              "tokens",
               "users",
               "groups",
               "mapped_only"
@@ -62158,7 +62173,7 @@
       "post": {
         "operationId": "team_identity_portal",
         "summary": "Open the WorkOS Admin Portal",
-        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon; dsync needs a paid Team plan: 409 sso_needs_plan. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.",
+        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.",
         "security": [
           {
             "cookieSession": [],
@@ -62243,8 +62258,7 @@
                     "type": "string",
                     "enum": [
                       "domain_verification",
-                      "sso",
-                      "dsync"
+                      "sso"
                     ]
                   }
                 }
@@ -62443,7 +62457,7 @@
       "put": {
         "operationId": "team_identity_directory",
         "summary": "Directory group roles",
-        "description": "Map directory groups to roles (\"\" removes) and choose whether only mapped groups are provisioned.",
+        "description": "Map groups of the provider to roles (\"\" removes) and choose whether only members of mapped groups join.",
         "security": [
           {
             "cookieSession": [],
@@ -62531,6 +62545,232 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim": {
+      "delete": {
+        "operationId": "team_identity_scim_off",
+        "summary": "Turn SCIM off",
+        "description": "Ends the tokens and forgets the people and groups the provider sent. Everybody stays, as an ordinary member.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim/tokens": {
+      "post": {
+        "operationId": "team_identity_scim_token",
+        "summary": "Create a SCIM token",
+        "description": "The token is shown once. The first one turns SCIM on. 409 scim_token_limit with two tokens, 409 sso_needs_plan without a paid Team plan.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "token",
+                        "base_url",
+                        "status"
+                      ],
+                      "properties": {
+                        "token": {
+                          "type": "string"
+                        },
+                        "base_url": {
+                          "type": "string",
+                          "description": "The address of the SCIM server for the provider's settings."
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/TeamIdentityStatus"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim/tokens/{token_id}": {
+      "delete": {
+        "operationId": "team_identity_scim_token_remove",
+        "summary": "Remove a SCIM token",
+        "description": "The provider gets no answer with it from then on.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

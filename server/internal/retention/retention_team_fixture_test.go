@@ -49,6 +49,11 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher) VALUES($1,true,'other','https://idp.example.test','client',decode('00','hex'))`, team)
 	exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://idp.example.test','subject',$2,'a@example.test',true)`, team, user)
 	exec(`INSERT INTO paperboat.team_identity_state(team_id) VALUES($1)`, team)
+	exec(`INSERT INTO paperboat.team_scim(team_id) VALUES($1)`, team)
+	exec(`INSERT INTO paperboat.team_scim_tokens(id,team_id,secret_hash) VALUES('sct_'||$1,$1,decode(md5($1),'hex'))`, team)
+	exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,active,attributes) VALUES($1,'scu_1','a@example.test',true,'{}')`, team)
+	exec(`INSERT INTO paperboat.team_scim_groups(team_id,id,name) VALUES($1,'scg_1','Admins')`, team)
+	exec(`INSERT INTO paperboat.team_scim_members(team_id,group_id,user_id) VALUES($1,'scg_1','scu_1')`, team)
 	exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,'member')`, team, "grp-"+safe)
 	// The session insert seeds a default 'owner' policy row via trigger; adopt it.
 	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='team', team_id=$2 WHERE terminal_session_id=$1`, session, team)

@@ -1,0 +1,236 @@
+package teamidentity
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+)
+
+// SCIM of a team as its admins set it up: the address and tokens for the provider, and which group gives which role.
+
+const (
+	// scimTokenPrefix starts every token; the rest is 32 random bytes. Only the hash is stored.
+	scimTokenPrefix = "pbscim_"
+	maxSCIMTokens   = 2
+	scimPath        = "/scim/v2"
+)
+
+var (
+	ErrSCIMTokens = errors.New("the team has two tokens already")
+	ErrSCIMOff    = errors.New("SCIM is off for this team")
+)
+
+type SCIMToken struct {
+	ID         string     `json:"id"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
+// NewSCIMToken is a token at the one time it is shown.
+type NewSCIMToken struct {
+	Token   string `json:"token"`
+	BaseURL string `json:"base_url"`
+	Status  Status `json:"status"`
+}
+
+// ConfigureSCIM gives the public address of this API, below which providers reach the SCIM server.
+func (s *Service) ConfigureSCIM(publicBaseURL string) {
+	s.scimURL = strings.TrimRight(publicBaseURL, "/") + scimPath
+}
+
+// CreateSCIMToken makes a token, and turns SCIM on with the first one.
+func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (NewSCIMToken, error) {
+	out := NewSCIMToken{Token: scimTokenPrefix + credentials.Token(), BaseURL: s.scimURL}
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		t, _, err := authorizeTx(ctx, tx, account, team, true)
+		if err != nil {
+			return err
+		}
+		if !t.paid {
+			return ErrNeedsPlan
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO team_scim(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			// Whoever something else managed is an ordinary member until SCIM names them, and its groups mean nothing here.
+			if err = teams.UnlinkDirectoryTx(ctx, tx, team); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1`, team); err != nil {
+				return err
+			}
+			if err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.scim_on", nil); err != nil {
+				return err
+			}
+		}
+		var tokens int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_scim_tokens WHERE team_id=$1`, team).Scan(&tokens); err != nil {
+			return err
+		}
+		if tokens >= maxSCIMTokens {
+			return ErrSCIMTokens
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO team_scim_tokens(id,team_id,secret_hash) VALUES($1,$2,$3)`, "sct_"+uuid.NewString(), team, credentials.Hash(out.Token)); err != nil {
+			return err
+		}
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.token_created", nil)
+	})
+	if err != nil {
+		return NewSCIMToken{}, err
+	}
+	out.Status, err = s.changed(ctx, account, team)
+	return out, err
+}
+
+// RemoveSCIMToken ends one token; the provider gets no answer with it from then on.
+func (s *Service) RemoveSCIMToken(ctx context.Context, account, team, id string) (Status, error) {
+	return s.changeSCIM(ctx, account, team, "directory.token_removed", ErrSCIMOff, `DELETE FROM team_scim_tokens WHERE team_id=$1 AND id=$2`, team, id)
+}
+
+// StopSCIM turns SCIM off and forgets what the provider said. Everybody stays, as an ordinary member.
+func (s *Service) StopSCIM(ctx context.Context, account, team string) (Status, error) {
+	return s.changeSCIM(ctx, account, team, "directory.scim_off", ErrSCIMOff, `DELETE FROM team_scim WHERE team_id=$1`, team)
+}
+
+func (s *Service) changeSCIM(ctx context.Context, account, team, action string, none error, change string, args ...any) (Status, error) {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, _, err := authorizeTx(ctx, tx, account, team, true); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, change, args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return none
+		}
+		if action == "directory.scim_off" {
+			if err = teams.UnlinkDirectoryTx(ctx, tx, team); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1`, team); err != nil {
+				return err
+			}
+		}
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, nil)
+	})
+	if err != nil {
+		return Status{}, err
+	}
+	return s.changed(ctx, account, team)
+}
+
+// readSCIMTx adds to out what the provider sent and how the last sync went.
+func (s *Service) readSCIMTx(ctx context.Context, tx *db.Tx, team string, out *DirStatus) error {
+	out.BaseURL = s.scimURL
+	var problem *string
+	err := tx.QueryRow(ctx, `SELECT synced_at,sync_error,(SELECT count(*) FROM team_scim_users u WHERE u.team_id=s.team_id AND u.active) FROM team_scim s WHERE team_id=$1`, team).
+		Scan(&out.SyncedAt, &problem, &out.Users)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.Enabled = true
+	if problem != nil {
+		out.Error = *problem
+	}
+	rows, err := tx.Query(ctx, `SELECT id,created_at,last_used_at FROM team_scim_tokens WHERE team_id=$1 ORDER BY created_at,id`, team)
+	if err != nil {
+		return err
+	}
+	if out.Tokens, err = pgx.CollectRows(rows, pgx.RowToStructByPos[SCIMToken]); err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, `SELECT g.id,g.name,coalesce(r.role,''),(SELECT count(*) FROM team_scim_members m WHERE m.team_id=g.team_id AND m.group_id=g.id)
+	 FROM team_scim_groups g LEFT JOIN team_directory_group_roles r ON r.team_id=g.team_id AND r.group_id=g.id WHERE g.team_id=$1 ORDER BY lower(g.name)`, team)
+	if err != nil {
+		return err
+	}
+	out.Groups, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GroupRole])
+	return err
+}
+
+// DirectorySettings maps groups to roles ("" removes a mapping) and sets whether only members of mapped groups join.
+type DirectorySettings struct {
+	MappedOnly *bool             `json:"mapped_only,omitempty"`
+	GroupRoles map[string]string `json:"group_roles,omitempty"`
+}
+
+func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in DirectorySettings) (Status, error) {
+	if len(in.GroupRoles) > 500 {
+		return Status{}, ErrInvalid
+	}
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		t, _, err := authorizeTx(ctx, tx, account, team, true)
+		if err != nil {
+			return err
+		}
+		mappedOnly := t.mappedOnly
+		if in.MappedOnly != nil {
+			mappedOnly = *in.MappedOnly
+		}
+		for group, role := range in.GroupRoles {
+			if err = setGroupRoleTx(ctx, tx, account, team, group, role); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(ctx, `UPDATE teams SET directory_mapped_only=$2 WHERE team_id=$1`, team, mappedOnly); err != nil {
+			return err
+		}
+		if err = changedSCIMTx(ctx, tx, team); err != nil {
+			return err
+		}
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.settings_changed", nil, audit.Change{Field: "mapped_only", Before: t.mappedOnly, After: mappedOnly})
+	})
+	if err != nil {
+		return Status{}, err
+	}
+	return s.changed(ctx, account, team)
+}
+
+// setGroupRoleTx records each mapping that changes as its own event, so that the log says who changed which group's role.
+func setGroupRoleTx(ctx context.Context, tx *db.Tx, account, team, group, role string) error {
+	if len(group) == 0 || len(group) > 128 || role != "" && !teams.AssignableRole(role) {
+		return ErrInvalid
+	}
+	var there bool
+	var previous string
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_scim_groups WHERE team_id=$1 AND id=$2),
+	 coalesce((SELECT role FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2),'')`, team, group).Scan(&there, &previous); err != nil {
+		return err
+	}
+	if role != "" && !there {
+		return ErrInvalid // no group the provider sent
+	}
+	if previous == role {
+		return nil
+	}
+	if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.group_role_changed", map[string]any{"group_id": group}, audit.Change{Field: "role", Before: previous, After: role}); err != nil {
+		return err
+	}
+	if role == "" {
+		_, err := tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group)
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,$3) ON CONFLICT(team_id,group_id) DO UPDATE SET role=EXCLUDED.role`, team, group, role)
+	return err
+}
+
+// changedSCIMTx makes the next sync apply what the transaction changed.
+func changedSCIMTx(ctx context.Context, tx *db.Tx, team string) error {
+	_, err := tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1,retry_after=NULL WHERE team_id=$1`, team)
+	return err
+}

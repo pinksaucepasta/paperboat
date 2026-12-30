@@ -90,39 +90,37 @@ through the team's SSO become members automatically (a seat is added).
 
 ## Directory sync (SCIM)
 
-Directory sync needs the **SCIM add-on** (see Billing). Connect your directory from the same
-Security page (`pb team scim setup`). Paperboat then follows
-it within seconds:
+Part of the paid Team plan. This server has its own SCIM 2.0 server, `<API address>/scim/v2`, for Okta, Microsoft Entra and
+others. An admin creates a token on the Security page (`pb team scim token <team>`) and enters it with the address at the
+provider. The token is shown once and stored as a hash; a team can have two, so that a new one is entered before the old one
+goes. A token reaches the people and groups of its own team only. Users and groups can be created, read, listed (`eq` filters,
+100 per page), replaced, patched and deleted; ETags, sorting and bulk requests are not supported. Limits: 10,000 people,
+1,000 groups, 100,000 memberships, 1 MB per request, 3,000 requests a minute per team.
 
-- Active directory users whose email is in one of the team's **verified domains** become members.
-  Someone without a Paperboat account gets a seat held for them as a directory invitation (role
-  from their groups) and becomes a member at their first sign-in with that email. Anyone with
-  another address gets the invitation too, but joins only by accepting it. The invitation has the normal invitation lifetime; every sync
-  renews it while they stay in the directory and updates its role when their groups change.
-- **Group → role:** map directory groups to `admin`, `billing`, `auditor` or `member`
-  (`pb team scim map <group> <role>`). Someone in several mapped groups gets the highest role
-  (admin > billing > auditor > member); everyone else is a member, or is left out when
-  **Only provision mapped groups** is on.
-- Members the directory provisioned are **managed by the directory**: the team changes their role
-  and membership only there (`409 directory_managed` otherwise). They can always leave by
-  themselves. The sync does not add or invite someone again who left or declined; the team can
-  invite them by hand.
-- **Deprovisioning:** a user deleted or suspended in the directory (or removed from every mapped
-  group, with Only provision mapped groups) is removed from the team exactly like `pb team
-  remove`: their open sessions end at once, their team API tokens stop working and their shared
-  machines leave the team. Their own Paperboat account and personal workspace stay theirs. The
-  owner is never removed by the directory.
-- Seats are added automatically when the directory adds people (a normal seat change).
-- Disconnecting the directory keeps everyone; they become ordinary members.
+- Active people whose email is in one of the team's **verified domains** become members. Someone without a Paperboat account,
+  or with an address in another domain, gets an invitation, and a seat is held for them. The sync renews it once a day and
+  updates its role when their groups change.
+- **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
+  Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. With
+  "only people in mapped groups" on, the others do not join.
+- These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
+  otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
+  themselves, and are not added again until the provider lists them anew.
+- **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
+  when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
+  groups count within seconds. The owner is never removed or changed by the provider.
+- Seats are added automatically when people are added (a normal seat change). Without a paid plan nobody is added, and leaving
+  still works.
+- Turning SCIM off keeps everyone; they become ordinary members.
 
 Every provisioning step is in the audit log with the actor `directory`.
 
 ### WorkOS dashboard settings (Paperboat operators)
 
-Done once in the WorkOS dashboard, never by code: SSO and Directory Sync enabled for the
+Done once in the WorkOS dashboard, never by code: SSO enabled for the
 environment; AuthKit Single Sign-On enabled; Admin Portal domain verification allowed and its
 return URL set to the console's `/team` page; the server's API key may use organizations, Admin
-Portal, SSO, Directory Sync and Events.
+Portal, SSO and Events.
 
 ## Audit log
 
@@ -198,7 +196,7 @@ all recorded and exported; the area `automatic` ("Automatic and connections") li
 | `files` | File transfers and Inbox folders. | `bucket.configured`, `bucket.removed`, `file.answered`, `file.canceled`, `file.completed`, `file.received`, `file.requested`, `inbox.acceptance_changed`, `inbox.folder_changed`, `inbox.folder_reset`, `inbox.session_folder_changed`, `inbox.session_folder_reset` |
 | `environment` | ENV and config sync. Never a value. | `config.assigned`, `config.conflict_answered`, `config.conflict_resolved`, `config.lease_acquired`, `config.lease_busy`, `config.lease_lost`, `config.lease_released`, `config.lease_renewed`, `config.repository_connected`, `config.repository_created`, `config.repository_disconnected`, `config.sync_allowed`, `config.sync_stopped`, `config.team_repository_connected`, `config.team_repository_disconnected`, `config.unassigned`, `config.update_approved`, `config.warning_replaced`, `environment.access_granted`, `environment.changed`, `environment.key_rotated`, `environment.names_setting_changed`, `environment.reset`, `environment.set_up`, `vault.created`, `vault.deleted`, `vault.password_changed`, `vault.rekeyed`, `vault.values_changed` |
 | `recipes` | Recipes: made, changed, revoked and signed in with. | `recipe.created`, `recipe.revoked`, `recipe.rotated`, `recipe.session_started`, `recipe.updated` |
-| `team` | Members, invitations, policy, SSO, directory sync, exports and streaming. | `audit_log.exported`, `audit_stream.configured`, `audit_stream.failing`, `audit_stream.removed`, `directory.group_role_changed`, `directory.invitation_role_changed`, `directory.member_added`, `directory.member_invited`, `directory.member_removed`, `directory.member_role_changed`, `directory.owner_kept`, `directory.settings_changed`, `flow_log.exported`, `invitation.cancelled`, `invitation.declined`, `invitation.resent`, `invitation.sent`, `member.joined`, `member.joined_by_registration`, `member.joined_by_sso`, `member.left`, `member.removed`, `member.role_changed`, `policy.restored`, `policy.rewritten`, `policy.updated`, `sso.account_connected`, `sso.bypassed`, `sso.domain_added`, `sso.domain_removed`, `sso.domain_verified`, `sso.exemption_changed`, `sso.provider_live`, `sso.provider_removed`, `sso.provider_saved`, `sso.settings_changed`, `sso.setup_opened`, `sso.signed_in`, `team.access_granted`, `team.banned`, `team.created`, `team.deleted`, `team.ownership_transferred`, `team.renamed`, `team.unbanned`, `team_bucket.configured`, `team_bucket.removed` |
+| `team` | Members, invitations, policy, SSO, directory sync, exports and streaming. | `audit_log.exported`, `audit_stream.configured`, `audit_stream.failing`, `audit_stream.removed`, `directory.group_role_changed`, `directory.invitation_role_changed`, `directory.member_added`, `directory.member_invited`, `directory.member_removed`, `directory.member_role_changed`, `directory.owner_kept`, `directory.scim_off`, `directory.scim_on`, `directory.settings_changed`, `directory.token_created`, `directory.token_removed`, `flow_log.exported`, `invitation.cancelled`, `invitation.declined`, `invitation.resent`, `invitation.sent`, `member.joined`, `member.joined_by_registration`, `member.joined_by_sso`, `member.left`, `member.removed`, `member.role_changed`, `policy.restored`, `policy.rewritten`, `policy.updated`, `sso.account_connected`, `sso.bypassed`, `sso.domain_added`, `sso.domain_removed`, `sso.domain_verified`, `sso.exemption_changed`, `sso.provider_live`, `sso.provider_removed`, `sso.provider_saved`, `sso.settings_changed`, `sso.setup_opened`, `sso.signed_in`, `team.access_granted`, `team.banned`, `team.created`, `team.deleted`, `team.ownership_transferred`, `team.renamed`, `team.unbanned`, `team_bucket.configured`, `team_bucket.removed` |
 | `billing` | Plan, seats, payments and limits. | `allowance.ended`, `allowance.granted`, `bandwidth.limit_reached`, `payment.not_applied`, `payment.portal_replaced`, `payment.recovered`, `plan.addons_changed`, `plan.changed`, `plan.grant_ended`, `plan.granted`, `plan.seats_changed`, `plan.topup_added` |
 | `support` | Support references and diagnostics. | `diagnostics.allowed`, `diagnostics.uploaded`, `support_reference.looked_up` |
 <!-- event-catalog:end -->

@@ -21,6 +21,9 @@ func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, rea
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/domains/{domain}", write(teamIdentity(s, "domain_remove")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/exempt", write(teamIdentity(s, "exempt")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/directory", write(teamIdentity(s, "directory")))
+	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim", write(teamIdentity(s, "scim_off")))
+	mux.Handle("POST /v1/teams/{team_id}/identity/scim/tokens", write(teamIdentity(s, "scim_token")))
+	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim/tokens/{token_id}", write(teamIdentity(s, "scim_token_remove")))
 }
 
 func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
@@ -88,6 +91,12 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 				return
 			}
 			out, err = s.UpdateDirectory(r.Context(), account, team, in)
+		case "scim_off":
+			out, err = s.StopSCIM(r.Context(), account, team)
+		case "scim_token":
+			out, err = s.CreateSCIMToken(r.Context(), account, team)
+		case "scim_token_remove":
+			out, err = s.RemoveSCIMToken(r.Context(), account, team, r.PathValue("token_id"))
 		}
 		if err == nil {
 			writeJSON(w, 200, SuccessResponse{Data: out})
@@ -115,6 +124,10 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 409, "sso_not_ready", teamidentity.ErrNotReady.Error())
 	case errors.Is(err, teamidentity.ErrExemptLimit):
 		writeError(w, r, 409, "sso_exempt_limit", "This team already has the most SSO-exempt members allowed.")
+	case errors.Is(err, teamidentity.ErrSCIMTokens):
+		writeError(w, r, 409, "scim_token_limit", "The team has two tokens already. Remove the one your provider no longer uses.")
+	case errors.Is(err, teamidentity.ErrSCIMOff):
+		writeError(w, r, 404, "scim_off", "This token is gone, or SCIM is off for the team.")
 	case errors.Is(err, teamidentity.ErrOrganizationTaken):
 		writeError(w, r, 409, "sso_organization_conflict", "This SSO organization is already linked to another team. Contact support and share the reference below.", err)
 	case errors.Is(err, teamidentity.ErrNotConfigured):

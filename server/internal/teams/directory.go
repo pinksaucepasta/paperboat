@@ -78,19 +78,19 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 }
 
 // DeprovisionMemberTx removes a directory-managed member exactly like `pb team remove`. The owner
-// is never removed by the directory; that refusal is audited.
-func DeprovisionMemberTx(ctx context.Context, tx *db.Tx, team, account string) error {
+// is never removed by the directory; that refusal is audited. reason is why, in the team's log.
+func DeprovisionMemberTx(ctx context.Context, tx *db.Tx, team, account, reason string) error {
 	var owner string
 	if err := tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, team).Scan(&owner); err != nil {
 		return err
 	}
 	if account == owner {
-		return directoryAudit(ctx, tx, "", team, "directory.owner_kept", map[string]any{"target_account": account})
+		return directoryAudit(ctx, tx, "", team, "directory.owner_kept", map[string]any{"target_account": account, "reason": reason})
 	}
 	if err := RemoveMemberTx(ctx, tx, team, account); err != nil {
 		return err
 	}
-	return directoryAudit(ctx, tx, "", team, "directory.member_removed", map[string]any{"target_account": account})
+	return directoryAudit(ctx, tx, "", team, "directory.member_removed", map[string]any{"target_account": account, "reason": reason})
 }
 
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory
@@ -130,12 +130,6 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 		return false, err
 	}
 	return true, directoryAudit(ctx, tx, "", team, "directory.member_invited", map[string]any{"role": role})
-}
-
-// CancelDirectoryInvitationsTx cancels held directory invitations whose user left the directory.
-func CancelDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, team string, keep []string) error {
-	_, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL AND NOT (directory_user_id = ANY($2))`, team, keep)
-	return err
 }
 
 // AcceptDirectoryInvitationsTx turns held directory invitations for a verified email into
