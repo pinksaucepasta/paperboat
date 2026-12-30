@@ -33,6 +33,19 @@ func productionJWKSCache(control *url.URL, transport http.RoundTripper, path str
 // The transport is productionTransport of this process's environment: for paperboatd (SYSTEM) that is the machine's
 // (service environment, WinHTTP default proxy, LocalMachine roots), never the login user's.
 func PairingOwner(ctx context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
+	return pairingStatement(ctx, controlURL, token, false)
+}
+
+// PairedMachine is the server's signed statement about the machine a used pairing token enrolled.
+func PairedMachine(ctx context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
+	claims, err := pairingStatement(ctx, controlURL, token, true)
+	if err == nil && claims.MachineID == "" {
+		err = errors.New("the server's pairing statement names no machine")
+	}
+	return claims, err
+}
+
+func pairingStatement(ctx context.Context, controlURL, token string, enrolled bool) (wire.PairingOwnerClaims, error) {
 	control, hc, err := controlClient(controlURL)
 	if err != nil {
 		return wire.PairingOwnerClaims{}, err
@@ -41,11 +54,20 @@ func PairingOwner(ctx context.Context, controlURL, token string) (wire.PairingOw
 	if err != nil {
 		return wire.PairingOwnerClaims{}, err
 	}
-	signed, err := clientapi.PairingOwner(ctx, strings.TrimRight(control.String(), "/"), token, hc)
+	signed, err := clientapi.PairingOwner(ctx, strings.TrimRight(control.String(), "/"), token, enrolled, hc)
 	if err != nil {
 		return wire.PairingOwnerClaims{}, err
 	}
 	return auth.VerifiedPairingOwner(ctx, keys, signed, token, time.Now())
+}
+
+// MachineOf is GET /v1/machines/{id} with an access token, over PairingOwner's transport.
+func MachineOf(ctx context.Context, controlURL, accessToken, machineID string) (clientapi.UserMachine, error) {
+	control, hc, err := controlClient(controlURL)
+	if err != nil {
+		return clientapi.UserMachine{}, err
+	}
+	return clientapi.New(strings.TrimRight(control.String(), "/"), clientconfig.Credential{AccessToken: accessToken, TokenType: "Bearer"}, hc).GetUserMachine(ctx, machineID)
 }
 
 // AccountOf is GET /v1/me with an access token, over PairingOwner's transport: the account (id, email) that signed in.

@@ -87,6 +87,7 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 		_, err := service.PrepareAuthenticatedMachineInstallation(ctx, account, "cli_"+account, machine.ID, in)
 		return in, err
 	}
+	usedToken := ""
 	pair := func(account string, token bool) (string, error) {
 		t.Helper()
 		name := uuid.NewString()
@@ -97,6 +98,7 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			in.EnrollmentToken = start.BootstrapToken
+			usedToken = start.BootstrapToken
 			_, err = service.CreatePairing(ctx, in)
 			return in.Verifier, err
 		}
@@ -157,7 +159,18 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s, pair (install command %v): %v", when, token, err)
 			}
+			if token {
+				if got, err := service.PairedMachine(ctx, usedToken); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+					t.Errorf("%s, a token whose machine has not enrolled: %+v, %v", when, got, err)
+				}
+			}
 			session = enroll(account, verifier)
+			if token {
+				// Windows trusts the account the machine is kept under, not the installer's.
+				if got, err := service.PairedMachine(ctx, usedToken); err != nil || got.AccountID != account || got.MachineID != machine.ID || got.MachineAccountID != enroller {
+					t.Errorf("%s, the paired machine = %+v, %v", when, got, err)
+				}
+			}
 		}
 		if _, places, ok, err := service.EnrolledMachineWorkspaces(ctx, account, machine.ID); err != nil || !ok || len(places) != 1 || places[0] != team {
 			t.Errorf("%s, sign in again on it: %v %v %v", when, places, ok, err)

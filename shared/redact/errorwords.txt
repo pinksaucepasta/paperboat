@@ -8891,6 +8891,7 @@ who
 whoever
 whole
 whole-second
+whose
 why
 widen
 wider
