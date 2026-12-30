@@ -36,8 +36,8 @@ pending sessions.
 On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
 the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
 for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
-factor. Such a server has no setup token. An admin needs an authenticator there too, also when the account has none for the
-console yet: the first sign-in to the panel sets it up.
+factor. Such a server has no setup token. An admin needs an authenticator there too: an account without one
+sets it up at its next sign-in, to the panel or to the console.
 
 ### Second factor (required)
 

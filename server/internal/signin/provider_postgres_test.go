@@ -498,8 +498,8 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 	}
 }
 
-// The admin panel needs an authenticator from every admin, also when the account signs in to the console without one, and
-// whichever way the admin proves who they are. An unknown address and a wrong password get the same answer.
+// Every admin needs an authenticator, in the admin panel and in the console, whichever way they prove who they are: without
+// one the sign-in sets it up. An unknown address and a wrong password get the same answer.
 func TestEveryAdminNeedsAnAuthenticator(t *testing.T) {
 	s, ctx := testService(t)
 	f := newIssuer(t)
@@ -519,8 +519,8 @@ func TestEveryAdminNeedsAnAuthenticator(t *testing.T) {
 	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, id); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != StateSignedIn {
-		t.Fatalf("the console asks for no authenticator: %+v %v", out, err)
+	if out, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactorSetup {
+		t.Fatalf("an admin sets it up in the console too: %+v %v", out, err)
 	}
 	var session operatorauth.Session
 	both := func(want operatorauth.MFAState, state string) {
