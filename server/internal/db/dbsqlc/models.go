@@ -3097,6 +3097,7 @@ type Session struct {
 	Client                       string
 	Address                      string
 	LastSeenAt                   sql.NullTime
+	CompanyTeamID                sql.NullString
 }
 
 type SessionRecording struct {
@@ -3164,12 +3165,13 @@ type SignInProvider struct {
 type SignInProviderTrip struct {
 	StateHash    []byte
 	BrowserHash  []byte
-	ProviderID   string
+	ProviderID   sql.NullString
 	Purpose      string
 	UserID       sql.NullString
 	Nonce        string
 	CodeVerifier string
 	ExpiresAt    time.Time
+	TeamID       sql.NullString
 }
 
 type StorageCleanup struct {
@@ -3267,6 +3269,7 @@ type Team struct {
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
 	CreatedAt            time.Time
+	AllowPrivateAccounts bool
 }
 
 type TeamBucket struct {
@@ -3492,6 +3495,7 @@ type TeamResourceGrant struct {
 type TeamSsoDomain struct {
 	Domain string
 	TeamID string
+	Source string
 }
 
 type TeamTerminalSessionGrant struct {

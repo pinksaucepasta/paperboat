@@ -43,6 +43,9 @@ type Business struct {
 type Providers struct {
 	WorkOS config.ProviderConfig `json:"workos"`
 	Stripe config.ProviderConfig `json:"stripe"`
+	// Google and Microsoft are the issuer addresses of a team's company sign-in there; Microsoft's is followed by the tenant.
+	Google    config.ProviderConfig `json:"google"`
+	Microsoft config.ProviderConfig `json:"microsoft"`
 }
 
 type Secrets struct {
@@ -60,6 +63,7 @@ func New() *Settings {
 		Providers: Providers{
 			WorkOS: config.ProviderConfig{BaseURL: "https://api.workos.com"},
 			Stripe: config.ProviderConfig{BaseURL: "https://api.stripe.com"},
+			Google: config.ProviderConfig{BaseURL: "https://accounts.google.com"}, Microsoft: config.ProviderConfig{BaseURL: "https://login.microsoftonline.com"},
 		},
 	}
 }

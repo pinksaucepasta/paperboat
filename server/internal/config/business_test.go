@@ -31,14 +31,13 @@ func TestAddonPricesAreTheUserDecision(t *testing.T) {
 		addon, interval string
 		cents           int64
 	}{
-		{"sso", "month", 10000}, {"scim", "month", 10000}, {"sso_scim", "month", 15000},
-		{"sso", "year", 100000}, {"scim", "year", 100000}, {"sso_scim", "year", 150000},
+		{"saml", "month", 12500}, {"saml", "year", 125000},
 	} {
 		if got, ok := b.AddonPriceCents(c.addon, c.interval); !ok || got != c.cents {
 			t.Errorf("%s/%s = %d, %v; want %d", c.addon, c.interval, got, ok, c.cents)
 		}
 	}
-	for _, c := range [][2]string{{"saml", "month"}, {"sso", "week"}, {"", "year"}} {
+	for _, c := range [][2]string{{"sso", "month"}, {"scim", "month"}, {"saml", "week"}, {"", "year"}} {
 		if _, ok := b.AddonPriceCents(c[0], c[1]); ok {
 			t.Errorf("%v accepted", c)
 		}
@@ -49,7 +48,7 @@ func TestBusinessValidationRejectsUnsafeValues(t *testing.T) {
 	for name, edit := range map[string]func(*Business){
 		"retention below the database guard": func(b *Business) { b.AuditRetentionFree = 7 * day },
 		"pro shorter than free":              func(b *Business) { b.AuditRetentionPro = b.AuditRetentionFree - time.Hour },
-		"free add-on":                        func(b *Business) { b.SSOAddonCents = 0 },
+		"free add-on":                        func(b *Business) { b.SAMLAddonCents = 0 },
 		"session default above max":          func(b *Business) { b.SSOSessionDefault = b.SSOSessionMax + time.Hour },
 		"flows kept longer than audit":       func(b *Business) { b.FlowRetentionPro = b.AuditRetentionPro + time.Hour },
 		"negative flow retention":            func(b *Business) { b.FlowRetentionFree = -time.Hour },

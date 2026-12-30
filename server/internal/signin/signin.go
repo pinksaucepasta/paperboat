@@ -10,9 +10,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -88,11 +87,8 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
-	// HTTP reaches the providers (ProviderClient).
-	HTTP *http.Client
-
-	mu    sync.Mutex
-	known map[string]knownIssuer
+	// OIDC asks the providers (ProviderClient).
+	OIDC *oidclogin.Client
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.

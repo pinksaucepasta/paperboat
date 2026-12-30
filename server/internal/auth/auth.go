@@ -317,7 +317,8 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 		}
 		return User{}, Session{}, err
 	}
-	if s.providerEncryptionKey != "" {
+	// A team's company sign-in made the session: no session of the provider stands behind it.
+	if s.providerEncryptionKey != "" && !row.CompanyTeamID.Valid {
 		if !row.WorkosSessionID.Valid || !row.WorkosAccessExpiresAt.Valid {
 			return User{}, Session{}, ErrUnauthenticated
 		}

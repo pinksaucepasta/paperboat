@@ -29,7 +29,7 @@ type SeatPreview struct {
 
 type SeatChange struct {
 	TeamID, SubscriptionID, CustomerID, ItemID, PriceID string
-	// AddonPriceID is the price of the team's SSO/SCIM add-on item, empty without one.
+	// AddonPriceID is the price of the team's SAML add-on item, empty without one.
 	AddonPriceID               string
 	Quantity, PreviousQuantity int
 	HadScheduledReduction      bool

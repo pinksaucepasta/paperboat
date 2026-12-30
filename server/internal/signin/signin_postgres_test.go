@@ -17,6 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
@@ -62,7 +64,7 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, HTTP: ProviderClient()}
+		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
 	s.Operators.Changed = s.OperatorChangedTx
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
@@ -486,7 +488,7 @@ func (s *Service) count(t *testing.T, query string, args ...any) (n int) {
 // the person, and nothing of the other's opens it any more.
 func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	s.enroll(t, ctx, Person{UserID: id})
@@ -584,7 +586,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 
 func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, _ := s.account(t, ctx)
 	link, err := s.ResetLink(ctx, "operator_test", "admin", id)

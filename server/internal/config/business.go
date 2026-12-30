@@ -12,11 +12,10 @@ import (
 // Business holds every changeable value of the Team plan's business features (PLAN F19):
 // SSO and directory sync, the audit log and business billing. One place; nothing is copied.
 type Business struct {
-	// The Team plan's SSO and SCIM add-ons, in US cents per month; a year costs AddonYearlyMonths months. These are the only
-	// place the prices are written: billing refuses a provider price that differs, and the marketing check reads them here.
-	SSOAddonCents     int `json:"sso_addon_cents"`
-	SCIMAddonCents    int `json:"scim_addon_cents"`
-	SSOSCIMAddonCents int `json:"sso_scim_addon_cents"`
+	// The Team plan's SAML add-on, in US cents per month; a year costs AddonYearlyMonths months. Company sign-in with OIDC and
+	// directory sync are part of the plan. This is the only place the price is written: billing refuses a provider price
+	// that differs, and the marketing check reads it here.
+	SAMLAddonCents    int `json:"saml_addon_cents"`
 	AddonYearlyMonths int `json:"addon_yearly_months"`
 	// SSOSession* bound a team's "SSO session length": how long an SSO sign-in keeps the team open.
 	SSOSessionDefault time.Duration `json:"sso_session_default"`
@@ -47,17 +46,16 @@ type Business struct {
 	NetworkLog time.Duration `json:"-"`
 }
 
-// AddonPriceCents is the price of a team add-on (sso, scim or sso_scim) for one interval (month or year); ok is false for an
-// unknown add-on or interval.
+// AddonPriceCents is the price of a team add-on (saml) for one interval (month or year); ok is false for an unknown add-on
+// or interval.
 func (b Business) AddonPriceCents(addon, interval string) (cents int64, ok bool) {
-	monthly := map[string]int{"sso": b.SSOAddonCents, "scim": b.SCIMAddonCents, "sso_scim": b.SSOSCIMAddonCents}[addon]
 	switch {
-	case monthly == 0:
+	case addon != "saml":
 		return 0, false
 	case interval == "month":
-		return int64(monthly), true
+		return int64(b.SAMLAddonCents), true
 	case interval == "year":
-		return int64(monthly) * int64(b.AddonYearlyMonths), true
+		return int64(b.SAMLAddonCents) * int64(b.AddonYearlyMonths), true
 	}
 	return 0, false
 }
@@ -80,8 +78,8 @@ func (c Config) WithoutPlans() Config {
 
 func defaultBusiness() Business {
 	return Business{
-		SSOAddonCents: 10000, SCIMAddonCents: 10000, SSOSCIMAddonCents: 15000, AddonYearlyMonths: 10,
-		SSOSessionDefault: 7 * day, SSOSessionMin: day, SSOSessionMax: 30 * day, SSOExemptMax: 5,
+		SAMLAddonCents: 12500, AddonYearlyMonths: 10,
+		SSOSessionDefault: day, SSOSessionMin: day, SSOSessionMax: 30 * day, SSOExemptMax: 5,
 		AuditRetentionFree: 30 * day, AuditRetentionPro: 90 * day, AuditRetentionTeam: 365 * day,
 		AuditExportMaxRows:    1_000_000,
 		AuditStreamBatchBytes: 1 << 20, AuditStreamBatchWindow: 5 * time.Second,
@@ -124,8 +122,8 @@ func (b Business) validate() error {
 	if b.SSOExemptMax < 0 {
 		errs = append(errs, errors.New("business SSO exemption limit must not be negative"))
 	}
-	if b.SSOAddonCents < 1 || b.SCIMAddonCents < 1 || b.SSOSCIMAddonCents < 1 || b.AddonYearlyMonths < 1 {
-		errs = append(errs, errors.New("business SSO and SCIM add-on prices must be positive"))
+	if b.SAMLAddonCents < 1 || b.AddonYearlyMonths < 1 {
+		errs = append(errs, errors.New("business SAML add-on price must be positive"))
 	}
 	if b.SSOSessionMin < time.Hour || b.SSOSessionMin > b.SSOSessionDefault || b.SSOSessionDefault > b.SSOSessionMax {
 		errs = append(errs, errors.New("business SSO session lengths must satisfy 1h <= min <= default <= max"))

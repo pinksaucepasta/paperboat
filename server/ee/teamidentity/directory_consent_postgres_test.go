@@ -28,7 +28,7 @@ func TestDirectoryAddsOnlyVerifiedDomainsAndPeopleCanLeavePostgres(t *testing.T)
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'owner@'||$5,'active',true),($2,$2,'carol@'||$5,'active',true),($3,$3,'erin@'||$6,'active',true),($4,$4,'frank@'||$6,'active',true)`, owner, carol, erin, frank, domain, elsewhere)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name,workos_organization_id) VALUES($1,$2,1,'Consent team','org_'||$1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
-	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,addon,period_start,period_end) VALUES('team:'||$1,$1,'active',9,'sso_scim',now()-interval '1 day',now()+interval '30 days')`, team)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,addon,period_start,period_end) VALUES('team:'||$1,$1,'active',9,'saml',now()-interval '1 day',now()+interval '30 days')`, team)
 	everyone := []DirectoryUser{{ID: "du_carol", Email: "carol@" + domain, Active: true}, {ID: "du_erin", Email: "erin@" + elsewhere, Active: true}, {ID: "du_frank", Email: "frank@" + elsewhere, Active: true}}
 	fake := &fakeWorkOS{state: OrganizationState{Domains: []Domain{{Domain: domain, State: "verified"}, {Domain: elsewhere, State: "pending"}}, Directory: &Directory{ID: "directory_1", State: "linked"}, Users: everyone}}
 	seats := &fakeSeats{}

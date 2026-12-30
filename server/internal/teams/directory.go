@@ -177,6 +177,35 @@ func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email
 	return nil
 }
 
+// CompanyInvitationSQL is an open invitation i to team $1 for the account $2 or the work address $3, which the company and the
+// team's domain vouch for.
+const CompanyInvitationSQL = `i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
+ AND (i.recipient_account=$2 OR i.recipient_account IS NULL AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($3))`
+
+// AcceptCompanyInvitationTx makes account a member by the invitation of the person's work address, although the account may
+// have another one; false without an invitation. The caller holds LockTeam.
+func AcceptCompanyInvitationTx(ctx context.Context, tx *db.Tx, account, team, email string) (bool, error) {
+	var id, role, directoryUser string
+	err := tx.QueryRow(ctx, `SELECT i.invitation_id,i.role,coalesce(i.directory_user_id,'') FROM team_invitations i WHERE `+CompanyInvitationSQL+` ORDER BY i.created_at LIMIT 1 FOR UPDATE`, team, account, email).Scan(&id, &role, &directoryUser)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if directoryUser == "" {
+		_, err = AcceptLinkedTx(ctx, tx, account, team, id)
+		return true, err
+	}
+	if _, err = ProvisionMemberTx(ctx, tx, team, account, role, directoryUser, ""); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
+		return false, err
+	}
+	return true, advance(ctx, tx, team)
+}
+
 // AdvanceTx moves the team generation after a batch of membership changes.
 func AdvanceTx(ctx context.Context, tx *db.Tx, team string) error { return advance(ctx, tx, team) }
 

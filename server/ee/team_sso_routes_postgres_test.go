@@ -160,7 +160,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/billing/workspaces/teams/{team_id}/topups":                       pay,
 		"POST /v1/billing/workspaces/teams/{team_id}/portal":                       `{"return_url":"` + from + `"}`,
 		"POST /v1/billing/workspaces/teams/{team_id}/seats":                        `{"quantity":2}`,
-		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"sso","accept_refund_policy":true}`,
+		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"saml","accept_refund_policy":true}`,
 		"POST /v1/environment/teams/{team_id}/members":                             `{` + op + `,"account_id":"` + ssoBoss + `","expected_team_generation":1,"expected_membership_generation":1,"grant_envelope":"AA"}`,
 		"POST /v1/environment/teams/{team_id}/rotate":                              `{` + op + `,"expected_team_generation":1,"remove_account_ids":[],"scope_envelope":"AA","vault_envelope":"AA","grant_envelopes":[],"records":{"expected_sequence":0,"document_ids":[],"envelopes":[]}}`,
 		"PUT /v1/environment/scopes/{kind}/{owner_id}":                             `{` + op + `,"envelope":"AA"}`,
