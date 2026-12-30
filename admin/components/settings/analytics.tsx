@@ -57,7 +57,7 @@ export function Analytics() {
               saved.key_lost && {
                 key: "key",
                 title: "The saved personal API key can no longer be read",
-                detail: "The Analytics page has no numbers until you enter it again.",
+                detail: "The Analytics page has no numbers until you enter it again or remove PostHog.",
                 action: (
                   <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
                     Enter key

@@ -483,6 +483,25 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	}
 }
 
+func TestTheConsoleSaysThatSomebodyIsHerePostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.ProductUsage = productusage.NewRecorder(nil) })
+	cookies := loginCookies(t, router, "here:here@example.com:Here")
+	for _, tc := range []struct {
+		cookies []*http.Cookie
+		csrf    string
+		want    int
+	}{{nil, "", http.StatusUnauthorized}, {cookies, "", http.StatusForbidden}, {cookies, csrfCookie(t, cookies), http.StatusNoContent}} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/me/activity", nil)
+		addCookies(req, tc.cookies)
+		req.Header.Set(auth.CSRFHeaderName, tc.csrf)
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("with %d cookies: %d %s, want %d", len(tc.cookies), rec.Code, rec.Body, tc.want)
+		}
+	}
+}
+
 // Where the relays are the server owner's own, transfers are Unlimited and there is no mode to choose.
 func TestNoTransferModeToChooseOnOwnRelaysPostgres(t *testing.T) {
 	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.AccountPreferences.UseOwnRelays() })

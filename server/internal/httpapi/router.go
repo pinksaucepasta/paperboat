@@ -1082,7 +1082,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("PATCH /v1/me/preferences", withAuth(requireCSRF(opts.Auth, accountPreferencesPatch(opts.AccountPreferences))))
 	}
 	if opts.ProductUsage != nil && opts.Auth != nil {
-		mux.Handle("POST /v1/me/activity", requireAuth(opts.Auth, requireCSRF(opts.Auth, activitySeen(opts.ProductUsage))))
+		mux.Handle("POST /v1/me/activity", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, activitySeen(opts.ProductUsage))))
 	}
 	if opts.Announcements != nil && opts.Auth != nil {
 		mux.Handle("GET /v1/announcements", requireAuth(opts.Auth, announcementsGet(opts.Announcements)))

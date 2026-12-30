@@ -352,6 +352,7 @@ github.com/pinksaucepasta/paperboat/server/internal/posthogcapture
 github.com/pinksaucepasta/paperboat/server/internal/posthogquery
 github.com/pinksaucepasta/paperboat/server/internal/privateaccess
 github.com/pinksaucepasta/paperboat/server/internal/problems
+github.com/pinksaucepasta/paperboat/server/internal/productusage
 github.com/pinksaucepasta/paperboat/server/internal/publicationdns
 github.com/pinksaucepasta/paperboat/server/internal/publicdial
 github.com/pinksaucepasta/paperboat/server/internal/ratelimit

@@ -153,6 +153,10 @@ func (o *Outbox) forgetActor(ctx context.Context, j job) error {
 		if reached, done, err = audit.ForgetActorTx(ctx, tx, j.userID, after); err != nil {
 			return err
 		}
+		// The erase does not see what was written while it waited for the account's lock.
+		if _, err = tx.Exec(ctx, `DELETE FROM product_usage_days WHERE account_id=$1`, j.userID); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE account_deletion_jobs SET target=$2, attempts=0 WHERE id=$1`, j.id, strconv.FormatInt(reached, 10))
 		return err
 	})

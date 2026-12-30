@@ -251,13 +251,14 @@ function Website({ d, product }: { d: Site; product?: Console }) {
 function Product({ d, firstUse }: { d: Console; firstUse: boolean }) {
   const sells = useFeature("billing")
   const bars = useBars()
-  if (d.active_accounts === 0 && d.funnel.length === 0)
+  const stay = d.retention
+  const before = d.weekly_active.previous + d.paid.previous + stay.previous_size
+  if (d.active_accounts + d.online + before === 0 && d.funnel.length === 0)
     return (
       <p className="py-12 text-center text-sm text-muted-foreground">
         No numbers for this period yet. They start as soon as somebody uses Paperboat.
       </p>
     )
-  const stay = d.retention
   const active = {
     title: "Active people per day",
     bars: bars(

@@ -488,6 +488,7 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	// The job is run although it used up its attempts, and a new worker goes on where the first one stopped.
 	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1 OR kind<>$2`, u.ID, audit.DeletedActorJob)
 	f.exec(`UPDATE account_deletion_jobs SET attempts=$1`, maxJobAttempts)
+	f.exec(`INSERT INTO product_usage_days(feature,day,account_id,hours,seen_at) VALUES('active',current_date,$1,1,now())`, u.ID) // written while the deletion ran
 	for _, step := range []struct {
 		state  string
 		chunks int
@@ -496,6 +497,9 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(step.state, step.chunks)
+	}
+	if n := f.count(`SELECT count(*) FROM product_usage_days WHERE account_id=$1`, u.ID); n != 0 {
+		t.Fatal("a usage counter written during the deletion is still there")
 	}
 	// The same change is refused outside a deletion.
 	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {

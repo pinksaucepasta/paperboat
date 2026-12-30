@@ -148,8 +148,8 @@ func (s *Service) runJobs(ctx context.Context, jobs []job) (map[string]string, e
 		}
 	}
 	if failed == len(jobs) {
-		if first := firstError(errsByJob); first != nil && errorCode(first) == "unauthorized" {
-			return nil, fmt.Errorf("%w: %w", ErrKeyRefused, first)
+		if slices.ContainsFunc(errsByJob, func(err error) bool { return err != nil && errorCode(err) == "unauthorized" }) {
+			return nil, fmt.Errorf("%w: every insight failed: %w", ErrKeyRefused, firstError(errsByJob))
 		}
 		return nil, fmt.Errorf("%w: every insight failed: %w", ErrProvider, firstError(errsByJob))
 	}

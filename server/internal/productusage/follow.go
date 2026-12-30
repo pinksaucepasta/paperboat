@@ -14,7 +14,10 @@ import (
 )
 
 const (
-	followStep   = 100_000 // sequence numbers read at once
+	followStep = 100_000 // sequence numbers read at once
+	// followAgain sequence numbers are read again: a slow transaction can store an entry below the place already
+	// reached. It is counted with the next entry.
+	followAgain  = 2000
 	followBudget = 20 * time.Second
 )
 
@@ -46,7 +49,7 @@ func followOnce(ctx context.Context, store *db.DB, keep time.Duration) (more boo
 		if end == after {
 			return nil
 		}
-		return counted(after, end, time.Now().Add(-keep)).EachTx(ctx, tx, func(r audit.Row) {
+		return counted(max(after-followAgain, 0), end, time.Now().Add(-keep)).EachTx(ctx, tx, func(r audit.Row) {
 			if u, ok := useOf(r); ok && r.CreatedAt.After(uses[u]) {
 				uses[u] = r.CreatedAt
 			}
@@ -90,7 +93,9 @@ func useOf(r audit.Row) (use, bool) {
 	case "machine_enrolled":
 		feature = machine
 	case "plan_changed":
-		account = strings.TrimPrefix(r.ResourceID, "personal:")
+		if account = strings.TrimPrefix(r.ResourceID, "personal:"); account == r.ResourceID && !strings.HasPrefix(account, "team:") {
+			return use{}, false
+		}
 		if startsPaying(r) {
 			feature = paid
 		}
@@ -102,9 +107,10 @@ func useOf(r audit.Row) (use, bool) {
 func startsPaying(r audit.Row) bool {
 	var plan struct {
 		State    string `json:"state"`
+		First    bool   `json:"first_subscription"` // a plan an operator gave had none
 		Previous string `json:"previous_state"`
 	}
-	subscribed := []string{"active", "trialing", "past_due", "unpaid"}
+	subscribed := []string{"active", "trialing", "past_due", "unpaid", "paused"}
 	return r.EventType == "plan.changed" && json.Unmarshal([]byte(r.Metadata), &plan) == nil &&
-		(plan.State == "active" || plan.State == "trialing") && !slices.Contains(subscribed, plan.Previous)
+		(plan.State == "active" || plan.State == "trialing") && (plan.First || !slices.Contains(subscribed, plan.Previous))
 }

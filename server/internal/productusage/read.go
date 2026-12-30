@@ -91,8 +91,8 @@ func (r *Reader) read(ctx context.Context, days int) (out posthogquery.Console, 
 			return err
 		}
 		out.Daily = posthogquery.EveryActiveDay(now, days, perDay)
-		if out.Weekly, err = collect[posthogquery.Count](ctx, tx, `SELECT date_trunc('week',day)::date::text,count(DISTINCT account_id)`+rows+`'`+active+`'
- AND day>=date_trunc('week','`+now.AddDate(0, 0, -days).Format(time.DateOnly)+`'::date)::date GROUP BY 1 ORDER BY 1`); err != nil {
+		if out.Weekly, err = collect[posthogquery.Count](ctx, tx, `SELECT date_trunc('week',day::timestamp)::date::text,count(DISTINCT account_id)`+rows+`'`+active+`'
+ AND day>=date_trunc('week','`+now.AddDate(0, 0, -days).Format(time.DateOnly)+`'::timestamp)::date GROUP BY 1 ORDER BY 1`); err != nil {
 			return err
 		}
 		if out.Adoption, err = collect[posthogquery.Count](ctx, tx, `SELECT feature,count(DISTINCT account_id)`+rows+`ANY($1) AND `+period+since(ago(days))+` GROUP BY 1 ORDER BY 2 DESC,1`,

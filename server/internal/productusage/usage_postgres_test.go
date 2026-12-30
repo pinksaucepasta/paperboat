@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -89,6 +90,8 @@ func TestPostgresNumbersFromTheAuditLogAreTheSameOncePacked(t *testing.T) {
 	event("", "plan.changed", "personal:pu_old", "success", `{"state":"active","previous_state":"past_due"}`, 45)
 	event("", "plan.granted", "personal:pu_left", "success", `{"state":"active"}`, 45)
 
+	event("", "plan.changed", "personal:pu_old", "success", `{"state":"active","previous_state":"paused"}`, 46)
+
 	check := func(name string) {
 		t.Helper()
 		exec(`TRUNCATE product_usage_days`)
@@ -127,13 +130,31 @@ func TestPostgresNumbersFromTheAuditLogAreTheSameOncePacked(t *testing.T) {
 	}
 	check("packed")
 
-	// What is recorded later is counted from there on.
+	// What is recorded later is counted, also an entry stored late, below the place already reached.
 	event("pu_left", "recipe.created", "", "success", `{}`, 1)
+	exec(`UPDATE product_usage_progress SET audit_sequence=(SELECT max(cursor_sequence) FROM audit_events)`)
+	event("pu_left", "user.signed_in", "", "success", `{}`, 1)
 	if err := Follow(t.Context(), store, keep); err != nil {
 		t.Fatal(err)
 	}
 	if got := console(t, store, 7); got.ActiveAccounts != 1 || len(got.Adoption) != 1 || got.Adoption[0].Name != "recipe" {
 		t.Errorf("a later event: %+v", got)
+	}
+}
+
+func TestStartsPaying(t *testing.T) {
+	for metadata, want := range map[string]bool{
+		`{"state":"active","previous_state":"incomplete"}`:                       true,
+		`{"state":"active","previous_state":"active","first_subscription":true}`: true, // an operator gave the plan before
+		`{"state":"incomplete","previous_state":"","first_subscription":true}`:   false,
+		`{"state":"active","previous_state":"paused"}`:                           false,
+		`{"state":"active","previous_state":"active"}`:                           false,
+	} {
+		r := audit.Row{Metadata: metadata}
+		r.EventType = "plan.changed"
+		if startsPaying(r) != want {
+			t.Errorf("%s: want %v", metadata, want)
+		}
 	}
 }
 

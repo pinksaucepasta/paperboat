@@ -2691,6 +2691,7 @@ first_read
 first_record
 first_seen
 first_sequence
+first_subscription
 first_write
 fish
 fit
@@ -5850,6 +5851,7 @@ product_usage
 product_usage_days
 product_version
 production
+productusage
 profile
 profile_dir
 profile_incomplete

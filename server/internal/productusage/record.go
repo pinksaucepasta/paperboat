@@ -64,15 +64,18 @@ func (r *Recorder) Mark(account, feature string) {
 	u := useAt(account, feature, at)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u.hour != r.hour {
+	if u.hour > r.hour {
 		r.hour = u.hour
 		clear(r.written)
 	}
 	// The console's row also says who is here now, so it is written again.
-	if feature != Console && r.written[u] || len(r.pending) >= maxPending {
+	last, waits := r.pending[u]
+	if feature != Console && r.written[u] || !waits && len(r.pending) >= maxPending {
 		return
 	}
-	r.pending[u] = at
+	if at.After(last) {
+		r.pending[u] = at
+	}
 }
 
 // Flush writes what was noted; what cannot be written waits for the next time.
@@ -103,13 +106,14 @@ func (r *Recorder) FlushLast(ctx context.Context) error {
 }
 
 // An account "team:<id>" stands for the team's owner. A deleted account is not counted. Sorted, so that two servers never wait
-// for each other's rows.
-const upsert = `INSERT INTO paperboat.product_usage_days AS d(feature,day,account_id,hours,seen_at)
-SELECT f.feature,(v.at AT TIME ZONE 'UTC')::date,u.id,bit_or(1<<extract(hour FROM v.at AT TIME ZONE 'UTC')::int),max(v.at)
-FROM unnest($1::text[],$2::text[],$3::timestamptz[]) AS v(account,feature,at)
-CROSS JOIN LATERAL (VALUES (v.feature),('` + active + `')) AS f(feature)
+// for each other's rows. The lock keeps an account from being deleted between the look at it and the write.
+const upsert = `WITH v AS MATERIALIZED (
+SELECT u.id,v.feature,v.at FROM unnest($1::text[],$2::text[],$3::timestamptz[]) AS v(account,feature,at)
 JOIN paperboat.users u ON u.id=CASE WHEN v.account LIKE 'team:%' THEN (SELECT owner_account FROM paperboat.teams WHERE team_id=substr(v.account,6)) ELSE v.account END
- AND u.status<>'deleted'
+WHERE u.status<>'deleted' ORDER BY u.id FOR SHARE OF u)
+INSERT INTO paperboat.product_usage_days AS d(feature,day,account_id,hours,seen_at)
+SELECT f.feature,(v.at AT TIME ZONE 'UTC')::date,v.id,bit_or(1<<extract(hour FROM v.at AT TIME ZONE 'UTC')::int),max(v.at)
+FROM v CROSS JOIN LATERAL (VALUES (v.feature),('` + active + `')) AS f(feature)
 GROUP BY 1,2,3 ORDER BY 1,2,3
 ON CONFLICT (feature,day,account_id) DO UPDATE SET hours=d.hours|excluded.hours,seen_at=greatest(d.seen_at,excluded.seen_at)
 WHERE d.hours|excluded.hours<>d.hours OR d.feature='` + Console + `' AND excluded.seen_at>d.seen_at`
