@@ -25,7 +25,7 @@ import (
 // that names the command instead.
 func companySignIn(command *cobra.Command, client *api.Client, account string, team clientapi.Workspace) error {
 	ctx := command.Context()
-	if jsonOutputRequested(command) || !hostDependenciesOf(ctx).isTerminal() {
+	if !hostDependenciesOf(ctx).isTerminal() { // pb switch has no --json
 		return &api.APIError{Status: http.StatusForbidden, Code: api.TeamSSORequiredCode, Team: team.ID}
 	}
 	yes, err := homeDependenciesOf(ctx).confirm(prompt.ConfirmOptions{

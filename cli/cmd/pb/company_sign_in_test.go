@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
@@ -153,30 +153,20 @@ func TestSwitchWithoutABrowserShowsTheLink(t *testing.T) {
 }
 
 func TestScriptsNeverWaitForACompanySignIn(t *testing.T) {
-	const want = "Team team-a needs company sign-in. Run `pb switch team-a` in a terminal to sign in."
-	for name, args := range map[string][]string{"no terminal": {"switch", "team-a"}, "json": {"--json", "switch", "team-a"}} {
-		t.Run(name, func(t *testing.T) {
-			team := newCompanyTeam(t)
-			team.terminal = name == "json"
-			code, output := team.run(t.Context(), args...)
-			if code == 0 || team.saved(t) != "" || len(team.opened) != 0 || team.asked.Load() != 0 || team.lists.Load() != 1 {
-				t.Fatalf("exit %d, saved %q, opened %v, asked %d, %d lists\n%s", code, team.saved(t), team.opened, team.asked.Load(), team.lists.Load(), output)
-			}
-			if !strings.Contains(output, want) {
-				t.Fatalf("output lacks the command:\n%s", output)
-			}
-			if name == "json" {
-				var failure struct {
-					Error struct {
-						Code     string `json:"code"`
-						Recovery string `json:"recovery"`
-					} `json:"error"`
-				}
-				if err := json.Unmarshal([]byte(output), &failure); err != nil || failure.Error.Code != "team_sso_required" || failure.Error.Recovery != want {
-					t.Fatalf("code %q, %v\n%s", failure.Error.Code, err, output)
-				}
-			}
-		})
+	team := newCompanyTeam(t)
+	team.terminal = false
+	code, output := team.run(t.Context(), "switch", "team-a")
+	if code == 0 || team.saved(t) != "" || len(team.opened) != 0 || team.asked.Load() != 0 || team.lists.Load() != 1 {
+		t.Fatalf("exit %d, saved %q, opened %v, asked %d, %d lists\n%s", code, team.saved(t), team.opened, team.asked.Load(), team.lists.Load(), output)
+	}
+	if !strings.Contains(output, "Team team-a needs company sign-in. Run `pb switch team-a` in a terminal to sign in.") {
+		t.Fatalf("output lacks the command:\n%s", output)
+	}
+	// Every other command with --json names it too.
+	refused := &api.APIError{Status: http.StatusForbidden, Code: api.TeamSSORequiredCode, Details: map[string]any{"team_id": "acme"}}
+	const want = "Your company sign-in for acme has run out. Run `pb switch acme` to sign in again."
+	if failure := classifyCLIJSONError(refused); failure.Code != api.TeamSSORequiredCode || failure.Message != want || failure.Recovery != want || failure.StateChanged != false {
+		t.Fatalf("json failure %+v", failure)
 	}
 }
 
@@ -205,7 +195,7 @@ func TestACompanySignInThatDoesNotHappenKeepsTheWorkspace(t *testing.T) {
 			defer cancel()
 			tc.change(team, cancel)
 			code, output := team.run(ctx, "switch", "team-a")
-			if code == 0 || team.saved(t) != "" || !strings.Contains(output, tc.says) {
+			if (code == 0) != (name == "declined") || team.saved(t) != "" || !strings.Contains(output, tc.says) {
 				t.Fatalf("exit %d, saved %q\n%s", code, team.saved(t), output)
 			}
 		})
