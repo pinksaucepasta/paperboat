@@ -67,7 +67,7 @@ func (c *countedControl) GetPasswordVault(ctx context.Context) (api.PasswordVaul
 	defer c.count("vault")()
 	return c.layerControl.GetPasswordVault(ctx)
 }
-func (c *countedControl) PutPasswordVault(ctx context.Context, raw []byte, wraps []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
+func (c *countedControl) PutPasswordVault(ctx context.Context, raw []byte, wraps []env.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
 	defer c.count("PUT vault")()
 	return c.layerControl.PutPasswordVault(ctx, raw, wraps)
 }

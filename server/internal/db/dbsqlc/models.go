@@ -1433,12 +1433,13 @@ type EnvironmentNamedVaultWrap struct {
 }
 
 type EnvironmentPasswordVault struct {
-	AccountID  string
-	Generation int64
-	DocumentID string
-	Envelope   []byte
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	AccountID            string
+	Generation           int64
+	DocumentID           string
+	Envelope             []byte
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	PasskeyOfferAnswered bool
 }
 
 type EnvironmentVaultAccountConfiguration struct {
@@ -1488,6 +1489,19 @@ type EnvironmentVaultOperation struct {
 	RequestDigest []byte
 	Result        []byte
 	CreatedAt     time.Time
+}
+
+type EnvironmentVaultPasskey struct {
+	AccountID    string
+	CredentialID string
+	Name         string
+	Salt         []byte
+	PublicKey    []byte
+	Signature    []byte
+	WrappedKey   []byte
+	Transports   []string
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
 }
 
 type EnvironmentVaultPersonalEpoch struct {

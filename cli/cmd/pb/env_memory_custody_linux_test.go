@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,13 +37,18 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	control = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		remoteMu.Lock()
 		defer remoteMu.Unlock()
-		if r.URL.Path != "/v1/environment-vault" || r.Header.Get("Authorization") != "Bearer access-old" {
+		passkeys := r.Method == http.MethodGet && r.URL.Path == "/v1/environment-vault/passkey-keys"
+		if (r.URL.Path != "/v1/environment-vault" && !passkeys) || r.Header.Get("Authorization") != "Bearer access-old" {
 			t.Error("unexpected unauthenticated vault request")
 			w.WriteHeader(403)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
+		if passkeys {
+			_, _ = io.WriteString(w, `{"data":{"passkeys":[]}}`)
+			return
+		}
 		if r.Method == http.MethodPut {
 			var in struct {
 				Envelope string `json:"envelope"`
