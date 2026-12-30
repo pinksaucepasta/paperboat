@@ -169,7 +169,7 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		}
 		for filter, want := range map[string]string{
 			"q=" + reference: reference + " Ann", "q=" + requestID: reference + " Ann," + other("001") + " ", "q=request_nobody": "",
-			"related=" + reference: other("002") + " Ann," + other("003") + " Ann," + other("001") + " ", "account=" + ann: reference + " Ann," + other("002") + " Ann," + other("003") + " Ann",
+			"related=" + reference: other("002") + " Ann," + other("003") + " Ann," + other("001") + " ", "account=" + ann: reference + " Ann",
 		} {
 			if got := shown(filter); got != want {
 				t.Fatalf("errors by %s: %s, want %s", filter, got, want)

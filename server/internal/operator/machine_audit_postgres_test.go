@@ -33,8 +33,8 @@ func openMachineAuditTestDB(t *testing.T) *db.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.Close() })
 	if err := db.Migrate(t.Context(), store); err != nil {
+		store.Close()
 		t.Fatal(err)
 	}
 	return store
@@ -46,7 +46,7 @@ type machineAuditFixture struct {
 
 func seedMachineAuditFixture(t *testing.T, ctx context.Context, exec func(string, ...any), tag string) machineAuditFixture {
 	t.Helper()
-	x := fmt.Sprintf("%s_%d", tag, time.Now().UnixNano())
+	x := fmt.Sprintf("%s-%d", tag, time.Now().UnixNano())
 	f := machineAuditFixture{
 		user: "usr_ma_" + x, other: "usr_mb_" + x, op: "op_ma_" + x,
 		team: "team_ma_" + x, env: "env_ma_" + x,
@@ -81,6 +81,7 @@ func seedMachineAuditFixture(t *testing.T, ctx context.Context, exec func(string
 
 func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
 	store := openMachineAuditTestDB(t)
+	defer store.Close()
 	rollback := errors.New("rollback fixture")
 	err := store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
 		exec := func(q string, args ...any) {
@@ -194,6 +195,7 @@ func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
 
 func TestAdminMachineHistoryIncludesBoundEventsOnPostgres(t *testing.T) {
 	store := openMachineAuditTestDB(t)
+	defer store.Close()
 	rollback := errors.New("rollback fixture")
 	err := store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
 		exec := func(q string, args ...any) {
@@ -254,6 +256,7 @@ func TestAdminMachineHistoryIncludesBoundEventsOnPostgres(t *testing.T) {
 
 func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 	store := openMachineAuditTestDB(t)
+	defer store.Close()
 	ctx := t.Context()
 	x := fmt.Sprint(time.Now().UnixNano())
 	owner, teamAdmin, outsider, op := "usr_vo_"+x, "usr_va_"+x, "usr_vx_"+x, "op_v_"+x
