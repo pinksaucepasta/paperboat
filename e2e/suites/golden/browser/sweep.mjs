@@ -41,6 +41,7 @@ export const NOT_SWEPT = {
   "/link": "needs a one-time sign-in link",
   "/login": "the sign-in page; the sweep is signed in",
   "/login/provider/[providerId]": "needs a sign-in provider of a self-hosted server",
+  "/login/failed": "only a self-hosted server that cannot start a sign-in leads here (console/lib/outage-report.test.ts)",
   "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
