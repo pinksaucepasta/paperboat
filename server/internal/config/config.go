@@ -62,8 +62,8 @@ type Reporting struct {
 	IssueURL           string        `json:"issue_url"`
 	// TrackerHost is the public name of the error tracker pbh runs, and InternalAddress (host:port) where the server reaches it
 	// on its own machine, over plain HTTP.
-	TrackerHost     string `json:"tracker_host"`
-	InternalAddress string `json:"internal_address"`
+	TrackerHost     string `json:"tracker_host,omitempty"`
+	InternalAddress string `json:"internal_address,omitempty"`
 }
 
 type Config struct {
