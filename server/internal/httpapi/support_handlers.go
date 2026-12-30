@@ -296,7 +296,7 @@ func supportOperation(path string) string {
 		return "http_teams"
 	case "billing", "stripe", "webhooks", "subscriptions", "workspaces":
 		return "http_billing"
-	case "admin", "operations":
+	case "admin", "operations", "operator":
 		return "http_admin"
 	case "machines", "user-machines", "helper-enrollments", "helper-identity-renewals", "runtime-observations", "machine-control-credentials", "machine-control-renewals", "machine-enrollments", "machine-installation-failures", "endpoints", "helper-trust":
 		return "http_machines"

@@ -449,3 +449,16 @@ func TestReadinessWhileWarmingUpAnswers503WithoutAReport(t *testing.T) {
 		t.Fatalf("an expected not-ready answer was reported: %+v", store.records)
 	}
 }
+
+func TestSupportOperationClassifiesOperatorAsAdmin(t *testing.T) {
+	for path, want := range map[string]string{
+		"/v1/operator/me":     "http_admin",
+		"/v1/operator/login":  "http_admin",
+		"/v1/admin/overview":  "http_admin",
+		"/v1/operations/list": "http_admin",
+	} {
+		if got := supportOperation(path); got != want {
+			t.Errorf("supportOperation(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
