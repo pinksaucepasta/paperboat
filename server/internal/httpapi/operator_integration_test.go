@@ -244,6 +244,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
+	cfg.HTTP.AdminOrigin = "http://localhost:3200"
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
 	store.SetEncryptionKey("operator-test-encryption-key")
 	fake := smtpmailtest.Start(t, false, nil)
@@ -255,7 +256,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	router := NewRouter(Options{Mail: mails, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Origin", "http://localhost:3000")
+		r.Header.Set("Origin", "http://localhost:3200")
 		r.Header.Set("Content-Type", "application/json")
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -499,6 +500,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
 		t.Fatalf("operator logout: %d %s", r.Code, r.Body.String())
+	}
+	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
+		t.Fatalf("signing out of a session that already ended: %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", path, "", false); r.Code != 403 {
 		t.Fatal("logged-out operator session retained access")

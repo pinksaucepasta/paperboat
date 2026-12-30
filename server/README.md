@@ -164,7 +164,7 @@ Overrides, only where a deployment differs from the derived names:
 
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
-- `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
+- `PAPERBOAT_ADMIN_ORIGIN`: the admin panel. No page at another address can sign operators in or act for them
 - `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`
 - `PAPERBOAT_SSH_ENDINGS`: more endings for `ssh`, the one to show first. They are only for SSH, never for browsers. The
   local access domain and the endings of an official image (`config.DefaultSSHEndings`, from the repository variable
