@@ -141,7 +141,7 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 // resolves for support (reference, code, time, account; support_reports retention).
 func recordSupportRejection(r *http.Request, status int, code string, causes ...error) {
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
-	if sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
+	if supportreport.NormalAnswer(status, code) || sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
 		return
 	}
 	owner := ""
@@ -162,7 +162,7 @@ func recordSupportRejection(r *http.Request, status int, code string, causes ...
 }
 
 func logHTTPRejection(r *http.Request, status int, code string, err error) {
-	if quietRefusal(r) {
+	if quietRefusal(r) || supportreport.NormalAnswer(status, code) {
 		return
 	}
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
