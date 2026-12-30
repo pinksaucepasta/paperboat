@@ -31,7 +31,6 @@ PAPERBOAT_BACKUP_TO_SECRET_KEY=secret-1
 PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=token-1
 PAPERBOAT_SENTRY_DSN=https://server@tracker.example.test/1
-PAPERBOAT_PAGES_SENTRY_DSN=https://pages@tracker.example.test/2
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.example.test
 `)
 	if err != nil {
@@ -45,7 +44,7 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	if err != nil {
 		t.Fatal(err)
 	}
-	both := "PAPERBOAT_SITE_URL=https://example.test\nPAPERBOAT_SENTRY_DSN=https://pages@tracker.example.test/2\n"
+	both := "PAPERBOAT_SITE_URL=https://example.test\nPAPERBOAT_SENTRY_DSN=https://server@tracker.example.test/1\n"
 	if got, want := string(pages["console"]), "PAPERBOAT_SELF_HOSTED=true\nPAPERBOAT_DOCS_URL=https://docs.example.test\nWORKOS_CLIENT_ID=client_1\n"+both; got != want {
 		t.Errorf("console:\n%s", got)
 	}

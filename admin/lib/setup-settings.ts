@@ -56,7 +56,7 @@ export function plainName(name: string): string {
 
 /** Why it stands in the file and not on this page; the first that fits. */
 const reasons: [RegExp, string][] = [
-  [/^(SENTRY|PAGES_SENTRY)_|^TELEMETRY$/, "Errors are reported while the database is down, too."],
+  [/^SENTRY_|^TELEMETRY$/, "Errors are reported while the database is down, too."],
   [/^BACKUP_/, "Backups go on while the server is down."],
   [/^DATABASE_/, "This page’s settings are stored there."],
   [/_PROXY$|^TRUSTED_PROXY/, "The server reaches the internet with it before it starts."],

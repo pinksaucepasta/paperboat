@@ -46,7 +46,7 @@ PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$here
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://$console
-PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/2
+PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
 PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
 PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
@@ -102,7 +102,7 @@ there test ! -e "$state/server.json" || fail "the second machine has a server's 
 [ "$(there stat -c %a "$state/server/console.env")" = 600 ] || fail "others can read the key"
 there sh -c 'docker exec "$(docker ps -qf name=console-)" env' >"$work/there" # nobody wrote these on that machine
 grep -qx PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2 "$work/there" && grep -qx "WORKOS_REDIRECT_URI=https://$console/auth/callback" "$work/there" || fail "the console does not get its settings"
-sudo sed -i 's|^PAPERBOAT_PAGES_SENTRY_DSN=.*|PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/3|' "$settings"
+sudo sed -i 's|^PAPERBOAT_SENTRY_DSN=.*|PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/3|' "$settings"
 sudo "$lib/pbh" apply && there "$lib/pbh" apply
 there sh -c 'docker exec "$(docker ps -qf name=console-)" env' | grep -x PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/3 || fail "a changed setting does not reach the console"
 there "$lib/pbh" doctor

@@ -222,21 +222,16 @@ func trackerDatabase(ctx context.Context, dir string, file *settings.File, conne
 }
 
 // pageTrackers are where the console and the admin panel send their errors, by setting: a project of its own in the tracker pbh runs,
-// else the owner's one, which PAPERBOAT_PAGES_SENTRY_DSN can keep apart from the server's.
+// else the owner's one.
 func pageTrackers(file *settings.File, host string, keys *containers.TrackerKeys) (map[string]string, error) {
 	if keys != nil {
 		return map[string]string{installation.ConsoleSentryDSN: keys.DSN(host, "console"), installation.AdminSentryDSN: keys.DSN(host, "admin")}, nil
 	}
-	for _, name := range []string{installation.PagesSentryDSN, sentryDSN} {
-		dsn, err := file.Value(name)
-		if err != nil {
-			return nil, err
-		}
-		if dsn = strings.TrimSpace(dsn); dsn != "" {
-			return map[string]string{installation.ConsoleSentryDSN: dsn, installation.AdminSentryDSN: dsn}, nil
-		}
+	dsn, err := file.Value(sentryDSN)
+	if dsn = strings.TrimSpace(dsn); err != nil || dsn == "" {
+		return nil, err
 	}
-	return nil, nil
+	return map[string]string{installation.ConsoleSentryDSN: dsn, installation.AdminSentryDSN: dsn}, nil
 }
 
 func init() {

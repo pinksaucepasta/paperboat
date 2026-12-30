@@ -65,8 +65,7 @@ const (
 	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors, and the node's programs send their server none
 
 	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
-	PagesSentryDSN = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
-	// Where the pages report when each has a place of its own; pbh makes these two from the settings above, nobody writes them.
+	// Where the pages report; pbh makes these two from the server's error tracker, nobody writes them.
 	ConsoleSentryDSN = "PAPERBOAT_CONSOLE_SENTRY_DSN"
 	AdminSentryDSN   = "PAPERBOAT_ADMIN_SENTRY_DSN"
 	StatusAdminURL   = "PAPERBOAT_STATUS_ADMIN_URL"   // the status page the admin panel writes on
@@ -88,7 +87,7 @@ var settings = map[string]bool{
 	DatabaseClients: true, TrackerDatabase: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
-	PagesSentryDSN: true, StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
+	StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
 
 // PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.
