@@ -8,8 +8,8 @@ Installs and manages your own Paperboat on this host: this machine can run
 your own Paperboat (the parts in /etc/paperboat/paperboat.env), be a node of
 one, or hold its database.
 
-Settings parts (PAPERBOAT_PARTS): database, storage, server, console, admin, node, watcher.
-Log and restart parts: server, console, admin, proxy, storage, relay, edge, database (the database when pbh runs it).
+Settings parts (PAPERBOAT_PARTS): database, storage, tracker, server, console, admin, node, watcher.
+Log and restart parts: server, console, admin, proxy, storage, tracker, relay, edge, database (the database when pbh runs it).
 
 Add --debug to any command to also print its structured diagnostic records.
 pbh reports its own errors to Paperboat. Add --no-telemetry to a command to

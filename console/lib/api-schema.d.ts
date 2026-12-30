@@ -18364,7 +18364,7 @@ export interface components {
         MainServer: {
             machine_id: string;
             name: string;
-            parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+            parts: ("server" | "console" | "admin" | "database" | "storage" | "tracker" | "node" | "watcher")[];
             version: string;
             address: string;
             /** Format: date-time */

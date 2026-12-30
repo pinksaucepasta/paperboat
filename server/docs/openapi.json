@@ -24683,7 +24683,7 @@
           },
           "parts": {
             "type": "array",
-            "maxItems": 7,
+            "maxItems": 8,
             "items": {
               "type": "string",
               "enum": [
@@ -24692,6 +24692,7 @@
                 "admin",
                 "database",
                 "storage",
+                "tracker",
                 "node",
                 "watcher"
               ]

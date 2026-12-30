@@ -22,7 +22,7 @@ func TestTrackerQuestion(t *testing.T) {
 	if got := trackerHost(file); got != "errors.boat.example.com" {
 		t.Error(got)
 	}
-	ask([2]string{"Where should errors", "elsewhere"}, [2]string{"DSN", "https://key@tracker.example.net/7"})
+	ask([2]string{"Where should errors", "elsewhere"}, [2]string{"What is your error tracker's DSN", "https://key@tracker.example.net/7"})
 	if trackerIn(file) || file.Get(sentryDSN) != "https://key@tracker.example.net/7" || shownTracker(file) != "tracker.example.net" {
 		t.Error(file.Text(), shownTracker(file))
 	}
