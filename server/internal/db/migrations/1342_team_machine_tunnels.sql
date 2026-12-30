@@ -217,7 +217,7 @@ BEGIN
    UNION
    SELECT r.team_id, tg.machine_id FROM rules AS r
    JOIN workspace_policy_tags AS tg ON tg.policy_id = r.policy_id AND tg.tag = r.target_id WHERE r.target_kind = 'tag'
- ), hosts AS (
+ ), managed AS (
    SELECT m.id FROM user_machines AS m WHERE m.user_id = actor AND m.owner_team_id IS NULL
    UNION
    SELECT b.resource_id FROM team_resource_bindings AS b JOIN targets AS t ON t.team_id = b.team_id AND t.machine_id = b.resource_id
@@ -225,6 +225,8 @@ BEGIN
    UNION
    SELECT b.resource_id FROM team_resource_bindings AS b JOIN rules AS r ON r.team_id = b.team_id AND r.target_kind = 'all_machines'
    WHERE b.resource_kind = 'machine' AND b.active
+ ), hosts AS (
+   SELECT m.id FROM managed AS m
    UNION
    SELECT b.resource_id FROM team_resource_bindings AS b JOIN admin_of AS a ON a.team_id = b.team_id
    WHERE b.resource_kind = 'machine' AND b.active
@@ -237,7 +239,8 @@ BEGIN
   FROM tunnels AS t LEFT JOIN tunnel_leases AS l ON l.tunnel_id = t.id
    CROSS JOIN LATERAL (SELECT CASE WHEN t.owner_team_id IS NULL THEN t.account_id ELSE t.created_by_actor_id END AS maker) AS made
   WHERE t.created_by_host_id IN (SELECT hosts.id FROM hosts)
-    AND (t.account_id = actor OR t.owner_team_id IS NOT NULL OR t.access_mode IN ('private', 'team'))
+    -- A team's owner or admin as such gets only the team's own tunnels.
+    AND (t.owner_team_id IS NOT NULL OR ((t.account_id = actor OR t.access_mode IN ('private', 'team')) AND t.created_by_host_id IN (SELECT m.id FROM managed AS m)))
     -- What workspace_tunnel_management_decision asks of the tunnel's own row, before any permission is looked up.
     AND (NOT workspace_set OR CASE WHEN workspace_team IS NULL THEN t.owner_team_id IS NULL AND t.account_id = actor
      ELSE t.owner_team_id = workspace_team OR t.owner_team_id IS NULL END)
