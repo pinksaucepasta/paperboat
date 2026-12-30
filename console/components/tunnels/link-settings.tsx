@@ -133,14 +133,24 @@ export function useLinkSettings(machine?: Machine, published?: PublishedService)
 }
 
 /** What the server puts a new web tunnel's name under; none for a workspace on its own edges, which serve only its own domains. */
-function useOurDomain() {
+export function useOurDomain() {
   const workspace = useWorkspace()?.id ?? ""
   const answer = useQuery({ ...newSubdomainQuery(workspace, ""), enabled: Boolean(workspace) }).data
   const usual = useApiQuery(clientConfigQuery).data?.tunnel_base_domain
   return answer ? answer.domain : usual
 }
 
-const nameRules = "Use 3 to 63 lowercase letters, numbers and dashes."
+export const nameRules = "Use 3 to 63 lowercase letters, numbers and dashes."
+
+/** Why a name cannot stand under Paperboat's domain, before the server is asked. */
+export function nameProblem(name: string) {
+  if (name === "@") return "@ works only with a domain of your own."
+  if (name.startsWith("*")) return "Wildcards work on your own domains only."
+  return wellFormedSubdomain(name) ? undefined : nameRules
+}
+
+/** A name on your own domain: one label, @ for the domain itself, or * for every name, also deeper (*.test). */
+export const ownNamePattern = /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?|\*(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/
 
 /**
  * What the typed address means: `subdomain` under Paperboat's domain or `hostname` on your own (neither for a random one
@@ -154,15 +164,17 @@ function useAddress(
   const own = web ? domain || (ours ? "" : (usableDomains(domains)[0] ?? "")) : ""
   const subdomain = web && !own && !fixed ? name : ""
   const settled = useDebounced(subdomain, 400)
-  const wellFormed = wellFormedSubdomain(subdomain)
+  const wrong = subdomain ? nameProblem(subdomain) : undefined
   const check = useQuery({
     ...newSubdomainQuery(workspace, settled),
-    enabled: Boolean(workspace) && settled === subdomain && wellFormed,
+    enabled: Boolean(workspace) && settled === subdomain && Boolean(subdomain) && !wrong,
   })
   const [random] = useShellState("tunnels/new-tunnel.tsx:random", randomName)
   if (own) {
     const problem =
-      !name || /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(name) ? undefined : "Use letters, numbers and dashes."
+      !name || (ownNamePattern.test(name) && !(fixed && name.startsWith("*")))
+        ? undefined
+        : "Use letters, numbers and dashes."
     const hostname = hostnameOf({ name: name || random, domain: own })
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
@@ -182,8 +194,7 @@ function useAddress(
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
   if (fixed) return { addressNote: "On your own machines you can choose the name." }
   if (!subdomain) return {}
-  if (subdomain === "@") return { addressProblem: "@ works only with a domain of your own." }
-  if (!wellFormed) return { addressProblem: nameRules }
+  if (wrong) return { addressProblem: wrong }
   const answer = settled === subdomain ? check.data : undefined
   return {
     subdomain,

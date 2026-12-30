@@ -111,14 +111,14 @@ func TestValidateTunnelLeaseRequiresAuditRequestIdentity(t *testing.T) {
 }
 
 func TestTranslateTunnelLeaseCreateErrorUsesEndpointConstraint(t *testing.T) {
-	endpointError := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
+	endpointError := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_standing_stable_endpoint"}
 	if err := translateTunnelLeaseCreateError(endpointError); !errors.Is(err, ErrEndpointConflict) {
 		t.Fatalf("endpoint constraint error = %v, want ErrEndpointConflict", err)
 	}
 
 	for _, err := range []error{
 		&pgconn.PgError{Code: "23505", ConstraintName: "other_table_endpoint_key"},
-		errors.New("duplicate key value violates unique constraint tunnels_live_stable_endpoint"),
+		errors.New("duplicate key value violates unique constraint tunnels_standing_stable_endpoint"),
 	} {
 		if translated := translateTunnelLeaseCreateError(err); errors.Is(translated, ErrEndpointConflict) {
 			t.Fatalf("unrelated error classified as endpoint conflict: %v", translated)

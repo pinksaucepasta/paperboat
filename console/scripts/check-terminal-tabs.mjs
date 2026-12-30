@@ -244,5 +244,107 @@ await Promise.all([
   run("phone", phone),
   run("phone-dark", { ...phone, colorScheme: "dark" }),
 ])
+async function checkReloadOnUpdate() {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  context.setDefaultTimeout(15000)
+  await context.addCookies(
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
+  )
+  let overrideBuild = null
+  let initialBuild = ""
+  let closing = false
+  await context.route("**/api/v1/**", async (route) => {
+    if (closing) return route.abort().catch(() => {})
+    try {
+      const response = await route.fetch()
+      if (closing) return route.abort().catch(() => {})
+      const headers = { ...response.headers() }
+      if (!overrideBuild) {
+        if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
+        await route.fulfill({ response })
+        return
+      }
+      headers["x-paperboat-build"] = overrideBuild
+      await route.fulfill({ response, headers })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  const page = await context.newPage()
+  const errors = []
+  page.on("pageerror", (error) => errors.push(String(error).slice(0, 120)))
+  let docNavs = []
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) docNavs.push(new URL(request.url()).pathname)
+  })
+  try {
+    await page.goto(`${origin}/terminals`)
+    await page.getByRole("tab", { name: /^Closed/ }).waitFor()
+    const sawInitial = page.waitForResponse((r) => r.url().includes("/api/v1/"))
+    await page.getByRole("tab", { name: /^Closed/ }).click()
+    await sawInitial
+    pass("update / API responses carry x-paperboat-build", Boolean(initialBuild), initialBuild || "missing")
+
+    // Receive a newer build on a normal API answer, then click a sidebar link: it must load the full page anew.
+    overrideBuild = "new-build-check"
+    const sawNew = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "new-build-check",
+    )
+    await page.getByPlaceholder("Search terminals").fill("a")
+    await sawNew
+    await page.waitForTimeout(100)
+    docNavs = []
+    await Promise.all([page.waitForURL(/\/files/), page.getByRole("link", { name: "Files", exact: true }).click()])
+    await page.waitForTimeout(300)
+    pass(
+      "update / navigation after version change loads anew",
+      docNavs.includes("/files"),
+      `document navigations: ${docNavs.join(", ") || "none"}`,
+    )
+
+    // With the same target build still returned, returning to the tab must not reload in a circle.
+    docNavs = []
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    await page.waitForTimeout(500)
+    pass(
+      "update / same new build does not reload in a circle",
+      docNavs.length === 0,
+      `document navigations: ${docNavs.join(", ")}`,
+    )
+
+    // An open terminal must never reload on a version change when returning to the tab.
+    overrideBuild = "newer-build-terminal"
+    const sawTerminalNew = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "newer-build-terminal",
+    )
+    await page.goto(`${origin}/terminals/new?machine=m1&workspace=personal`)
+    await page.locator("[data-terminal-phase]").first().waitFor({ state: "attached" })
+    await sawTerminalNew
+    await page.waitForTimeout(100)
+    docNavs = []
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"))
+      window.dispatchEvent(new Event("blur"))
+      window.dispatchEvent(new Event("focus"))
+    })
+    await page.waitForTimeout(500)
+    pass(
+      "update / open terminal does not reload on version change",
+      docNavs.length === 0,
+      `document navigations: ${docNavs.join(", ")}`,
+    )
+    pass("update / no script errors", errors.length === 0, errors[0])
+  } catch (error) {
+    pass("update / check ran to end", false, String(error.message ?? error).split("\n")[0])
+  } finally {
+    closing = true
+    await context.close()
+  }
+}
+await checkReloadOnUpdate()
 await browser.close()
 process.exit(failed ? 1 : 0)

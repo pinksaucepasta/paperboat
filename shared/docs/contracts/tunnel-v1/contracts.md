@@ -26,7 +26,9 @@ paperboat-web give each consumer the same declaration.
   target, is bound to an owner machine and owner session, is never restored after reboot, and
   may request up to eight normalized exact, apex, or one-label wildcard domain aliases. A
   tunnel's stable identity is not a connector session.
-- A `route` maps protocol, hostname and optional path to an origin.
+- A `route` maps protocol, hostname and optional path to an origin. An origin with a `service` (id and port) is an app or
+  device the tunnel's machine publishes: the server fills in and follows its address, the route serves only while the tunnel's
+  owner reaches it, and every read says its name and port (`home:80`) as the address.
 - A public `tls` route uses an exact managed hostname, a `tcp` origin, and the
   server-owned shared TCP443 listener (`listener_tls_443`, port `443`). A canonical
   hostname has one mode across HTTP routes and domain aliases; conflicting
@@ -399,8 +401,11 @@ connector metadata, never client-supplied headers or reusable browser credential
 ### Browser origin and session isolation
 
 Managed tunnel and lazy labels use the random three-word/four-digit
-format defined above. Display names are not DNS identity. No managed label is ever
-reassigned to another resource/account, including after deletion.
+format defined above. Display names are not DNS identity. A managed label belongs to its
+tunnel while that exists, running or paused. Once the tunnel is deleted or expired, or its
+last route at the label is removed, anyone may take it; for two minutes only the workspace
+that had it can, while an edge may still route it to the old machine. The next owner starts
+without policies, keys, certificates or logs of the one before.
 
 The chosen deployment prerequisite is Public Suffix List PRIVATE entries for
 the public base domain (`pprbt.app` in production). It prevents

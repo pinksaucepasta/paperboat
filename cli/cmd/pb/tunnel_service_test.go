@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestTunnelServiceNamesOnePortOfAnAppOrDevice(t *testing.T) {
@@ -29,5 +34,52 @@ func TestTunnelServiceNamesOnePortOfAnAppOrDevice(t *testing.T) {
 		if got, err := tunnelServicePort(c.service, c.asked); got != c.want || (err == nil) != (c.want != 0) {
 			t.Errorf("%s:%d gave %d, %v; want %d", c.service.Name, c.asked, got, err, c.want)
 		}
+	}
+}
+
+// A route leads to a published device by name: the request names the service, never the device's address, and an update that
+// leaves the target alone keeps it.
+func TestRouteOfAService(t *testing.T) {
+	for name, args := range map[string][]string{
+		"add":    {"route", "add", "tun_1", "--name", "apps", "--service", "home:80"},
+		"update": {"route", "update", "tun_1", "route_1", "--service", "home:80"},
+		"keep":   {"route", "update", "tun_1", "route_1", "--host-header", "app.example.test"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			route := validCommandRoute("route_1", "apps")
+			route.Origin.Address, route.Origin.Service = "home:80", &tunnelv1.RouteService{ID: "pn_home", Name: "home", Port: 80}
+			sent := false
+			deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				var data any
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/services":
+					data = map[string]any{"items": []api.Service{{ID: "pn_home", Name: "home", MachineID: "mch_1", Kind: machineservices.KindHost, Target: "192.168.31.144", Ports: "80,443"}}}
+				case "GET /v1/tunnels/tun_1":
+					tunnel := validCommandTunnel()
+					w.Header().Set("ETag", tunnel.ETag)
+					data = tunnel
+				case "GET /v1/tunnels/tun_1/routes":
+					data = api.TunnelRoutePage{Items: []api.TunnelRoute{route}}
+				case "POST /v1/tunnels/tun_1/routes", "PATCH /v1/tunnels/tun_1/routes/route_1":
+					body, _ := io.ReadAll(r.Body)
+					var input api.TunnelRouteInput
+					if err := json.Unmarshal(body, &input); err != nil || input.Origin.Service == nil || input.Origin.Service.ID != "pn_home" || input.Origin.Service.Port != 80 || strings.Contains(string(body), "192.168.") {
+						t.Errorf("sent %s, %v", body, err)
+					}
+					sent = true
+					w.Header().Set("ETag", route.ETag)
+					data = api.TunnelRouteMutation{Route: route, Operation: validCommandOperation("route", route.ID), Changed: true}
+				default:
+					t.Errorf("request=%s %s", r.Method, r.URL.Path)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+			})
+			command := tunnelCobraCommandV1()
+			command.SetOut(io.Discard)
+			command.SetArgs(args)
+			if err := command.ExecuteContext(deps.context(t.Context())); err != nil || !sent {
+				t.Fatalf("sent %v, %v", sent, err)
+			}
+		})
 	}
 }

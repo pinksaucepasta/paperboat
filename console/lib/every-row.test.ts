@@ -67,7 +67,9 @@ test("a list shown or chosen from whole holds every row", async () => {
 })
 
 test("a list with page numbers reaches its last row, also from past the end", async () => {
-  for (const page of [signInSessionsQuery, mcpClientsQuery, (at: number) => recipesPageQuery("personal", at)]) {
+  const lastSessions = await read<{ items: unknown[]; total: number; page: number }>(signInSessionsQuery(99))
+  expect([lastSessions.page, lastSessions.items.length, lastSessions.total]).toEqual([51, 1, count])
+  for (const page of [mcpClientsQuery, (at: number) => recipesPageQuery("personal", at)]) {
     const last = await read<{ items: unknown[]; total: number; page: number }>(page(99))
     expect([last.page, last.items.length, last.total]).toEqual([11, 1, count])
   }

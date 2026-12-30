@@ -1427,7 +1427,7 @@ export interface paths {
         head?: never;
         /**
          * Change a tunnel
-         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.
+         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). An ended tunnel cannot be changed (tunnel_ended). Pending reconciliation returns the operation in data.
          */
         patch: operations["patch_v1_tunnels_tunnel_id"];
         trace?: never;
@@ -12429,6 +12429,7 @@ export interface components {
         TunnelRouteHostMatch: {
             /** @enum {unknown} */
             type: "managed_exact" | "exact" | "one_label_wildcard" | "catch_all";
+            /** @description For managed_exact: another name under the tunnel's own domain, which the tunnel then holds and which counts toward the names its workspace keeps. Left out, it is the tunnel's own address. Responses always name it. */
             hostname?: string;
             /** @constant */
             wildcard_labels?: 1;
@@ -12451,7 +12452,15 @@ export interface components {
         TunnelRouteOrigin: {
             /** @enum {unknown} */
             scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
+            /** @description host:port on the machine itself, or a socket path. With service, a response says the service's name and port (home:80), and what a request sends here is not read. */
             address: string;
+            /** @description The published app or device it leads to. It must be published by the tunnel's machine and reached by the tunnel's owner on this port; the server knows its address and follows it. */
+            service?: {
+                id: string;
+                /** @description Responses only. Absent once the service is no longer published. */
+                name?: string;
+                port: number;
+            };
             preserve_host: boolean;
             /** @description Origin HTTP Host override; independent of TLS server_name/SNI. */
             host_override?: string | null;
@@ -12768,6 +12777,7 @@ export interface components {
              * @enum {string}
              */
             access_mode?: "public" | "private";
+            /** @description New end time, or null for none. Works only while the tunnel has not ended. */
             expires_at?: string | null;
             /** @description Moves the tunnel's public address to <subdomain> under its current base domain. 3-63 lowercase letters, digits or hyphens, not only digits, not a reserved name, unique across all accounts. Make before break: the new address is published next to the old one and the old one stops once every live edge serves the new one (the operation stays running until then; if the edges do not confirm within the move timeout the change is undone and the operation fails with tunnel_address_not_ready). The old address then stays reserved to the tunnel for a cooldown. Applies to managed HTTP addresses; a tunnel nothing serves moves at once. Rate limited per account. Errors: address_not_available (a self-hosted workspace's tunnel has no Paperboat address; attach a custom domain), invalid_subdomain, subdomain_reserved (400), subdomain_taken, address_change_pending (409), address_blocked (403), rate_limited (429). */
             subdomain?: string;
@@ -14046,7 +14056,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: running tunnels, plus one for every additional name a running tunnel has on Paperboat's domain (addresses on your own domains do not count); browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -15935,6 +15945,8 @@ export interface components {
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Taken away by a deny, given or not. */
                 blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access. */
+                blocked_ports: string;
             }[];
         };
         TeamMachineAccessChange: {
@@ -18055,6 +18067,8 @@ export interface components {
             last_seen_at?: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description Number of active sign-ins represented by this row (1 for the current browser). */
+            count: number;
         };
         /** @description Who may sign up, and from where. */
         SignInRules: {
@@ -21712,6 +21726,8 @@ export interface operations {
                 owner?: string;
                 /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
                 machine_id?: string;
+                /** @description Only tunnels that lead to this published app or device (exact service id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                service_id?: string;
             };
             header?: never;
             path?: never;
@@ -41186,6 +41202,8 @@ export interface operations {
                 workspace?: string;
                 /** @description Only this machine's services. */
                 machine_id?: string;
+                /** @description Only services of this kind. */
+                kind?: "port" | "host" | "subnet" | "host_port";
                 /** @description Search text, at most 160 UTF-8 bytes: matches the name, fqdn, target or machine alias. */
                 q?: string;
                 limit?: number;
@@ -42495,7 +42513,10 @@ export interface operations {
     };
     delete_v1_auth_sessions_session_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When 1, ends every active non-current sign-in sharing this session's client label. */
+                group?: "1";
+            };
             header?: never;
             path: {
                 session_id: string;

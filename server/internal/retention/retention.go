@@ -149,6 +149,9 @@ var policies = []policy{
 	// domain once its hostname quarantine is over.
 	{"tunnels", batchOf("tunnels", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
+	// A lasting tunnel past its end: nobody can change it any more. Its names and domains went when it ended.
+	{"tunnels_expired", batchOf("tunnels", `desired_state <> 'deleted' AND summary_code = 'expired' AND expires_at < now()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	{"tunnel_routes", batchOf("tunnel_routes", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// A live tunnel's old configuration generations: superseded or rejected, past their retained_until, not the newest

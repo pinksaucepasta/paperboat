@@ -210,7 +210,7 @@ func (l *SharedTLSListener) resolveHost(ctx context.Context, host string) (hostA
 	admitted := l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)
 	authorizedHTTPS := admitted
 	for _, decision := range decisions {
-		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
+		if decision.Binding.Protocol == "http" && namesHost(decision, host) {
 			if decision.Validate(time.Now().UTC()) != nil {
 				return hostAdmission{refused: "http_decision_invalid", routeID: decision.Binding.RouteID}, false
 			}

@@ -241,7 +241,7 @@ JOIN user_machines m ON m.id=e.agent_machine_id
 JOIN LATERAL (
  SELECT substring(t.stable_endpoint from 9) AS hostname WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
  UNION ALL
- SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.match_type='exact'
+ SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
 ) publication ON true
@@ -349,7 +349,7 @@ func (s *EdgeService) ingressNodeState(ctx context.Context, nodeID string) (stri
 
 // withholdBlocked removes the decisions and throttles of hostnames an operator took down
 // (publication_blocks) and returns those hostnames, so the edge answers the takedown page without
-// contacting the origin. A name is listed only when this edge has a decision for it. The
+// contacting the origin. A name is listed only when this edge has a decision for it, or for the wildcard over it. The
 // hostnames of tunnels owned by a banned account or team are listed whether or not
 // this edge holds a decision for them: their machines lost access, so a decision may be gone already,
 // and the edge must still answer the takedown page rather than "this address does not exist".
@@ -361,7 +361,8 @@ func withholdBlocked(ctx context.Context, store *db.DB, decisions *[]wire.Ingres
 	blocked := []wire.IngressBlock{}
 	taken := map[string]bool{}
 	if len(names) > 0 {
-		rows, err := store.Pool().Query(ctx, `SELECT hostname, legal FROM publication_blocks WHERE blocked AND hostname = ANY($1::text[])`, names)
+		rows, err := store.Pool().Query(ctx, `SELECT hostname, legal FROM publication_blocks WHERE blocked AND (hostname = ANY($1::text[])
+ OR '*.'||substring(hostname from strpos(hostname,'.')+1) = ANY($1::text[]))`, names)
 		if err != nil {
 			return nil, err
 		}

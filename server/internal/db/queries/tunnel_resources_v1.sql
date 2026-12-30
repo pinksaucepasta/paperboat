@@ -167,8 +167,9 @@ SET name = CASE WHEN sqlc.arg(name_set)::boolean THEN sqlc.arg(name)::text ELSE 
     priority = CASE WHEN sqlc.arg(priority_set)::boolean THEN sqlc.arg(priority)::integer ELSE priority END,
     origin_scheme = CASE WHEN sqlc.arg(origin_scheme_set)::boolean THEN sqlc.arg(origin_scheme)::text ELSE origin_scheme END,
     origin_address = CASE WHEN sqlc.arg(origin_address_set)::boolean THEN sqlc.arg(origin_address)::text ELSE origin_address END,
-    -- A new address is one somebody typed: the route no longer is the service's.
-    service_id = CASE WHEN sqlc.arg(origin_address_set)::boolean AND sqlc.arg(origin_address)::text <> origin_address THEN NULL ELSE service_id END,
+    -- An address without its service is one somebody typed. Another service stands now, or it would not be stored.
+    service_id = CASE WHEN sqlc.arg(origin_address_set)::boolean THEN sqlc.narg(service_id)::text ELSE service_id END,
+    service_closed = service_closed AND NOT (sqlc.arg(origin_address_set)::boolean AND sqlc.narg(service_id)::text IS DISTINCT FROM service_id),
     preserve_host = CASE WHEN sqlc.arg(preserve_host_set)::boolean THEN sqlc.arg(preserve_host)::boolean ELSE preserve_host END,
     host_override = CASE WHEN sqlc.arg(host_override_set)::boolean THEN sqlc.narg(host_override)::text ELSE host_override END,
     tls_verification = CASE WHEN sqlc.arg(tls_verification_set)::boolean THEN sqlc.arg(tls_verification)::text ELSE tls_verification END,

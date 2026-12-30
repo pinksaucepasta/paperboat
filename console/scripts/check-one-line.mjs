@@ -615,6 +615,10 @@ async function accessDialog(context, page, view) {
       (await box("Run commands").getAttribute("aria-disabled")) === "true" &&
       (await dialog.getByRole("link", { name: "access policy" }).getAttribute("href")) === "/access",
   )
+  pass(
+    `${view}: ports the machine's owner blocks are named`,
+    await dialog.getByText("Ports 22, 8000-8100 blocked by the machine’s owner").isVisible(),
+  )
   await shot(page, `access-dialog-${view}`)
   await dialog.getByRole("button", { name: "Everyone in the team" }).click()
   const search = page.getByPlaceholder("Search members")

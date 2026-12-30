@@ -406,10 +406,16 @@ func watchClient(conn net.Conn) (gone <-chan struct{}, stop func()) {
 	}
 }
 
+// namesHost reports whether the decision is host's: by its name, or by the one-label wildcard over it.
+func namesHost(d connectorprotocol.IngressDecision, host string) bool {
+	wild, _ := nodemesh.WildcardMatch(host)
+	return d.Binding.Hostname == host || d.Binding.Hostname == wild
+}
+
 // hostInDecisions reports whether the authority snapshot names host in any binding.
 func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string) bool {
 	for _, d := range decisions {
-		if d.Binding.Hostname == host {
+		if namesHost(d, host) {
 			return true
 		}
 	}
@@ -426,7 +432,7 @@ func (l *SharedTLSListener) servedPublicly(ctx context.Context, host string, rea
 		return false
 	}
 	for _, decision := range decisions {
-		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
+		if decision.Binding.Protocol == "http" && namesHost(decision, host) {
 			return decision.Validate(time.Now().UTC()) == nil
 		}
 	}

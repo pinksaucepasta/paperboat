@@ -21,6 +21,7 @@ import {
   neighborPorts,
   openPortUrl,
   policyTarget,
+  servicesPagesQuery,
   singlePorts,
   serviceAddress,
   serviceNamePattern,
@@ -357,6 +358,31 @@ test("discoveredQuery sends the selected workspace and keeps each workspace's ca
   try {
     await team.queryFn!({ signal: new AbortController().signal } as Parameters<NonNullable<typeof team.queryFn>>[0])
     expect(requested).toEqual(["/api/v1/machines/m1/discovered?workspace=acme"])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("servicesPagesQuery sends workspace, kind, machine_id, q, and cursor", async () => {
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({
+      data: { items: [], total: 0, pagination: { limit: 50, offset: 0, total: 0, next_offset: null } },
+    })
+  }) as unknown as typeof fetch
+  try {
+    const hosts = servicesPagesQuery("acme", "m1", "nas", "host")
+    const subnets = servicesPagesQuery("personal", undefined, "", "subnet")
+    expect([...hosts.queryKey]).toEqual(["services", "acme", "picker", "m1", "host", "nas"])
+    expect([...subnets.queryKey]).toEqual(["services", "personal", "picker", "all", "subnet", ""])
+    await hosts.queryFn!({ pageParam: "cur_1", signal: new AbortController().signal } as never)
+    await subnets.queryFn!({ pageParam: "", signal: new AbortController().signal } as never)
+    expect(requested).toEqual([
+      "/api/v1/services?workspace=acme&machine_id=m1&kind=host&q=nas&limit=50&cursor=cur_1",
+      "/api/v1/services?workspace=personal&kind=subnet&limit=50",
+    ])
   } finally {
     globalThis.fetch = realFetch
   }
