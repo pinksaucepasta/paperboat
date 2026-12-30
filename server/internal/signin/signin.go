@@ -58,6 +58,7 @@ const (
 	ErrEveryoneJoins       Error = "everyone_joins_team"
 	ErrTeamNotFound        Error = "team_not_found"
 	ErrProviderUnreachable Error = "provider_unreachable"
+	ErrProviderIDTaken     Error = "provider_id_taken"
 )
 
 // The steps a sign-in can wait at, and the state it ends in.
@@ -83,7 +84,7 @@ type Service struct {
 	Teams     *teams.Service
 	// Key encrypts second-factor and provider secrets.
 	Key string
-	// Mail is the deployment's mail policy; without a mail server links are copied by hand.
+	// Mail is what mails look like and link to; without a mail server (transactionalmail.On) links are copied by hand.
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string

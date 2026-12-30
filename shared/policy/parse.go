@@ -374,10 +374,14 @@ func parseConfigSync(c *collector, path string, v hujson.Value) []ConfigSyncRule
 				if allow, ok := boolean(c, fp, m.value); ok {
 					r.AllowOtherRepository = &allow
 				}
+			case "sync":
+				if r.Sync, ok = str(c, fp, m.value); ok && r.Sync != "pull_only" {
+					c.add(fp, "invalid_sync", "sync is \"pull_only\": a team's repository is read only, so its machines only take files from it, not %q", r.Sync)
+				}
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, note", m.name)
+				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, sync, note", m.name)
 			}
 		}
 		for _, k := range []string{"dst", "repository"} {

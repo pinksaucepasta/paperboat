@@ -169,7 +169,7 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		}
 		for filter, want := range map[string]string{
 			"q=" + reference: reference + " Ann", "q=" + requestID: reference + " Ann," + other("001") + " ", "q=request_nobody": "",
-			"related=" + reference: other("002") + " Ann," + other("003") + " Ann," + other("001") + " ", "account=" + ann: reference + " Ann," + other("002") + " Ann," + other("003") + " Ann",
+			"related=" + reference: other("002") + " Ann," + other("003") + " Ann," + other("001") + " ", "account=" + ann: reference + " Ann",
 		} {
 			if got := shown(filter); got != want {
 				t.Fatalf("errors by %s: %s, want %s", filter, got, want)
@@ -412,10 +412,33 @@ func TestSupportErrorGroupsOnPostgres(t *testing.T) {
 			t.Fatalf("related=%s want %s", got, want)
 		}
 
-		// Single-account stays ungrouped.
-		owned := read("support", "support_references", "account="+ann, "", 10).(SupportReferencePage)
-		if owned.Count() != 6 || owned.Items[0].People != 0 {
-			t.Fatalf("account list must stay ungrouped: %+v", owned)
+		// Single-account is grouped the same way, counting only that account's live occurrences.
+		owned := read("support", "support_references", "account="+ann, "", 2).(SupportReferencePage)
+		if owned.Count() != 5 || len(owned.Items) != 2 || owned.NextCursor == "" {
+			t.Fatalf("account first page = %d items (total %d, next %q): %+v", len(owned.Items), owned.Count(), owned.NextCursor, owned.Items)
+		}
+		if g := owned.Items[0]; g.Component != "paperboat-server" || g.Code != "control_unavailable" || g.Reference != ref("004") || g.Release != "r-ann" || g.People != 1 || g.Owner.ID != ann || g.Reports != 2 {
+			t.Fatalf("account row 0 (ann only, expired excluded): %+v", g)
+		}
+		if g := owned.Items[1]; g.Component != "paperboat-cli" || g.Code != "control_unavailable" || g.People != 1 || g.Owner.ID != ann || g.Reports != 2 {
+			t.Fatalf("account row 1: %+v", g)
+		}
+		ownedFailures := read("support", "support_references", "account="+ann+"&failures=1", "", 10).(SupportReferencePage)
+		if ownedFailures.Count() != 4 || ownedFailures.Items[2].Reports != 1 || ownedFailures.Items[3].Code != "github_connection_unavailable" {
+			t.Fatalf("account failures=1 = total %d: %+v", ownedFailures.Count(), ownedFailures.Items)
+		}
+		var ownedPaged []SupportReference
+		after = ""
+		for range 6 {
+			p := read("support", "support_references", "account="+ann, after, 2).(SupportReferencePage)
+			ownedPaged = append(ownedPaged, p.Items...)
+			after = p.NextCursor
+			if after == "" {
+				break
+			}
+		}
+		if after != "" || len(ownedPaged) != 5 {
+			t.Fatalf("account paged %d rows (cursor %q): %+v", len(ownedPaged), after, ownedPaged)
 		}
 	})
 }

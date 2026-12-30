@@ -54,17 +54,16 @@ const (
 )
 
 type Service struct {
-	store       *db.DB
-	audit       *audit.Writer
-	mail        config.TransactionalMail
-	mailEnabled bool
+	store *db.DB
+	audit *audit.Writer
+	mail  config.TransactionalMail
 }
 
 func New(store *db.DB) *Service { return &Service{store: store, audit: audit.NewWriter(store)} }
 
 // ConfigureMail supplies the deployment's mail policy; without it nothing can be sent.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // Notice is one notice as the operator sees it: previewed (no ID) or sent.
@@ -104,7 +103,9 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 	default:
 		return Notice{}, fmt.Errorf("%w: audience is all, paid, plan, team or user", ErrInvalid)
 	}
-	if !s.mailEnabled {
+	if on, err := transactionalmail.On(ctx, s.store.Pool()); err != nil {
+		return Notice{}, err
+	} else if !on {
 		return Notice{}, ErrMailOff // the preview says so too, before anything is typed for nothing
 	}
 	now := time.Now()

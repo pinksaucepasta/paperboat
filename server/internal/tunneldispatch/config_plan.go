@@ -19,20 +19,43 @@ var ErrTerminalDenied = errors.New("the person may not open a terminal on this m
 
 var configPlan = call{path: "/v1/config-plans", class: "config_plan", scope: "config:plan", maxAnswer: configsync.MaxPlanBytes, environment: (*Dispatcher).terminalEnvironment}
 
+// teamConfigPlan is configPlan for what a team's policy starts: the control plane decided it, so no person's right to the
+// machine is asked. The machine must still be online and enrolled for the account the credential names.
+var teamConfigPlan = call{path: configPlan.path, class: configPlan.class, scope: configPlan.scope, maxAnswer: configPlan.maxAnswer, environment: (*Dispatcher).enrolledEnvironment}
+
+// PlanTeamConfigSync is PlanConfigSync for config sync a team's policy starts.
+func (d *Dispatcher) PlanTeamConfigSync(ctx context.Context, account, machineID string, document configsync.PlanRequest) (configsync.Plan, error) {
+	return d.planConfigSync(ctx, Request{ActorID: account, MachineID: machineID, RequestID: uuid.NewString(), CorrelationID: uuid.NewString()}, document, teamConfigPlan)
+}
+
+func (d *Dispatcher) enrolledEnvironment(ctx context.Context, request Request) (string, error) {
+	var environment string
+	err := d.db.SQL().QueryRowContext(ctx, `SELECT environment_id FROM paperboat.live_user_machines
+ WHERE id=$1 AND user_id=$2 AND online AND state='online' AND seat_state='occupied' AND disconnected_at IS NULL`, request.MachineID, request.ActorID).Scan(&environment)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrMachineOffline
+	}
+	return environment, err
+}
+
 // PlanConfigSync has the person's own online machine work out its config sync with its own file. The machine sets the
 // asked direction in that file; the control plane saves the answer (controlplane.StartSync).
 func (d *Dispatcher) PlanConfigSync(ctx context.Context, request Request, document configsync.PlanRequest) (configsync.Plan, error) {
+	return d.planConfigSync(ctx, request, document, configPlan)
+}
+
+func (d *Dispatcher) planConfigSync(ctx context.Context, request Request, document configsync.PlanRequest, asked call) (configsync.Plan, error) {
 	body, err := json.Marshal(document)
 	if err != nil {
 		return configsync.Plan{}, err
 	}
 	request.Body, request.IdempotencyKey = body, uuid.NewString()
-	status, raw, err := d.send(ctx, request, configPlan)
+	status, raw, err := d.send(ctx, request, asked)
 	if err != nil {
 		return configsync.Plan{}, err
 	}
 	plan, err := decodePlan(status, raw)
-	logFailure(ctx, request, configPlan, status, err)
+	logFailure(ctx, request, asked, status, err)
 	return plan, err
 }
 

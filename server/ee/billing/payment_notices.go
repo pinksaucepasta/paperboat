@@ -104,7 +104,7 @@ func (s *WorkspaceService) sendRenewalNoticeTx(ctx context.Context, tx *db.Tx, w
 	if err := announcements.SystemNoticeTx(ctx, tx, announcements.AudienceUser, account, key, title, body, link, nil); err != nil {
 		return err
 	}
-	if !s.mailEnabled || mailTo == "" {
+	if mailTo == "" {
 		return nil
 	}
 	content := transactionalmail.Content{Heading: heading, Paragraphs: []string{body}}

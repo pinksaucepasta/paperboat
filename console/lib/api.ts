@@ -312,7 +312,7 @@ export type ClientConfiguration = Data<"/v1/client-configuration">
 export const clientConfigQuery = queryOptions({
   queryKey: queryKeys.clientConfig,
   queryFn: ({ signal }) => api<ClientConfiguration>("client-configuration", { signal }),
-  staleTime: Infinity,
+  staleTime: minute, // an admin turns mail or GitHub on while a tab is open
 })
 
 /**

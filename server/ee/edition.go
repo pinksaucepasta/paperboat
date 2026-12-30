@@ -59,7 +59,6 @@ func checkServe(cfg config.Config) error {
 
 func parts(core app.Core) (app.Parts, error) {
 	cfg, own, store := core.Config, settings.Of(core.Config), core.Store
-	mailEnabled := cfg.Mail.Enabled()
 
 	stripeClient := newStripeClient(cfg)
 	portals := billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID}
@@ -72,13 +71,13 @@ func parts(core app.Core) (app.Parts, error) {
 	if err := billing.StartPlans(policyContext, store); err != nil {
 		return app.Parts{}, err
 	}
-	workspaceBilling.ConfigureNotificationMail(cfg.Mail, mailEnabled)
+	workspaceBilling.ConfigureNotificationMail(cfg.Mail)
 	var catalogue *billing.CatalogueService
 	if provider, ok := stripeClient.(billing.CatalogueProvider); ok {
 		catalogue = billing.NewCatalogueService(store, provider, cfg.Business, portals)
 	}
 
-	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail, mailEnabled)
+	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail)
 
 	// Team SSO and directory sync (PLAN F19); without a WorkOS API key the status still reads.
 	var workOSOrganizations teamidentity.WorkOS

@@ -244,6 +244,18 @@ func configStatus(c *command.Context) error {
 		for _, line := range append(configSkippedLines(item), configConflictLines(item)...) {
 			fmt.Fprintln(c.Writer, line)
 		}
+		if request := item.TeamRequest; request != nil && request.Replaces != nil {
+			from, to := configSyncNames(*request.Replaces, request.RepositoryName, request.Branch)
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s instead of %s. Run `pb config sync apply` on this machine to switch, or decline in the console.\n", request.TeamName, to, from)
+			continue
+		}
+		if request := item.TeamRequest; request != nil {
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s. Run `pb config sync apply` on this machine to accept, or `pb config unassign %s` to decline.\n", request.TeamName, request.RepositoryName, name)
+			continue
+		}
+		if item.TeamFailure != "" {
+			fmt.Fprintf(c.Writer, "  The team's config sync did not start: %s\n", item.TeamFailure)
+		}
 		switch item.ErrorCode {
 		case "configuration_changed":
 			fmt.Fprintln(c.Writer, "  Configuration changed; run pb config sync apply on this machine to approve it.")

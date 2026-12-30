@@ -433,3 +433,47 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestAddProviderAcceptsPreallocatedID(t *testing.T) {
+	s, ctx := testService(t)
+	f := newIssuer(t)
+	s.HTTP = f.Client()
+	list, err := s.Providers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := list.Next
+	if !validProviderID(next.ID) || next.CallbackURL != console+"/login/provider/"+next.ID || next.AdminCallbackURL != panel+"/login/provider/"+next.ID {
+		t.Fatalf("unexpected next provider: %+v", next)
+	}
+	secret := "client secret"
+	base := ProviderInput{Name: "Company", Issuer: f.URL, ClientID: "client", ClientSecret: &secret, On: true}
+	for _, bad := range []string{"short", "ABCDEF0123456789", "0123456789abcdeg", " 0123456789abcde", "0123456789abcdef0"} {
+		in := base
+		in.ID = bad
+		if _, err := s.AddProvider(ctx, "operator_test", in); !errors.Is(err, ErrInvalid) {
+			t.Errorf("malformed ID %q: got %v, want ErrInvalid", bad, err)
+		}
+	}
+	in := base
+	in.ID = next.ID
+	added, err := s.AddProvider(ctx, "operator_test", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", added.ID) })
+	if added.ID != next.ID || added.CallbackURL != next.CallbackURL || added.AdminCallbackURL != next.AdminCallbackURL {
+		t.Fatalf("added %+v, want %+v", added, next)
+	}
+	if _, err := s.AddProvider(ctx, "operator_test", in); !errors.Is(err, ErrProviderIDTaken) {
+		t.Fatalf("taken ID: got %v, want ErrProviderIDTaken", err)
+	}
+	generated, err := s.AddProvider(ctx, "operator_test", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", generated.ID) })
+	if !validProviderID(generated.ID) || generated.ID == next.ID {
+		t.Fatalf("generated ID %q invalid or reused", generated.ID)
+	}
+}
