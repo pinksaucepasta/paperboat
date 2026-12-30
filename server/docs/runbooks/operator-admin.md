@@ -119,12 +119,14 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   `result`, `since`, `until` (RFC 3339); paged by `cursor`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
-  analytics read from PostHog's Query API by the server (visits, page views,
-  console users, funnel, top pages, referrers, countries, devices). Aggregates
-  only, cached for ten minutes. Set it under Settings, Server
-  (a personal key with `query:read` only). Unset: status says not
-  configured and overview answers `analytics_not_configured`. Retention and
-  console country/device views need events the sites do not send yet.
+  analytics, aggregates only. With a PostHog project set under Settings, Server
+  (a personal key with `query:read` only) the server reads them from PostHog's
+  Query API, cached for ten minutes. Without one, `/console` has the server's
+  own counters (`product_usage_days`, one row per person, UTC day and feature,
+  written every 30 seconds, cached for five minutes, pruned after
+  `retention.product_usage`, 200 days) and `/site` answers
+  `analytics_not_configured`: only PostHog has the website's visits. The
+  counters run with PostHog too, so removing it needs nothing else.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the

@@ -20839,7 +20839,8 @@
             "type": "integer"
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "The project in PostHog; absent when the numbers are the server's own."
           },
           "online": {
             "type": "integer",
@@ -25749,7 +25750,7 @@
           "host": {
             "type": "string",
             "maxLength": 300,
-            "description": "The PostHog the Analytics page reads, an https address without a path; empty: none."
+            "description": "The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers."
           },
           "project_id": {
             "type": "string",
@@ -25758,7 +25759,7 @@
           },
           "key_lost": {
             "type": "boolean",
-            "description": "The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again."
+            "description": "The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again, or PostHog is removed."
           }
         }
       },
@@ -64162,6 +64163,30 @@
         "operationId": "patch_v1_me_preferences"
       }
     },
+    "/v1/me/activity": {
+      "post": {
+        "operationId": "post_v1_me_activity",
+        "summary": "Say that the console is open",
+        "description": "Counts the person as active today, and as here now for five minutes, in the server's own usage counters. It holds no page and no address. The console sends it at most once a minute, and never with Do Not Track, Global Privacy Control or Share usage statistics off.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Counted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/team-inbox/requests/{request_id}/progress": {
       "parameters": [
         {
@@ -68492,7 +68517,7 @@
     "/v1/admin/analytics/site": {
       "get": {
         "operationId": "get_v1_admin_analytics_site",
-        "summary": "Operator analytics for the marketing site (PostHog, aggregates only)",
+        "summary": "Operator analytics for the marketing site (aggregates only)",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -68525,7 +68550,7 @@
             }
           },
           "503": {
-            "description": "Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable",
+            "description": "No PostHog to read (analytics_not_configured: only PostHog has the website's visits), PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused); evidence, provider or audit unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -68581,7 +68606,7 @@
     "/v1/admin/analytics/console": {
       "get": {
         "operationId": "get_v1_admin_analytics_console",
-        "summary": "Operator analytics for the console and product (PostHog, aggregates only)",
+        "summary": "Operator analytics for the console and product (aggregates only)",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -68614,7 +68639,7 @@
             }
           },
           "503": {
-            "description": "Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable",
+            "description": "PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused), or the server's own counters unreadable (analytics_read_failed); evidence, provider or audit unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -68664,7 +68689,7 @@
           }
         ],
         "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+        "description": "The numbers come from PostHog once an admin connected one, and from the server's own counters (product_usage_days) until then. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
     "/v1/tunnels/subdomain-availability": {
@@ -74202,7 +74227,7 @@
                   "host": {
                     "type": "string",
                     "maxLength": 300,
-                    "description": "The PostHog the Analytics page reads, an https address without a path; empty: none."
+                    "description": "The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers."
                   },
                   "project_id": {
                     "type": "string",
@@ -74264,7 +74289,7 @@
       "delete": {
         "operationId": "delete_v1_admin_settings_analytics",
         "summary": "Remove the PostHog project",
-        "description": "No more events are sent, and the Analytics page has no numbers.",
+        "description": "No more events are sent, and the Analytics page shows the server's own numbers.",
         "security": [
           {
             "operatorCookie": [],

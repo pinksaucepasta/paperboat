@@ -102,6 +102,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	machine = "machine_" + u.ID
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, u.ID)
 	f.exec(`INSERT INTO user_favorites(user_id,kind,resource_id) VALUES($1,'machine',$2)`, u.ID, machine)
+	f.exec(`INSERT INTO product_usage_days(feature,day,account_id,hours,seen_at) VALUES('active',current_date,$1,1,now())`, u.ID)
 	f.exec(`INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,'workos',$2,$3)`, u.ID, u.ProviderSubject, u.PrimaryEmail)
 	f.exec(`INSERT INTO account_e2ee_keys(key_id,user_id,public_key,fingerprint) VALUES($1,$2,$3,$3)`, e2eeKeyID(u), u.ID, digest("pk_"+u.ID))
 	f.exec(`INSERT INTO environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id)
@@ -202,6 +203,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
 		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
+		"usage counters removed":           {`SELECT count(*) FROM product_usage_days WHERE account_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
 		"own bucket removed":               {`SELECT count(*) FROM personal_buckets WHERE account_id=$1`, 0},
 		"E2EE keys removed":                {`SELECT count(*) FROM account_e2ee_keys WHERE user_id=$1`, 0},

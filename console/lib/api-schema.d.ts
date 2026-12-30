@@ -8002,6 +8002,26 @@ export interface paths {
         patch: operations["patch_v1_me_preferences"];
         trace?: never;
     };
+    "/v1/me/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that the console is open
+         * @description Counts the person as active today, and as here now for five minutes, in the server's own usage counters. It holds no page and no address. The console sends it at most once a minute, and never with Do Not Track, Global Privacy Control or Share usage statistics off.
+         */
+        post: operations["post_v1_me_activity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/team-inbox/requests/{request_id}/progress": {
         parameters: {
             query?: never;
@@ -8918,7 +8938,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator analytics for the marketing site (PostHog, aggregates only)
+         * Operator analytics for the marketing site (aggregates only)
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_site"];
@@ -8938,8 +8958,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator analytics for the console and product (PostHog, aggregates only)
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * Operator analytics for the console and product (aggregates only)
+         * @description The numbers come from PostHog once an admin connected one, and from the server's own counters (product_usage_days) until then. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_console"];
         put?: never;
@@ -10097,7 +10117,7 @@ export interface paths {
         post?: never;
         /**
          * Remove the PostHog project
-         * @description No more events are sent, and the Analytics page has no numbers.
+         * @description No more events are sent, and the Analytics page shows the server's own numbers.
          */
         delete: operations["delete_v1_admin_settings_analytics"];
         options?: never;
@@ -17216,6 +17236,7 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             days: number;
+            /** @description The project in PostHog; absent when the numbers are the server's own. */
             url?: string;
             /** Format: int64 */
             online: number;
@@ -18681,11 +18702,11 @@ export interface components {
             events_host: string;
             /** @description The project API key events are sent with. Every browser that sends one has it. */
             events_key: string;
-            /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+            /** @description The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers. */
             host: string;
             /** @description The project it reads: a number, or @current. */
             project_id: string;
-            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again. */
+            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again, or PostHog is removed. */
             key_lost?: boolean;
         };
         Links: {
@@ -38002,6 +38023,26 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    post_v1_me_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     report_team_inbox_transfer_progress: {
         parameters: {
             query?: {
@@ -40314,7 +40355,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description No PostHog to read (analytics_not_configured: only PostHog has the website's visits), PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -40374,7 +40415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description PostHog unavailable (analytics_unavailable) or refusing the key (analytics_key_refused), or the server's own counters unreadable (analytics_read_failed); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -43297,7 +43338,7 @@ export interface operations {
                     events_host?: string;
                     /** @description The project API key events are sent with. Every browser that sends one has it. */
                     events_key?: string;
-                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers. */
                     host?: string;
                     /** @description The project it reads: a number, or @current. */
                     project_id?: string;

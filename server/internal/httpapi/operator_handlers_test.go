@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -566,16 +567,37 @@ func TestMachinesCapabilityIsForSupportBillingAndOperationsStaff(t *testing.T) {
 	}
 }
 
-func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
+// ownNumbers is the server's own source, unreadable for 90 days.
+type ownNumbers struct{}
+
+func (ownNumbers) Site(context.Context, int) (posthogquery.Site, error) {
+	return posthogquery.Site{}, posthogquery.ErrNotConfigured
+}
+
+func (ownNumbers) Console(_ context.Context, days int) (posthogquery.Console, error) {
+	if days == 90 {
+		return posthogquery.Console{}, errors.New("no database")
+	}
+	return posthogquery.Console{Online: 4}, nil
+}
+
+func TestAnalyticsRoutesAreAdminOnlyAndSayWhatIsMissing(t *testing.T) {
 	for _, route := range []string{"GET /v1/admin/analytics/site", "GET /v1/admin/analytics/console"} {
 		if operatorPolicies[route].capability != "admin" {
 			t.Errorf("%s must be admin only", route)
 		}
 	}
-	set := func(cfg posthogquery.Config) *posthogquery.Live {
-		return &posthogquery.Live{Current: func(context.Context) (posthogquery.Config, error) { return cfg, nil }}
+	set := func(cfg posthogquery.Config, err error) analytics.Sources {
+		return analytics.Sources{Own: ownNumbers{}, PostHog: &posthogquery.Live{Current: func(context.Context) (posthogquery.Config, error) { return cfg, err }}}
 	}
-	off, on := set(posthogquery.Config{}), set(posthogquery.Config{Host: "https://posthog.example.test", ProjectID: "1", Key: "k"})
+	refuses := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer refuses.Close()
+	down := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer down.Close()
+	project := func(host *httptest.Server) posthogquery.Config {
+		return posthogquery.Config{Host: host.URL, ProjectID: "1", Key: "k", Client: host.Client()}
+	}
+	off, on := set(posthogquery.Config{}, nil), set(project(down), nil)
 	for _, tc := range []struct {
 		handler http.Handler
 		path    string
@@ -583,7 +605,11 @@ func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
 		body    string
 	}{
 		{analyticsRead(off, siteRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(off, consoleRead), "/x", 503, `analytics_not_configured`},
+		{analyticsRead(off, consoleRead), "/x", 200, `"online":4`},
+		{analyticsRead(off, consoleRead), "/x?days=90", 503, `analytics_read_failed`},
+		{analyticsRead(on, consoleRead), "/x", 503, `analytics_unavailable`},
+		{analyticsRead(set(project(refuses), nil), consoleRead), "/x", 503, `analytics_key_refused`},
+		{analyticsRead(set(posthogquery.Config{}, analytics.ErrKeyLost), consoleRead), "/x", 503, `analytics_key_refused`},
 		{analyticsRead(off, siteRead), "/x?days=nope", 400, `invalid_request`},
 		{analyticsRead(on, consoleRead), "/x?days=5", 400, `invalid_request`},
 	} {

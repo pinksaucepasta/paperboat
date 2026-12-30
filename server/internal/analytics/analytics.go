@@ -18,6 +18,29 @@ import (
 
 const setting = "analytics"
 
+// Source answers the admin panel's Analytics page. Both sources give the same numbers.
+type Source interface {
+	Site(ctx context.Context, days int) (posthogquery.Site, error)
+	Console(ctx context.Context, days int) (posthogquery.Console, error)
+}
+
+// Sources picks the one that is set now: PostHog once an admin connected a project to read, this server's own counters until then.
+type Sources struct {
+	PostHog *posthogquery.Live
+	Own     Source
+}
+
+func (s Sources) Current(ctx context.Context) (Source, error) {
+	service, err := s.PostHog.Service(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if service.Configured() {
+		return service, nil
+	}
+	return s.Own, nil
+}
+
 // ErrKeyNeeded: the stored personal API key must not go to another host.
 var ErrKeyNeeded = errors.New("another PostHog needs its personal API key")
 
@@ -117,6 +140,9 @@ func Query(ctx context.Context, store *db.DB) (posthogquery.Config, error) {
 		return posthogquery.Config{}, err
 	}
 	key, err := store.Unseal(sealed)
+	if errors.Is(err, secrets.ErrDecrypt) {
+		return posthogquery.Config{}, ErrKeyLost
+	}
 	return posthogquery.Config{Host: s.Host, ProjectID: s.ProjectID, Key: string(key)}, err
 }
 
@@ -157,7 +183,7 @@ func Save(ctx context.Context, store *db.DB, admin string, in Input) (Shown, err
 	})
 }
 
-// Remove turns analytics off.
+// Remove takes PostHog away: no events are sent, and the page has the numbers of this server.
 func Remove(ctx context.Context, store *db.DB, admin string) error {
 	return change(ctx, store, func(ctx context.Context, tx *db.Tx, before Settings) error {
 		if before == (Settings{}) {

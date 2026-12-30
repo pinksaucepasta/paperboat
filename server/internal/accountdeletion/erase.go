@@ -109,6 +109,8 @@ var eraseSteps = []struct{ name, query string }{
 	{"billing portal operations", `DELETE FROM billing_portal_operations WHERE user_id=$1`},
 	{"billing checkout reservations", `DELETE FROM billing_checkout_reservations WHERE user_id=$1`},
 
+	{"usage counters", `DELETE FROM product_usage_days WHERE account_id=$1`},
+
 	{"favorites", `DELETE FROM user_favorites WHERE user_id=$1`},
 	{"announcement receipts", `DELETE FROM announcement_receipts WHERE user_id=$1`},
 	{"announcements for the account", `DELETE FROM announcements WHERE audience_kind='user' AND audience_value=$1`},

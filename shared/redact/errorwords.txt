@@ -329,7 +329,9 @@ an
 analytics
 analytics_capture
 analytics_key_needed
+analytics_key_refused
 analytics_not_configured
+analytics_read_failed
 analytics_tail
 analytics_unavailable
 ancestor
@@ -5844,6 +5846,8 @@ product_code
 product_id
 product_name
 product_unavailable
+product_usage
+product_usage_days
 product_version
 production
 profile
@@ -8995,6 +8999,7 @@ worker_peer_policy
 worker_plans
 worker_platform_certificates
 worker_presence
+worker_product_usage
 worker_recipe_machines
 worker_recovered
 worker_recovery

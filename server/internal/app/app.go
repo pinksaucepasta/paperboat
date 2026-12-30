@@ -80,6 +80,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
@@ -783,6 +784,8 @@ func New(opts Options) (*App, error) {
 	operatorService.SetReleaseDirectory(opts.Config.ReleaseDirectory)
 	resourceUsageService := resourceusage.New(store)
 	resourceUsageService.Analytics = analyticsCapture
+	productUses := productusage.NewRecorder(store)
+	resourceUsageService.Uses = productUses
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
@@ -940,7 +943,9 @@ func New(opts Options) (*App, error) {
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
-		OperatorAnalytics:        &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }},
+		OperatorAnalytics: analytics.Sources{Own: productusage.NewReader(store),
+			PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}},
+		ProductUsage:             productUses,
 		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
@@ -1068,6 +1073,13 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
+	// The Analytics page's own numbers are counted whether or not PostHog is connected, so that they are there when it goes.
+	countUses := periodicTunnelWorker(productusage.Every, func(ctx context.Context) error {
+		return errors.Join(productUses.Flush(ctx), productusage.Follow(ctx, store, opts.Config.Retention.ProductUsage))
+	})
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_product_usage", func(ctx context.Context) error {
+		return errors.Join(countUses(ctx), productUses.FlushLast(ctx))
+	}, progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", func(ctx context.Context) error {
 		return listenerWorker(24*time.Second, installationUpdates.Worker())(ctx)
 	}, progress))
