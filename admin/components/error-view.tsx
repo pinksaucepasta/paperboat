@@ -1,14 +1,14 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useState } from "react"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/button"
 import { errorWords } from "@/components/customers/errors"
 import { Details } from "@/components/details"
 import { RecordLink, userHref } from "@/components/links"
-import { Facts, type Fact } from "@/components/page"
+import { Facts, FactSkeleton, loadingFacts, type Fact } from "@/components/page"
 import { Time } from "@/components/time"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { firstFrames } from "@/lib/tracker"
 import { TextSkeleton } from "@/components/skeletons"
@@ -19,8 +19,19 @@ import { TextSkeleton } from "@/components/skeletons"
 export type TrackerDetail = Schemas["SentryDetail"]
 type Frame = TrackerDetail["frames"][number]
 
-/** How many stack lines a pending answer keeps the place of. */
+/** How many lines of the stack a pending answer keeps the place of on a first visit. */
 const held = 5
+
+/** What the page's first error had the last time, so that it loads as high. */
+function useHeld(now?: { glance: number; said: number; stack: number; more: boolean; rare: boolean }) {
+  return {
+    glance: useCount("glance", now?.glance, 4),
+    said: useCount("said", now?.said, 1),
+    stack: useCount("stack", now?.stack, held),
+    more: useCount("more", now && Number(now.more), 1) === 1,
+    rare: useCount("rare", now && Number(now.rare), 1) === 1,
+  }
+}
 
 export function ErrorView({
   glance,
@@ -30,7 +41,10 @@ export function ErrorView({
   rare,
   pending,
   problem,
+  main,
 }: {
+  /** The page's first one, whose measures are kept. */
+  main?: boolean
   glance: Fact[]
   /** The error's own words. */
   said: string[]
@@ -47,17 +61,34 @@ export function ErrorView({
   const [all, setAll] = useState(false)
   const first = firstFrames(frames)
   const ours = frames.findIndex((frame) => frame.in_app)
+  const last = useHeld(
+    main && !pending
+      ? {
+          glance: glance.filter(Boolean).length,
+          said: said.length,
+          stack: first.length,
+          more: first.length < frames.length,
+          rare: rare.some(Boolean),
+        }
+      : undefined,
+  )
+  const saying = pending ? Math.max(0, last.said - said.length) : 0
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Facts rows={glance} />
-      {said.length > 0 && (
+      {said.length + saying > 0 && (
         <ul className="surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere">
           {said.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
+          {Array.from({ length: saying }, (_, i) => (
+            <li key={`held-${i}`}>
+              <TextSkeleton className="w-80" />
+            </li>
+          ))}
         </ul>
       )}
-      {(frames.length > 0 || pending) && (
+      {(frames.length > 0 || (pending && last.stack > 0)) && (
         <Part title="Stack">
           <Lines label="Stack">
             {(all ? frames : first).map((frame, i) => (
@@ -72,21 +103,16 @@ export function ErrorView({
               </li>
             ))}
             {pending &&
-              Array.from({ length: Math.max(held - first.length, 0) }, (_, i) => (
+              Array.from({ length: Math.max(last.stack - first.length, 0) }, (_, i) => (
                 <li key={`held-${i}`}>
                   <TextSkeleton className="w-60" />
                 </li>
               ))}
           </Lines>
-          {pending ? (
-            <Skeleton className="h-8 w-28" />
-          ) : (
-            !all &&
-            first.length < frames.length && (
-              <Button variant="secondary" className="w-fit" onClick={() => setAll(true)}>
-                Show all {frames.length}
-              </Button>
-            )
+          {!all && (pending ? last.more : first.length < frames.length) && (
+            <Button variant="secondary" className="w-fit" disabled={pending} onClick={() => setAll(true)}>
+              Show all {!pending && frames.length}
+            </Button>
           )}
         </Part>
       )}
@@ -113,15 +139,19 @@ export function ErrorView({
   )
 }
 
-/** The view before anything is known: its labels, and the places of the values and the stack. */
+/** The view before anything is known: its labels, then the places of what the page had the last time. */
 export function ErrorLoading({ labels }: { labels: string[] }) {
+  const { glance } = useHeld()
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex min-h-8 items-center">
-        <Skeleton className="h-4 w-48" />
+        <TextSkeleton className="w-48" />
       </div>
       <ErrorView
-        glance={labels.map((label) => [label, <Skeleton key={label} className="my-0.5 h-4 w-24" />])}
+        glance={[
+          ...labels.slice(0, glance).map((label): Fact => [label, <FactSkeleton key={label} className="w-24" />]),
+          ...loadingFacts(Math.max(0, glance - labels.length)),
+        ]}
         said={[]}
         frames={[]}
         rare={[]}
@@ -153,15 +183,29 @@ export function ShownTo({ id }: { id: string }) {
   return (
     <>
       Shown to{" "}
-      <RecordLink href={userHref(id)}>{u ? u.display_name || u.primary_email || "Deleted user" : "a user"}</RecordLink>
+      {u || user.isError ? (
+        <RecordLink href={userHref(id)}>
+          {u ? u.display_name || u.primary_email || "Deleted user" : "a user"}
+        </RecordLink>
+      ) : (
+        <span className="inline-flex align-bottom">
+          <TextSkeleton className="w-80" />
+        </span>
+      )}
       {u?.display_name && u.primary_email && <span className="text-muted-foreground"> ({u.primary_email})</span>}
     </>
   )
 }
 
-export function TrackerLink({ href }: { href: string }) {
+/** `href` is missing while it is not known. */
+export function TrackerLink({ href }: { href?: string }) {
   return (
-    <Button variant="outline" nativeButton={false} render={<a href={href} target="_blank" rel="noopener noreferrer" />}>
+    <Button
+      variant="outline"
+      nativeButton={false}
+      disabled={!href}
+      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+    >
       <ArrowSquareOutIcon data-icon="inline-start" />
       Open in the error tracker
     </Button>

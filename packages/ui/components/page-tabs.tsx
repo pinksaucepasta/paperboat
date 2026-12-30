@@ -1,5 +1,6 @@
 "use client"
 
+import { useLastCount } from "@/lib/last-count"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
@@ -65,14 +66,7 @@ export function PageTabs<Id extends string>({
     <>
       {tab.title}
       {tab.mark}
-      {"count" in tab &&
-        (tab.count === undefined ? (
-          <Skeleton className="h-2.5 w-[1ch]" />
-        ) : tab.count === null ? (
-          <span aria-hidden className="w-[1ch]" />
-        ) : (
-          <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
-        ))}
+      {"count" in tab && <TabCount name={`${group}-${tab.id}`} count={tab.count} />}
     </>
   )
   // The divider is on a wrapper and the row overlaps it by 1px: the active underline sits on the line without the
@@ -133,6 +127,15 @@ export function PageTabs<Id extends string>({
       )}
     </div>
   )
+}
+
+/** How much is behind a tab; while that loads, a place as wide as the number was the last time. */
+function TabCount({ name, count }: { name: string; count: number | null | undefined }) {
+  const last = useLastCount(`{path}:tab-${name}`, count ?? undefined)
+  const width = `${last === undefined ? 1 : formatCount(last).length}ch`
+  if (count === undefined) return <Skeleton className="h-2.5" style={{ width }} />
+  if (count === null) return <span aria-hidden style={{ width }} />
+  return <span className="text-muted-foreground tabular-nums">{formatCount(count)}</span>
 }
 
 /** The element a tab shows, named by its tab. */

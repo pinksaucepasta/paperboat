@@ -182,6 +182,8 @@ for (const dir of [app, "packages/ui"].flatMap((base) => ["components", "app", "
     for (const m of src.matchAll(/(?:[:?]|return)\s*["“]([^"\n]+)["”]/g)) values.add(m[1]);
     if (!file.endsWith(".tsx")) continue;
     for (const m of src.matchAll(/<[A-Za-z][\w.]*\b[^<>]*>([^<>{}]+)(?=<)/g)) {
+      // Nor what a row of a list says, or that there is nothing: the data decides whether it is there.
+      if (src.slice(Math.max(0, m.index - 300), m.index).includes(".map((") || /^\s*(No|None|Nothing)\b/.test(m[1])) continue;
       if (/(\?|:|&&|\|\|)$/.test(src.slice(Math.max(0, m.index - 12), m.index).replace(/[\s(]/g, ""))) continue;
       const text = m[1].replace(/\s+/g, " ").trim();
       if (/[A-Za-z]/.test(text)) fixed.add(text);

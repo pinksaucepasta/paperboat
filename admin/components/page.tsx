@@ -42,10 +42,13 @@ export function Page({
 export function RecordHeader({
   title,
   facts,
+  known,
   children,
 }: {
   title?: React.ReactNode
   facts: React.ReactNode[]
+  /** The facts are there before the title is. */
+  known?: boolean
   children?: React.ReactNode
 }) {
   const shown = facts.filter(Boolean)
@@ -58,7 +61,7 @@ export function RecordHeader({
           title
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-          {title === undefined ? (
+          {title === undefined && !known ? (
             <TextSkeleton className="w-72" />
           ) : (
             shown.map((fact, index) => (

@@ -12,6 +12,19 @@ export function TextSkeleton({ line = "text-sm", className }: { line?: string; c
   )
 }
 
+/** The place of a sentence that wraps: `children`, one about as long, as bars on every line it takes. */
+export function SentenceSkeleton({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      data-slot="skeleton"
+      aria-hidden
+      className="animate-pulse rounded-sm bg-muted box-decoration-clone text-transparent select-none **:text-transparent"
+    >
+      {children}
+    </span>
+  )
+}
+
 /** What is said instead of a list or card, as high as its placeholders were: the page does not move when they go. */
 export function InPlaceOf({ placeholder, children }: { placeholder: React.ReactNode; children: React.ReactNode }) {
   return (

@@ -10,11 +10,12 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { errorHref, RecordLink, userHref } from "@/components/links"
 import { ListPager } from "@/components/list-pager"
-import { Copied, Facts, Page, Panel, RecordHeader } from "@/components/page"
+import { Copied, Facts, FactSkeleton, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { ErrorLoading, ErrorView, ShownTo, tagRows, TrackerLink, type TrackerDetail } from "@/components/error-view"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { useApiQuery, useFeature, type Data } from "@/lib/api"
 import { count } from "@/lib/format"
 import { sourceFrames } from "@/lib/tracker"
@@ -33,6 +34,10 @@ export default function ErrorPage() {
   const people = [...new Set([...records.map((r) => r.owner_id), e?.owner_id])].filter((id): id is string =>
     Boolean(id),
   )
+  const shown = useCount("people", e && (latest ? people.length : 0), 1)
+  const tracked = useCount("tracked", e && Number(Boolean(e.sentry_search_url)), 1)
+  const bundle = useCount("bundle", e && Number(Boolean(e.diagnostic_bundle_uploaded)))
+  const failures = useCount("records", e && records.length, 1)
   const title =
     e && (latest ? errorWords(latest.code) : e.diagnostic_bundle_uploaded ? "Diagnostic bundle" : "Nothing recorded")
   return (
@@ -43,6 +48,7 @@ export default function ErrorPage() {
         <>
           <RecordHeader
             title={title}
+            known
             facts={[
               <CopyText
                 key="ref"
@@ -51,23 +57,32 @@ export default function ErrorPage() {
                 className={`max-w-[calc(100%-1.25rem)] ${copyShown}`}
               />,
               ...(latest ? people.map((id) => <ShownTo key={id} id={id} />) : []),
+              ...(e
+                ? []
+                : Array.from({ length: shown }, (_, n) => (
+                    <span key={n} className="flex">
+                      Shown to&nbsp;
+                      <TextSkeleton className="w-80" />
+                    </span>
+                  ))),
             ]}
           >
-            {e?.sentry_search_url && <TrackerLink href={e.sentry_search_url} />}
+            {tracked > 0 && <TrackerLink href={e?.sentry_search_url} />}
             <ActionMenu label="More" actions={[copyAction("reference", reference)]} />
           </RecordHeader>
-          {!e && <ErrorLoading labels={["When", "Seen", "First seen", "Version"]} />}
           {e && records.length === 0 && !e.diagnostic_bundle_uploaded && (
             <p className="py-12 text-center text-sm text-muted-foreground">
               Nothing is recorded under this reference. Errors are kept for seven days.
             </p>
           )}
-          {e?.diagnostic_bundle_uploaded && (
+          {bundle > 0 && (
             <p className="text-sm text-muted-foreground">They sent a diagnostic bundle with this reference.</p>
           )}
-          {records.map((r) => (
+          {!e && failures > 0 && <ErrorLoading labels={["When", "Seen", "First seen", "Version"]} />}
+          {records.map((r, n) => (
             <Occurrence
               key={r.id}
+              main={n === 0}
               record={r}
               report={r.sentry_event_id ? e?.sentry_links[r.sentry_event_id] : undefined}
             />
@@ -79,10 +94,10 @@ export default function ErrorPage() {
               be missing here.
             </p>
           )}
-          {people.map((id) => (
-            <Who key={id} id={id} />
+          {(e ? people : Array.from({ length: shown }, () => undefined)).map((id, n) => (
+            <Who key={id ?? n} id={id} />
           ))}
-          {e && <Related key={reference} reference={reference} />}
+          <Related key={reference} reference={reference} />
         </>
       )}
     </Page>
@@ -99,7 +114,7 @@ const recorded = new Set([
 ])
 
 /** One record of ours; what the error tracker has of it joins when it answers, and the page never waits for that. */
-function Occurrence({ record: r, report }: { record: Record; report?: string }) {
+function Occurrence({ record: r, report, main }: { record: Record; report?: string; main: boolean }) {
   const tracker = useFeature("error_tracker")
   const event = tracker ? r.sentry_event_id : undefined
   const query = useApiQuery<TrackerDetail>(
@@ -111,6 +126,7 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
   return (
     <Panel title={errorWhile(r)}>
       <ErrorView
+        main={main}
         glance={[
           ["When", <Time key="t" iso={r.at} relative />],
           seen > 0 && ["Seen", count(seen, "time", "times")],
@@ -178,10 +194,10 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
 }
 
 /** Who was shown it, and their machines: an error does not say on which one it was. */
-function Who({ id }: { id: string }) {
+function Who({ id }: { /** Undefined while the error loads. */ id?: string }) {
   const user = useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(
     ["account", id],
-    `/v1/admin/accounts/${encodeURIComponent(id)}`,
+    id ? `/v1/admin/accounts/${encodeURIComponent(id)}` : null,
   )
   const u = user.data
   if (user.isError && !u) return <ErrorBlock what="this user" error={user.error} retry={() => user.refetch()} />
@@ -194,7 +210,7 @@ function Who({ id }: { id: string }) {
               "Name",
               <Link
                 key="n"
-                href={userHref(id)}
+                href={userHref(u.id)}
                 className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
               >
                 {u.display_name || u.primary_email || "Deleted user"}
@@ -210,9 +226,9 @@ function Who({ id }: { id: string }) {
           ]}
         />
       ) : (
-        <Skeleton className="h-20 w-full" />
+        <Facts rows={["Name", "Email"].map((label) => [label, <FactSkeleton key={label} />])} />
       )}
-      <MachinesList filters={{ account: id }} owned empty="No machines of their own." />
+      <MachinesList filters={id ? { account: id } : null} owned empty="No machines of their own." />
     </Panel>
   )
 }

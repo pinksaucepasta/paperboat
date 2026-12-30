@@ -57,7 +57,7 @@ export default function TrackerIssuePage() {
               ),
             ]}
           >
-            {d && <TrackerLink href={d.url} />}
+            <TrackerLink href={d?.url} />
           </RecordHeader>
           {d ? <Failure d={d} /> : <ErrorLoading labels={["Seen", "First seen", "Last seen", "Version"]} />}
         </>
@@ -71,6 +71,7 @@ function Failure({ d }: { d: TrackerDetail }) {
   return (
     <Panel title={operation && component ? `${errorWords(operation)}, in ${component}` : d.project}>
       <ErrorView
+        main
         glance={[
           ["Seen", count(d.count, "time", "times")],
           ["First seen", <Time key="f" iso={d.first_seen} relative />],

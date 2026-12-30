@@ -1,5 +1,7 @@
 "use client"
 
+import { SentenceSkeleton, TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -81,7 +83,28 @@ export function Emergency() {
   )
   const run = latest.data
   const [closed, setClosed] = useStored("emergency-closed")
-  if (latest.isPending) return <Skeleton className="h-40 w-full" />
+  // Which part it was in the last time: it loads as that one.
+  const part = !run ? 0 : run.state === "running" ? 1 : run.state === "done" && closed !== run.id ? 2 : 0
+  const last = useCount("part", latest.isPending ? undefined : part)
+  const stepCount = useCount("steps", run?.stages.filter((s) => s.state !== "skipped").length, 7)
+  if (latest.isPending && last > 0)
+    return (
+      <Panel
+        title={last === 1 ? "Replacing the keys" : "The keys are replaced"}
+        action={
+          last === 1 ? (
+            <DangerButton disabled>Stop</DangerButton>
+          ) : (
+            <Button size="lg" variant="outline" disabled>
+              Finish
+            </Button>
+          )
+        }
+      >
+        <TextSkeleton className="w-64" />
+        <LoadingRows rows={last === 1 ? stepCount : 7} second={(n) => last === 2 || n === 0} />
+      </Panel>
+    )
   // No run yet is a 404; anything else is a failure.
   if (latest.error && !run && !(latest.error instanceof ApiError && latest.error.status === 404))
     return <ErrorBlock what="the emergency run" error={latest.error} retry={() => latest.refetch()} />
@@ -92,6 +115,23 @@ export function Emergency() {
       <Before cancelled={run?.state === "cancelled" ? run : undefined} />
       <SigningKeys />
     </>
+  )
+}
+
+/** The rows of a list of steps while it loads: a mark, a line, and under some a `second` one. */
+function LoadingRows({ rows, second }: { rows: number; second: (row: number) => boolean }) {
+  return (
+    <ul className="border-t border-divider text-sm">
+      {Array.from({ length: rows }, (_, n) => (
+        <li key={n} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5">
+          <Skeleton className="size-5 shrink-0 rounded-full" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <TextSkeleton className="w-48" />
+            {second(n) && <TextSkeleton className="w-80" />}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -118,16 +158,24 @@ function useStored(key: string): [string, (value: string) => void] {
 function Before({ cancelled }: { cancelled?: Run }) {
   const preview = useApiQuery<Preview>(["emergency", "preview"], "/v1/admin/breakglass/preview", 30_000)
   const p = preview.data
+  const own = useCount("own-keys", p && Number(Boolean(p.own_keys))) === 1
+  // Which keys were ready the last time, a bit each, and what could be done next.
+  const names = Object.keys(keys)
+  const ready = useCount(
+    "ready",
+    p?.checks.reduce((bits, c) => bits + (c.ok ? 1 << names.indexOf(c.name) : 0), 0),
+  )
+  const all = p?.checks.every((c) => c.ok)
+  const next = useCount("next", p && (all ? 1 : p.own_keys ? 2 : 0))
   if (preview.isError && !p)
     return <ErrorBlock what="the emergency check" error={preview.error} retry={() => preview.refetch()} />
-  const missing = p?.checks.filter((c) => !c.ok) ?? []
   return (
     <>
       <Panel title="After a break-in">
         <p className="max-w-prose text-sm text-muted-foreground">
           If somebody got into this server, they may have copied its secret keys, and a new password does not stop
           those. This replaces every key and signs everyone out.{" "}
-          {p?.own_keys
+          {own
             ? "First the server makes the new keys, then you replace the old ones."
             : "First the new keys must be on the server, beside the old ones."}
         </p>
@@ -137,12 +185,20 @@ function Before({ cancelled }: { cancelled?: Run }) {
           </p>
         )}
         {/* A server that makes its keys itself has nothing to prepare by hand. */}
-        {!p?.own_keys && (
+        {!own && (
           <ul className="border-t border-divider text-sm" data-emergency-checks>
             {!p &&
-              [0, 1, 2].map((n) => (
-                <li key={n} className="flex min-h-14 items-center border-b border-divider">
-                  <Skeleton className="h-4 w-64" />
+              names.map((name, n) => (
+                <li key={name} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5">
+                  <Skeleton className="size-5 shrink-0 rounded-full" />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="font-medium">{keys[name].title}</span>
+                    <span className="wrap-anywhere">
+                      <SentenceSkeleton>
+                        {ready & (1 << n) ? "The new one is on the server." : keys[name].step}
+                      </SentenceSkeleton>
+                    </span>
+                  </span>
                 </li>
               ))}
             {p?.checks.map((c) => (
@@ -168,8 +224,8 @@ function Before({ cancelled }: { cancelled?: Run }) {
           </ul>
         )}
       </Panel>
-      {p && missing.length > 0 && p.own_keys && <MakeKeys />}
-      {p && missing.length === 0 && <Start preview={p} />}
+      {next === 2 && <MakeKeys />}
+      {next === 1 && <Start preview={p} />}
     </>
   )
 }
@@ -210,7 +266,24 @@ const startsAgain = (queryClient: QueryClient) => {
     setTimeout(() => void queryClient.invalidateQueries({ queryKey: ["emergency"] }), wait)
 }
 
-function Start({ preview: p }: { preview: Preview }) {
+function Start({ preview: p }: { preview?: Preview }) {
+  if (!p)
+    return (
+      <DangerZone>
+        <DangerRow
+          title="Replace the keys now"
+          description={
+            <SentenceSkeleton>
+              Signs out 1,000 sign-ins and tokens and 2 operators. 1,000 of 1,000 machines are online and get the new
+              keys now, the others when they are back.
+            </SentenceSkeleton>
+          }
+          action="Replace the keys"
+          disabled
+          onAction={() => {}}
+        />
+      </DangerZone>
+    )
   return (
     <DangerZone>
       <StartRow
@@ -488,7 +561,8 @@ function SigningKeys() {
     "/v1/admin/mint/signing-keys",
   )
   // Only the key in use: nothing here can be revoked.
-  if (signing.data && signing.data.items.every((k) => k.active)) return null
+  const some = useCount("signing", signing.data && Number(signing.data.items.some((k) => !k.active)))
+  if (some === 0 && !signing.isError) return null
   return (
     <Panel
       title="Keys that sign machine credentials"
