@@ -115,11 +115,13 @@ func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
 func TestTunnelRows(t *testing.T) {
 	ends, two := time.Now().UTC().Add(time.Hour).Truncate(time.Second), 2
 	var web, game api.Tunnel
+	web.AccountID, game.AccountID = "acct_me", "acct_me"
 	web.ID, web.Name, web.StableEndpoint, web.DesiredState, web.SummaryCode, web.AccessMode, web.AllowedViewers = "tun_1", "web", "https://web.example.test", "active", "ready", "private", &two
 	web.CreatedByHostID, web.Target, web.ExpiresAt = "mch_1", &tunnelv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, &ends
 	game.StableEndpoint, game.DesiredState, game.AccessMode, game.Target = "game.example.test:24567", "paused", "public", &tunnelv1.Target{Scheme: "udp", Address: "127.0.0.1:19132"}
 	game.PausedByPlan = true
 	var lease api.Tunnel
+	lease.AccountID = "acct_me"
 	lease.ID, lease.Name, lease.StableEndpoint, lease.DesiredState, lease.AccessMode, lease.EffectiveAccess, lease.CreatedByHostID = "tun_2", "p", "https://p.example.test", "active", "public", tunnelv1.EffectiveAccessSignInFree, "mch_2"
 	lease.Lease = &tunnelv1.Lease{State: "origin_unavailable"}
 	for name, tc := range map[string]struct {
@@ -130,7 +132,7 @@ func TestTunnelRows(t *testing.T) {
 		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "pausedByPlan": true, "access": "anyoneAddress"}},
 		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
-		got := tunnelRow(tc.row, false)
+		got := tunnelRow(tc.row, false, "acct_me")
 		for key, want := range tc.want {
 			if got[key] != want {
 				t.Errorf("%s: %s = %v, want %v", name, key, got[key], want)
@@ -139,23 +141,35 @@ func TestTunnelRows(t *testing.T) {
 	}
 	for rules, want := range map[bool]string{false: "me", true: "rules"} {
 		web.AllowedViewers, web.OpenToAccessRules = nil, rules
-		if got := tunnelRow(web, false)["access"]; got != want {
+		if got := tunnelRow(web, false, "acct_me")["access"]; got != want {
 			t.Errorf("a private tunnel without a list, open to access rules %v: %v, want %s", rules, got, want)
+		}
+	}
+	web.AllowedViewers, web.OpenToAccessRules = nil, false
+	for name, tc := range map[string]struct{ account, team, maker, want string }{
+		"somebody else's":             {"acct_other", "", "acct_other", "owner"},
+		"mine on a team's machine":    {"acct_adder", "acme", "acct_me", "me"},
+		"a colleague's in the team":   {"acct_me", "acme", "acct_other", "owner"}, // I only added the machine
+		"one the team's machine made": {"acct_me", "acme", "mch_1", "owner"},
+	} {
+		web.AccountID, web.OwnerTeamID, web.CreatedByActorID = tc.account, tc.team, tc.maker
+		if got := tunnelRow(web, false, "acct_me")["access"]; got != tc.want {
+			t.Errorf("%s: %v can open it, want %s", name, got, tc.want)
 		}
 	}
 	past := time.Now().Add(-time.Minute)
 	web.ExpiresAt, web.PausedByPlan = &past, true
-	if got := tunnelRow(web, false); got["state"] != "ended" || got["pausedByPlan"] == true { // in the open list until it is read again
+	if got := tunnelRow(web, false, "acct_me"); got["state"] != "ended" || got["pausedByPlan"] == true { // in the open list until it is read again
 		t.Errorf("a tunnel past its end is %v", got)
 	}
 	lost := lease
 	lost.Lease = &tunnelv1.Lease{State: "owner_disconnected"}
-	if got := tunnelRow(lost, false)["state"]; got != "ended" {
+	if got := tunnelRow(lost, false, "acct_me")["state"]; got != "ended" {
 		t.Errorf("a temporary tunnel whose owner disconnected is %v", got)
 	}
 	// A shared file's target is its id in the Inbox, which says nothing to anyone.
 	lease.Target = &tunnelv1.Target{Scheme: "file", Address: "0123456789abcdef"}
-	if got := tunnelRow(lease, false); got["target"] != "" || got["files"] != true {
+	if got := tunnelRow(lease, false, "acct_me"); got["target"] != "" || got["files"] != true {
 		t.Errorf("a shared file's row = %v, want files and no target", got)
 	}
 	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {

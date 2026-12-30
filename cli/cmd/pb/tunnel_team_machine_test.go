@@ -50,6 +50,13 @@ func TestTunnelCommandsOnATeamsMachineUseItsTeam(t *testing.T) {
 			if got := notice.String(); tc.notice == "" && got != "" || strings.Count(got, "\n") > 1 || !strings.Contains(got, tc.notice) {
 				t.Errorf("said %q", got)
 			}
+			// pb tunnel policy allow names a machine, which it looks for in the same workspace.
+			policy := &cobra.Command{Use: "allow"}
+			policy.SetContext(ctx)
+			_, _ = lazyPolicyMachineID(policy, "laptop") // no server here
+			if got, err := effectiveWorkspace(policy); err != nil || got != tc.want {
+				t.Errorf("pb tunnel policy allow: workspace = %q, %v, want %q", got, err, tc.want)
+			}
 		})
 	}
 }
