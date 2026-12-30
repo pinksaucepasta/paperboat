@@ -146,6 +146,14 @@ async function exchangeCode(code: string, state: string) {
   return checked("POST", "github/oauth/callback", body.data, response)
 }
 
+/** Connects the account an access token belongs to (`GitHubStatus.token_url`); `link` completes that pb request with it. */
+export const connectToken = (token: string, link?: { id: string; token: string }) =>
+  api<Data<"/v1/github/accounts", "post">>("github/accounts", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ token, link_id: link?.id, link_token: link?.token }),
+  })
+
 export const disconnectGitHub = (account: string) =>
   api<GitHubStatus>(`github/accounts/${encodeURIComponent(account)}`, { method: "DELETE" })
 

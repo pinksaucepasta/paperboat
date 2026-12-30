@@ -131,6 +131,20 @@ func (s *EnrollmentService) issueHelperIdentity(ctx context.Context, queries *db
 	}, nil
 }
 
+// mayEnroll is whether actor may give an environment's machine a new identity: the environment's owner, or an owner or
+// admin of the team the machine belongs to.
+func (s *EnrollmentService) mayEnroll(ctx context.Context, environment dbsqlc.ControlEnvironment, actor string) (allowed bool, err error) {
+	if !environment.OwnerUserID.Valid || environment.DesiredState != "active" {
+		return false, nil
+	}
+	if environment.OwnerUserID.String == actor {
+		return true, nil
+	}
+	err = s.store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.environment_id=$1 AND m.owner_team_id IS NOT NULL
+ AND m.deleted_at IS NULL AND paperboat.machine_management_allowed($2,m.id))`, environment.ID, actor).Scan(&allowed)
+	return allowed, err
+}
+
 func (s *EnrollmentService) Issue(ctx context.Context, actorID, operationKey, environmentID string, lifetime time.Duration) (EnrollmentGrant, error) {
 	if s.store == nil || s.signer == nil || s.issuer == "" || s.encryptionKey == "" || actorID == "" || len(operationKey) < 8 || len(operationKey) > 128 || environmentID == "" || lifetime <= 0 || lifetime > 10*time.Minute {
 		return EnrollmentGrant{}, ErrEnrollmentInvalid
@@ -142,7 +156,9 @@ func (s *EnrollmentService) Issue(ctx context.Context, actorID, operationKey, en
 	if err != nil {
 		return EnrollmentGrant{}, err
 	}
-	if !environment.OwnerUserID.Valid || environment.OwnerUserID.String != actorID || environment.DesiredState != "active" {
+	if allowed, err := s.mayEnroll(ctx, environment, actorID); err != nil {
+		return EnrollmentGrant{}, err
+	} else if !allowed {
 		return EnrollmentGrant{}, ErrEnrollmentInvalid
 	}
 	requestHash := enrollmentRequestHash(actorID, environmentID, lifetime)
@@ -423,7 +439,9 @@ func (s *EnrollmentService) ReplaceHelper(ctx context.Context, actorID, operatio
 	if err != nil {
 		return HelperReplacement{}, err
 	}
-	if !environment.OwnerUserID.Valid || environment.OwnerUserID.String != actorID || environment.DesiredState != "active" {
+	if allowed, err := s.mayEnroll(ctx, environment, actorID); err != nil {
+		return HelperReplacement{}, err
+	} else if !allowed {
 		return HelperReplacement{}, ErrEnrollmentInvalid
 	}
 	now := s.clock().UTC()

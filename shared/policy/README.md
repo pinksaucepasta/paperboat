@@ -20,6 +20,7 @@ to the file. Design: PLAN.md F18.
   "recording_sharing": "emails",
   // Team workspaces only: who may start recording a terminal by hand, anyone in it (the default) or admins.
   "recording_start": "admins",
+  // Team workspaces only: names for sets of members.
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -33,6 +34,7 @@ to the file. Design: PLAN.md F18.
     {"src": ["user:bo@example.test"], "dst": ["tunnel:p1"], "allow": ["inspect"]},
     {"src": ["group:oncall"], "dst": ["env:team"], "allow": ["env_read"]},
     {"src": ["group:oncall"], "dst": ["service:db1/nas"], "allow": ["private_access"]},
+    {"src": ["group:oncall"], "dst": ["service:web1/lan/10.1.0.50"], "allow": ["private_access"], "ports": [22]},
     {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
     {"src": ["group:oncall"], "dst": ["machine:runner"], "allow": ["exit_node"]},
   ],
@@ -77,31 +79,55 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
-| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for a phone always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
-| `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. |
+| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for an app machine always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
+| `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. `false`: no machine waits. `{"except": ["group:platform", "user:ana@example.test"]}`: machines wait, but those that these people add join at once. |
 | `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
-| `groups` | `group:<name>` → list of `user:<email>`. |
-| `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
+| `groups` | Team only. `group:<name>` → list of `user:<email>`. |
+| `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
-| `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
-| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
+| `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
+| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>`, `service:<machine>/<network>/<IP or range>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
-**Subjects (`src`):** `user:<email>`, `group:<name>`, `role:owner`, `role:admin` (owners and
+**Subjects (`src`):** `user:<email>`, `group:<name>` (only in a team), `role:owner`, `role:admin` (owners and
 admins), `role:billing` and `role:auditor` (exactly that role), `role:member` (every member),
 `*` (every member). Roles are admin rights only; machine use comes from rules.
 
 **Targets (`dst`):** `machine:<alias>` (or `machine:<owner email>/<alias>` when two machines
 shared into a team have the same alias), `machine:*` (every machine of the workspace),
-`tag:<name>`, `tunnel:<name>`, `env:team` (team ENV), and published services:
+`tag:<name>`, `added-by:user:<email>` and `added-by:group:<name>` (the machines that member, or the
+members of that group, added to the team), `tunnel:<name>`, `env:team` (team ENV), and published services:
 `service:<machine>/<name>` (one service), `service:<machine>/*` (every service of that machine) and
 `service:*` (every service of the workspace); the service name is after the last `/`. A `service:`
 rule on a port service means that port of the machine. A `private_access` rule on a machine does
 not reach the LAN hosts and ranges it publishes: only `service:` rules do. One rule's targets are
-all machines/tags, all tunnels, all services, or `env:team`.
+all machines (also by tag or who added them), all tunnels, all services, or `env:team`.
+
+**Who added a machine:** the member who paired it or shared it, also after it moved to the team. The rule holds from the
+moment a machine joins the team, with no access given by hand, and follows the group when the file changes. It goes on
+covering what the team keeps of a person who leaves: `added-by:user:<email>` stays valid as long as a machine they added is in
+the team, and a rule on `added-by:group:<name>` then names them beside the group they are no longer in. Only for teams, and not
+in the scope of an API token or the reach of a recipe. For example:
+
+| Wanted | Lines |
+|---|---|
+| every machine open to the whole team | `{"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal", "files"]}` |
+| every machine open to one person or group | `{"src": ["user:ana@example.test", "group:ops"], "dst": ["machine:*"], "allow": ["*"]}` |
+| what the platform group adds is open to the whole team | `{"src": ["role:member"], "dst": ["added-by:group:platform"], "allow": ["exec"]}` |
+| what one person adds is open to one group | `{"src": ["group:ops"], "dst": ["added-by:user:ana@example.test"], "allow": ["terminal"]}` |
+| machines of the platform group join without waiting | `"approve_new_machines": {"except": ["group:platform"]}` |
+
+**Addresses of a Network:** publish a Device on its own to give access to it: its rule follows it when its IP changes. A
+rule can also name one IP or a range inside a published Network: `service:<machine>/<network>/<ip>` and
+`service:<machine>/<network>/<cidr>`, as in `service:web1/lan/10.1.0.50` and `service:web1/lan/10.1.0.0/28`, with `ports`
+as for every service. It is about that address, whichever device has it now. An allow opens those addresses and nothing else
+of the Network: its people see the Network with only the devices they reach. A deny closes them for everybody it names, also
+through a Device published at that address, a name that resolves to it and another Network that holds it. The address must
+lie in the Network's range and be written the usual short way (`10.1.0.50`, not `10.1.0.50/32`; `10.1.0.0/28`, not
+`10.1.0.5/28`). A question about a whole Network or a range (`tests`, explain) is allowed when any address in it is.
 
 **Actions:**
 
@@ -115,8 +141,8 @@ all machines/tags, all tunnels, all services, or `env:team`.
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
 | `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
-| `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
-| `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
+| `record` | machines (team, Team plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
+| `recording_view` | machines (team, Team plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `*` | machines | every machine action above except `record`, `recording_view`, `publish_service` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
@@ -141,6 +167,7 @@ are sorted by path, so the same file always gives the same list.
 | `invalid_name` | a group or tag name is not `group:<name>` / `tag:<name>` |
 | `invalid_subject` | not a valid `src` entry (or a group entry that is not `user:`) |
 | `invalid_target` | not a valid `dst` entry |
+| `invalid_address` | the IP or range after a Network's name is not one, is outside the Network's range or is not written the usual way, or the service is not a Network |
 | `invalid_port` | a port outside 1-65535 or a bad range |
 | `unknown_user` | the email is not a member of this workspace |
 | `unknown_group` | the group is not defined in `groups` |
@@ -154,14 +181,14 @@ are sorted by path, so the same file always gives the same list.
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `env:team`, `record` or `recording_view` in a personal workspace |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
 | `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
 | `unknown_subject` | a test's `src` is not a member |
-| `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*` or a defined tag |
+| `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
 | `invalid_repository` | a `config_sync` repository is not a Git URL or absolute path |
 | `invalid_branch` | a `config_sync` branch is not a Git branch name |
 | `test_failed` | a test's expectation does not hold; the message says what the policy decides and why |
@@ -180,7 +207,7 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
-| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
+| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"items": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
 ```text
@@ -260,7 +287,7 @@ above, validated like rules) narrows it; a scope never widens it.
 | Method and path | Who | Request | Response |
 |---|---|---|---|
 | `POST /v1/workspaces/{ws}/api-tokens` | members | `{"name", "expires_in_days", "scope"?}` | `{"api_token": APIToken, "secret": "pbat_…"}` (secret shown once) |
-| `GET /v1/workspaces/{ws}/api-tokens?limit=&cursor=&state=` | members (own), owners/admins (all) | — | `{"api_tokens": [APIToken], "total", "active_total", "ended_total", "next_cursor"?}`: `state=active\|ended` lists only live or only revoked/expired tokens (`total` follows it, the other two counts do not); newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` for the next page |
+| `GET /v1/workspaces/{ws}/api-tokens?limit=&cursor=&state=` | members (own), owners/admins (all) | — | `{"items": [APIToken], "total", "active_total", "ended_total", "next_cursor"?}`: `state=active\|ended` lists only live or only revoked/expired tokens (`total` follows it, the other two counts do not); newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` for the next page |
 | `DELETE /v1/workspaces/{ws}/api-tokens/{id}` | its creator, owners/admins | — | `{"api_token": APIToken}` (revoked) |
 
 ```text
@@ -281,7 +308,7 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
   it) sees only what its scope covers. The lists of machines, terminals, tunnels, services,
-  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
+  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name an app machine, so it
   lists none. Anything outside the scope answers on every route like a thing that does not exist.
   A machine is seen when any entry covers something on it (itself, a tag, a service of it); a
   terminal with `terminal`, a recording with `recording_view`, a tunnel when named or

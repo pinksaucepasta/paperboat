@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { CheckCircleIcon, CircleNotchIcon, PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
@@ -26,6 +26,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 export function State({ tone, label }: { tone: Tone; label: string }) {
   return (
@@ -52,7 +53,7 @@ export const plural = (count: number, one: string, many: string) => `${count} ${
 function usedBy(domain: Domain) {
   if (domain.purpose === "private") return "Your machines and services"
   const uses = [
-    domain.used_by.length && plural(domain.used_by.length, "tunnel hostname", "tunnel hostnames"),
+    domain.used_by.length && plural(domain.used_by.length, "tunnel", "tunnels"),
     domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
@@ -69,6 +70,24 @@ function Tag({ children }: { children: string }) {
 export const inUse = (domain: Domain) => domain.used_by.length + domain.used_by_others > 0
 
 type Row = { hostname: string; domain?: Domain }
+
+/** Whether it is the default, and what is not right with it. */
+function Standing({
+  shown,
+  status,
+  className,
+}: {
+  shown: boolean
+  status: ReturnType<typeof statusOf>
+  className?: string
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", className)}>
+      {shown && <Tag>Default</Tag>}
+      {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
+    </div>
+  )
+}
 
 /** Domains with their DNS records and state, to add, check and remove: a workspace's own, or those of the whole server. */
 export function DomainList({
@@ -122,26 +141,35 @@ export function DomainList({
           columns={[
             {
               header: "Domain",
-              className: uses ? "w-[44%] sm:w-[30%]" : undefined,
+              className: uses ? "lg:w-[30%]" : undefined,
               bar: "w-40",
-              cell: ({ hostname, domain }) => {
+              cell: (row) => {
+                const { hostname, domain } = row
                 const name = "min-w-0 truncate-x trim-cap text-left font-mono text-code font-medium"
                 const status = statusOf(domain)
                 return (
-                  <div className="flex h-5 min-w-0 items-center gap-2">
-                    {domain ? (
-                      <button
-                        type="button"
-                        onClick={() => setOpen(domain.id)}
-                        className={cn(name, "outline-none after:absolute after:inset-0")}
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex h-5 min-w-0 items-center">
+                      <WithDot
+                        dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}
+                        className="font-mono text-code"
                       >
-                        {hostname}
-                      </button>
-                    ) : (
-                      <span className={name}>{hostname}</span>
-                    )}
-                    {status.tone === "ok" && (
-                      <HoverTip label={status.label} content={<StatusDot online letters="small" />} />
+                        {domain ? (
+                          <button
+                            type="button"
+                            onClick={() => setOpen(domain.id)}
+                            className={cn(name, "outline-none after:absolute after:inset-0")}
+                          >
+                            {hostname}
+                          </button>
+                        ) : (
+                          <span className={name}>{hostname}</span>
+                        )}
+                      </WithDot>
+                    </div>
+                    {/* Below lg the Status column has no room for its words: they stand under the name. */}
+                    {(isDefault(row) || status.tone !== "ok") && (
+                      <Standing shown={isDefault(row)} status={status} className="lg:hidden" />
                     )}
                   </div>
                 )
@@ -161,17 +189,10 @@ export function DomainList({
             },
             {
               header: "Status",
-              className: uses ? "w-[24%]" : "w-32 sm:w-56",
+              // As wide as "DNS record points elsewhere".
+              className: "hidden w-60 lg:table-cell",
               bar: "w-24",
-              cell: (row) => {
-                const status = statusOf(row.domain)
-                return (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    {isDefault(row) && <Tag>Default</Tag>}
-                    {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
-                  </div>
-                )
-              },
+              cell: (row) => <Standing shown={isDefault(row)} status={statusOf(row.domain)} />,
             },
           ]}
         />
@@ -317,9 +338,12 @@ function DomainPanel({
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
-        <SheetTitle className="flex items-center gap-2 font-mono text-base">
-          {domain.hostname}
-          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
+        <SheetTitle className="flex items-center font-mono text-base">
+          <WithDot dot={status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}>
+            <span className="truncate" title={domain.hostname}>
+              {domain.hostname}
+            </span>
+          </WithDot>
         </SheetTitle>
         {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
       </SheetHeader>
@@ -329,7 +353,7 @@ function DomainPanel({
           action={
             <div className="flex items-center gap-2">
               <DnsHealth health={domain.dns_health} />
-              <Button variant="secondary" disabled={check.isPending} onClick={() => check.mutate()}>
+              <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? "Checking…" : "Check now"}
               </Button>
             </div>
@@ -362,7 +386,9 @@ function DomainPanel({
             <DangerRow
               title="Remove domain"
               description={
-                inUse(domain) ? "Remove the hostnames that use it first." : "Your DNS records stay at your provider."
+                inUse(domain)
+                  ? "Remove the tunnels and hostnames that use it first."
+                  : "Your DNS records stay at your provider."
               }
               action="Remove"
               disabled={inUse(domain)}
@@ -389,7 +415,7 @@ function PrivateNames({ domain }: { domain: Domain }) {
       <div className="flex flex-col gap-3 text-sm text-muted-foreground">
         <p>
           <span className="font-mono text-code text-foreground">homelab.{domain.hostname}</span> opens homelab on the
-          workspace’s computers and phones. Its other names keep working.
+          workspace’s computers and app machines. Its other names keep working.
         </p>
         <p>Names with a DNS record of their own, like www, stay as they are.</p>
         <p>On a phone, install the certificate once, from the Paperboat app. It is for every domain.</p>
@@ -402,7 +428,7 @@ function PrivateNames({ domain }: { domain: Domain }) {
 const purposes = {
   tunnels: { text: "Public addresses for your tunnels, like", name: "app", example: "dev.example.com" },
   private: {
-    text: "Names only a workspace’s own computers and phones open, like",
+    text: "Names only a workspace’s own computers and app machines open, like",
     name: "homelab",
     example: "home.example.com",
   },
@@ -462,7 +488,7 @@ function AddDomainDialog({
                 </ToggleGroup>
               </>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground" data-sentence>
               {purposes[purpose].text}{" "}
               <span className="inline-block max-w-full font-mono wrap-anywhere">
                 {purposes[purpose].name}.{name && !problem ? name : example}
@@ -476,8 +502,9 @@ function AddDomainDialog({
               autoFocus
               placeholder={example}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => setDraft(cleanInput(event.target))}
               aria-invalid={Boolean(problem)}
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               className="font-mono"
@@ -487,7 +514,7 @@ function AddDomainDialog({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={add.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={add.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!name || Boolean(problem) || add.isPending}>

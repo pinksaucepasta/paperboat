@@ -86,7 +86,7 @@ LEFT JOIN tunnel_domains d ON d.route_id=r.id AND d.tunnel_id=t.id
  AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact')
    OR (r.protocol<>'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)))
 -- the address a change is moving the tunnel to, served next to the old one until it settles
-LEFT JOIN tunnel_address_holds h ON h.hostname=$1 AND h.tunnel_id=t.id AND h.kind='incoming' AND r.match_type='managed'
+LEFT JOIN tunnel_address_holds h ON h.hostname=$1 AND h.tunnel_id=t.id AND h.kind='incoming' AND r.match_type='managed' AND r.match_hostname=substring(t.stable_endpoint from 9)
 WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$2)
  AND `+leaseServes+`$2) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http'
  AND ((t.stable_endpoint='https://'||$1)

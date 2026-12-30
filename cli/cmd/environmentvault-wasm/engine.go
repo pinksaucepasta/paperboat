@@ -136,14 +136,24 @@ func (e *engine) clear() {
 	e.pendingKeys = nil
 	e.head = env.VaultHead{}
 }
+
+// errVaultChanged: the keys held here open nothing any more, so the page locks (main_js.go).
+var errVaultChanged = errors.New("Your variables changed on another machine or are locked. Unlock them and try again.")
+
 func (e *engine) current(s vaultState) error {
 	if s.Account != e.head.AccountID {
 		e.clear()
-		return errors.New("ENV account changed. Browser keys were locked.")
+		return errVaultChanged
+	}
+	if e.pendingRaw == nil && s.Generation < e.head.Generation { // read before this browser's own change
+		return errors.New("Your variables just changed. Try again.")
 	}
 	h, _, err := s.verified()
 	if err != nil || h != e.head || len(e.raw) == 0 {
-		return errors.New("Your variables changed on another machine or are locked. Unlock them and try again.")
+		if e.pendingRaw != nil {
+			return errors.New("Your variables just changed. Try again.")
+		}
+		return errVaultChanged
 	}
 	if e.pendingRaw != nil {
 		return errors.New("An encrypted vault update is pending. Retry that publication or lock and unlock the current vault.")

@@ -238,20 +238,43 @@ func TestCovR3Win06ValidatedMachineShell(t *testing.T) {
 	if got, err := validatedMachineShell(shell); err != nil || got != shell {
 		t.Fatalf("shell=%q err=%v, want the file unchanged", got, err)
 	}
-	t.Run("empty path uses ComSpec", func(t *testing.T) {
-		t.Setenv("ComSpec", shell)
-		if got, err := validatedMachineShell(""); err != nil || got != shell {
-			t.Fatalf("shell=%q err=%v, want the ComSpec file", got, err)
+	t.Run("empty path is the machine's PowerShell", func(t *testing.T) {
+		t.Setenv("ComSpec", shell) // no longer asked
+		t.Setenv("ProgramFiles", dir)
+		want, err := machineInteractiveShell()
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got, err := validatedMachineShell("  "); err != nil || got != shell {
-			t.Fatalf("blank path: shell=%q err=%v, want the ComSpec file", got, err)
+		if base := strings.ToLower(filepath.Base(want)); base != "pwsh.exe" && base != "powershell.exe" {
+			t.Fatalf("interactive shell %q, want PowerShell", want)
+		}
+		for _, blank := range []string{"", "  "} {
+			if got, err := validatedMachineShell(blank); err != nil || got != want {
+				t.Fatalf("path %q: shell=%q err=%v, want %q", blank, got, err, want)
+			}
 		}
 	})
-	t.Run("empty path and empty ComSpec", func(t *testing.T) {
-		t.Setenv("ComSpec", "")
-		if _, err := validatedMachineShell(""); !errors.Is(err, ErrProductionInvalid) {
-			t.Fatalf("err=%v, want ErrProductionInvalid", err)
+	t.Run("PowerShell 7, else Windows PowerShell, else cmd.exe", func(t *testing.T) {
+		programFiles, system := t.TempDir(), t.TempDir()
+		place := func(path string) string {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("shell"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return path
 		}
+		expect := func(want string) {
+			t.Helper()
+			if got := interactiveShell(programFiles, system); got != want {
+				t.Fatalf("shell=%q, want %q", got, want)
+			}
+		}
+		expect(filepath.Join(system, "cmd.exe"))
+		windowsPowerShell := place(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"))
+		expect(windowsPowerShell)
+		expect(place(filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe")))
 	})
 	t.Run("symlink to a file", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "shell-link.exe")

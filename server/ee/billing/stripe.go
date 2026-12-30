@@ -60,7 +60,7 @@ type StripeCheckoutInput struct {
 
 type StripeSubscription struct {
 	ID, CustomerID, PriceID, ItemID, Status string
-	// AddonItemID and AddonPriceID are the SSO/SCIM add-on item of the subscription, when it has one.
+	// AddonItemID and AddonPriceID are the SAML add-on item of the subscription, when it has one.
 	AddonItemID, AddonPriceID string
 	CheckoutOperation         string
 	Quantity                  int
@@ -350,7 +350,7 @@ func (r stripeSubscriptionResponse) subscription() (StripeSubscription, error) {
 	}
 	if invoice := r.LatestInvoice; invoice != nil &&
 		(r.Status == "past_due" || r.Status == "unpaid") &&
-		invoice.BillingReason == "subscription_cycle" && invoice.Attempted &&
+		(invoice.BillingReason == "subscription_cycle" || invoice.BillingReason == "subscription_update") && invoice.Attempted &&
 		invoice.AmountRemaining > 0 && invoice.StatusTransitions.FinalizedAt > 0 &&
 		(invoice.Status == "open" || invoice.Status == "uncollectible") {
 		result.RenewalInvoiceID = invoice.ID

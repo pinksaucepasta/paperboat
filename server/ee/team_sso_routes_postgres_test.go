@@ -64,21 +64,23 @@ var ssoOpenRoutes = map[string]string{
 	"DELETE /v1/config-repositories/{repository_id}":      "taking a repository off one's own list",
 	"GET /v1/team-inbox/policy":                           ssoInboxOwn,
 	"PUT /v1/team-inbox/policy":                           ssoInboxOwn,
-	"GET /v1/team-inbox/manifest-grants":                  "leaves the team's requests out",
-	"GET /v1/team-inbox/requests":                         "leaves the team's requests out",
+	"GET /v1/team-inbox/manifest-grants":                  ssoInboxList,
+	"GET /v1/team-inbox/requests":                         ssoInboxList,
 	"POST /v1/teams":                                      "a new team of one's own",
 	"POST /v1/team-inbox/requests/{request_id}/cancel":    "taking a send of one's own back",
 }
 
 const (
 	ssoInboxOwn = "one's own setting for every team"
-	ssoOwnVault = "one's own ENV vault, which no team is a workspace of"
-	ssoOwn      = "the account's own"
-	ssoPublic   = "asks nobody to sign in"
-	ssoSignIn   = "signing in"
-	ssoMachines = "a machine or a server asks with its own key"
-	ssoOperator = "an operator's sign-in"
-	ssoLink     = "whoever has the link or the code comes in, a member or not"
+	// With the team selected it is the team's list and refused; the walk below asks for both.
+	ssoInboxList = "leaves the team's requests out where the team is not selected"
+	ssoOwnVault  = "one's own ENV vault, which no team is a workspace of"
+	ssoOwn       = "the account's own"
+	ssoPublic    = "asks nobody to sign in"
+	ssoSignIn    = "signing in"
+	ssoMachines  = "a machine or a server asks with its own key"
+	ssoOperator  = "an operator's sign-in"
+	ssoLink      = "whoever has the link or the code comes in, a member or not"
 )
 
 // ssoElsewhere are the routes that have nothing of a team's, by name or by the start of their path, and are not walked.
@@ -89,7 +91,7 @@ var ssoElsewhere = map[string]string{
 	"/oauth2/": ssoSignIn, "/v1/auth/": ssoSignIn, "/v1/browser-access/i": ssoSignIn,
 	"/v1/operator/": ssoOperator, "/v1/operations/status/nodes": ssoOperator,
 	"/v1/account": ssoOwn, "/v1/me": ssoOwn, "/v1/e2ee/": ssoOwn, "/v1/endpoints/": ssoOwn, "/v1/github/": ssoOwn, "/v1/mcp-": ssoOwn, "/v1/peer-": ssoOwn,
-	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
+	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/error-reports": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
 	"/v1/file-transfer-sessions/release": ssoOwn, "/v1/operation-access-sessions/release": ssoOwn,
 	"/v1/environment-vault": ssoOwnVault, "/v1/environment/grants": ssoOwnVault, "GET /v1/environment/scopes": ssoOwnVault, "POST /v1/environment/teams": ssoOwnVault,
 	"/v1/environment/users/": ssoOwnVault, "/v1/environment/rotate-personal": ssoOwnVault,
@@ -158,7 +160,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/billing/workspaces/teams/{team_id}/topups":                       pay,
 		"POST /v1/billing/workspaces/teams/{team_id}/portal":                       `{"return_url":"` + from + `"}`,
 		"POST /v1/billing/workspaces/teams/{team_id}/seats":                        `{"quantity":2}`,
-		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"sso","accept_refund_policy":true}`,
+		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"saml","accept_refund_policy":true}`,
 		"POST /v1/environment/teams/{team_id}/members":                             `{` + op + `,"account_id":"` + ssoBoss + `","expected_team_generation":1,"expected_membership_generation":1,"grant_envelope":"AA"}`,
 		"POST /v1/environment/teams/{team_id}/rotate":                              `{` + op + `,"expected_team_generation":1,"remove_account_ids":[],"scope_envelope":"AA","vault_envelope":"AA","grant_envelopes":[],"records":{"expected_sequence":0,"document_ids":[],"envelopes":[]}}`,
 		"PUT /v1/environment/scopes/{kind}/{owner_id}":                             `{` + op + `,"envelope":"AA"}`,
@@ -173,6 +175,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel":              `{` + change + `}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend":              `{` + op + `}`,
+		"POST /v1/teams/{team_id}/machine-access":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","everyone":true,"add":["exec"]}`,
 		"POST /v1/teams/{team_id}/machine-grants":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","audience":"all_members","capabilities":["exec"],"active":true}`,
 		"POST /v1/teams/{team_id}/machines":                                        `{` + change + `,"machine_id":"` + ssoMachine + `","action":"share"}`,
 		"POST /v1/teams/{team_id}/recording-key":                                   `{"key":{"generation":1,"public_key":"` + raw(hybridkem.PublicKeySize) + `","signing_public_key":"` + raw(32) + `"},` + grants + `}`,
@@ -183,8 +186,7 @@ func ssoBodies() map[string]string {
 		"PUT /v1/selfhost/pools/{capability}":                                      `{"mode":"managed-only","installation_ids":[]}`,
 		"POST /v1/selfhost/joins":                                                  `{"region":"eu","node_id":"3","name":"Three"}`,
 		"PATCH /v1/selfhost/servers/{serverID}":                                    `{"name":"New"}`,
-		"PUT /v1/selfhost/placements/tunnel/{tunnelID}":                            `{"installation_id":null}`,
-		"POST /v1/selfhost/shared-servers":                                         `{"code":"0000-0000-0000-0000"}`,
+		"POST /v1/selfhost/shared-servers":                                         `{"code":"0000-0000-0000-0000","region":"eu","node_id":"1","name":"Node"}`,
 		"POST /v1/selfhost/share-codes/inspect":                                    `{"code":"0000-0000-0000-0000"}`,
 		"POST /v1/workspaces/{ws}/api-tokens":                                      `{"name":"ci"}`,
 		"POST /v1/workspaces/{ws}/env-vaults":                                      `{"name":"ci","wraps":[{"recipient_kind":"team","recipient_id":"` + ssoTeam + `","wrapped":"` + raw(64) + `"}]}`,
@@ -211,6 +213,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/apps/{app_id}/deliveries":                                        `{"terminal_session_id":"` + ssoTerminal + `","file_count":1,"declared_bytes":1}`,
 		"POST /v1/apps/{app_id}/file-transfer-descriptor":                          `{"source_machine_id":"` + ssoMachine + `","batch_id":"ssowalk_batch","file_count":1,"transfer_mode":"automatic","declared_bytes":1}`,
 		"PUT /v1/environment/layers/{machine_id}":                                  `{` + op + `,"envelope":"AA"}`,
+		"POST /v1/teams/{team_id}/config-repositories":                             `{"token":"x"}`,
 		"POST /v1/config-repositories":                                             `{"provider":"git","external_ref":"https://git.example.test/a.git"}`,
 		"POST /v1/config-repositories/{repository_id}/read-access":                 `{}`,
 		"POST /v1/config-sync/environments/{environment_id}/force":                 `{"scope":"config","expected_remote_revision":"a","expected_assignment_version":1,"action":"force_pull","confirmation":"FORCE PULL"}`,
@@ -432,7 +435,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	w.exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name,external_repository_id,clone_url,default_branch,authorization_ref,credential_capability)
  VALUES('ssowalk_repository',$1,'github','walk','team-dotfiles','42','https://git.example.test/walk.git','main',$2,'team_repository')`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,runtime_generation) VALUES($1,$2,$3,$4,'walk','open','running',1)`, ssoTerminal, ssoMachine, ssoAdmin, ssoTeam)
-	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES('ssowalk_service','machine','web',8080,$1,$2)`, ssoMachine, ssoBoss)
+	w.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,port,machine_id,created_by) VALUES('ssowalk_service','machine',$3,'web',8080,$1,$2)`, ssoMachine, ssoBoss, ssoTeam)
 	w.exec(`INSERT INTO paperboat.user_machine_pairings(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id)
  VALUES('ssowalk_enrollment',$1,'ssowalk_enrollment','ssowalk_enrollment',sha256('walk'),'sealed','awaiting_bootstrap','awaiting_bootstrap',1,now()+interval '1 hour',$2)`, ssoAdmin, ssoTeam)
 	w.exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,ended_at,state) VALUES($1,$2,$3,'team-box',$4,'rule',1,now(),now(),'ended')`, ssoRecording, ssoTeam, ssoMachine, ssoTerminal)
@@ -449,7 +452,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
  VALUES('ssowalk_request','ssowalk_request',$1,$2,$3,$4,'ssowalk_own','walk',repeat('a',64),decode(repeat('ab',64),'hex'),1,1,'pending','manual',1,now()+interval '1 hour')`, ssoTeam, ssoBoss, ssoAdmin, ssoMachine)
 	w.exec(`INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES('team',$1,'eu','Europe')`, ssoTeam)
 	w.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES('ssowalk_server','team',$1,'eu-1','Frankfurt','eu','93.184.216.35')`, ssoTeam)
-	w.exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES('ssowalk_server','team',$1) ON CONFLICT DO NOTHING`, ssoTeam)
+	w.exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) VALUES('ssowalk_server','team',$1,'eu','eu-1') ON CONFLICT DO NOTHING`, ssoTeam)
 	w.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES('ssowalk_node','walk','1.0','walk','ready',true,now())`)
 	w.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete,server_id)
  VALUES('ssowalk_installation','ssowalk_node',decode(repeat('ab',32),'hex'),sha256('walk'),'encrypted','walk','tunnel','team',$1,'walk',true,'ssowalk_server')`, ssoTeam)
@@ -643,11 +646,17 @@ func TestEveryRouteOfATeamAsksForItsSSOSignInPostgres(t *testing.T) {
 	for _, r := range last {
 		queries := []string{""}
 		if strings.HasPrefix(r.path, "/v1/team-inbox/") {
-			queries = append(queries, "workspace="+ssoTeam)
+			queries = append(queries, "workspace=personal", "workspace="+ssoTeam)
 		}
 		for _, query := range queries {
+			if ssoOpenRoutes[r.name] == ssoInboxList && query == "workspace="+ssoTeam {
+				if answer := w.refused(r, "?"+strings.Trim(query+"&"+w.queries[r.name], "&")); answer != "" {
+					t.Errorf("%s (%s): %s", r.name, query, answer)
+				}
+				continue
+			}
 			if answer := w.open(r, "?"+strings.Trim(query+"&"+w.queries[r.name], "&")); answer != "" {
-				t.Errorf("%s stays open (%s): %s", r.name, ssoOpenRoutes[r.name], answer)
+				t.Errorf("%s stays open (%s, %q): %s", r.name, ssoOpenRoutes[r.name], query, answer)
 			}
 		}
 	}

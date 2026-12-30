@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -200,6 +201,13 @@ func validateWorkspaceSelection(ctx context.Context, service *workspace.Service,
 	return scope, true, nil
 }
 
+func activityWorkspace(userID string, scope workspace.Scope) string {
+	if scope.TeamID != "" {
+		return "team:" + scope.TeamID
+	}
+	return "personal:" + userID
+}
+
 func requireWorkspaceSelection(service *workspace.Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -207,9 +215,13 @@ func requireWorkspaceSelection(service *workspace.Service, next http.Handler) ht
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if _, _, err := ValidateWorkspaceSelection(r.Context(), service, p.User.ID); err != nil {
+		scope, present, err := ValidateWorkspaceSelection(r.Context(), service, p.User.ID)
+		if err != nil {
 			writeWorkspaceError(w, r, err)
 			return
+		}
+		if present {
+			r = r.WithContext(audit.WithWorkspace(r.Context(), activityWorkspace(p.User.ID, scope)))
 		}
 		next.ServeHTTP(w, r)
 	})

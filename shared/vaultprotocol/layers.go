@@ -27,6 +27,8 @@ type VaultLayerRecipient struct {
 	DeliveryGeneration     uint64 `json:"delivery_generation"`
 	DocumentID             string `json:"document_id"`
 	FenceGeneration        uint64 `json:"fence_generation"`
+	// TeamOwned says the workspace's own team owns the machine: RecipientAccount then only names who enrolled it.
+	TeamOwned bool `json:"team_owned"`
 }
 type VaultLayerDelivery struct {
 	RecordSequence uint64                 `json:"record_sequence"`

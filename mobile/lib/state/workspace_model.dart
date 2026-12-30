@@ -50,7 +50,7 @@ class WorkspaceModel extends ChangeNotifier {
     try {
       final list = await _core.workspaces();
       items = list.items;
-      current = _byId(list.current) ?? current;
+      current = byId(list.current) ?? current;
       state = LoadState.ready;
       error = null;
     } catch (e) {
@@ -93,7 +93,7 @@ class WorkspaceModel extends ChangeNotifier {
   }
 
   void _apply(String id, String name, String? message, String? error) {
-    final known = _byId(id);
+    final known = byId(id);
     current = Workspace(
       id: id,
       name: name.isEmpty ? known?.name ?? '' : name,
@@ -109,7 +109,7 @@ class WorkspaceModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Workspace? _byId(String id) {
+  Workspace? byId(String id) {
     for (final w in items) {
       if (w.id == id) return w;
     }

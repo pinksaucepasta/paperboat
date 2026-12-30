@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -143,19 +144,23 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		f.askRefresh()
 		return nil
 	case tray.ActionWorkspace:
-		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
-		defer cancel()
-		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
-			return err
-		}
-		f.askRefresh()
-		return nil
+		return f.switchWorkspace(ctx, target)
 	case tray.ActionExitNode:
 		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 		defer cancel()
 		args := []string{"exit", "off"}
 		if target != "" {
-			args = []string{"exit", "use", "--", target}
+			f.mu.Lock()
+			active := slices.IndexFunc(f.state.Workspace, func(w tray.Workspace) bool { return w.Active })
+			workspace := ""
+			if active >= 0 {
+				workspace = f.state.Workspace[active].ID
+			}
+			f.mu.Unlock()
+			if workspace == "" {
+				return errors.New("the active workspace isn't known yet; try again in a moment")
+			}
+			args = []string{"exit", "use", "--workspace", workspace, "--", target}
 		}
 		if _, err := f.deps.pb(runCtx, args...); err != nil {
 			return err
@@ -197,6 +202,74 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		return f.hide()
 	}
 	return errors.New("this menu item is unknown to this pb (" + id + ")")
+}
+
+// switchWorkspace makes target the active workspace. A team that needs company sign-in opens its page in the browser, and
+// the switch follows once that is done; choosing any workspace meanwhile ends the wait.
+func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
+	f.mu.Lock()
+	if f.stopTeam != nil {
+		f.stopTeam()
+		f.stopTeam = nil
+	}
+	f.mu.Unlock()
+	if target == "personal" {
+		return f.switchTo(ctx, target)
+	}
+	pageCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	page, err := f.deps.teamPage(pageCtx, target)
+	if err != nil {
+		return err
+	}
+	if page == "" {
+		return f.switchTo(ctx, target)
+	}
+	name, account := target, ""
+	signIn, stop := context.WithCancel(ctx)
+	f.mu.Lock()
+	f.stopTeam = stop
+	if f.account != nil {
+		account = f.account.Email
+		for _, workspace := range f.account.Workspaces {
+			if workspace.ID == target {
+				name = workspace.Name
+			}
+		}
+	}
+	f.mu.Unlock()
+	if f.openWeb(page) != nil {
+		f.notify("Sign in to "+name, strings.TrimSpace("Open this page on any device with the Paperboat account "+account)+": "+page, "")
+	}
+	go func() {
+		defer stop()
+		if err := f.deps.teamSignedIn(signIn, target); err != nil {
+			if signIn.Err() == nil { // else another choice, or the app ends
+				f.notify("Couldn't sign in to "+name, err.Error(), "")
+			}
+			return
+		}
+		if err := f.switchTo(signIn, target); err != nil && signIn.Err() == nil {
+			f.notify(trayFailureTitle(tray.ActionWorkspace), err.Error(), "")
+		}
+	}()
+	return nil
+}
+
+// switchTo runs one switch at a time. A click ends the wait for a sign-in before it comes here, so its choice is the last.
+func (f *trayFeed) switchTo(ctx context.Context, target string) error {
+	f.switching.Lock()
+	defer f.switching.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
+		return err
+	}
+	f.askRefresh()
+	return nil
 }
 
 // admin runs one paperboatd operation as this account. A role refusal means another account installed Paperboat

@@ -3,8 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/session_model.dart';
 import 'package:paperboat/ui/settings_screen.dart';
+import 'package:paperboat/ui/update_banner.dart';
 import 'package:paperboat/ui/workspace_switcher.dart';
 
 import 'fake_core.dart';
@@ -272,6 +274,24 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the update banner opens where the app is downloaded from', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final models = await pumpApp(tester, core);
+    const url = 'https://downloads.example.test/app-release.apk';
+    await tester.pumpWidget(
+      AppScope(
+        models: models,
+        child: const MaterialApp(
+          home: Scaffold(body: UpdateBanner(downloadUrl: url)),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Update'));
+    expect(core.calls, contains('browser.open $url'));
   });
 
   testWidgets(

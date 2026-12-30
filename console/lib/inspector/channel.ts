@@ -112,16 +112,20 @@ async function issueGrants(scope: InspectorScope): Promise<Grants> {
   }
 }
 
+const inspectorOpenFailed = "Couldn’t open the inspector safely. Reload the page to try again."
+
 function checkTicket(ticket: Ticket, machineId: string) {
-  if (ticket.role !== "inspector") throw new Error("The inspector ticket has an invalid role.")
+  if (ticket.role !== "inspector")
+    throw new Error(inspectorOpenFailed, { cause: "The inspector ticket has an invalid role." })
   if (ticket.machine_id !== machineId) throw new Error("The inspector ticket is for a different machine.")
-  if (!validTicketSubprotocols(ticket.subprotocols)) throw new Error("The encrypted inspector ticket is invalid.")
+  if (!validTicketSubprotocols(ticket.subprotocols))
+    throw new Error(inspectorOpenFailed, { cause: "The encrypted inspector ticket is invalid." })
   const expiresAt = Date.parse(ticket.expires_at)
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
     throw new Error("The ticket expired before connecting. Retrying.")
   const url = new URL(ticket.stream_url)
   if (url.protocol !== "wss:" || url.username || url.password || url.hash)
-    throw new Error("The inspector service did not provide a secure address.")
+    throw new Error(inspectorOpenFailed, { cause: "The inspector service did not provide a secure address." })
   return url
 }
 

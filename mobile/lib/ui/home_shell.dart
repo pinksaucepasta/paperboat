@@ -12,6 +12,7 @@ import '../widgets/drawer_swipe.dart';
 import '../widgets/fade_on_change.dart';
 import '../widgets/states.dart';
 import 'app_drawer.dart';
+import 'company_sign_in.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'lists.dart';
@@ -328,9 +329,9 @@ class _HomeShellState extends State<HomeShell> {
       current: _page,
       pinned: pinned,
       onSelect: _select,
-      onWeb: (page) {
+      onConsole: () {
         _scaffold.currentState?.closeDrawer();
-        unawaited(openConsole(context, page.path));
+        unawaited(openConsole(context));
       },
       onSettings: () {
         _scaffold.currentState?.closeDrawer();
@@ -370,7 +371,7 @@ class _HomeShellState extends State<HomeShell> {
             actions: [
               if (_page == Destination.files)
                 IconButton(
-                  tooltip: 'Share a file or folder',
+                  tooltip: 'Share files',
                   onPressed: () => shareFromFiles(context),
                   icon: const Icon(Icons.add_link),
                 ),
@@ -383,8 +384,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) => Column(
         children: [
           if (_page == Destination.machines) _searchBar(pinned),
-          AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
+          MotionSize(
             child: _models.session.online
                 ? const SizedBox(width: double.infinity)
                 : const OfflineBanner(),
@@ -392,6 +392,7 @@ class _HomeShellState extends State<HomeShell> {
           if (_models.session.updateRequired) const UpdateBanner(),
           if (_models.session.maintenance case final m?)
             MaintenanceBanner(text: m.text, expectedEnd: m.expectedEnd),
+          CompanySignInBanner(_models),
           Expanded(
             child: DrawerSwipe(
               child: Center(

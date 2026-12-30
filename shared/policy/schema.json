@@ -40,6 +40,36 @@
       ],
       "type": "string"
     },
+    "approveNewMachines": {
+      "additionalProperties": false,
+      "description": "Machines wait for an owner or admin, except those that the people and groups listed add.",
+      "examples": [
+        {
+          "except": [
+            "group:platform",
+            "user:ana@example.test"
+          ]
+        }
+      ],
+      "properties": {
+        "except": {
+          "description": "Whose machines join the team without waiting: user:<email> or group:<name>.",
+          "examples": [
+            [
+              "group:platform"
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/people"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "except"
+      ],
+      "type": "object"
+    },
     "configSyncRule": {
       "additionalProperties": false,
       "description": "One rule choosing the config sync repository for the machines in dst.",
@@ -62,7 +92,7 @@
           "type": "string"
         },
         "dst": {
-          "description": "The machines the rule covers: machine:* or a tag:<name> defined in tags.",
+          "description": "The machines the rule covers: machine:*, a tag:<name> defined in tags, added-by:user:<email> or added-by:group:<name>.",
           "examples": [
             [
               "tag:ci"
@@ -101,12 +131,13 @@
       "type": "object"
     },
     "configSyncTarget": {
-      "description": "The machines a config sync rule covers: machine:* or a tag defined in tags.",
+      "description": "The machines a config sync rule covers: machine:*, a tag defined in tags, or who added them (added-by:user:<email>, added-by:group:<name>, in a team).",
       "examples": [
         "machine:*",
-        "tag:ci"
+        "tag:ci",
+        "added-by:group:platform"
       ],
-      "pattern": "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62})$",
+      "pattern": "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62}))$",
       "type": "string"
     },
     "defaultAccess": {
@@ -128,6 +159,15 @@
         }
       },
       "type": "object"
+    },
+    "people": {
+      "description": "A member (user:<email>) or a group defined in groups (group:<name>).",
+      "examples": [
+        "user:ana@example.test",
+        "group:platform"
+      ],
+      "pattern": "^(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62})$",
+      "type": "string"
     },
     "port": {
       "description": "A port (5432) or an inclusive range (\"8000-8100\"), from 1 to 65535.",
@@ -160,7 +200,7 @@
             "tag:ci"
           ],
           "src": [
-            "group:platform"
+            "user:ana@example.test"
           ]
         },
         {
@@ -227,7 +267,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team.",
+          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, added-by:user:<email> or added-by:group:<name> (the machines these people added), tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines (also by tag or who added them), only tunnels, only services, or only env:team.",
           "examples": [
             [
               "tag:ci"
@@ -265,10 +305,10 @@
           "type": "array"
         },
         "src": {
-          "description": "Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
+          "description": "Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
           "examples": [
             [
-              "group:platform"
+              "user:bo@example.test"
             ],
             [
               "user:ana@example.test",
@@ -317,10 +357,9 @@
       "type": "object"
     },
     "subject": {
-      "description": "Who a rule covers: user:<email>, group:<name>, role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
+      "description": "Who a rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
       "examples": [
         "user:ana@example.test",
-        "group:platform",
         "role:admin",
         "*"
       ],
@@ -328,17 +367,19 @@
       "type": "string"
     },
     "target": {
-      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team.",
+      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, added-by:user:<email> or added-by:group:<name> (the machines these people added, in a team), tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team.",
       "examples": [
         "machine:web",
         "machine:*",
         "tag:ci",
+        "added-by:group:platform",
         "tunnel:db",
         "service:gateway/nas",
+        "service:gateway/office/192.168.1.50",
         "service:*",
         "env:team"
       ],
-      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
+      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62})|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
       "type": "string"
     },
     "test": {
@@ -392,7 +433,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team.",
+          "description": "The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range> or env:team.",
           "examples": [
             "machine:ci-1"
           ],
@@ -427,11 +468,6 @@
   "description": "Who may use what on which machines of one workspace, as rules that allow or deny (the owner of a personal machine always keeps access), with // comments and trailing commas allowed (HuJSON).",
   "examples": [
     {
-      "groups": {
-        "group:platform": [
-          "user:ana@example.test"
-        ]
-      },
       "tags": {
         "tag:ci": [
           "machine:ci-1"
@@ -440,7 +476,7 @@
       "rules": [
         {
           "src": [
-            "group:platform"
+            "user:ana@example.test"
           ],
           "dst": [
             "tag:ci"
@@ -481,11 +517,23 @@
     },
     "approve_new_machines": {
       "default": true,
-      "description": "Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key.",
+      "description": "Whether machines that members add to the team wait until an owner or admin accepts them, or {\"except\": [...]} for everyone but the people and groups listed, whose machines join at once; a personal workspace refuses this key.",
       "examples": [
-        false
+        false,
+        {
+          "except": [
+            "group:platform"
+          ]
+        }
       ],
-      "type": "boolean"
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/approveNewMachines"
+        }
+      ]
     },
     "config_sync": {
       "description": "Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it.",
@@ -521,7 +569,7 @@
         },
         "type": "array"
       },
-      "description": "Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>.",
+      "description": "Named sets of team members, used as group:<name> in a rule's src, each listing members as user:<email>; a personal workspace refuses this key.",
       "examples": [
         {
           "group:platform": [
@@ -575,7 +623,7 @@
               "tag:ci"
             ],
             "src": [
-              "group:platform"
+              "user:ana@example.test"
             ]
           }
         ]
@@ -593,7 +641,7 @@
         },
         "type": "array"
       },
-      "description": "Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>.",
+      "description": "Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID).",
       "examples": [
         {
           "tag:ci": [

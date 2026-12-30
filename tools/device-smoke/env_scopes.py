@@ -108,7 +108,7 @@ def terminal_sees(machine, name, marker, wait=90):
     # On the Windows device pb.exe gets its console from `ssh -tt`, where Enter is a carriage return.
     argv = winhost.terminal_argv(PB, ['connect', machine, 'new', '--name', 'smoke-env-' + uuid.uuid4().hex[:6]])
     command = 'printf "%s<%%s>\\n" "$%s"; exit\n' % (marker, name)
-    if windows(machine):  # its shell is cmd.exe: one PowerShell line, then exit
+    if windows(machine):  # one PowerShell line, then exit
         command = windows_target.env_marker_line(marker, name) + '\r'
     elif winhost.device():
         command = command.replace('\n', '\r')

@@ -10,9 +10,9 @@ export type DomainRecord = {
   name: string
   value: string
   purpose: string
-  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked"
+  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname"
   observed_values: string[]
-  addresses?: string[]
+  apex_note?: string
 }
 
 export type Domain = {
@@ -24,6 +24,7 @@ export type Domain = {
   default?: boolean
   records: DomainRecord[]
   dns_health: "healthy" | "wrong_address" | "missing" | "checking"
+  routing_note?: string
   dns_failure?: { code: string; message: string }
   last_checked_at?: string
   certificate: { state: string; expires_at?: string; failure?: { code: string; message: string } }
@@ -90,6 +91,9 @@ export function domainStatus(domain: Domain): { tone: Tone; label: string } {
   const names = domain.records.find((record) => record.purpose === "private_access")?.record_status
   if (names === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
   if (names && names !== "verified") return { tone: "wait", label: waiting }
+  if (domain.dns_health === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
+  if (domain.dns_health === "missing") return { tone: "bad", label: "DNS record missing" }
+  if (domain.dns_health === "checking") return { tone: "wait", label: waiting }
   const { state, failure, expires_at } = domain.certificate
   if (failure && stillValid(expires_at)) return { tone: "bad", label: "Renewal failed" }
   if (state === "failed" || (failure && expires_at)) return { tone: "bad", label: "Certificate failed" }

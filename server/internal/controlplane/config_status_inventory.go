@@ -135,23 +135,22 @@ func (s *ConfigStatusService) inventoryStatusRows(ctx context.Context, account s
 		}
 	}
 	query := `WITH raw AS (` + configInventoryStatusQuery + `), projected AS(SELECT raw.*,CASE
- WHEN $7::boolean THEN 'disabled'
  WHEN assignment_id IS NULL OR repository_id IS NULL THEN 'disabled'
  WHEN repository_state<>'active' OR environment_state<>'active' THEN 'revoked'
  WHEN consent_state='revoked' AND adoption_dropped THEN 'disabled'
  WHEN consent_state<>'accepted' THEN 'consent_required'
  WHEN machine_id IS NULL OR machine_id='' OR sync_state IS NULL OR coalesce(policy_revision,'')='' OR status_assignment_id IS DISTINCT FROM assignment_id OR status_repository_id IS DISTINCT FROM repository_id OR status_machine_id IS DISTINCT FROM machine_id OR status_installation_generation IS DISTINCT FROM installation_generation THEN 'pending'
- WHEN $8::bigint>0 AND (observed_at IS NULL OR observed_at<$9::timestamptz) THEN 'offline'
+ WHEN $7::bigint>0 AND (observed_at IS NULL OR observed_at<$8::timestamptz) THEN 'offline'
  ELSE sync_state END inventory_state FROM raw)
  SELECT * FROM projected WHERE (NOT $2::boolean OR ($3::text IS NULL AND adopted_team_id IS NULL) OR adopted_team_id=$3)
  AND ($4='' OR position(lower($4) in lower(alias||' '||environment_id||' '||coalesce(repository_name,'')))>0)
  AND ($5::text[] IS NULL OR inventory_state=ANY($5::text[]))
- AND ($6='' OR $6='mine' OR $6=$1) AND ($10='' OR environment_id=$10) AND ($11='' OR machine_id=$11)`
+ AND ($6='' OR $6='mine' OR $6=$1) AND ($9='' OR environment_id=$9) AND ($10='' OR machine_id=$10)`
 	states, err := configStatusFilter(opts.State)
 	if err != nil {
 		return configStatusPage{}, err
 	}
-	args := []any{account, scoped, team, opts.Q, states, opts.Owner, s.policy.Mode == "disabled", int64(s.policy.StaleHeartbeatAfter), s.clock().Add(-s.policy.StaleHeartbeatAfter), opts.EnvironmentID, opts.MachineID}
+	args := []any{account, scoped, team, opts.Q, states, opts.Owner, int64(s.policy.StaleHeartbeatAfter), s.clock().Add(-s.policy.StaleHeartbeatAfter), opts.EnvironmentID, opts.MachineID}
 	summaryRows, err := s.store.SQL().QueryContext(ctx, "SELECT inventory_state,count(*) FROM ("+query+") states GROUP BY inventory_state", args...)
 	if err != nil {
 		return configStatusPage{}, err
@@ -182,8 +181,8 @@ func (s *ConfigStatusService) inventoryStatusRows(ctx context.Context, account s
 		afterKey, afterID = opts.After.Alias, opts.After.EnvironmentID
 	}
 	rows, err := s.store.SQL().QueryContext(ctx, "SELECT page.*,lower(page.alias) FROM ("+query+`) page
- WHERE $14::text IS NULL OR (lower(alias),environment_id)>($14::text,$15::text)
- ORDER BY lower(alias),environment_id LIMIT $12 OFFSET $13`, append(args, opts.Limit+1, opts.Offset, afterKey, afterID)...)
+ WHERE $13::text IS NULL OR (lower(alias),environment_id)>($13::text,$14::text)
+ ORDER BY lower(alias),environment_id LIMIT $11 OFFSET $12`, append(args, opts.Limit+1, opts.Offset, afterKey, afterID)...)
 	if err != nil {
 		return configStatusPage{}, err
 	}

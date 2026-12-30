@@ -22,11 +22,12 @@ import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components
 import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
-import { ended } from "@/components/tunnels/tunnel-status"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
+import { isOver } from "@/components/tunnels/tunnel-status"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Label } from "@/components/label"
@@ -91,18 +92,16 @@ function TunnelInspector({ id }: { id: string }) {
           title={failure === "gone" ? "Tunnel not found" : "Couldn’t load"}
           detail={<ErrorMessage error={failed} />}
         />
+      ) : tunnel && isOver(tunnel, now) ? (
+        <State title="Tunnel ended" detail="It has ended. Create a new one to inspect requests." />
       ) : tunnel && isTemporary(tunnel) ? (
-        ended(tunnel, now) ? (
-          <State title="Tunnel ended" detail="It has ended. Create a new one to inspect requests." />
-        ) : (
-          <Inspector
-            scope={{ resource: tunnel.id, route: tunnel.lease.route_id }}
-            machineId={tunnel.created_by_host_id}
-            address={tunnel.stable_endpoint}
-            routing={isRouting(tunnel)}
-            stillRouting={stillRouting}
-          />
-        )
+        <Inspector
+          scope={{ resource: tunnel.id, route: tunnel.lease.route_id }}
+          machineId={tunnel.created_by_host_id}
+          address={tunnel.stable_endpoint}
+          routing={isRouting(tunnel)}
+          stillRouting={stillRouting}
+        />
       ) : !tunnel || !web ? (
         <State {...connecting} />
       ) : tunnel.desired_state !== "active" ? (
@@ -305,10 +304,10 @@ function Inspector({
             <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
           </Button>
           {channel.canReplay && (
-            <Button variant="outline" size="lg" aria-label="Clear" onClick={() => setClearing(true)}>
-              <TrashIcon />
+            <DangerButton aria-label="Clear" onClick={() => setClearing(true)}>
+              <TrashIcon data-icon="inline-start" />
               <span className="max-sm:hidden">Clear</span>
-            </Button>
+            </DangerButton>
           )}
         </ListToolbar>
       </div>

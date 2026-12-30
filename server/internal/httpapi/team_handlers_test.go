@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -110,17 +112,20 @@ type membersTeamHTTPStub struct {
 	teamAPI
 	calls               int
 	actor, team, cursor string
+	q                   string
+	active              bool
 	limit               int
 	err                 error
 }
 
-func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, _, cursor string, limit int) (teams.Page[teams.Member], error) {
+func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, q string, active bool, cursor string, limit int) (paging.Page[teams.Member], error) {
+	s.q, s.active = q, active
 	s.calls++
 	s.actor = actor
 	s.team = team
 	s.cursor = cursor
 	s.limit = limit
-	return teams.Page[teams.Member]{Items: []teams.Member{}}, s.err
+	return paging.Page[teams.Member]{Items: []teams.Member{}}, s.err
 }
 func TestTeamMembersHTTP(t *testing.T) {
 	s := &membersTeamHTTPStub{}
@@ -134,7 +139,7 @@ func TestTeamMembersHTTP(t *testing.T) {
 		status        int
 	}{
 		{"", false, nil, 401}, {"?limit=201", true, nil, 400}, {"?limit=-1", true, nil, 400}, {"?limit=no", true, nil, 400},
-		{"?limit=0", true, nil, 400}, {"?limit=2&cursor=bound", true, nil, 200}, {"", true, teams.ErrInvalid, 400},
+		{"?limit=0", true, nil, 400}, {"?limit=2&cursor=bound&q=ana&active=true", true, nil, 200}, {"", true, teams.ErrInvalid, 400},
 		{"", true, teams.ErrForbidden, 403}, {"", true, teams.ErrNotFound, 404}, {"", true, teams.ErrConflict, 409},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/v1/teams/team_a/members"+tc.query, nil)
@@ -153,7 +158,7 @@ func TestTeamMembersHTTP(t *testing.T) {
 				t.Fatal("invalid request reached service")
 			}
 		}
-		if tc.status == 200 && (s.actor != "current_actor" || s.team != "team_a" || s.limit != 2 || s.cursor != "bound") {
+		if tc.status == 200 && (s.actor != "current_actor" || s.team != "team_a" || s.limit != 2 || s.cursor != "bound" || s.q != "ana" || !s.active) {
 			t.Fatal("lost principal or pagination")
 		}
 	}
@@ -214,7 +219,7 @@ func TestTeamMachineTransferToPersonalRefusalsHaveTheirOwnCodes(t *testing.T) {
 		{teams.ErrMachineTeamResources, "machine_team_resources_active"},
 		{teams.ErrMachineOtherTeam, "machine_team_resources_active"},
 		{teams.ErrMachineOwnerLeft, "machine_owner_not_member"},
-		{teams.ErrMachineAliasConflict, "machine_name_conflict"},
+		{&machinealias.TakenError{Name: "nas", By: machinealias.Service, Conflict: teams.ErrMachineAliasConflict}, "machine_name_conflict"},
 	} {
 		mux := http.NewServeMux()
 		pass := func(h http.Handler) http.Handler { return h }
@@ -247,7 +252,7 @@ func TestTeamInviteOfAMemberHasItsOwnCode(t *testing.T) {
 		code   string
 		says   string
 	}{
-		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "Invite step: this person is already a member"},
+		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "This person is already in the team"},
 		{&teams.LimitError{Kind: "invitation", Used: 128, Limit: 128}, http.StatusConflict, "team_limit", "Team limit reached: 128 of 128"},
 		{teams.ErrSeatRequired, http.StatusConflict, "seat_required", ""},
 		{teams.ErrDomainNotVerified, http.StatusBadRequest, "invitation_domain_not_verified", ""},

@@ -11,12 +11,12 @@ import (
 var (
 	WriteError            = writeError
 	WriteErrorDetails     = writeErrorDetails
+	WriteSignInFailure    = writeSignInFailure
 	WriteJSON             = writeJSON
 	NoStore               = noStore
 	DecodeStrictJSON      = decodeStrictJSON
 	LimitJSON             = limitEnvironmentJSON
 	ReadInventoryQuery    = readInventoryQuery
-	InventoryPagination   = inventoryPagination
 	PrincipalFromContext  = principalFromContext
 	AccountFromRequest    = vaultScopePrincipal
 	RequireAuth           = requireAuth

@@ -166,6 +166,21 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	if err := manager("password").ChangePassword(ctx, password); !errors.Is(err, environmentmanager.ErrVaultLocked) {
 		t.Fatalf("locked management result=%v", err)
 	}
+	// Signing out locks too: nothing else would before the daemon ends.
+	if err := manager("unlock").Unlock(ctx, newPassword); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockVaultAtSignOut(ctx, control.URL, b.Store); err != nil {
+		t.Fatal(err)
+	}
+	signedOut, err := b.Store.LoadPasswordVault(b.Issuer, b.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer signedOut.Clear()
+	if len(signedOut.Payload) != 0 {
+		t.Fatal("signing out left the vault unlocked")
+	}
 	// The volatile backend creates neither an ENV journal nor mutation lock files.
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {

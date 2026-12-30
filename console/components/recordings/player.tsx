@@ -165,7 +165,7 @@ export function Player({ cast }: { cast: Cast }) {
   const marks = useMemo(() => cast.events.filter((event) => event.code === "m"), [cast])
   const played = cast.duration ? (time / cast.duration) * 100 : 0
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3" data-recording-player>
+    <div className="flex min-h-0 flex-1 flex-col gap-3" data-recording-player data-playing={playing || undefined}>
       <div
         className="@container min-h-[24rem] flex-1 overflow-auto rounded-lg px-3 pt-2 pb-1"
         style={{ background: theme.background }}

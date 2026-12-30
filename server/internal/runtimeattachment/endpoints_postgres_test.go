@@ -348,7 +348,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("assignments = %v, served only where observed", assignments())
 	}
 	// Ready means every live edge holding the route serves it (paperboat.endpoint_route_ready, the tunnels' rule):
-	// both edges answer the wildcard name and do not forward, so one serving edge is not ready.
+	// both edges the machine is connected to must serve, so one is not enough.
 	if err := gate(); !errors.Is(err, errNotServing) {
 		t.Fatalf("readiness with one of two live edges serving = %v, want not serving", err)
 	}
@@ -405,7 +405,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	}
 	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	// A managed temporary tunnel is not ready until EVERY live edge serves it: the wildcard answers with all of them and
-	// edges do not forward, so a visitor may land on any live edge.
+	// every edge the machine is connected to serves the name.
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.10',public_ingress_verified_at=now() WHERE id=$1`, node)
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.11',public_ingress_verified_at=now(),last_heartbeat_at=now() WHERE id=$1`, backupNode)
 	agree := func(pending bool, why string) {
@@ -475,7 +475,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3
 	t.Cleanup(func() {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM bandwidth_events WHERE operation=bandwidth_key('edge:'||$1)`, usage)
 	})
-	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,x.id,x.generation,'egress',4096,now(),now()+interval '1 second') FROM tunnel_routes x WHERE x.tunnel_id=$4`, usage, account, node, lease)
+	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,x.id,x.generation,'egress',4096,now(),now()+interval '1 second',NULL) FROM tunnel_routes x WHERE x.tunnel_id=$4`, usage, account, node, lease)
 	var attributed string
 	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE operation=bandwidth_key('edge:'||$1)`, usage).Scan(&attributed); err != nil || attributed != "tunnel/"+lease+"/"+machine {
 		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want tunnel/%s/%s", attributed, err, lease, machine)

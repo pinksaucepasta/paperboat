@@ -18,7 +18,7 @@ func domainCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "domain", Short: "Add your own domains to the workspace", Long: `Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
 tunnels with --domain, with HTTPS from one shared certificate. A domain added with
---for private names your machines instead (homelab.example.com), on your own computers and phones only.`, Args: commandArgs(cobra.NoArgs)}
+--for private names your machines instead (homelab.example.com), on your own computers and app machines only.`, Args: commandArgs(cobra.NoArgs)}
 	root.AddCommand(domainAddCommandV1(), domainListCommandV1(), domainShowCommandV1(), domainVerifyCommandV1(), domainRemoveCommandV1())
 	return root
 }
@@ -39,7 +39,7 @@ func domainAddCommandV1() *cobra.Command {
 		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("Added %s. Add these records at your DNS provider, then run `pb domain verify %s`.", domain.Hostname, domain.Hostname))
 	}}
-	c.Flags().String("for", api.DomainForTunnels, "what the domain is for: tunnels (public) or private (your machines, only on your computers and phones)")
+	c.Flags().String("for", api.DomainForTunnels, "what the domain is for: tunnels (public) or private (your machines, only on your computers and app machines)")
 	c.Flags().Bool("json", false, "print JSON")
 	return c
 }
@@ -130,7 +130,7 @@ func domainVerifyCommandV1() *cobra.Command {
 			return domainRefusal(fmt.Sprintf("%s is verified but its certificate could not be issued yet; Paperboat retries, see `pb domain show %s`", domain.Hostname, domain.Hostname))
 		}
 		if domain.Purpose == api.DomainForPrivate {
-			return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Your machines get their names under it on every computer and phone of the workspace by themselves, for example homelab.%s.", domain.Hostname, domain.Hostname))
+			return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Your machines get their names under it on every computer and app machine of the workspace by themselves, for example homelab.%s.", domain.Hostname, domain.Hostname))
 		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Use any name under it: pb tunnel create web --domain app.%s", domain.Hostname, domain.Hostname))
 	}}
@@ -171,13 +171,22 @@ func domainRemoveCommandV1() *cobra.Command {
 
 func workspaceDomainInUse(domain api.WorkspaceDomain) error {
 	uses := make([]string, 0, len(domain.UsedBy))
+	names, ports := domain.UsedByOthers > 0, false
 	for _, u := range domain.UsedBy {
 		uses = append(uses, fmt.Sprintf("%s (%s %s)", u.Hostname, u.Kind, u.Name))
+		names, ports = names || u.DomainBindingID != "", ports || u.DomainBindingID == ""
 	}
 	if domain.UsedByOthers > 0 {
 		uses = append(uses, fmt.Sprintf("%d others you cannot see", domain.UsedByOthers))
 	}
-	return domainRefusal(fmt.Sprintf("%s is used by %s; remove those hostnames first (pb tunnel domain remove <tunnel> <hostname>)", domain.Hostname, strings.Join(uses, ", ")))
+	var fixes []string
+	if names {
+		fixes = append(fixes, "remove those hostnames (pb tunnel domain remove <tunnel> <hostname>)")
+	}
+	if ports {
+		fixes = append(fixes, "delete its TCP and UDP tunnels (pb tunnel delete <tunnel>)")
+	}
+	return domainRefusal(fmt.Sprintf("%s is used by %s; %s first", domain.Hostname, strings.Join(uses, ", "), strings.Join(fixes, " and ")))
 }
 
 // resolveWorkspaceDomain finds a domain of the active workspace by hostname or id.
@@ -222,6 +231,16 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		fmt.Fprintf(&b, "  %s\n", d.DNSFailure.Message)
 	}
 	b.WriteString("DNS records:\n")
+	hasVerification := false
+	for _, r := range d.Records {
+		if r.Purpose == "verification" {
+			hasVerification = true
+			break
+		}
+	}
+	if d.RoutingNote != "" && !hasVerification {
+		fmt.Fprintf(&b, "  %s\n", d.RoutingNote)
+	}
 	for _, r := range d.Records {
 		need := "required"
 		switch r.Purpose {
@@ -232,16 +251,16 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		case "private_access":
 			need = "required: sends names under it to the computer that opens them"
 		case "region_routing":
-			need = "optional: the address of your TCP and UDP tunnels in that region"
+			need = "for your TCP and UDP tunnels on your own nodes in that region"
 		case "apex_routing":
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
-		if len(r.Addresses) > 0 {
-			b.WriteString("    Without ALIAS, ANAME or CNAME flattening at your DNS provider, add these instead:\n")
-			for _, address := range r.Addresses {
-				fmt.Fprintf(&b, "    %s\t%s\t%s\n", r.Name, map[bool]string{true: "AAAA", false: "A"}[strings.Contains(address, ":")], address)
-			}
+		if r.ApexNote != "" {
+			fmt.Fprintf(&b, "    %s\n", r.ApexNote)
+		}
+		if d.RoutingNote != "" && r.Purpose == "verification" {
+			fmt.Fprintf(&b, "  %s\n", d.RoutingNote)
 		}
 	}
 	if d.Purpose == api.DomainForPrivate {

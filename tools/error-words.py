@@ -63,6 +63,8 @@ strconv strings sync sync/atomic syscall testing time
 MODULES = ["shared", "server", "edge", "relay", "helper", "cli"]
 # A snake_case string literal in the programs' code: their error codes, causes, stages and field names.
 CODE = re.compile(r"\"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\"")
+# A fixed word list kept as one raw string: set(`word word`).
+CODES = re.compile(r"\bset\(`([^`]*)`\)")
 EXTRA = {"i/o", "http/1.0", "http/1.1", "http/2", "http/2.0", "http/3", "and/or", "read/write", "tls/ssl",
          "can't", "couldn't", "doesn't", "don't", "isn't", "wasn't", "won't", "aren't", "didn't", "hasn't"}
 # Names that appear as examples in the programs' error strings, and everyday words that are the placeholder for
@@ -122,6 +124,7 @@ def generate():
         for match in call.finditer(text):
             words.update(words_of(match.group(1)[1:-1]))
         words.update(code for code in CODE.findall(text) if len(code) <= 64)
+        words.update(code for codes in CODES.findall(text) for code in codes.split() if "_" in code and len(code) <= 64)
     words -= DENY
     return {
         "shared/redact/gopackages.txt": "".join(package + "\n" for package in sorted(packages)),

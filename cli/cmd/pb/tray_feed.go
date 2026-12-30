@@ -54,6 +54,9 @@ type trayFeedDeps struct {
 	now       func() time.Time
 	command   func(ctx context.Context, args ...string) (*exec.Cmd, error) // a child of this pb binary (sign-in streams its output)
 	elevated  func(ctx context.Context, args ...string) error              // this pb binary with args as administrator (the OS asks for the password)
+	// teamPage is the page of the team's company sign-in, "" when none is needed; teamSignedIn waits until it is done.
+	teamPage     func(ctx context.Context, team string) (string, error)
+	teamSignedIn func(ctx context.Context, team string) error
 }
 
 type trayFeed struct {
@@ -73,9 +76,11 @@ type trayFeed struct {
 	// refused is set once paperboatd refused this account an operation (adminapi.RoleError): the controls stay off
 	// even when install.json names no login user to compare with.
 	refused   bool
-	inboxSeen int       // -1 until the first read
-	cutsTold  time.Time // when a click on Update was answered with what the update ends
-	exitUsed  string    // the exit node seen carrying this computer's web browsing; "" once its loss was told
+	inboxSeen int                // -1 until the first read
+	switching sync.Mutex         // held while pb switch runs
+	stopTeam  context.CancelFunc // ends the wait for a team's company sign-in
+	cutsTold  time.Time          // when a click on Update was answered with what the update ends
+	exitUsed  string             // the exit node seen carrying this computer's web browsing; "" once its loss was told
 	refresh   chan struct{}
 	sendMu    sync.Mutex // serialises update()
 	// updated: the app started this feed right after an update (pb-tray -updated): say so once it is confirmed.
@@ -250,7 +255,7 @@ func (f *trayFeed) showAccount() {
 		if f.account != nil {
 			s.Account = f.account.Email
 			for i, workspace := range f.account.Workspaces {
-				s.Workspace = append(s.Workspace, tray.Workspace{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Active: workspace.ID == f.workspace})
+				s.Workspace = append(s.Workspace, tray.Workspace{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Active: workspace.ID == f.workspace, NeedsSignIn: workspace.NeedsSignIn})
 				if workspace.ID == f.workspace {
 					current = &f.account.Workspaces[i]
 				}
@@ -438,6 +443,20 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 				return snapshots, failures
 			}
 			return client.Watch(ctx, 0)
+		},
+		teamPage: func(ctx context.Context, team string) (string, error) {
+			client, err := backendForCommand(command)
+			if err != nil {
+				return "", err
+			}
+			return companySignInPage(ctx, client, team)
+		},
+		teamSignedIn: func(ctx context.Context, team string) error {
+			client, err := backendForCommand(command)
+			if err != nil {
+				return err
+			}
+			return awaitCompanySignIn(ctx, client, team)
 		},
 		exitNode: trayExitNode,
 		prefPath: trayPrefPath,

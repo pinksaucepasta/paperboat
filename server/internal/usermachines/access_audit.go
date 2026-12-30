@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -126,7 +127,10 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 			ResourceType: accessResource, ResourceID: in.ID, Result: audit.ResultDenied, Reason: reason,
 			IdempotencyKey: key, Metadata: metadata})
 		if s.policy.Flows != nil {
-			err = errors.Join(err, s.policy.Flows.RecordServerDenied(write, in.ID, in.UserID, in.Capability, reason, decision.Workspace, key))
+			cliSession, console := auth.RequestSource(ctx)
+			refusal := flowlog.Refusal{Machine: in.ID, Actor: in.UserID, Capability: in.Capability, Reason: reason,
+				Workspace: decision.Workspace, CLISession: cliSession, Console: console}
+			s.policy.Flows.Later(ctx, "http_machines", func(ctx context.Context) error { return s.policy.Flows.RecordDenied(ctx, refusal) })
 		}
 		report(err)
 	})

@@ -78,20 +78,15 @@ func TestAcceptedBaselineRetainsUnpublishedDivergence(t *testing.T) {
 	base := map[string]FileState{"local": {Hash: "base"}, "remote": {Hash: "base"}}
 	local := map[string]FileState{"local": {Hash: "local"}, "remote": {Hash: "remote"}}
 	remote := map[string]FileState{"local": {Hash: "base"}, "remote": {Hash: "remote"}}
-	accepted := AcceptedBaseline(base, local, remote, ModePullOnly, true)
+	accepted := AcceptedBaseline(base, local, remote, ModePullOnly)
 	if accepted["local"].Hash != "base" || accepted["remote"].Hash != "remote" {
 		t.Fatalf("pull-only accepted baseline = %#v", accepted)
-	}
-
-	accepted = AcceptedBaseline(base, local, remote, ModeBidirectional, false)
-	if accepted["local"].Hash != "base" || accepted["remote"].Hash != "remote" {
-		t.Fatalf("read-only rollout accepted baseline = %#v", accepted)
 	}
 }
 
 func TestAcceptedBaselineUsesPublishedLocalState(t *testing.T) {
 	local := map[string]FileState{"path": {Hash: "local"}}
-	accepted := AcceptedBaseline(map[string]FileState{}, local, map[string]FileState{}, ModePushOnly, true)
+	accepted := AcceptedBaseline(map[string]FileState{}, local, map[string]FileState{}, ModePushOnly)
 	local["path"] = FileState{Hash: "changed-after-copy"}
 	if accepted["path"].Hash != "local" {
 		t.Fatalf("published baseline = %#v", accepted)

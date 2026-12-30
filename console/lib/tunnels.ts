@@ -2,7 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { cursorPage } from "@/lib/cursor-pages"
-import { allPages, api, ApiError, idempotencyKey, type Data } from "@/lib/api"
+import { allPages, api, apiAction, ApiError, idempotencyKey, type Data } from "@/lib/api"
 import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 /*
@@ -32,7 +32,15 @@ export const tunnelKeys = {
 }
 
 type PublicationPage = Omit<Data<"/v1/tunnels">, "items"> & { items: Tunnel[] | null }
-export type PublicationFilters = { workspace: string; q: string; page: number; state: string; machine?: string }
+export type PublicationFilters = {
+  workspace: string
+  q: string
+  page: number
+  state: string
+  machine?: string
+  /** Those that lead to this published app or device, by id. */
+  service?: string
+}
 
 /**
  * One page of the workspace's tunnels, what runs first, searched, filtered and counted by the
@@ -51,6 +59,7 @@ export const publicationsQuery = (options: PublicationFilters) =>
           ...(options.q && { q: options.q }),
           ...(options.state && { state: options.state }),
           ...(options.machine && { machine_id: options.machine }),
+          ...(options.service && { service_id: options.service }),
         },
         options.page,
         signal,
@@ -113,22 +122,49 @@ export const tunnelQuery = (id: string) =>
     refetchInterval: tunnelPoll(10_000),
   })
 
+/** Stopped, expired, owner lost (`owner_disconnected` is terminal), past its deadline, or the server says its lease ended. */
+export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
+  lease.endpoint_state === "ended" ||
+  lease.state === "expired" ||
+  lease.state === "stopped" ||
+  lease.state === "owner_disconnected" ||
+  Date.parse(expires_at ?? lease.deadline) <= now
+
+/** Whether a lasting tunnel's summary says it has ended or lost its machine. */
+export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>
+  ["stopped", "expired", "tunnel_expired", "owner_disconnected"].includes(tunnel.summary_code)
+
 /** Whether a temporary tunnel's address routes: ready, or ready while its app does not answer yet. */
 export const isRouting = ({ lease }: TemporaryTunnel) => lease.state === "ready" || lease.state === "origin_unavailable"
 
 /**
  * How often to re-read a tunnel: closely while its address moves, which settles within seconds, and `false` once a
- * temporary one ended (expired, stopped) and, with `untilReady`, once it is ready. A page that is not shown never
- * polls: the query client leaves refetchIntervalInBackground off.
+ * temporary one ended (stopped, expired, owner lost, past its deadline) and, with `untilReady`, once it is ready.
+ * Waiting on an unreachable app slows to 3 s so starting it clears the warning without reloading. A page that is not
+ * shown never polls: the query client leaves refetchIntervalInBackground off.
  */
 export function tunnelPoll(ms: number, untilReady = false) {
   return (query: { state: { data?: Tunnel } }) => {
     const tunnel = query.state.data
     if (tunnel?.address_change?.state === "moving") return 3_000
     if (!tunnel || !isTemporary(tunnel)) return ms
-    const settled = ["expired", "stopped"].includes(tunnel.lease.state) || (untilReady && isRouting(tunnel))
-    return settled ? false : ms
+    const settled = ended(tunnel, Date.now()) || (untilReady && tunnel.lease.state === "ready")
+    if (settled) return false
+    return untilReady && tunnel.lease.state === "origin_unavailable" ? Math.max(ms, 3_000) : ms
   }
+}
+
+/**
+ * How often the new-tunnel dialog re-reads a lasting tunnel: 1 s while connecting or waiting for a node address, 3 s
+ * while waiting for the app on the port, 10 s once live (so stopping/pausing updates the dialog), and `false` once ended
+ * or waiting on a custom domain.
+ */
+export function connectingPoll(tunnel: Tunnel | undefined): number | false {
+  if (!tunnel) return 1_000
+  if (["pending", "route_unavailable", "connecting"].includes(tunnel.summary_code)) return 1_000
+  if (["origin_unreachable", "origin_unavailable"].includes(tunnel.summary_code)) return 3_000
+  if (isTunnelEnded(tunnel) || tunnel.summary_code === "custom_domain_required") return false
+  return 10_000
 }
 
 export const tunnelHealthQuery = (id: string) =>
@@ -142,7 +178,7 @@ export const routesQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.routes(id),
     queryFn: async ({ signal }) =>
-      (await allPages<TunnelRoute>(`${tunnelPath(id)}/routes`, {}, signal)).items.filter(
+      (await allPages<TunnelRoute>(`${tunnelPath(id)}/routes`, {}, signal)).filter(
         (route) => route.desired_state !== "deleted",
       ),
   })
@@ -150,7 +186,7 @@ export const routesQuery = (id: string) =>
 export const domainsQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.domains(id),
-    queryFn: async ({ signal }) => (await allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal)).items,
+    queryFn: ({ signal }) => allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal),
     // Domains move through DNS and certificate states on their own; settled ones rarely change.
     refetchInterval: (query) => (query.state.data?.every((domain) => domain.state === "ready") ? 60_000 : 15_000),
   })
@@ -207,6 +243,9 @@ export async function createTemporary(input: {
   workspace: string
   port: number
   access: Tunnel["access_mode"]
+  scheme: "http" | "https"
+  /** The published service it opens, by id. */
+  service?: string
   hours: number
   /** An address on one of your domains, besides the generated one. */
   hostname?: string
@@ -215,7 +254,9 @@ export async function createTemporary(input: {
     await change<OperationOrResource>("tunnels", "POST", {
       body: {
         workspace: input.workspace,
-        origin: { scheme: "http", address: `localhost:${input.port}` },
+        ...(input.service
+          ? { service: { id: input.service, port: input.port }, origin: { scheme: input.scheme } }
+          : { origin: { scheme: input.scheme, address: `localhost:${input.port}` } }),
         access_mode: input.access,
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
         domains: input.hostname ? [input.hostname] : [],
@@ -241,7 +282,9 @@ export const createTunnel = (input: {
   subdomain?: string
   port: number
   access: Tunnel["access_mode"]
-  scheme: "http" | "tcp" | "udp"
+  scheme: "http" | "https" | "tcp" | "udp"
+  /** The published service it opens, by id: the server knows its address. */
+  service?: string
   /** Which of your own regions a TCP or UDP one enters through; the primary one without. */
   region?: string
   /** A TCP one that serves UDP too, on the same port. */
@@ -253,7 +296,7 @@ export const createTunnel = (input: {
 }) => {
   const origin = (scheme: string) => ({
     scheme,
-    address: `localhost:${input.port}`,
+    ...(!input.service && { address: `localhost:${input.port}` }),
     ...(input.acknowledge && { acknowledge_abuse_risk: true }),
   })
   return change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
@@ -264,19 +307,11 @@ export const createTunnel = (input: {
       access_mode: input.access,
       ...(input.region && { region: input.region }),
       ...(input.hours > 0 && { expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString() }),
+      ...(input.service && { service: { id: input.service, port: input.port } }),
       origin: origin(input.scheme),
       ...(input.alsoUdp && { udp_origin: origin("udp") }),
     },
   })
-}
-
-/** Files that open in the browser from a shared file's link; anything else downloads. */
-export function opensInBrowser(file: { name: string; type: string }) {
-  return (
-    /^(text\/|image\/|video\/|audio\/)/.test(file.type) ||
-    file.type === "application/pdf" ||
-    /\.(html?|md|markdown|txt|pdf|png|jpe?g|gif|webp|svg|json|csv)$/i.test(file.name)
-  )
 }
 
 /** Pauses a tunnel known only by id (its ETag comes from reading it); one already paused or gone is left as it is. */
@@ -360,8 +395,12 @@ export type RouteInput = {
   path_prefix: string | null
   origin: {
     scheme: TunnelRoute["origin"]["scheme"]
+    /** Not read with a `service`, whose address the server knows. */
     address: string
+    service?: { id: string; port: number }
     preserve_host: boolean
+    host_override?: string | null
+    tls?: Partial<NonNullable<TunnelRoute["origin"]["tls"]>>
     acknowledge_abuse_risk?: true
   }
   /** Where a TCP or UDP route enters, of your own regions; the primary one without. */
@@ -448,10 +487,10 @@ export const urlOf = (host: string) => (/^[a-z]+:\/\//.test(host) ? host : `http
 /** Where traffic goes on the machine, written the way people type it: `localhost:3000`. */
 export function originLabel(origin: { scheme: string; address: string }) {
   if (origin.scheme === "unix") return `unix:${origin.address}`
-  // Files and folders of the machine's Inbox, by their ids: the machine serves them itself.
+  // Files and folders of the machine, by their ids: it serves them itself.
   if (origin.scheme === "file") {
     const shared = origin.address.split(",").length
-    return shared === 1 ? "Shared from the Inbox" : `${shared} shared from the Inbox`
+    return shared === 1 ? "Shared file" : `${shared} shared files`
   }
   const address = origin.address.replace(/^127\.0\.0\.1(?=:)/, "localhost")
   return origin.scheme === "http" ? address : `${origin.scheme}://${address}`
@@ -495,7 +534,7 @@ export const createAccessKey = (id: string, name: string) =>
   })
 
 export const deleteAccessKey = (id: string, key: string) =>
-  api(`${accessKeysPath(id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
+  apiAction(`${accessKeysPath(id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
 
 /** Who may open a tunnel in a browser: one list, for every hostname and path of it. */
 export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}">
@@ -536,6 +575,6 @@ export function addressChangeReason(code: string | undefined): string {
     case "tunnel_deleted":
       return "The tunnel was deleted."
     default:
-      return "The new address wasn't ready in time. Try again."
+      return "The new address wasn’t ready in time. Try again."
   }
 }

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,10 +15,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // TestE2EEdgeMoves runs a workspace's own edge and relay on a server of its own (a container) whose public IP address changes, as a
-// home connection's does. Nobody does anything: the shown address follows, the machine behind the tunnel finds the edge again, a visitor
+// home connection's does. Nobody does anything: the name of its region leads to the new one, the machine behind the tunnel finds the edge again, a visitor
 // reaches the tunnel at the new address on the same port, and two machines with no direct path reach each other through the relay again.
 func TestE2EEdgeMoves(t *testing.T) {
 	const machine, other, own = "e2e-a", "e2e-b", "e2e-own-edge"
@@ -29,9 +31,13 @@ func TestE2EEdgeMoves(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	api := e.apiOf(&mxAuth{session: e2eSession, csrf: e2eCSRF})
 	e.step("the workspace's own server starts", func() error { return e.startOwnNode(own) })
+	const domain = "e2e-home.example.net"
 	var address, port string
-	e.step("its owner adds it and uses it for tunnels", func() error {
+	e.step("its owner adds it, with a domain, and uses it for tunnels", func() error {
 		if address, _, err = e.addOwnNode(api, own); err != nil {
+			return err
+		}
+		if _, err = e.readyDomain(database, "usr_e2e", "home", domain); err != nil {
 			return err
 		}
 		return waitFor(2*time.Minute, func() error {
@@ -40,7 +46,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 				return err
 			}
 			ids := map[any]any{}
-			list, _ := data["installations"].([]any)
+			list, _ := data["items"].([]any)
 			for _, item := range list {
 				if node, _ := item.(map[string]any); node["ready"] == true {
 					ids[node["capability"]] = node["installation_id"]
@@ -49,8 +55,11 @@ func TestE2EEdgeMoves(t *testing.T) {
 			if len(ids) != 2 {
 				return fmt.Errorf("its edge and relay are not ready: %v", list)
 			}
-			for _, capability := range []string{"tunnel", "relay"} {
-				if _, err = api(http.MethodPut, "/v1/selfhost/pools/"+capability, map[string]any{"mode": "self-hosted-only", "installation_ids": []any{ids[capability]}}); err != nil {
+			for capability, body := range map[string]map[string]any{
+				"tunnel": {"mode": "self-hosted-only", "installation_ids": []any{ids["tunnel"]}},
+				"relay":  {"mode": "self-hosted-only"},
+			} {
+				if _, err = api(http.MethodPut, "/v1/selfhost/pools/"+capability, body); err != nil {
 					return err
 				}
 			}
@@ -63,6 +72,18 @@ func TestE2EEdgeMoves(t *testing.T) {
 			data, err := api(http.MethodGet, "/v1/regions/own", nil)
 			if err == nil && data["default_hostname"] != want {
 				err = fmt.Errorf("tunnels are at %v, want %s: %v", data["default_hostname"], want, data)
+			}
+			return err
+		})
+	}
+	// leads is where the name of its region leads.
+	leads := func(want string) error {
+		return waitFor(4*time.Minute, func() error {
+			var to string
+			err := database.SQL().QueryRowContext(t.Context(), `SELECT coalesce(min(desired_addresses::text),'') FROM paperboat.edge_dns_publications
+ WHERE owner_id='tunnel_region:'||paperboat.tunnel_region_label_v1('account','usr_e2e','home',true)`).Scan(&to)
+			if err == nil && !strings.Contains(to, `"`+want+`"`) {
+				err = fmt.Errorf("the region's name leads to %s, want %s", to, want)
 			}
 			return err
 		})
@@ -85,7 +106,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 			return nil
 		})
 	}
-	e.step("its address is checked", func() error { return shown(address) })
+	e.step("its region has a name, which leads to it", func() error { return errors.Join(shown("home."+domain), leads(address)) })
 	e.step("the machines have no direct path", e.blockDirect)
 	e.step("they reach each other through its relay", relayed)
 	e.step("a TCP tunnel to "+machine, func() error {
@@ -120,7 +141,7 @@ ip address del "$old" dev eth0; ip address add "`+ip.String()+`/${old#*/}" dev e
 		address = ip.String()
 		return err
 	})
-	e.step("the shown address follows", func() error { return shown(address) })
+	e.step("the name leads to the new address", func() error { return errors.Join(shown("home."+domain), leads(address)) })
 	e.step("a visitor reaches the same port at the new address", visit)
 	e.step("the machines reach each other through the relay again", relayed)
 	e.step("the relay is dialed at its new address", func() error {
@@ -144,6 +165,24 @@ func (e *e2eCore) apiOf(account *mxAuth) e2eAPI {
 		}
 		return data, err
 	}
+}
+
+// readyDomain gives account hostname as a verified domain with the record of its own region, as it is once its owner's records are at the
+// DNS provider and were checked: example.net itself has none. It returns the domain's id.
+func (e *e2eCore) readyDomain(database *db.DB, account, region, hostname string) (string, error) {
+	domain := testutil.VerifiedWorkspaceDomain(e.t, database.SQL(), account, "", hostname)
+	return domain, waitFor(2*time.Minute, func() error {
+		done, err := database.SQL().ExecContext(e.t.Context(), `UPDATE paperboat.workspace_domains w SET dns_last_checked_at=now(),dns_next_check_at=now()+interval '1 day',
+ observed_records=jsonb_build_array($3::text||'.'||w.hostname||' CNAME '||p.hostname) FROM paperboat.edge_dns_publications p
+ WHERE w.id=$1 AND p.owner_id='tunnel_region:'||paperboat.tunnel_region_label_v1('account',$2,$3,true)`, domain, account, region)
+		if err != nil {
+			return err
+		}
+		if n, _ := done.RowsAffected(); n != 1 {
+			return errors.New("the name of region " + region + " is not published yet")
+		}
+		return nil
+	})
 }
 
 // startOwnNode runs a node of region home, not added to any account yet, in a container called own.

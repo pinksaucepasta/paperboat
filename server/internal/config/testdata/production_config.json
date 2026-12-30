@@ -10,7 +10,8 @@
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
   "invitation_mail_dedup_seconds": 86400,
-  "support_email": "contact@mail.example-site.test"
+  "support_email": "contact@mail.example-site.test",
+  "privacy_url": "https://example-site.test/legal/privacy/"
  },
  "analytics": {
   "posthog_host": "https://eu.posthog.com",
@@ -33,7 +34,7 @@
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
-  "traces_sample_rate": 0.0005,
+  "traces_sample_rate": 0.001,
   "release": "paperboat-server:development",
   "issue_url": ""
  },
@@ -48,16 +49,6 @@
   "account": {
    "bytes_per_second": 33554432,
    "byte_burst": 1048576
-  },
-  "free_requests": {
-   "per_address": {
-    "per_second": 10,
-    "burst": 1500
-   },
-   "per_publication": {
-    "per_second": 50,
-    "burst": 3000
-   }
   }
  },
  "local_access_base_domain": "local-example.test",
@@ -127,11 +118,9 @@
   }
  },
  "business": {
-  "sso_addon_cents": 10000,
-  "scim_addon_cents": 10000,
-  "sso_scim_addon_cents": 15000,
+  "saml_addon_cents": 12500,
   "addon_yearly_months": 10,
-  "sso_session_default": 604800000000000,
+  "sso_session_default": 86400000000000,
   "sso_session_min": 86400000000000,
   "sso_session_max": 2592000000000000,
   "sso_exempt_max": 5,
@@ -175,6 +164,10 @@
   "diagnostic_upload_account_per_hour": 20,
   "diagnostic_upload_machine_bytes_per_day": 104857600,
   "diagnostic_upload_account_bytes_per_day": 1073741824,
+  "machine_discovery_report_per_minute": 120,
+  "machine_discovery_report_burst": 1500,
+  "client_report_machine_per_hour": 30,
+  "client_report_account_per_hour": 120,
   "peer_network_config_max_inflight": 64,
   "abuse_reports_per_minute": 5,
   "abuse_reports_burst": 10,
@@ -326,7 +319,6 @@
   "retry_max": 120000000000
  },
  "config_sync": {
-  "mode": "leased_writes",
   "home_override": "",
   "manifest_contract": "paperboat-manifest-v1",
   "manifest_max_bytes": 262144,
@@ -456,11 +448,9 @@
   }
  },
  "mcp": {
-  "approval_ttl": 600000000000,
   "authorization_server": "",
   "max_authorization_age": 2592000000000000,
-  "max_in_flight_calls": 4,
-  "max_pending_approvals": 20
+  "max_in_flight_calls": 4
  },
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",
@@ -486,10 +476,6 @@
  },
  "release_directory": "/srv/paperboat-releases/current",
  "release_base_url": "https://get.example.test",
- "release_authority": {
-  "public_keys": null,
-  "threshold": 0
- },
  "workspace_policy": {
   "max_bytes": 262144,
   "max_rules": 1000,

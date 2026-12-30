@@ -470,21 +470,26 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return false, err
 	}
 	final, err := open()
-	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
-		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
-		if createdSessionID != "" {
-			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
-			terminalSessionID, createdSessionID = "", ""
-			createSession.IdempotencyKey = newIdempotencyKey()
-		}
-		releaseInput() // a vault password is typed, not held for the shell
-		releaseInput = func() {}
-	}, func() error {
-		releaseInput()
-		releaseInput = selector.HoldInput()
-		final, err = open()
-		return err
-	})
+	setupClient, setupWorkspace, lookupErr := connectRecordingWorkspace(ctx, backend, createdSessionID, firstNonEmpty(terminalSessionID, sessionRef), err)
+	if lookupErr != nil {
+		err = execCommandFailure{cause: lookupErr, code: 125}
+	} else {
+		err = openRecorded(cobraCommand, setupClient, info.MachineID, setupWorkspace, err, func() {
+			// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
+			if createdSessionID != "" {
+				reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
+				terminalSessionID, createdSessionID = "", ""
+				createSession.IdempotencyKey = newIdempotencyKey()
+			}
+			releaseInput() // an environment password is typed, not held for the shell
+			releaseInput = func() {}
+		}, func() error {
+			releaseInput()
+			releaseInput = selector.HoldInput()
+			final, err = open()
+			return err
+		})
+	}
 	if final {
 		return err
 	}
@@ -1037,16 +1042,20 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended", serverfeature.MissingCode:
+	case "team_suspended", api.TeamSSORequiredCode, serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
-		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
+		"directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
+	case "machine_team_limit": // the server's sentence has the number
+		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))
+	case "tunnel_domain_required": // the server's sentence says what is missing
+		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message)) + " To add a domain and see its records, run `pb domain add <domain>`, then `pb domain show <domain>`."
 	case "edge_policy_transition_required":
 		return "A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
 	case "credits_exhausted":
@@ -1064,21 +1073,21 @@ func friendlyAPIError(err error) string {
 	case "machine_offline":
 		message := offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 		if apiErr.Details["no_team_storage"] == true { // a teammate's machine
-			message += "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines"
+			message += "; or ask a team admin to connect storage (`pb team bucket set <team>`) so files wait for offline machines"
 		}
 		if apiErr.Details["hold_not_allowed"] == true {
-			message += "; the team's policy (hold_files) does not allow this machine to hold files for it"
+			message += "; your team's policy does not allow this machine to hold files for it"
 		}
 		return message
-	case "holder_unavailable", "receiver_key_missing": // the server's sentence says what the machine needs
+	case "holder_unavailable", "receiver_key_missing", "machine_name_conflict": // the server's sentence says what the machine needs, or what has the name
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_revoked":
-		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
+		return "this machine has been disconnected or revoked; reconnect it from Machines in the console"
 	case "workspace_unavailable", "invalid_workspace":
 		if apiErr.Workspace == "" {
 			return api.PublicMessage(apiErr.Code)
 		}
-		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch personal` or choose another workspace.", apiErr.Workspace)
+		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch` to list available workspaces, or `pb switch personal` to return to Personal.", apiErr.Workspace)
 	}
 	return ""
 }

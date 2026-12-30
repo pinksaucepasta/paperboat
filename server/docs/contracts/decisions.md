@@ -150,7 +150,7 @@ Decision:
 Status: approved model.
 
 Free and Pro have identical personal features and differ only in what an admin sets in the admin panel (Settings, Plans): traffic,
-machines, concurrently active tunnels, console browser terminals, TCP and UDP tunnels, viewers of a shared terminal and speeds.
+machines, running tunnels (each additional name on the global domain counts as one more), console browser terminals, TCP and UDP tunnels, viewers of a shared terminal and speeds.
 Team workspaces are advertised as unlimited and meet only safety ceilings. A team has the Team traffic for each seat, and Free's
 once its plan ended. Team
 subscriptions are billed per active member and apply only to that team's authorized

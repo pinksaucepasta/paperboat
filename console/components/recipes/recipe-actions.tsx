@@ -222,6 +222,7 @@ function RotateHere({ workspace, recipe, onClose }: Props) {
         <AlertDialogFooter>
           <AlertDialogCancel disabled={rotate.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            variant="destructive"
             disabled={!code || typed !== code || !token.data || rotate.isPending}
             onClick={(event) => {
               event.preventDefault()

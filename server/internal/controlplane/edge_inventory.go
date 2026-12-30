@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
@@ -22,9 +23,8 @@ type HostedEdge struct {
 }
 
 type HostedEdgePage struct {
-	Items      []HostedEdge `json:"items"`
-	NextCursor string       `json:"next_cursor,omitempty"`
-	ObservedAt time.Time    `json:"observed_at"`
+	paging.Page[HostedEdge]
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 // foldStatusSQL turns the per-node statuses of a GROUP BY region into the region's status.
@@ -32,11 +32,11 @@ const foldStatusSQL = `CASE WHEN bool_or(v.status='ready') THEN 'ready' WHEN boo
 
 // ListHostedEdges lists the enabled Paperboat regions that have a non-retired edge node the account may see, by id.
 func (s *EdgeService) ListHostedEdges(ctx context.Context, accountID, after string, limit int) (HostedEdgePage, error) {
-	if accountID == "" || len(after) > 128 || limit < 1 || limit > 100 {
+	if accountID == "" || len(after) > 128 || limit < 1 || limit > paging.MaximumLimit {
 		return HostedEdgePage{}, ErrInvalidEdgePage
 	}
 	at := s.clock().UTC()
-	page := HostedEdgePage{Items: []HostedEdge{}, ObservedAt: at}
+	page := HostedEdgePage{Page: paging.New[HostedEdge](nil), ObservedAt: at}
 	rows, err := s.store.SQL().QueryContext(ctx, `
 SELECT r.id, r.display_name, `+foldStatusSQL+`
 FROM operator_regions r JOIN (

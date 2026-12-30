@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
@@ -81,7 +82,7 @@ export function TerminalShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
+          <DialogTitle>Share {session.name}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           Everyone who joins sees this terminal live, including any secrets shown in it.
@@ -227,15 +228,9 @@ function Share({
 
       <DialogFooter>
         {(shown.audience !== "owner" || codeInUse(code)) && (
-          <Button
-            variant="ghost"
-            size="lg"
-            className="text-destructive sm:mr-auto sm:-ml-2.5"
-            disabled={stop.isPending}
-            onClick={() => stop.mutate()}
-          >
+          <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={stop.isPending} onClick={() => stop.mutate()}>
             {stop.isPending ? "Stopping…" : "Stop sharing"}
-          </Button>
+          </DangerButton>
         )}
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
@@ -377,8 +372,8 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button variant="ghost" onClick={() => change.mutate({ reset: true })}>
-              New code
+            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ reset: true })}>
+              {change.isPending ? "Creating…" : "New code"}
             </Button>
           </>
         ) : (
@@ -419,7 +414,7 @@ function JoiningInfo({
         </Field>
       </div>
       {guests > 0 && (
-        <p className="text-xs wrap-anywhere text-muted-foreground">
+        <p className="text-xs wrap-anywhere text-muted-foreground" data-sentence>
           {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
           stopping disconnects them.
         </p>
