@@ -1,3 +1,17 @@
 @import "../../packages/ui/styles/globals.css";
 /* The classes of this app; the shared stylesheet names those of the shared components. */
 @source "../";
+
+/* The brand screen of a self-hosted server follows the sidebar header: the opposite of the theme instead of our cloud's blue. */
+html[data-self-hosted] .brand-bar {
+  background: var(--foreground);
+  background-clip: padding-box;
+  color: var(--background);
+
+  & stop {
+    stop-color: currentColor;
+  }
+}
+html.dark[data-self-hosted] .brand-bar::before {
+  filter: invert(1);
+}
