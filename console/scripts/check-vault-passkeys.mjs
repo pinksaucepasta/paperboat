@@ -143,6 +143,14 @@ async function picture(page, name) {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
   await page.setViewportSize(wide)
 }
+/** The next prompt of `kind` ("create" or "get") is closed by the person: what every browser then answers. */
+const closePrompt = (page, kind) =>
+  page.evaluate((kind) => {
+    navigator.credentials[kind] = () => {
+      delete navigator.credentials[kind]
+      return Promise.reject(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"))
+    }
+  }, kind)
 async function lock(page, path = "/environment") {
   await page.evaluate(() => localStorage.removeItem("pb-vault"))
   await visit(page, path)
@@ -273,12 +281,11 @@ await section("the whole way", async () => {
   await button(page, "Add passkey").click()
   await dialog.locator("#passkey-password").fill(password)
   await picture(page, "add-password")
-  await cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: false })
+  await closePrompt(page, "create")
   await button(dialog, "Continue").click()
   await page.waitForTimeout(4000)
   await button(dialog, "Continue").waitFor()
   pass("a prompt that was closed leaves the form", (await dialog.locator(".text-destructive").count()) === 0)
-  await cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: true })
   await button(dialog, "Continue").click()
   const name = page.locator("#passkey-name")
   await name.waitFor()
@@ -308,7 +315,7 @@ await section("the whole way", async () => {
   const top = await button(page, "Unlock with passkey").boundingBox()
   const below = await field(page).boundingBox()
   pass("the passkey is first and the password right below", top.y < below.y && below.y - top.y < 70)
-  await cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: false })
+  await closePrompt(page, "get")
   await button(page, "Unlock with passkey").click()
   await page.waitForTimeout(2000)
   pass(
@@ -316,7 +323,6 @@ await section("the whole way", async () => {
     (await button(page, "Unlock with passkey").isEnabled()) &&
       (await page.locator("[role=alert]").getByText(/./).count()) === 0,
   )
-  await cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: true })
   await button(page, "Unlock with passkey").click()
   await opened(page)
   await page.waitForTimeout(500)

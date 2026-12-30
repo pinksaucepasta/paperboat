@@ -8189,7 +8189,8 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "maxLength": 1364,
                   "description": "The WebAuthn credential ID, base64url."
                 },
                 "wrapped_key": {
@@ -25781,7 +25782,8 @@
           },
           "id": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 1364,
             "description": "The WebAuthn credential ID, base64url."
           },
           "name": {
@@ -25836,7 +25838,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 1364,
             "description": "The WebAuthn credential ID, base64url."
           },
           "name": {
@@ -34603,7 +34606,8 @@
                             "properties": {
                               "id": {
                                 "type": "string",
-                                "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+                                "pattern": "^[A-Za-z0-9_-]+$",
+                                "maxLength": 1364,
                                 "description": "The WebAuthn credential ID, base64url."
                               },
                               "name": {
@@ -34665,7 +34669,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
               "description": "The WebAuthn credential ID, base64url."
             }
           }
@@ -34742,7 +34747,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
               "description": "The WebAuthn credential ID, base64url."
             }
           }
@@ -34797,7 +34803,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
               "description": "The WebAuthn credential ID, base64url."
             }
           }

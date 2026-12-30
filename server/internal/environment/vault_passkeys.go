@@ -27,7 +27,7 @@ var (
 	ErrVaultPasskeysChanged = errors.New("the vault's passkeys changed")
 	ErrVaultPasskeyKnown    = errors.New("this passkey already opens the vault")
 
-	credentialIDExpression = regexp.MustCompile(`^[A-Za-z0-9_-]{1,1364}$`)
+	credentialIDExpression = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	transportExpression    = regexp.MustCompile(`^[a-z-]{1,16}$`)
 )
 
@@ -105,7 +105,7 @@ func (s *Service) AddVaultPasskey(ctx context.Context, account string, in VaultP
 	if err != nil {
 		return err
 	}
-	if !credentialIDExpression.MatchString(in.ID) || len(in.Salt) != 32 || !hybridkem.ValidPublicKey(in.PublicKey) ||
+	if !credentialIDExpression.MatchString(in.ID) || len(in.ID) > 1364 || len(in.Salt) != 32 || !hybridkem.ValidPublicKey(in.PublicKey) ||
 		len(in.Signature) != ed25519.SignatureSize || len(in.WrappedKey) != vaultprotocol.WrappedKeyBytes ||
 		len(in.Transports) > 8 || slices.ContainsFunc(in.Transports, func(t string) bool { return !transportExpression.MatchString(t) }) {
 		return ErrProtocolInvalid

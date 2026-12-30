@@ -4,7 +4,7 @@ SET LOCAL lock_timeout = '5s';
 -- in the browser; it goes with the vault.
 CREATE TABLE paperboat.environment_vault_passkeys (
   account_id text NOT NULL REFERENCES paperboat.environment_password_vaults(account_id) ON DELETE CASCADE,
-  credential_id text NOT NULL CHECK (credential_id ~ '^[A-Za-z0-9_-]{1,1364}$'),
+  credential_id text NOT NULL CHECK (credential_id ~ '^[A-Za-z0-9_-]+$' AND char_length(credential_id) <= 1364),
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 64),
   salt bytea NOT NULL CHECK (octet_length(salt) = 32),
   public_key bytea NOT NULL,
