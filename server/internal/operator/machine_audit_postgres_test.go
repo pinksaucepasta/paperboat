@@ -44,39 +44,50 @@ type machineAuditFixture struct {
 	user, other, op, team, env, machine, otherMachine, alias, tunnel, opID, term, sshSet, approval, pairing, helper, repo string
 }
 
-func seedMachineAuditFixture(t *testing.T, ctx context.Context, exec func(string, ...any), tag string) machineAuditFixture {
-	t.Helper()
-	x := fmt.Sprintf("%s-%d", tag, time.Now().UnixNano())
+func seedMachineAuditFixture(tag string, exec func(string, ...any) error) (machineAuditFixture, error) {
+	n := time.Now().UnixNano()
+	x := fmt.Sprintf("%s-%d", tag, n)
 	f := machineAuditFixture{
 		user: "usr_ma_" + x, other: "usr_mb_" + x, op: "op_ma_" + x,
 		team: "team_ma_" + x, env: "env_ma_" + x,
 		machine: "um_ma_" + x, otherMachine: "um_mb_" + x, alias: "bro-" + x,
 		tunnel: "tnl_ma_" + x, opID: "op_tun_" + x, term: "ts_ma_" + x,
-		sshSet: "sshks_ma_" + x, approval: "appr_ma_" + x, pairing: "pair_ma_" + x,
+		sshSet:   fmt.Sprintf("keyset_00000000-0000-4000-8000-%012d", n%1_000_000_000_000),
+		approval: "appr_ma_" + x, pairing: "pair_ma_" + x,
 		helper: "hlp_ma_" + x, repo: "repo_ma_" + x,
 	}
-	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Owner','active'),($2,$2,$2||'@example.test','Other','active')`, f.user, f.other)
-	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops')`, f.op)
-	exec(`INSERT INTO teams(team_id,owner_account,display_name,generation) VALUES($1,$2,'Team A',1)`, f.team, f.user)
-	exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$1,$2,'active')`, f.env, f.user)
-	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation)
+	stmts := []struct {
+		q    string
+		args []any
+	}{
+		{`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Owner','active'),($2,$2,$2||'@example.test','Other','active')`, []any{f.user, f.other}},
+		{`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops')`, []any{f.op}},
+		{`INSERT INTO teams(team_id,owner_account,display_name,generation) VALUES($1,$2,'Team A',1)`, []any{f.team, f.user}},
+		{`INSERT INTO control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$1,$2,'active')`, []any{f.env, f.user}},
+		{`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation)
  VALUES($1,$2,$3,$4,'linux','amd64','/workspace','online','occupied',true,1),
-       ($5,$2,$5,'desk','linux','amd64','/workspace','online','occupied',true,1)`, f.machine, f.user, f.env, f.alias, f.otherMachine)
-	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
- VALUES($1,$2,'bro','endpoint_'||gen_random_uuid(),'https://bro-'||$3||'.example.test',$4,$2)`, f.tunnel, f.user, x, f.machine)
-	exec(`INSERT INTO operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,correlation_id)
- VALUES($1,$2,'k_'||$1,decode(repeat('01',32),'hex'),'tunnel_update','tunnel',$3,'corr_'||$1)`, f.opID, f.user, f.tunnel)
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,terminal_id,name,launch_cwd,owner_account)
- VALUES($1,$2,'term_1','work','/',$3)`, f.term, f.machine, f.user)
-	exec(`INSERT INTO machine_ssh_host_key_sets(id,user_machine_id,machine_generation,observation_generation,set_fingerprint,state,reconciliation_version,observed_at)
- VALUES($1,$2,1,1,decode(repeat('02',32),'hex'),'pending',1,now())`, f.sshSet, f.machine)
-	exec(`INSERT INTO user_machine_maintenance_approvals(id,user_machine_id,user_id,schema,action,target_version,idempotency_key,request_hash,expires_at)
- VALUES($1,$2,$3,'1.0','update','1.0.0','k_'||$1,decode(repeat('03',32),'hex'),now()+interval '1 hour')`, f.approval, f.machine, f.user)
-	exec(`INSERT INTO user_machine_pairings(id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,expires_at,public_identity_key,bootstrap_owner_account,user_machine_id)
- VALUES($1,decode(repeat('04',32),'hex'),'CODE-'||substr(md5($1),1,4),'bro','linux','amd64','/',now()+interval '1 hour','pk_'||$1,$2,$3)`, f.pairing, f.user, f.machine)
-	exec(`INSERT INTO control_helpers(id,environment_id,state,generation) VALUES($1,$2,'active',1)`, f.helper, f.env)
-	exec(`INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,state) VALUES($1,$2,'github',$1,'owner/cfg','active')`, f.repo, f.user)
-	return f
+       ($5,$2,$5,'desk','linux','amd64','/workspace','online','occupied',true,1)`, []any{f.machine, f.user, f.env, f.alias, f.otherMachine}},
+		{`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
+ VALUES($1,$2,'bro','endpoint_'||gen_random_uuid(),'https://bro-'||$3||'.example.test',$4,$2)`, []any{f.tunnel, f.user, x, f.machine}},
+		{`INSERT INTO operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,correlation_id)
+ VALUES($1,$2,'k_'||$1,decode(repeat('01',32),'hex'),'tunnel_update','tunnel',$3,'corr_'||$1)`, []any{f.opID, f.user, f.tunnel}},
+		{`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state)
+ VALUES($1,$2,$3,'work','open','running')`, []any{f.term, f.machine, f.user}},
+		{`INSERT INTO machine_ssh_host_key_sets(id,user_machine_id,machine_generation,observation_generation,set_fingerprint,state,reconciliation_version,observed_at)
+ VALUES($1,$2,1,1,decode(repeat('02',32),'hex'),'pending',1,now())`, []any{f.sshSet, f.machine}},
+		{`INSERT INTO user_machine_maintenance_approvals(id,user_machine_id,user_id,schema,action,target_version,reason,status,idempotency_key,request_hash,expires_at)
+ VALUES($1,$2,$3,'paperboat.maintenance-approval/v1','update','1.0.0','test','pending','k_'||$1,decode(repeat('03',32),'hex'),now()+interval '1 hour')`, []any{f.approval, f.machine, f.user}},
+		{`INSERT INTO user_machine_pairings(id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,expires_at,public_identity_key,state,installation_state,generation,user_machine_id)
+ VALUES($1,decode(repeat('04',32),'hex'),'CODE-'||substr(md5($1),1,4),'bro','linux','amd64','/',now()+interval '1 hour','pk_'||$1,'denied','denied',1,$2)`, []any{f.pairing, f.machine}},
+		{`INSERT INTO control_helpers(id,environment_id,state,generation,public_key,key_thumbprint) VALUES($1,$2,'active',1,decode(repeat('05',32),'hex'),'thumb-'||$1)`, []any{f.helper, f.env}},
+		{`INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,state) VALUES($1,$2,'github',$1,'owner/cfg','active')`, []any{f.repo, f.user}},
+	}
+	for _, s := range stmts {
+		if err := exec(s.q, s.args...); err != nil {
+			return f, err
+		}
+	}
+	return f, nil
 }
 
 func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
@@ -84,13 +95,16 @@ func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
 	defer store.Close()
 	rollback := errors.New("rollback fixture")
 	err := store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
-		exec := func(q string, args ...any) {
-			t.Helper()
+		exec := func(q string, args ...any) error {
 			if _, err := tx.Exec(ctx, q, args...); err != nil {
-				t.Fatalf("%v\n%s", err, q)
+				return fmt.Errorf("%w\n%s", err, q)
 			}
+			return nil
 		}
-		f := seedMachineAuditFixture(t, ctx, exec, "tbl")
+		f, err := seedMachineAuditFixture("tbl", exec)
+		if err != nil {
+			return err
+		}
 		writer := audit.NewWriter(nil)
 		type tc struct {
 			name   string
@@ -153,20 +167,20 @@ func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
 					ResourceType: tc.event.ResourceType, ResourceID: tc.event.ResourceID,
 					CorrelationID: sql.NullString{String: "corr_" + id, Valid: true}, Metadata: []byte(`{}`), CreatedAt: time.Now().UTC(),
 				}); err != nil {
-					t.Fatalf("%s: %v", tc.name, err)
+					return fmt.Errorf("%s: %w", tc.name, err)
 				}
 			} else if err := writer.WriteTx(ctx, tx, tc.event); err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
+				return fmt.Errorf("%s: %w", tc.name, err)
 			}
 			var resourceID string
 			var raw sql.NullString
 			if err := tx.QueryRow(ctx, `SELECT resource_id, targets::text FROM audit_events WHERE id=$1`, id).Scan(&resourceID, &raw); err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
+				return fmt.Errorf("%s: %w", tc.name, err)
 			}
 			var targets []audit.Target
 			if raw.Valid {
 				if err := json.Unmarshal([]byte(raw.String), &targets); err != nil {
-					t.Fatalf("%s: %v", tc.name, err)
+					return fmt.Errorf("%s: %w", tc.name, err)
 				}
 			}
 			matches := 0
@@ -198,38 +212,47 @@ func TestAdminMachineHistoryIncludesBoundEventsOnPostgres(t *testing.T) {
 	defer store.Close()
 	rollback := errors.New("rollback fixture")
 	err := store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
-		exec := func(q string, args ...any) {
-			t.Helper()
+		exec := func(q string, args ...any) error {
 			if _, err := tx.Exec(ctx, q, args...); err != nil {
-				t.Fatalf("%v\n%s", err, q)
+				return fmt.Errorf("%w\n%s", err, q)
 			}
+			return nil
 		}
-		f := seedMachineAuditFixture(t, ctx, exec, "adm")
+		f, err := seedMachineAuditFixture("adm", exec)
+		if err != nil {
+			return err
+		}
 		writer := audit.NewWriter(nil)
 		// Tunnel events (including an operator pause), terminal share, service, config, SSH host keys, update approval.
-		write := func(actor string, actorType audit.ActorType, eventType, resType, resID string, meta map[string]any) {
-			t.Helper()
-			if err := writer.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: eventType, ResourceType: resType, ResourceID: resID, Metadata: meta}); err != nil {
-				t.Fatal(err)
+		write := func(actor string, actorType audit.ActorType, eventType, resType, resID string, meta map[string]any) error {
+			return writer.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: eventType, ResourceType: resType, ResourceID: resID, Metadata: meta})
+		}
+		for _, ev := range []struct {
+			actor, eventType, resType, resID string
+			actorType                        audit.ActorType
+			meta                             map[string]any
+		}{
+			{f.user, "tunnel.created", "tunnel", f.tunnel, audit.ActorUser, nil},
+			{f.user, "tunnel.updated", "tunnel", f.tunnel, audit.ActorUser, nil},
+			{f.op, "tunnel.paused", "tunnel", f.tunnel, audit.ActorAdmin, nil},
+			{f.user, "tunnel.resumed", "tunnel", f.tunnel, audit.ActorUser, nil},
+			{f.user, "terminal.shared", "team", f.team, audit.ActorUser, map[string]any{"terminal_session_id": f.term}},
+			{f.user, "service.published", "machine_service", "svc_adm", audit.ActorUser, map[string]any{"workspace": "personal:" + f.user, "machine_id": f.machine}},
+			{f.user, "config.assigned", "environment", f.env, audit.ActorUser, nil},
+			{f.user, "ssh.host_keys_accepted", "machine_ssh_host_key_set", f.sshSet, audit.ActorUser, nil},
+			{f.user, "machine.update_requested", "user_machine_maintenance_approval", f.approval, audit.ActorUser, nil},
+			{f.user, "machine.renamed", "user_machine", f.otherMachine, audit.ActorUser, nil},
+		} {
+			if err := write(ev.actor, ev.actorType, ev.eventType, ev.resType, ev.resID, ev.meta); err != nil {
+				return err
 			}
 		}
-		write(f.user, audit.ActorUser, "tunnel.created", "tunnel", f.tunnel, nil)
-		write(f.user, audit.ActorUser, "tunnel.updated", "tunnel", f.tunnel, nil)
-		write(f.op, audit.ActorAdmin, "tunnel.paused", "tunnel", f.tunnel, nil)
-		write(f.user, audit.ActorUser, "tunnel.resumed", "tunnel", f.tunnel, nil)
-		write(f.user, audit.ActorUser, "terminal.shared", "team", f.team, map[string]any{"terminal_session_id": f.term})
-		write(f.user, audit.ActorUser, "service.published", "machine_service", "svc_adm", map[string]any{"workspace": "personal:" + f.user, "machine_id": f.machine})
-		write(f.user, audit.ActorUser, "config.assigned", "environment", f.env, nil)
-		write(f.user, audit.ActorUser, "ssh.host_keys_accepted", "machine_ssh_host_key_set", f.sshSet, nil)
-		write(f.user, audit.ActorUser, "machine.update_requested", "user_machine_maintenance_approval", f.approval, nil)
-		// Unrelated event on the other machine must not appear.
-		write(f.user, audit.ActorUser, "machine.renamed", "user_machine", f.otherMachine, nil)
 
 		want := []string{"tunnel.created", "tunnel.updated", "tunnel.paused", "tunnel.resumed", "terminal.shared", "service.published", "config.assigned", "ssh.host_keys_accepted", "machine.update_requested"}
 		for _, about := range []string{f.machine, f.alias} {
 			page, err := readAudit(ctx, tx, "about="+about, "", 50)
 			if err != nil {
-				t.Fatalf("about=%s: %v", about, err)
+				return fmt.Errorf("about=%s: %w", about, err)
 			}
 			var got []string
 			for _, e := range page.Items {
@@ -277,8 +300,8 @@ func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, teamA, machine, owner)
 	exec(`INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
  VALUES($1,$2,$3,'team-app','endpoint_'||gen_random_uuid(),'https://team-'||$4||'.example.test',$5,$2)`, tunnel, teamAdmin, teamA, x, machine)
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_team_id,terminal_id,name,launch_cwd,owner_account)
- VALUES($1,$2,$3,'term_v','pair','/',$4)`, term, machine, teamA, owner)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_team_id,owner_account,name,desired_state,runtime_state)
+ VALUES($1,$2,$3,$4,'pair','open','running')`, term, machine, teamA, owner)
 	exec(`INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,state) VALUES($1,$2,'github',$1,'owner/cfg','active')`, repo, owner)
 
 	writer := audit.NewWriter(store)
