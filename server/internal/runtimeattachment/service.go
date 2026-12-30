@@ -396,7 +396,7 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 			// An active carrier on an edge that cannot carry terminals (a customer-run one) is retired too, and so is one
 			// on a node in Drain: it keeps serving what runs on it, but new terminals go to another edge.
 			var terminalEdge bool
-			if err = tx.QueryRow(ctx, `SELECT paperboat.node_managed_edge_eligible($1,$2,$3) AND NOT EXISTS(SELECT 1 FROM control_tunnel_nodes WHERE id=$1 AND state='draining')`, activeNode, proof.UserID, teamID).Scan(&terminalEdge); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT paperboat.node_managed_edge_eligible($1,$2,$3) AND NOT EXISTS(SELECT 1 FROM control_tunnel_nodes WHERE id=$1 AND state='draining')`, activeNode, workspaceAccount, teamID).Scan(&terminalEdge); err != nil {
 				return err
 			}
 			if !valid || !terminalEdge {

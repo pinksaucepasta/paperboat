@@ -1,6 +1,7 @@
 -- +goose Up
 -- A team's machine goes on when the account of the person who enrolled it is deleted or suspended: the newest definitions,
--- changed only where they ask for that account to be active.
+-- changed only where they ask for that account to be active. Which edges carry the machine is asked for the team's owner, as
+-- its attach does (runtimeattachment.workspaceAccountSQL).
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, machine text, port integer) RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
@@ -101,7 +102,7 @@ BEGIN
  AND m.public_identity_key=a.public_identity_key
  AND r.environment_id=m.environment_id AND r.desired_revision=a.route_revision
  AND r.kind='runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state='active'
- AND n.process_epoch=a.edge_process_epoch AND (paperboat.node_serves_runtime_carrier(n.id,a.account_id,m.owner_team_id) OR paperboat.machine_team_carrier_v1(m.id,a.account_id,n.id))
+ AND n.process_epoch=a.edge_process_epoch AND (paperboat.node_serves_runtime_carrier(n.id,coalesce((SELECT t.owner_account FROM teams t WHERE t.team_id=m.owner_team_id),a.account_id),m.owner_team_id) OR paperboat.machine_team_carrier_v1(m.id,a.account_id,n.id))
  AND r.public_host=r.managed_public_host
  AND (NOT require_ready OR (a.ready AND n.carriers_reported_at>now()-interval '2 minutes'))
  );
@@ -132,7 +133,7 @@ BEGIN
  AND m.public_identity_key=a.public_identity_key
  AND r.environment_id=m.environment_id AND r.desired_revision=a.route_revision
  AND r.kind='runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state='active'
- AND n.process_epoch=a.edge_process_epoch AND (paperboat.node_serves_runtime_carrier(n.id,a.account_id,m.owner_team_id) OR paperboat.machine_team_carrier_v1(m.id,a.account_id,n.id))
+ AND n.process_epoch=a.edge_process_epoch AND (paperboat.node_serves_runtime_carrier(n.id,coalesce((SELECT t.owner_account FROM teams t WHERE t.team_id=m.owner_team_id),a.account_id),m.owner_team_id) OR paperboat.machine_team_carrier_v1(m.id,a.account_id,n.id))
  AND r.public_host=r.managed_public_host
  AND (NOT require_ready OR (a.ready AND n.carriers_reported_at>now()-interval '2 minutes'))
  ));
@@ -191,12 +192,36 @@ BEGIN
  -- the node is of a team it runs a tunnel for
  SELECT x.route FROM (SELECT c.account_id, c.owner_team_id, array_agg(c.route_id) AS routes, array_agg(c.machine_id) AS machines
    FROM carrier c GROUP BY c.account_id, c.owner_team_id) w CROSS JOIN node
- CROSS JOIN LATERAL (SELECT CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR w.account_id = ANY(node.allowed_account_ids))
+ CROSS JOIN LATERAL (SELECT coalesce((SELECT t.owner_account FROM teams t WHERE t.team_id = w.owner_team_id), w.account_id) AS account OFFSET 0) stands
+ CROSS JOIN LATERAL (SELECT CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR stands.account = ANY(node.allowed_account_ids))
     AND (w.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = w.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended)) THEN true
-   ELSE node_serves_runtime_carrier(wanted_node, w.account_id, w.owner_team_id) END AS serves OFFSET 0) own
+   ELSE node_serves_runtime_carrier(wanted_node, stands.account, w.owner_team_id) END AS serves OFFSET 0) own
  CROSS JOIN LATERAL unnest(w.routes, w.machines) x(route, machine)
  WHERE own.serves OR machine_team_carrier_v1(x.machine, w.account_id, wanted_node);
 END
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.control_account_config_sync_revocation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'paperboat', 'pg_temp'
+    AS $$
+DECLARE
+  environment record;
+BEGIN
+  IF OLD.status = 'active' AND NEW.status <> 'active' THEN
+    FOR environment IN
+      SELECT id
+      FROM control_environments
+      WHERE owner_user_id = NEW.id
+        AND NOT EXISTS (SELECT 1 FROM live_user_machines m WHERE m.environment_id = control_environments.id AND m.owner_team_id IS NOT NULL)
+    LOOP
+      PERFORM revoke_config_sync_for_environment(environment.id);
+    END LOOP;
+  END IF;
+  RETURN NEW;
+END;
 $$;
 -- +goose StatementEnd
 
