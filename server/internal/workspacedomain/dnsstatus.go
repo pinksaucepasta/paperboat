@@ -359,7 +359,7 @@ func apexState(r *Record, observed map[string]*observation, edges []string) {
 		r.ApexNote = fmt.Sprintf("%s has a plain CNAME at its root. It opens, but this breaks the domain's e-mail and other records: use ALIAS, ANAME or flattened CNAME instead, or use www.%s and forward %s to it.", r.Name, r.Name, r.Name)
 	case r.Status == RecordWrongAddress && len(cname.values) > 0:
 		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs ALIAS, ANAME or flattened CNAME to %s: change it at your DNS provider.", strings.Join(cname.values, ", "), r.Value)
-	case r.Status == RecordWrongAddress && isCloudflareProxy(stray):
+	case r.Status == RecordWrongAddress && !found && isCloudflareProxy(stray):
 		r.ApexNote = cloudflareProxyNote
 	case r.Status == RecordWrongAddress:
 		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs only the ALIAS, ANAME or flattened CNAME to %s: remove any A or AAAA record you added there.", strings.Join(stray, ", "), r.Value)

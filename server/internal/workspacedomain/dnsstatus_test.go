@@ -298,3 +298,23 @@ func TestCloudflareProxyDetected(t *testing.T) {
 		}
 	})
 }
+
+// A root that already points at us and also keeps an address at Cloudflare needs that address removed, not un-proxied.
+func TestExtraCloudflareAddressAtAConnectedRootIsToBeRemoved(t *testing.T) {
+	const host = "example.test"
+	row := dbsqlc.WorkspaceDomain{Hostname: host, DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+	lookup := func(_ context.Context, name string, qtype uint16) ([]string, error) {
+		if qtype != dns.TypeA {
+			return nil, nil
+		}
+		if name == "edge.test" {
+			return []string{"192.0.2.1"}, nil
+		}
+		return []string{"192.0.2.1", "104.24.5.6"}, nil
+	}
+	recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}}
+	applyStatus(row, recs, observeRouting(context.Background(), lookup, lookup, recs), nil)
+	if recs[0].Status != RecordWrongAddress || !strings.Contains(recs[0].ApexNote, "remove any A or AAAA record") {
+		t.Fatalf("status = %s note = %q", recs[0].Status, recs[0].ApexNote)
+	}
+}

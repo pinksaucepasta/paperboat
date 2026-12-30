@@ -233,7 +233,7 @@ function useLogFilters({
   const untilLocal = local(filters.until)
   const fromZone = time.now ? formatTimeZoneHint(fromLocal, time.now) : ""
   const untilZone = time.now ? formatTimeZoneHint(untilLocal, time.now) : ""
-  const splitZone = Boolean(fromZone && untilZone && fromZone !== untilZone)
+  const splitZone = Boolean(fromLocal && untilLocal && fromZone !== untilZone)
   return [
     view === "activity"
       ? {

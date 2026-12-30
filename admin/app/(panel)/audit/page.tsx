@@ -51,7 +51,7 @@ export default function AuditPage() {
   const hour = Math.floor(now / 3_600_000) * 3_600_000
   const fromZone = now ? formatTimeZoneHint(from, now) : ""
   const toZone = now ? formatTimeZoneHint(to, now) : ""
-  const splitZone = Boolean(fromZone && toZone && fromZone !== toZone)
+  const splitZone = Boolean(from && to && fromZone !== toZone)
   const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators")
   const names: Record<string, string> = {
     staff: "Any operator",

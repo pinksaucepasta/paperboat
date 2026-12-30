@@ -313,11 +313,13 @@ const useProviders = () => useApiQuery<ProviderList>(["sign-in-providers"], "/v1
 function Providers() {
   const providers = useProviders()
   const [adding, setAdding] = useState<NextProvider>()
+  // Asked again each time: another admin may have used the address this page got earlier.
+  const add = async () => setAdding((await providers.refetch()).data?.next)
   return (
     <Panel
       title="Sign-in providers"
       action={
-        <Button size="lg" disabled={!providers.data?.next} onClick={() => setAdding(providers.data?.next)}>
+        <Button size="lg" disabled={!providers.data?.next || providers.isFetching} onClick={add}>
           <PlusIcon data-icon="inline-start" />
           Add provider
         </Button>
