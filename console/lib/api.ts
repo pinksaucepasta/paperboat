@@ -29,6 +29,7 @@ import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { noteBuildHeader } from "@/lib/app-version"
 import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
 export { ApiError, idempotencyKey, isFinalRefusal }
@@ -59,6 +60,7 @@ export function send(input: string, init?: RequestInit): Promise<Response> {
         const response = reads
           ? await fetch(input, bounded(init))
           : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        noteBuildHeader(response)
         const found = await maintenanceFrom(response)
         if (!found) return response
         startMaintenance(found)
@@ -652,12 +654,17 @@ export type Team = Data<"/v1/teams/{team_id}">
 export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
 /** One page of a list with page numbers, or its last page when rows left and `page` is past the end. */
-export async function offsetPage<T>(path: string, page: number, signal?: AbortSignal): Promise<OffsetPage<T>> {
+export async function offsetPage<T>(
+  path: string,
+  page: number,
+  signal?: AbortSignal,
+  size = listPageSize,
+): Promise<OffsetPage<T>> {
   for (;;) {
-    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page), { signal })
+    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page, size), { signal })
     const { total } = answer.pagination
     if (answer.items.length || page === 1 || !total) return { items: answer.items, total, page }
-    page = Math.min(page - 1, Math.ceil(total / listPageSize))
+    page = Math.min(page - 1, Math.ceil(total / size))
   }
 }
 

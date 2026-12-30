@@ -108,7 +108,10 @@ export function ServicePanel({
   // A network's device that is a service of its own opens as that service.
   const ws = useWorkspace()?.id ?? ""
   const [published, setPublished] = useState("")
-  const siblings = useApiQuery({ ...allServicesQuery(ws, listed.machine_id, ""), enabled: Boolean(published) })
+  const siblings = useApiQuery({
+    ...allServicesQuery(ws, listed.machine_id, ""),
+    enabled: Boolean(published) || (service.kind === "host" && Boolean(service.app_count)),
+  })
   const opened = siblings.data?.items.find((item) => item.id === published)
   usePortCheck(service, undefined, service.kind === "host")
   const alias = service.machine_alias
@@ -204,6 +207,16 @@ export function ServicePanel({
             {tunnels}
             <Ports service={service} />
             <Wake service={service} offline={offline} />
+            <DeviceApps
+              service={service}
+              siblings={siblings}
+              onOpen={setPublished}
+              onNewApp={
+                service.can_manage
+                  ? () => onPublish({ machineId: service.machine_id, kind: "port", place: { on: service.id } })
+                  : undefined
+              }
+            />
           </>
         ) : service.kind === "host_port" ? (
           <>
@@ -562,6 +575,65 @@ function Ports({ service }: { service: Service }) {
         </form>
       )}
       {(problem || change.isError) && <FieldError>{problem ?? <ErrorMessage error={change.error} />}</FieldError>}
+    </PanelSection>
+  )
+}
+
+function DeviceApps({
+  service,
+  siblings,
+  onOpen,
+  onNewApp,
+}: {
+  service: Service
+  siblings: {
+    data?: { items: Service[] }
+    isPending: boolean
+    isError: boolean
+    error: Error | null
+    refetch: () => unknown
+  }
+  onOpen: (id: string) => void
+  onNewApp?: () => void
+}) {
+  const count = service.app_count ?? 0
+  if (!onNewApp && !count) return null
+  const apps = (siblings.data?.items ?? []).filter((item) => item.on?.id === service.id)
+  return (
+    <PanelSection
+      title="Apps"
+      action={
+        onNewApp && (
+          <Button variant="outline" size="lg" onClick={onNewApp}>
+            <PlusIcon data-icon="inline-start" />
+            New app
+          </Button>
+        )
+      }
+    >
+      {count > 0 &&
+        (siblings.isPending ? (
+          <ListSkeleton rows={Math.min(count, 6)} detail="w-12" />
+        ) : siblings.isError ? (
+          <LoadError what="apps" error={siblings.error} retry={() => void siblings.refetch()} />
+        ) : (
+          apps.length > 0 && (
+            <ul className="-mx-3 flex flex-col divide-y divide-divider border-y border-divider">
+              {apps.map((app) => (
+                <li key={app.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(app.id)}
+                    className="flex min-h-11 w-full items-center justify-between gap-4 px-3 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring/30"
+                  >
+                    <span className="min-w-0 truncate font-medium">{app.name}</span>
+                    <span className="shrink-0 font-mono text-code text-muted-foreground">{app.port}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
+        ))}
     </PanelSection>
   )
 }
