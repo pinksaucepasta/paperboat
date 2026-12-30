@@ -115,7 +115,7 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), scimTeamKey{}, team))
-		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.Body = io.NopCloser(bytes.NewReader(standardSCIM(r.Method, r.URL.Path, body)))
 		inner.ServeHTTP(w, r)
 	}), nil
 }
