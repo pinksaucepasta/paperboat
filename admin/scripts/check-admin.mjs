@@ -1486,9 +1486,12 @@ try {
         await menu("Remove")
         await Promise.all([sent("DELETE"), dialog().getByRole("button", { name: "Remove" }).click()])
         await dialog().waitFor({ state: "detached" })
-        const said = await main().innerText()
+        const said = await main()
+          .getByRole("heading", { name: "Set during setup" })
+          .locator("xpath=ancestor::section[1]")
+          .innerText()
         expect(
-          said.includes("DNS provider") && !/PAPERBOAT_|Support email|Error reports/.test(said),
+          said.includes("DNS provider") && !/PAPERBOAT_|Error reports|token|channel/i.test(said),
           said.replaceAll("\n", " | "),
         )
         expect(await fits(), `the page is wider than ${width}`)
@@ -1502,6 +1505,7 @@ try {
       }
       await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()
       await p.getByText("PAPERBOAT_DOMAIN", { exact: true }).waitFor()
+      await p.getByText("Names and certificates are made from it.").waitFor()
     } finally {
       Object.assign(mail, before)
       await p.unroute("**/v1/admin/settings/mail/test")
@@ -1567,6 +1571,57 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("another file storage says what stays in the old one before it is changed", async () => {
+    let asked = 0
+    const left = "2,310 recordings and 12 waiting files are in the old storage."
+    await p.route("**/v1/admin/settings/storage", (route) =>
+      route.request().method() === "PUT" && ++asked % 2 === 1
+        ? route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: "storage_files_left",
+                message: `${left} Copy them to the new one first, or they can't be opened.`,
+              },
+            },
+          })
+        : route.fallback(),
+    )
+    const sent = () => p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/storage"))
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("boat-files").waitFor()
+        await main()
+          .getByRole("heading", { name: "File storage" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        expect(await save.isEnabled(), "a change needs the secret key again")
+        await dialog().getByLabel("Endpoint").fill("https://s3.other.example.test")
+        expect(await save.isDisabled(), "another storage gets the saved key")
+        await dialog().getByLabel("Secret access key").fill("new-key")
+        await shot(`storage-${width}`)
+        const [first] = await Promise.all([sent(), save.click()])
+        expect(first.postDataJSON().leave_files === false, "files are left without a question")
+        await dialog().getByText(left).waitFor()
+        await shot(`storage-left-${width}`)
+        const [second] = await Promise.all([sent(), dialog().getByRole("button", { name: "Change storage" }).click()])
+        const body = second.postDataJSON()
+        expect(
+          body.leave_files === true && body.endpoint === "https://s3.other.example.test" && body.place === "s3",
+          "the confirmed change is another one",
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.unroute("**/v1/admin/settings/storage")
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("fewer days for the backups are saved only with the word that older ones go", async () => {
     try {
       for (const width of [1280, 360]) {
@@ -1582,8 +1637,8 @@ try {
         const save = dialog().getByRole("button", { name: "Save" })
         await dialog().getByLabel("Days kept").fill("7")
         expect(await save.isDisabled(), "backups are deleted without a word")
-        await dialog().getByLabel("Delete older backups for good").click()
-        await dialog().getByLabel("Also save every change in between").click()
+        await dialog().getByRole("checkbox", { name: "Delete older backups for good" }).click()
+        await dialog().getByRole("checkbox", { name: "Also save every change in between" }).click()
         await shot(`backups-${width}`)
         const [put] = await Promise.all([
           p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/backups")),
@@ -1617,7 +1672,7 @@ try {
         expect(await save.isDisabled(), "a network log longer than the audit log is saved")
         await dialog().getByLabel("Network log, days").fill("30")
         expect(await save.isDisabled(), "entries are deleted without a word")
-        await dialog().getByLabel("Delete older entries for good").click()
+        await dialog().getByRole("checkbox", { name: "Delete older entries for good" }).click()
         await shot(`log-days-${width}`)
         const [put] = await Promise.all([
           p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/logs")),

@@ -25592,6 +25592,57 @@
           }
         }
       },
+      "FileStorage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "place",
+          "has_here"
+        ],
+        "properties": {
+          "place": {
+            "type": "string",
+            "enum": [
+              "none",
+              "here",
+              "s3"
+            ],
+            "description": "here: the storage pbh runs on the server's machine."
+          },
+          "has_here": {
+            "type": "boolean",
+            "description": "pbh runs a storage on the server's machine, which can be chosen."
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The S3 address, https without a path."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The region the bucket is in."
+          },
+          "bucket": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "The bucket."
+          },
+          "path_style": {
+            "type": "boolean",
+            "description": "The bucket is in the path, not in the host name."
+          },
+          "access_key": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The access key ID."
+          },
+          "key_lost": {
+            "type": "boolean",
+            "description": "The stored secret key can no longer be decrypted: no file is stored or opened until it is entered again."
+          }
+        }
+      },
       "BackupPlan": {
         "type": "object",
         "additionalProperties": false,
@@ -25622,9 +25673,10 @@
             "enum": [
               "on",
               "off",
+              "unknown",
               "elsewhere"
             ],
-            "description": "off: the settings file names no place for backups. elsewhere: pbh does not run the database, so it does not back it up."
+            "description": "off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up."
           }
         }
       },
@@ -25657,6 +25709,10 @@
             "type": "string",
             "maxLength": 20,
             "description": "The project it reads: a number, or @current."
+          },
+          "key_lost": {
+            "type": "boolean",
+            "description": "The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again."
           }
         }
       },
@@ -73597,6 +73653,192 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/storage": {
+      "get": {
+        "operationId": "get_v1_admin_settings_storage",
+        "summary": "Where the server keeps files",
+        "description": "Without the secret key, which is never shown.",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileStorage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_v1_admin_settings_storage",
+        "summary": "Change where the server keeps files",
+        "description": "A small file is written, read back and deleted there first. Holds at once on every server process. Nothing is copied or deleted: what is in the old place opens again when it is set again. The secret key is kept only for the host it was entered for. Error codes: storage_key_needed, storage_files_left, storage_check_failed.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "place"
+                ],
+                "properties": {
+                  "place": {
+                    "type": "string",
+                    "enum": [
+                      "here",
+                      "s3"
+                    ]
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "The S3 address, https without a path."
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The region the bucket is in."
+                  },
+                  "bucket": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "description": "The bucket."
+                  },
+                  "path_style": {
+                    "type": "boolean",
+                    "description": "The bucket is in the path, not in the host name."
+                  },
+                  "access_key": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "The access key ID."
+                  },
+                  "secret_key": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "description": "The secret access key; empty keeps the stored one."
+                  },
+                  "leave_files": {
+                    "type": "boolean",
+                    "description": "Confirms that what is in the old place cannot be opened from the new one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileStorage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           },
           "429": {

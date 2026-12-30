@@ -10029,6 +10029,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the server keeps files
+         * @description Without the secret key, which is never shown.
+         */
+        get: operations["get_v1_admin_settings_storage"];
+        /**
+         * Change where the server keeps files
+         * @description A small file is written, read back and deleted there first. Holds at once on every server process. Nothing is copied or deleted: what is in the old place opens again when it is set again. The secret key is kept only for the host it was entered for. Error codes: storage_key_needed, storage_files_left, storage_check_failed.
+         */
+        put: operations["put_v1_admin_settings_storage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/backups": {
         parameters: {
             query?: never;
@@ -18600,6 +18624,27 @@ export interface components {
             username?: string;
             sender?: string;
         };
+        FileStorage: {
+            /**
+             * @description here: the storage pbh runs on the server's machine.
+             * @enum {string}
+             */
+            place: "none" | "here" | "s3";
+            /** @description pbh runs a storage on the server's machine, which can be chosen. */
+            has_here: boolean;
+            /** @description The S3 address, https without a path. */
+            endpoint?: string;
+            /** @description The region the bucket is in. */
+            region?: string;
+            /** @description The bucket. */
+            bucket?: string;
+            /** @description The bucket is in the path, not in the host name. */
+            path_style?: boolean;
+            /** @description The access key ID. */
+            access_key?: string;
+            /** @description The stored secret key can no longer be decrypted: no file is stored or opened until it is entered again. */
+            key_lost?: boolean;
+        };
         BackupPlan: {
             /** @description When: five cron fields, at least once a month, in the time of the database machine. */
             schedule: string;
@@ -18608,10 +18653,10 @@ export interface components {
             /** @description Days backups are kept. */
             keep_days: number;
             /**
-             * @description off: the settings file names no place for backups. elsewhere: pbh does not run the database, so it does not back it up.
+             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up.
              * @enum {string}
              */
-            state: "on" | "off" | "elsewhere";
+            state: "on" | "off" | "unknown" | "elsewhere";
         };
         Analytics: {
             /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
@@ -18622,6 +18667,8 @@ export interface components {
             host: string;
             /** @description The project it reads: a number, or @current. */
             project_id: string;
+            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again. */
+            key_lost?: boolean;
         };
         Links: {
             /** @description The one address people write to for help; empty: none is shown. */
@@ -43018,6 +43065,89 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FileStorage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_storage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    place: "here" | "s3";
+                    /** @description The S3 address, https without a path. */
+                    endpoint?: string;
+                    /** @description The region the bucket is in. */
+                    region?: string;
+                    /** @description The bucket. */
+                    bucket?: string;
+                    /** @description The bucket is in the path, not in the host name. */
+                    path_style?: boolean;
+                    /** @description The access key ID. */
+                    access_key?: string;
+                    /** @description The secret access key; empty keeps the stored one. */
+                    secret_key?: string;
+                    /** @description Confirms that what is in the old place cannot be opened from the new one. */
+                    leave_files?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FileStorage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

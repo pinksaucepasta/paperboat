@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -178,6 +180,7 @@ type Options struct {
 	BreakGlass               BreakGlassAPI
 	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
+	FileStorage              *filestorage.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
 	TunnelAPI                TunnelAPI

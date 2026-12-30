@@ -356,6 +356,7 @@ answered
 answering
 answers
 any
+any_second
 anyone
 anyway
 apart
@@ -635,6 +636,7 @@ backup_fresh
 backup_passphrase
 backup_plan
 backup_wal
+backupplan
 backups
 backups_deleted
 backwards
@@ -1691,6 +1693,7 @@ credentials_minted_total
 credits_exhausted
 critical
 crl
+cron
 crypto
 csrf
 csrf_failed
@@ -1785,6 +1788,7 @@ decode_failures
 decoded_bytes
 decoding
 decrypt
+decrypted
 decryption
 dedicated
 deep
@@ -2628,6 +2632,8 @@ file_read_failed
 file_receive
 file_request
 file_send
+file_storage
+file_storage_changed
 file_system
 file_timeout
 file_too_large
@@ -3662,6 +3668,7 @@ kas_username
 keep
 keep-awake
 keep_awake
+keep_days
 keep_local
 keep_remote
 keepalive
@@ -7652,9 +7659,14 @@ stopped_by_owner
 stopping
 stops
 storage
+storage_check_failed
 storage_down
 storage_failures
+storage_files_left
 storage_high
+storage_key_lost
+storage_key_needed
+storage_missing
 storage_unavailable
 store
 store_capacity_exceeded

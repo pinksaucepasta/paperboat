@@ -66,12 +66,11 @@ const (
 )
 
 // Prefixes of settings whose fields depend on another setting: the DNS company, the place of the backups (a second one is
-// optional), the S3 storage that is not Garage. The rest of the name is the field in capitals: PAPERBOAT_DNS_API_TOKEN.
+// optional). The rest of the name is the field in capitals: PAPERBOAT_DNS_API_TOKEN.
 const (
-	DNSPrefix         = "PAPERBOAT_DNS_"
-	BackupToPrefix    = "PAPERBOAT_BACKUP_TO_"
-	BackupAlsoPrefix  = "PAPERBOAT_BACKUP_ALSO_TO_"
-	StorageToS3Prefix = "PAPERBOAT_STORAGE_"
+	DNSPrefix        = "PAPERBOAT_DNS_"
+	BackupToPrefix   = "PAPERBOAT_BACKUP_TO_"
+	BackupAlsoPrefix = "PAPERBOAT_BACKUP_ALSO_TO_"
 )
 
 var settings = map[string]bool{
@@ -88,7 +87,7 @@ func PbhReads(name string) bool {
 	if settings[name] {
 		return true
 	}
-	for _, prefix := range []string{DNSPrefix, BackupToPrefix, BackupAlsoPrefix, StorageToS3Prefix} {
+	for _, prefix := range []string{DNSPrefix, BackupToPrefix, BackupAlsoPrefix} {
 		if strings.HasPrefix(name, prefix) && len(name) > len(prefix) {
 			return true
 		}

@@ -452,7 +452,7 @@ func (a asker) applyHere(ctx context.Context) error {
 }
 
 // askedSettings are the settings the questions of setup own, as names or beginnings of names.
-var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.RegionName, installation.RegionID, installation.NodeID, installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
+var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.RegionName, installation.RegionID, installation.NodeID, installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.Address,
 	installation.DatabaseClients, backupPrefix, installation.HTTPProxy, installation.HTTPSProxy}
 
 // otherSettings are the names in the file that no row shows. Their values may be secrets and are never shown.

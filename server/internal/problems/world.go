@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -325,12 +326,18 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 		}
 		elsewhere = append(elsewhere, database)
 	}
-	if s.StorageEndpoint != "" {
+	files, err := s.Files.Current(ctx, s.Store.Pool())
+	w.StorageKeyLost = errors.Is(err, ownstorage.ErrKeyLost)
+	if err != nil && !w.StorageKeyLost {
+		return w, nil, err
+	}
+	w.NoStorage = files == nil && !w.StorageKeyLost
+	if files != nil {
 		started := time.Now()
-		reachable := s.answers(ctx, s.StorageEndpoint)
+		reachable := s.answers(ctx, files.Endpoint)
 		w.Storage = &reachable
-		if !runs[installation.Storage] {
-			e := Elsewhere{Kind: "storage", Address: clip(s.StorageEndpoint, 255), Reachable: reachable}
+		if files.InternalAddress == "" {
+			e := Elsewhere{Kind: "storage", Address: clip(files.Endpoint, 255), Reachable: reachable}
 			if reachable {
 				e.AnswerMS = float64(time.Since(started).Microseconds()) / 1000
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -69,7 +70,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	execute(`INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,$2,'x')`, operator, address)
 
 	at := time.Now().UTC()
-	service := &Service{Store: store, Audit: audit.NewWriter(store), DatabaseDSN: dsn, Now: func() time.Time { return at },
+	service := &Service{Store: store, Files: &ownstorage.Storage{DB: store, Here: &ownstorage.Place{Endpoint: "https://127.0.0.1:1", InternalAddress: "127.0.0.1:1"}}, Audit: audit.NewWriter(store), DatabaseDSN: dsn, Now: func() time.Time { return at },
 		Mail: config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}}
 	mailOff := mailtest.On(t, store)
 	request := func(id string, report installation.Report) (*http.Request, []byte) {

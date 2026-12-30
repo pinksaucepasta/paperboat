@@ -282,6 +282,7 @@ github.com/pinksaucepasta/paperboat/server/internal/apitokens
 github.com/pinksaucepasta/paperboat/server/internal/app
 github.com/pinksaucepasta/paperboat/server/internal/audit
 github.com/pinksaucepasta/paperboat/server/internal/auth
+github.com/pinksaucepasta/paperboat/server/internal/backupplan
 github.com/pinksaucepasta/paperboat/server/internal/breakglass
 github.com/pinksaucepasta/paperboat/server/internal/browseraccess
 github.com/pinksaucepasta/paperboat/server/internal/browseringress

@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
@@ -75,6 +76,16 @@ func (o Options) features(ctx context.Context) ([]string, error) {
 		}
 		if project.Host != "" {
 			out = append(out, serverfeature.Analytics)
+		}
+	}
+	// Only a server without plans keeps its workspaces' files itself.
+	if o.FileStorage != nil && o.Config.Billing.Limits.NoPlans {
+		files, err := o.FileStorage.Read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if files.Place != filestorage.None {
+			out = append(out, serverfeature.ServerStorage)
 		}
 	}
 	if o.GitHub == nil {

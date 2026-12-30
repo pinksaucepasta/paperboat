@@ -49,8 +49,8 @@ can change it or take it out.
 It then shows your answers. Install now, save and finish later, or change an answer. Esc goes back one question; on the
 first one it stops and changes nothing.
 
-With everything on this machine, the database and the files are here too. To use a PostgreSQL you already have (17 or newer)
-or your own S3 storage, change the line **Database** or **File storage**. Your connection string is used exactly as you give it:
+With everything on this machine, the database and the files are here too. To use your own S3 storage, set it in the admin
+panel under Settings, Server. To use a PostgreSQL you already have (17 or newer), change the line **Database**. Your connection string is used exactly as you give it:
 without `sslmode` in it, the connection is encrypted only if your database offers it, and its certificate is not checked. With
 `sslmode=verify-full` it is.
 

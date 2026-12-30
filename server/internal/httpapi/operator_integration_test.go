@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage/filestoragetest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
@@ -253,7 +254,8 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			server.Dial, server.RootCAs = fake.Dial, fake.Roots
 			return server.Send(ctx, message)
 		}}
-	router := NewRouter(Options{Mail: mails, SettingsStore: store, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	files, _ := filestoragetest.New(t, store)
+	router := NewRouter(Options{Mail: mails, SettingsStore: store, FileStorage: files, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -351,6 +353,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
 	testOperatorAnalytics(t, store, request, operatorID)
 	testOperatorBackupPlan(t, store, request, operatorID)
+	testOperatorFileStorage(t, store, request, operatorID, files)
 	testOperatorLinks(t, store, request, operatorID)
 	testOperatorLogDays(t, store, request, operatorID)
 

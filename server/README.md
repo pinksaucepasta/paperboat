@@ -158,7 +158,7 @@ Required in production:
   the new key first in a ring file (`new,old`), or another `kid:key` in `mint_signing_keys` plus
   `PAPERBOAT_MINT_ACTIVE_KEY_ID` (default `current`). Every instance sharing a database must share
   the directory or be given the keys; back it up with the secret files.
-- The managed-certificate settings and diagnostics object storage below.
+- The managed-certificate settings below.
 
 Overrides, only where a deployment differs from the derived names:
 
@@ -200,11 +200,8 @@ fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the c
 How long a server without plans keeps its logs is set in the admin panel (Settings, Server): 365 days of audit log (at
 least 30) and 90 of network log (never more than the audit log) until an admin changes it.
 
-Diagnostics object storage (required in production):
-
-- `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT`, `PAPERBOAT_DIAGNOSTICS_OBJECT_REGION`, `PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET`
-- `PAPERBOAT_DIAGNOSTICS_ACCESS_KEY` and `PAPERBOAT_DIAGNOSTICS_SECRET_KEY` (or `_FILE`)
-- `PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE`
+File storage, for support files and, without plans, recordings and files that wait: the storage pbh runs beside the server
+(`PAPERBOAT_DIAGNOSTICS_*`, set by pbh), or another S3 set in the admin panel (Settings, Server).
 
 Managed certificates (`PAPERBOAT_CERTIFICATES_*`, required in production): see
 `deploy/.env.example` and [the certificate runbook](docs/runbooks/tunnel-control-plane.md).

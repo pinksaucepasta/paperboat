@@ -50,11 +50,6 @@ PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/2
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
 PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
 PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
-PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
-PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
-PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
-PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
-PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
 SETTINGS
 sudo "$lib/pbh" apply --tls internal
 sudo cat "$state/server/internal-ca.crt" >"$work/ca.crt"

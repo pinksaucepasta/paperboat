@@ -15,13 +15,13 @@ func TestChecklistNamesOnlyWhatThisServerHas(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	if got := names(config.Config{}); got != "Mail server, Database" {
+	if got := names(config.Config{}); got != "Mail server, File storage, PostHog, Database" {
 		t.Fatalf("a bare server: %q", got)
 	}
 	var c config.Config
-	c.Secrets.GitHubClientSecret, c.Secrets.DiagnosticsAccessKey = "x", "x"
+	c.Secrets.GitHubClientSecret = "x"
 	c.Secrets.SentryAPIToken, c.Certificates.Enabled = "x", true
-	if got, want := names(c), "GitHub, Mail server, DNS company and ACME, Diagnostics storage, Error tracker, PostHog, Database"; got != want {
+	if got, want := names(c), "GitHub, Mail server, DNS company and ACME, File storage, Error tracker, PostHog, Database"; got != want {
 		t.Fatalf("a full server: %q, want %q", got, want)
 	}
 	for _, have := range []struct{ key, secret, what string }{

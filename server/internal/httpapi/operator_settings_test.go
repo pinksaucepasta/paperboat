@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -110,6 +113,13 @@ func testOperatorAnalytics(t *testing.T, store *db.DB,
 		t.Fatalf("the stored key is not kept: %q", got)
 	}
 	call("PUT", `{"host":"https://other.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`)
+	exec(`UPDATE installation_settings SET sealed='\x00' WHERE name='analytics'`) // the server's encryption key is another one now
+	call("GET", "", 200, `"key_lost":true`)
+	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, "can no longer be read")
+	call("PUT", `{"host":"https://ph.example.test","project_id":"1","personal_key":"phx_2"}`, 200, `"project_id":"1"`)
+	if got := key(); got != "https://ph.example.test 1 phx_2" {
+		t.Fatalf("the new key is not used: %q", got)
+	}
 	call("PUT", `{`+events+`}`, 200, `"host":""`)
 	call("PUT", `{"host":"https://ph.example.test","project_id":"1"}`, 409, `"analytics_key_needed"`) // it went with its PostHog
 	call("DELETE", "", 204, "")
@@ -151,6 +161,8 @@ func testOperatorBackupPlan(t *testing.T, store *db.DB,
 
 	call("GET", "", 200, `"schedule":"0 1 * * *","any_second":false,"keep_days":14`)
 	exec(`INSERT INTO installation_machines(machine_id,name,parts,public_key) VALUES('machine_backup_plan','db',ARRAY['database'],decode(md5(random()::text)||md5(random()::text),'hex'))`)
+	call("GET", "", 200, `"state":"unknown"`) // not "off": its pbh has said nothing yet
+	exec(`UPDATE installation_machines SET last_report_at=now() WHERE machine_id='machine_backup_plan'`)
 	call("GET", "", 200, `"state":"off"`)
 	exec(`UPDATE installation_machines SET report='{"backup":{"checked_at":"2026-12-30T00:00:00Z"}}' WHERE machine_id='machine_backup_plan'`)
 	call("GET", "", 200, `"state":"on"`)
@@ -236,4 +248,65 @@ func testOperatorLinks(t *testing.T, store *db.DB,
 		t.Fatalf("a server with plans went without a privacy policy: %v", err)
 	}
 	call("PUT", `{"support_email":"","privacy_url":"","status_url":""}`, 200, `"support_email":""`)
+}
+
+// testOperatorFileStorage: a place that does not work is refused, the keys never come back, and the next use goes to the new place.
+func testOperatorFileStorage(t *testing.T, store *db.DB,
+	request func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder, operatorID string, files *filestorage.Service) {
+	t.Helper()
+	const path = "/v1/admin/settings/storage"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.Pool().Exec(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	headers := map[string]string{"Operator-Target": "file-storage", "Idempotency-Key": "file-storage-test"}
+	call := func(method, body string, code int, want string) {
+		t.Helper()
+		r := request(method, path, body, method != http.MethodGet, headers)
+		if r.Code != code || !strings.Contains(r.Body.String(), want) || strings.Contains(r.Body.String(), "hidden") {
+			t.Fatalf("%s %s = %d %s, want %d with %s", method, body, r.Code, r.Body.String(), code, want)
+		}
+	}
+	const where = `"place":"s3","endpoint":"https://one.example.test","region":"eu","bucket":"files","path_style":true,"access_key":"access"`
+	exec(`UPDATE operator_accounts SET role='operations' WHERE id=$1`, operatorID)
+	call("GET", "", 403, `"forbidden"`)
+	call("PUT", `{`+where+`,"secret_key":"hidden-1"}`, 403, `"forbidden"`)
+	exec(`UPDATE operator_accounts SET role='admin' WHERE id=$1`, operatorID)
+	call("GET", "", 200, `"place":"none"`)
+	for body, want := range map[string]string{
+		`{}`:               "Choose where",
+		`{"place":"here"}`: "no file storage on the server",
+		`{"place":"s3","endpoint":"http://one.example.test"}`:                                                    "S3 address must be like",
+		`{"place":"s3","endpoint":"https://u:p@one.example.test"}`:                                               "S3 address must be like",
+		`{"place":"s3","endpoint":"https://one.example.test/files"}`:                                             "S3 address must be like",
+		`{"place":"s3","endpoint":"https://one.example.test"}`:                                                   "region",
+		`{"place":"s3","endpoint":"https://one.example.test","region":"eu","bucket":"a/b"}`:                      "name of the bucket",
+		`{"place":"s3","endpoint":"https://one.example.test","region":"eu","bucket":"files"}`:                    "access key ID",
+		`{"place":"s3","endpoint":"https://one.example.test","region":"eu","bucket":"files","access_key":["x"]}`: "each as text",
+	} {
+		call("PUT", body, 400, want)
+	}
+	call("PUT", `{`+where+`}`, 409, `"storage_key_needed"`)
+	call("PUT", `{`+where+`,"secret_key":"hidden/1"}`, 200, `"bucket":"files"`)
+	place, err := files.Storage.Current(t.Context(), store.Pool())
+	if err != nil || place == nil || place.Endpoint != "https://one.example.test" || place.SecretKey != "hidden/1" {
+		t.Fatalf("in use: %v", err)
+	}
+	call("PUT", strings.Replace(`{`+where+`}`, `"eu"`, `"us"`, 1), 200, `"region":"us"`) // the same host keeps its key
+	call("PUT", strings.Replace(`{`+where+`}`, "one.", "two.", 1), 409, `"storage_key_needed"`)
+	call("GET", "", 200, `"access_key":"access"`)
+	exec(`UPDATE installation_settings SET sealed='\x00' WHERE name=$1`, ownstorage.Setting) // the server's encryption key is another one now
+	call("GET", "", 200, `"key_lost":true`)
+	if _, err := files.Storage.Current(t.Context(), store.Pool()); !errors.Is(err, ownstorage.ErrKeyLost) {
+		t.Fatalf("a lost key gave %v", err)
+	}
+	call("PUT", `{`+where+`}`, 409, "can no longer be read")
+	call("PUT", `{`+where+`,"secret_key":"hidden-2"}`, 200, `"region":"eu"`)
+	var leaked int
+	if err := store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE event_type='file_storage.changed' AND row_to_json(audit_events)::text LIKE '%hidden%'`).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("%d audit entries have a key (%v)", leaked, err)
+	}
+	exec(`DELETE FROM installation_settings WHERE name=$1`, ownstorage.Setting)
 }

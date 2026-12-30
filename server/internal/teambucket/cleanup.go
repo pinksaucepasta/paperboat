@@ -36,14 +36,18 @@ func (s *Service) ClearRemoved(ctx context.Context) error {
 		})
 	}
 	if s.own == nil {
-		return nil // the notes wait until the server has its storage again
+		return nil
+	}
+	place, err := s.own.Current(ctx, s.db.Pool())
+	if err != nil || place == nil {
+		return err // without a storage the notes wait until the server has one again
 	}
 	type note struct {
 		prefix string
 		queued time.Time
 	}
 	var notes []note
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		notes = nil // a replayed transaction starts over
 		rows, err := tx.Query(ctx, `SELECT prefix, queued_at FROM storage_cleanup WHERE queued_at <= $1 ORDER BY queued_at LIMIT $2`, s.now().Add(-cleanupDelay), cleanupFolders)
 		if err != nil {
@@ -62,7 +66,7 @@ func (s *Service) ClearRemoved(ctx context.Context) error {
 	if err != nil || len(notes) == 0 {
 		return err
 	}
-	store, err := s.own.store(ctx, "")
+	store, err := OpenServer(ctx, *place, s.own.Client(*place), "")
 	if err != nil {
 		return err
 	}

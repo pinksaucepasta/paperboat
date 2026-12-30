@@ -1,0 +1,303 @@
+// Package filestorage is where the server keeps support files and, without plans, recordings and files that wait: a setting of the
+// admin panel (ownstorage.Setting). Nothing is copied, deleted or marked when the place changes, so changing back opens what
+// was stored there again.
+package filestorage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
+	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+)
+
+// ErrKeyNeeded: the stored secret key must not go to another host.
+var ErrKeyNeeded = errors.New("another S3 storage needs its secret key")
+
+// Invalid says what cannot be used.
+type Invalid string
+
+func (e Invalid) Error() string { return string(e) }
+
+// LeftError: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
+type LeftError struct{ Recordings, Files int }
+
+func (e *LeftError) Error() string {
+	var parts []string
+	for _, p := range []struct {
+		n         int
+		one, many string
+	}{{e.Recordings, "recording", "recordings"}, {e.Files, "waiting file", "waiting files"}} {
+		if p.n == 1 {
+			parts = append(parts, "1 "+p.one)
+		} else if p.n > 1 {
+			parts = append(parts, grouped(p.n)+" "+p.many)
+		}
+	}
+	are, them, they := "are", "them", "they"
+	if e.Recordings+e.Files == 1 {
+		are, them, they = "is", "it", "it"
+	}
+	return fmt.Sprintf("%s %s in the old storage. Copy %s to the new one first, or %s can't be opened.", strings.Join(parts, " and "), are, them, they)
+}
+
+// grouped is 2310 as "2,310".
+func grouped(n int) string {
+	digits := strconv.Itoa(n)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
+// Where the files are.
+const (
+	None = "none"
+	Here = "here" // the storage pbh runs beside the server
+	S3   = "s3"
+)
+
+// Settings are what the admin panel shows: never the secret key.
+type Settings struct {
+	Place string `json:"place"`
+	// HasHere: pbh runs a storage beside the server, which can be chosen.
+	HasHere   bool   `json:"has_here"`
+	Endpoint  string `json:"endpoint,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Bucket    string `json:"bucket,omitempty"`
+	PathStyle bool   `json:"path_style,omitempty"`
+	AccessKey string `json:"access_key,omitempty"`
+	// KeyLost: see ownstorage.ErrKeyLost. No file is stored or opened until the key is entered again.
+	KeyLost bool `json:"key_lost,omitempty"`
+}
+
+// Input is what an admin sets. An empty SecretKey keeps the stored one.
+type Input struct {
+	Place     string `json:"place"`
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	PathStyle bool   `json:"path_style"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+	// LeaveFiles confirms that what is in the old place cannot be opened in the new one.
+	LeaveFiles bool `json:"leave_files"`
+}
+
+// Service sets the place. Origins are the pages that read recordings straight from the storage, empty on a server with plans, which
+// keeps none there.
+type Service struct {
+	Storage *ownstorage.Storage
+	Origins []string
+	Logger  *slog.Logger
+}
+
+func (s *Service) read(ctx context.Context, q serversettings.Queryer) (Settings, *ownstorage.Place, error) {
+	out := Settings{Place: None, HasHere: s.Storage.Here != nil}
+	set, err := s.Storage.Set(ctx, q)
+	if errors.Is(err, ownstorage.ErrKeyLost) {
+		out.KeyLost, err = true, nil
+	}
+	switch {
+	case err != nil:
+		return out, nil, err
+	case set != nil:
+		out.Place, out.Endpoint, out.Region, out.Bucket, out.PathStyle, out.AccessKey = S3, set.Endpoint, set.Region, set.Bucket, set.PathStyle, set.AccessKey
+	case out.HasHere:
+		out.Place = Here
+	}
+	return out, set, nil
+}
+
+// Read is the place that holds now.
+func (s *Service) Read(ctx context.Context) (Settings, error) {
+	out, _, err := s.read(ctx, s.Storage.DB.Pool())
+	return out, err
+}
+
+func (in Input) clean(hasHere bool) (Input, error) {
+	for _, v := range []*string{&in.Endpoint, &in.Region, &in.Bucket, &in.AccessKey, &in.SecretKey} {
+		*v = strings.TrimSpace(*v)
+	}
+	if in.Place == Here {
+		if !hasHere {
+			return in, Invalid("There is no file storage on the server's machine.")
+		}
+		return Input{Place: Here, LeaveFiles: in.LeaveFiles}, nil
+	}
+	name := func(v string, least, most int) bool {
+		return len(v) >= least && len(v) <= most && !strings.ContainsFunc(v, func(r rune) bool { return r == '/' || unicode.IsSpace(r) || unicode.IsControl(r) })
+	}
+	in.Endpoint = strings.TrimRight(in.Endpoint, "/")
+	u, err := url.Parse(in.Endpoint)
+	switch {
+	case in.Place != S3:
+		return in, Invalid("Choose where files are stored.")
+	case err != nil || len(in.Endpoint) > 300 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "":
+		return in, Invalid("The S3 address must be like https://s3.eu-central-1.example.com, without a path.")
+	case !name(in.Region, 1, 128):
+		return in, Invalid("Enter the region the bucket is in.")
+	case !name(in.Bucket, 3, 63):
+		return in, Invalid("Enter the name of the bucket.")
+	case !name(in.AccessKey, 3, 512):
+		return in, Invalid("Enter the access key ID.")
+	case in.SecretKey != "" && !name(strings.ReplaceAll(in.SecretKey, "/", ""), 1, 1024):
+		return in, Invalid("This secret key cannot be used.")
+	}
+	return in, nil
+}
+
+// next is the place in asks for, with its key.
+func (s *Service) next(in Input, set *ownstorage.Place) (ownstorage.Place, error) {
+	if in.Place == Here {
+		return *s.Storage.Here, nil
+	}
+	if in.SecretKey == "" {
+		if set == nil || !secrets.SameHost(set.Endpoint, in.Endpoint) {
+			return ownstorage.Place{}, ErrKeyNeeded
+		}
+		if set.SecretKey == "" {
+			return ownstorage.Place{}, ownstorage.ErrKeyLost
+		}
+		in.SecretKey = set.SecretKey
+	}
+	return ownstorage.Place{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, PathStyle: in.PathStyle, AccessKey: in.AccessKey, SecretKey: in.SecretKey}, nil
+}
+
+// Save changes the place or its keys for admin, once a small file was written there, read back and deleted (else a
+// *teambucket.ProbeError). The next use in every server process goes to it.
+func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, error) {
+	in, err := in.clean(s.Storage.Here != nil)
+	if err != nil {
+		return Settings{}, err
+	}
+	_, set, err := s.read(ctx, s.Storage.DB.Pool())
+	if err != nil {
+		return Settings{}, err
+	}
+	place, err := s.next(in, set)
+	if err != nil {
+		return Settings{}, err
+	}
+	store, err := teambucket.OpenServer(ctx, place, s.Storage.Client(place), "")
+	if err != nil {
+		return Settings{}, err
+	}
+	if err = store.Probe(ctx); err != nil {
+		return Settings{}, err
+	}
+	var out Settings
+	err = s.Storage.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('file-storage',0))`); err != nil {
+			return err
+		}
+		before, set, err := s.read(ctx, tx)
+		if err != nil {
+			return err
+		}
+		old := set
+		if old == nil {
+			old = s.Storage.Here
+		}
+		if old == nil || !old.Same(place) {
+			if err := leaveTx(ctx, tx, in.LeaveFiles); err != nil {
+				return err
+			}
+		}
+		if in.Place == Here {
+			err = serversettings.RemoveTx(ctx, tx, ownstorage.Setting)
+		} else {
+			err = serversettings.SetTx(ctx, tx, ownstorage.Setting, place, []byte(place.SecretKey), admin)
+		}
+		if err != nil {
+			return err
+		}
+		if before.Place == None && len(s.Origins) > 0 {
+			// Machines stopped asking while there was no storage; their recording policy's notice makes them ask again.
+			if _, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((SELECT array_agg(id) FROM user_machines WHERE deleted_at IS NULL AND revoked_at IS NULL), '{}'::text[]), 'recording_policy')`); err != nil {
+				return err
+			}
+		}
+		if out, _, err = s.read(ctx, tx); err != nil {
+			return err
+		}
+		changes := differences(before, out)
+		if in.SecretKey != "" {
+			changes = append(changes, audit.Change{Field: "secret_key", After: "changed"})
+		}
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: audit.ActorAdmin, EventType: "file_storage.changed",
+			ResourceType: "file_storage", ResourceID: "file-storage", Changes: changes})
+	})
+	if err != nil {
+		return Settings{}, err
+	}
+	s.allowBrowsers(ctx, store)
+	return out, nil
+}
+
+// leaveTx is a *LeftError when files stay in the old place unless leave, and has every upload that is not finished start again in
+// the new one.
+func leaveTx(ctx context.Context, tx *db.Tx, leave bool) error {
+	const waiting = `stored_prefix IS NOT NULL AND stored_prefix||'/'=paperboat.workspace_folder(team_id) AND stored_deleted_at IS NULL AND status IN('pending','approved','consumed') AND expires_at>now()`
+	var left LeftError
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM session_recordings WHERE archive_on_server AND archived_segments>0),
+ (SELECT coalesce(sum(coalesce(file_count,1)),0) FROM team_inbox_requests WHERE stored_uploaded AND `+waiting+`)`).Scan(&left.Recordings, &left.Files); err != nil {
+		return fmt.Errorf("count what is in the file storage: %w", err)
+	}
+	if left.Recordings+left.Files > 0 && !leave {
+		return &left
+	}
+	if _, err := tx.Exec(ctx, `UPDATE session_recordings SET archive_restart=true WHERE archive_on_server AND (state='recording' OR state='ended' AND archived_segments<segments)`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_restart=true WHERE NOT stored_uploaded AND `+waiting)
+	return err
+}
+
+// AllowBrowsers has the current place let the console's pages read recordings; a server process calls it when it starts.
+func (s *Service) AllowBrowsers(ctx context.Context) {
+	place, err := s.Storage.Current(ctx, s.Storage.DB.Pool())
+	if err != nil || place == nil || len(s.Origins) == 0 {
+		return
+	}
+	if store, err := teambucket.OpenServer(ctx, *place, s.Storage.Client(*place), ""); err == nil {
+		s.allowBrowsers(ctx, store)
+	}
+}
+
+func (s *Service) allowBrowsers(ctx context.Context, store *teambucket.Store) {
+	if len(s.Origins) == 0 {
+		return
+	}
+	if err := store.AllowBrowsers(ctx, s.Origins); err != nil {
+		s.Logger.Warn("the file storage does not allow the console's browser requests; recordings do not play in the console until its CORS rules do", "error", err)
+	}
+}
+
+func differences(before, after Settings) (out []audit.Change) {
+	for _, c := range []audit.Change{
+		{Field: "place", Before: before.Place, After: after.Place},
+		{Field: "endpoint", Before: before.Endpoint, After: after.Endpoint},
+		{Field: "region", Before: before.Region, After: after.Region},
+		{Field: "bucket", Before: before.Bucket, After: after.Bucket},
+		{Field: "path_style", Before: strconv.FormatBool(before.PathStyle), After: strconv.FormatBool(after.PathStyle)},
+	} {
+		if c.Before != c.After {
+			out = append(out, c)
+		}
+	}
+	if before.AccessKey != after.AccessKey {
+		out = append(out, audit.Change{Field: "access_key", After: "changed"})
+	}
+	return out
+}

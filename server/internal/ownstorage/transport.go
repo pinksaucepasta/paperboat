@@ -1,4 +1,4 @@
-// Package ownstorage is how the server reaches its own S3 (config.Diagnostics), never a customer's bucket.
+// Package ownstorage is where the server keeps files, its own S3, and how it reaches it: never a customer's bucket.
 package ownstorage
 
 import (

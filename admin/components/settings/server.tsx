@@ -2,6 +2,7 @@
 
 import { Analytics } from "@/components/settings/analytics"
 import { Backups } from "@/components/settings/backups"
+import { FileStorage } from "@/components/settings/file-storage"
 import { Links } from "@/components/settings/links"
 import { LogDays } from "@/components/settings/log-days"
 import { MailServer } from "@/components/settings/mail-server"
@@ -16,6 +17,7 @@ export function Server() {
       <MailServer />
       <Links />
       <Analytics />
+      <FileStorage />
       <Backups />
       {own && <LogDays />}
       {own && <SetupSettings />}

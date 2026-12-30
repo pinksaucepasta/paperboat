@@ -267,6 +267,15 @@ func TestCertificateStorageAndUpdateFindings(t *testing.T) {
 	}
 }
 
+func TestAServerWithoutFileStorageSaysSo(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoStorage: true}); len(out) != 1 || out[0].Key != "storage:none" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+	if out := Findings(World{Now: testNow, StorageKeyLost: true}); len(out) != 1 || out[0].Key != "storage:key" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+}
+
 func TestAServerWithPlansSaysThatItsPrivacyPolicyIsMissing(t *testing.T) {
 	if out := Findings(World{Now: testNow, NoPrivacy: true}); len(out) != 1 || out[0].Key != "links:privacy" || out[0].Level != Today {
 		t.Fatalf("findings = %+v", out)

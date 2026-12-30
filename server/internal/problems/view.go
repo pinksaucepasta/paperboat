@@ -44,7 +44,7 @@ func (p Problem) entry(now time.Time) Entry {
 	switch p.Key {
 	case "update:available":
 		out.Link = "/settings?tab=updates"
-	case "links:privacy":
+	case "links:privacy", "storage:none", "storage:key":
 		out.Link = "/settings?tab=server"
 	}
 	if p.muted(now) {

@@ -6,8 +6,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/backupplan"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 )
 
 // operatorSetting registers the routes of one setting in the admin panel; refuse answers what they return.
@@ -106,12 +109,14 @@ func registerOperatorAnalyticsProject(mux *http.ServeMux, opts Options) {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
 		case errors.Is(err, analytics.ErrKeyNeeded):
 			writeError(w, r, http.StatusConflict, "analytics_key_needed", "Enter the personal API key. The stored one goes only to the PostHog it was entered for.")
+		case errors.Is(err, analytics.ErrKeyLost):
+			writeError(w, r, http.StatusConflict, "analytics_key_needed", "The saved personal API key can no longer be read. Enter it again.")
 		default:
 			writeSettingUnavailable(w, r, err)
 		}
 	})
 	admin("GET /v1/admin/settings/analytics", func(w http.ResponseWriter, r *http.Request, _ principal) error {
-		out, err := analytics.Read(r.Context(), opts.SettingsStore.Pool())
+		out, err := analytics.Show(r.Context(), opts.SettingsStore)
 		if err != nil {
 			return err
 		}
@@ -163,6 +168,48 @@ func registerOperatorBackupPlan(mux *http.ServeMux, opts Options) {
 			return backupplan.Invalid("Enter the schedule as text and the days as a whole number.")
 		}
 		out, err := backupplan.Save(r.Context(), opts.SettingsStore, p.User.ID, in)
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+}
+
+// registerOperatorFileStorage is where the server keeps files.
+func registerOperatorFileStorage(mux *http.ServeMux, opts Options) {
+	admin := operatorSetting(mux, opts, func(w http.ResponseWriter, r *http.Request, err error) {
+		noStore(w)
+		var invalid filestorage.Invalid
+		var left *filestorage.LeftError
+		var probe *teambucket.ProbeError
+		switch {
+		case errors.As(err, &invalid):
+			writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
+		case errors.Is(err, filestorage.ErrKeyNeeded):
+			writeError(w, r, http.StatusConflict, "storage_key_needed", "Enter the secret key. The stored one goes only to the storage it was entered for.")
+		case errors.Is(err, ownstorage.ErrKeyLost):
+			writeError(w, r, http.StatusConflict, "storage_key_needed", "The saved secret key can no longer be read. Enter it again.")
+		case errors.As(err, &left):
+			writeError(w, r, http.StatusConflict, "storage_files_left", left.Error())
+		case errors.As(err, &probe):
+			writeError(w, r, http.StatusUnprocessableEntity, "storage_check_failed", "A test file could not be "+map[string]string{"write": "written", "read": "read back", "delete": "deleted"}[probe.Step]+": "+probe.Message)
+		default:
+			writeSettingUnavailable(w, r, err)
+		}
+	})
+	admin("GET /v1/admin/settings/storage", func(w http.ResponseWriter, r *http.Request, _ principal) error {
+		out, err := opts.FileStorage.Read(r.Context())
+		if err != nil {
+			return err
+		}
+		return data(w, out)
+	})
+	admin("PUT /v1/admin/settings/storage", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		var in filestorage.Input
+		if !operatorSecretBody(w, r, 8192, &in) {
+			return filestorage.Invalid("Enter the address, region, bucket and keys, each as text.")
+		}
+		out, err := opts.FileStorage.Save(r.Context(), p.User.ID, in)
 		if err != nil {
 			return err
 		}

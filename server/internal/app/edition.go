@@ -162,7 +162,6 @@ func connected(cfg config.Config) []string {
 		serverfeature.ErrorTracker: cfg.Reporting.APIBaseURL != "" && cfg.Secrets.SentryAPIToken != "",
 		// Only a server without plans: the hosted service keeps a team's files in the team's own bucket alone.
 		serverfeature.PersonalBucket: cfg.Billing.Limits.NoPlans,
-		serverfeature.ServerStorage:  cfg.Billing.Limits.NoPlans && cfg.Diagnostics.ObjectEndpoint != "",
 	} {
 		if on {
 			features = append(features, name)

@@ -40,7 +40,6 @@ type asker struct {
 	nameServers dnsrecords.NameServers
 	testKey     func(ctx context.Context, company string, fields map[string]string, zone, domain string) error
 	testPlace   func(context.Context, database.Backups) error
-	testStorage func(ctx context.Context, server map[string]string) error // the server's settings for the owner's S3
 	hostKey     func(ctx context.Context, host string, port int) (key, fingerprint string, err error)
 	tryDatabase func(ctx context.Context, value string) error
 	addresses   func() []string // of this machine
@@ -102,9 +101,8 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 			defer cancel()
 			return account.TestKey(ctx, zone, domain)
 		},
-		testPlace:   tryPlace,
-		testStorage: tryStorage,
-		hostKey:     database.HostKey,
+		testPlace: tryPlace,
+		hostKey:   database.HostKey,
 		tryDatabase: func(ctx context.Context, value string) error {
 			fmt.Fprintln(out, "Checking the database")
 			_, err := reachDatabase(ctx, value, true, func(string, []byte) (string, error) { return "", nil })
@@ -322,9 +320,6 @@ var questions = []question{
 	{"database", "Database", serverIn, func(f *settings.File) bool {
 		return databaseIn(f) || f.Get(databaseSetting)+f.Get(databaseSetting+"_FILE") != ""
 	}, shownDatabase, asker.database},
-	{"storage", "File storage", serverIn, func(f *settings.File) bool {
-		return storageIn(f) || f.Get(installation.StorageToS3Prefix+"ENDPOINT") != ""
-	}, shownStorage, asker.storage},
 	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
 	{"backups", "Backups", databaseIn, has(installation.BackupToPrefix + "TYPE"), shownBackups, asker.backups},
@@ -712,69 +707,12 @@ func (a asker) parts(ctx context.Context, file *settings.File) error {
 	} else if err := dropBackups(file); err != nil {
 		return err
 	}
-	if slices.Contains(here, installation.Storage) {
-		if err := dropStorage(file); err != nil {
-			return err
-		}
-	}
 	return file.Set(installation.PartsHere, partNames(here))
 }
 
 func storageIn(file *settings.File) bool {
 	here, err := partsHere(file)
 	return err == nil && slices.Contains(here, installation.Storage)
-}
-
-func dropStorage(file *settings.File) error {
-	return dropSettings(file, func(name string) bool { return strings.HasPrefix(name, installation.StorageToS3Prefix) })
-}
-
-// storage asks for the owner's S3; the storage on this machine needs no answer.
-func (a asker) storage(ctx context.Context, file *settings.File) error {
-	next, err := settings.Parse(file.Text()) // Esc in between changes nothing
-	if err != nil {
-		return err
-	}
-	if storageIn(file) {
-		where, err := a.choose("Where should files be stored?", "", "here", []selector.Item{{ID: "here", Title: "On this machine"}, {ID: "elsewhere", Title: "In my own S3 storage"}})
-		if err != nil || where == "here" {
-			return err
-		}
-		here, err := partsHere(file)
-		if err != nil {
-			return err
-		}
-		here = slices.DeleteFunc(here, func(p installation.Part) bool { return p == installation.Storage })
-		if err := next.Set(installation.PartsHere, partNames(here)); err != nil {
-			return err
-		}
-	}
-	for {
-		for _, field := range []database.PlaceField{
-			{Name: "ENDPOINT", Needed: true, Help: "What is the S3 address?", Hint: "For example s3.eu-central-1.example.com."}, {Name: "REGION", Needed: true, Help: "Which region is the bucket in?"}, {Name: "BUCKET", Needed: true, Help: "What is the bucket called?"},
-			{Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "What is the access key ID?"}, {Name: "SECRET_KEY", Needed: true, Secret: true, Help: "What is the secret access key?"},
-		} {
-			if err := a.field(next, installation.StorageToS3Prefix, field); err != nil {
-				return err
-			}
-		}
-		if err := a.pathStyle(next, installation.StorageToS3Prefix); err != nil {
-			return err
-		}
-		server, err := containers.OwnStorage(next.Value)
-		if err == nil {
-			fmt.Fprintln(a.out, "Checking the file storage")
-			err = a.testStorage(ctx, server)
-		}
-		if err == nil {
-			*file = *next
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		a.refuse("The file storage does not work: " + sentence(err.Error()) + " Check the answers.")
-	}
 }
 
 func (a asker) pathStyle(file *settings.File, prefix string) error {
@@ -798,13 +736,6 @@ func shownParts(file *settings.File) string {
 		return "only the database"
 	}
 	return file.Get(installation.PartsHere)
-}
-
-func shownStorage(file *settings.File) string {
-	if storageIn(file) {
-		return "this machine"
-	}
-	return fmt.Sprintf("S3 bucket %s at %s", file.Get(installation.StorageToS3Prefix+"BUCKET"), file.Get(installation.StorageToS3Prefix+"ENDPOINT"))
 }
 
 func databaseIn(file *settings.File) bool {

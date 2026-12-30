@@ -3125,6 +3125,7 @@ type SessionRecording struct {
 	NameSealed       []byte
 	KeySealed        []byte
 	ArchiveOnServer  bool
+	ArchiveRestart   bool
 }
 
 type Shared443NamesV1 struct {
@@ -3384,6 +3385,7 @@ type TeamInboxRequest struct {
 	SealedKeys             []byte
 	WriterPublic           []byte
 	HeldMachineID          sql.NullString
+	StoredRestart          bool
 }
 
 type TeamInboxSenderPolicy struct {

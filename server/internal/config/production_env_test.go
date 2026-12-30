@@ -50,6 +50,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE":                   "true",
 		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET":                      "paperboat-diagnostics",
 		"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT":                    "https://objects.example.test",
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS":            "127.0.0.1:3900",
 		"PAPERBOAT_DIAGNOSTICS_OBJECT_REGION":                      "fsn1",
 		"PAPERBOAT_DIAGNOSTICS_RETENTION":                          "336h",
 		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE":                    "/run/secrets/diagnostics_secret_key",
