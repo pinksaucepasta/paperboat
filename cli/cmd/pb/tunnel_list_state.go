@@ -20,7 +20,18 @@ func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
 		return "-"
 	}
+	if tunnelEnded(tunnel) { // it answers nothing: not a link to click
+		return strings.TrimPrefix(tunnel.StableEndpoint, "https://")
+	}
 	return tunnel.StableEndpoint
+}
+
+// tunnelEnded says a tunnel is past its end, which nothing undoes.
+func tunnelEnded(tunnel api.Tunnel) bool {
+	if tunnel.Lease != nil {
+		return tunnel.Lease.EndpointState == "ended" || tunnel.Lease.State == "expired" || tunnel.Lease.State == "stopped" || tunnel.Lease.State == "owner_disconnected" || tunnel.ExpiresAt != nil && !tunnel.ExpiresAt.After(serverclock.Now())
+	}
+	return tunnel.DesiredState == "deleted" || tunnel.SummaryCode == "expired" || tunnel.SummaryCode == "stopped" || tunnel.SummaryCode == "tunnel_expired" || tunnel.ExpiresAt != nil && !tunnel.ExpiresAt.After(serverclock.Now())
 }
 
 // writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
@@ -61,6 +72,9 @@ const pausedByPlan = "paused: over the Free plan's limit"
 
 // tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
 func tunnelState(tunnel api.Tunnel) string {
+	if tunnelEnded(tunnel) {
+		return "ended"
+	}
 	if tunnel.PausedByPlan {
 		return pausedByPlan
 	}

@@ -24,7 +24,8 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool {
 		changed := rule.Observe(machines, services, domain)
 		before := lan.Short()
-		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(services, names.Owner, names.Shared, names.Workspace), domain))
+		selected := lanroute.InWorkspace(services, names.Workspace) // only its services have names; the others keep their addresses
+		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(selected, names.Owner, names.Shared), domain))
 		changed = changed || !slices.Equal(before, lan.Short()) // the SSH configuration names them
 		offline := map[string]string{}
 		for _, machine := range machines {
@@ -33,10 +34,10 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 			}
 		}
 		blocked := map[string]bool{}
-		for _, machine := range services {
+		for _, machine := range selected {
 			if alias := strings.ToLower(machine.Alias); domain != "" && names.Owner[alias] == machine.MachineID {
-				for _, name := range machine.BlockedServices {
-					name = strings.ToLower(name) // under its machine or on its own: a route of either name is found first
+				for _, service := range machine.BlockedServices {
+					name := strings.ToLower(service.Name) // under its machine or on its own: a route of either name is found first
 					blocked[name+"."+alias+"."+domain], blocked[name+"."+domain] = true, true
 				}
 			}

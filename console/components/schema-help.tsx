@@ -15,9 +15,10 @@ const files = {
 
 /**
  * "Write with AI": the address of a file's JSON Schema and a prompt around it, to hand to an agent. The server
- * serves the schema its own validator is tested against, to anyone, so the agent needs no sign-in.
+ * serves the schema its own validator is tested against, to anyone, so the agent needs no sign-in. The policy's schema is
+ * one for teams and Personal: `personal` tells the agent to leave out what is only for a team.
  */
-export function SchemaHelp({ file }: { file: keyof typeof files }) {
+export function SchemaHelp({ file, personal = false }: { file: keyof typeof files; personal?: boolean }) {
   const issuer = useApiQuery(clientConfigQuery).data?.issuer
   const url = issuer && `${issuer.replace(/\/+$/, "")}/v1/schemas/${file}`
   const { name, edit } = files[file]
@@ -38,7 +39,7 @@ export function SchemaHelp({ file }: { file: keyof typeof files }) {
             <CommandBlock
               wrap="words"
               label="Copy prompt"
-              command={`Write a ${name} for me. Read its JSON Schema first and follow it exactly: ${url}\n\nAsk me for ${edit}, then give me the whole file.`}
+              command={`Write a ${name} for me. Read its JSON Schema first and follow it exactly: ${url}${personal ? "\n\nIt is for a personal workspace with only me in it: leave out groups and everything else that is only for a team." : ""}\n\nAsk me for ${edit}, then give me the whole file.`}
             />
           </div>
           <div className="flex flex-col gap-1.5">

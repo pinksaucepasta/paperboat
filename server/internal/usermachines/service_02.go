@@ -168,7 +168,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		key := sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}
 		row, err := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, key)
 		if err == nil {
-			if row.UserID != userID {
+			if !row.OwnerTeamID.Valid && row.UserID != userID {
 				return ErrMachineIdentityConflict
 			}
 			if row.OwnerTeamID.Valid {
@@ -457,14 +457,10 @@ func enrollmentFailureCode(err error) sql.NullString {
 }
 
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	OwnerTeamID  string `json:"owner_team_id,omitempty"`
-	// RecordingTeamID is set only for the viewer's own personal machine shared into a team: the team whose recording
-	// policy and key it records with (paperboat.recording_team), so the console makes or uses that team's key, not a
-	// personal one. Never shown to other viewers: it would name a team they may not belong to.
-	RecordingTeamID string   `json:"recording_team_id,omitempty"`
-	Permissions     []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
 	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
@@ -504,8 +500,12 @@ type UserMachine struct {
 	RuntimeDiagnostics       RuntimeDiagnostics  `json:"runtime_diagnostics"`
 	Installation             *ClientInstallation `json:"installation,omitempty"`
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
-	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
+	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node) in the selected
+	// workspace; with none selected, in one of ExitWorkspaces.
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// ExitWorkspaces are the workspaces ("personal" or a team) it is offered in, as far as the viewer manages the machine or
+	// may use it there. Only without a selected workspace.
+	ExitWorkspaces []string `json:"exit_workspaces,omitempty"`
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
@@ -529,6 +529,7 @@ func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
+	out.ExitWorkspaces = m.ExitWorkspaces
 	out.Tags, out.Reach, out.sortKey = []string{}, &reach, m.sortKey
 	return out
 }
@@ -649,7 +650,7 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 		} else if err != nil {
 			return err
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+		row, err := tx.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil {
 			return err
 		}

@@ -42,13 +42,13 @@ WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_i
    OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL));
 
 -- The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
--- (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
+-- (one label below the domain, which the domain's wildcard certificate covers). A verified one first, then the longest.
 -- name: GetCoveringWorkspaceDomain :one
 SELECT * FROM workspace_domains
 WHERE hostname IN (sqlc.arg(hostname)::text, sqlc.arg(parent)::text)
   AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id)::text)
     OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text))
-ORDER BY length(hostname) DESC
+ORDER BY ownership_state = 'verified' DESC, length(hostname) DESC
 LIMIT 1;
 
 -- challenge_reference names the workspace.

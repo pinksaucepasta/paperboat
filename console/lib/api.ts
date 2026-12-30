@@ -29,6 +29,7 @@ import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { noteBuildHeader } from "@/lib/app-version"
 import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
 export { ApiError, idempotencyKey, isFinalRefusal }
@@ -59,6 +60,7 @@ export function send(input: string, init?: RequestInit): Promise<Response> {
         const response = reads
           ? await fetch(input, bounded(init))
           : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        noteBuildHeader(response)
         const found = await maintenanceFrom(response)
         if (!found) return response
         startMaintenance(found)
@@ -624,13 +626,25 @@ export function loadedMachines(client: QueryClient, workspace?: string): Machine
   return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
 }
 
+/**
+ * A cached row to show for `id` until GET /v1/machines/{id} answers. A row from another workspace's list carries no
+ * exit_workspaces, so it must not say the machine is an exit node in this workspace.
+ */
+export function machinePlaceholder(client: QueryClient, workspace: string, id: string): Machine | undefined {
+  const active = workspace ? loadedMachines(client, workspace).find((machine) => machine.id === id) : undefined
+  if (active) return active
+  const other = loadedMachines(client).find((machine) => machine.id === id)
+  return other ? { ...other, exit_node_offered: other.exit_workspaces?.includes(workspace) ?? false } : undefined
+}
+
 /** One machine, shown at once when any list in this browser already has it. */
 export function useMachine(id: string | null | undefined) {
   const client = useQueryClient()
+  const workspace = useWorkspaceId()
   return useApiQuery({
     ...machineQuery(id ?? ""),
     enabled: Boolean(id),
-    placeholderData: () => loadedMachines(client).find((machine) => machine.id === id),
+    placeholderData: () => (id ? machinePlaceholder(client, workspace, id) : undefined),
   })
 }
 
@@ -640,12 +654,17 @@ export type Team = Data<"/v1/teams/{team_id}">
 export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
 /** One page of a list with page numbers, or its last page when rows left and `page` is past the end. */
-export async function offsetPage<T>(path: string, page: number, signal?: AbortSignal): Promise<OffsetPage<T>> {
+export async function offsetPage<T>(
+  path: string,
+  page: number,
+  signal?: AbortSignal,
+  size = listPageSize,
+): Promise<OffsetPage<T>> {
   for (;;) {
-    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page), { signal })
+    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page, size), { signal })
     const { total } = answer.pagination
     if (answer.items.length || page === 1 || !total) return { items: answer.items, total, page }
-    page = Math.min(page - 1, Math.ceil(total / listPageSize))
+    page = Math.min(page - 1, Math.ceil(total / size))
   }
 }
 

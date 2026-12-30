@@ -23,7 +23,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-15** 100 terminals, 50 viewers, slow viewer evicted, others unharmed: `terminal_scale.py`, `session_limit.py`
 - **PL-16** 32 concurrent exec limit, 2000 short, no leak: `exec_scale.py`
 - **PL-17** 429 Retry-After: signin/token/upload client backs off: `test_f21_signin_limit.py` [wip], server rate-limit tests
-- **PL-18** Preview/tunnel TTL expiry: 404, extend works, rename refused: `preview_lifecycle.py`, `tunnel_extend`, `xplat_tunnel_extend_policy.py`
+- **PL-18** Preview/tunnel TTL expiry: 404, extend works while running and is refused once ended, rename refused: `preview_lifecycle.py`, `tunnel_extend`, `xplat_tunnel_extend_policy.py`
 - **PL-19** SSO connect, enforce signin, exempt break-glass works: `sso_windows.py`, `sso-team`, `signin-cross-os`, `test_console_origin` [wip]
 - **PL-20** SCIM directory provision/deprovision, mapping, status sync: `scim_idp.py`, `directory-provisioning`, `team_scim*` CLI
 - **PL-21** Roles, guests, surfaces isolated, no cross-team machine: `team_roles.py` [wip], `team_lifecycle.py`, `console-team-admin`

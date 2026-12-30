@@ -15,11 +15,12 @@ export function TrustCertificate({ id }: { id: string }) {
     mutationFn: async (sent: NonNullable<typeof found>) => {
       const route = (await queryClient.fetchQuery(routesQuery(id))).find((each) => each.id === sent.route_id)
       if (!route) throw new Error("This tunnel’s route is gone.")
-      const { scheme, address, preserve_host, host_override, tls } = route.origin
+      const { scheme, address, service, preserve_host, host_override, tls } = route.origin
       await patchRoute(route, {
         origin: {
           scheme,
           address,
+          ...(service && { service: { id: service.id, port: service.port } }),
           preserve_host,
           host_override,
           tls: { ...tls, verification: "pinned", ca_pem: undefined, pin: sent.pin },

@@ -18,8 +18,11 @@ type Inventory struct {
 	// Team is false for a personal workspace (one member, the owner).
 	Team bool
 	// TeamID is the env:team target's ID in a team workspace.
-	TeamID   string
-	Members  []Member
+	TeamID  string
+	Members []Member
+	// Left are the people who left the team and added machines it still has. Only an added-by: target names them: they are
+	// nobody's subject, and get nothing back by joining again.
+	Left     []Member
 	Machines []Machine
 	// Apps are a personal workspace's signed-in apps (ID, Alias). An app hosts nothing: no rule, owner default or
 	// access change is about one, and only "tags" may name it.
@@ -48,9 +51,18 @@ type Machine struct {
 	Alias string
 	// PersonalOwner is the account that owns a personal machine; empty for a team-owned one.
 	PersonalOwner string
+	// AddedBy is the account that added the machine, also of a team-owned one.
+	AddedBy string
 	// Off lists the actions the machine's own personal policy turns off there for everyone, read in a
 	// team workspace (the server's machine_policy_denies); a personal workspace sees its own denies.
 	Off []string
+	// OwnerOff lists those it turns off for PersonalOwner, whom it can also name by role, group or account.
+	OwnerOff []string
+}
+
+// off is whether the machine's own personal policy turns action off for account.
+func (m Machine) off(account, action string) bool {
+	return slices.Contains(m.Off, action) || m.PersonalOwner != "" && account == m.PersonalOwner && slices.Contains(m.OwnerOff, action)
 }
 
 // Resource is a tunnel, the target of inspect and replay.
@@ -205,6 +217,7 @@ type index struct {
 	inv          Inventory
 	byEmail      map[string]Member
 	byAccount    map[string]Member
+	left         map[string]Member    // Inventory.Left by "user:<email>" and by "user:#<account>"
 	byName       map[string][]Machine // alias and owner-email/alias
 	byMachineID  map[string]Machine
 	apps         map[string]Machine   // by ID
@@ -217,13 +230,16 @@ type index struct {
 }
 
 func newIndex(inv Inventory) *index {
-	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
+	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, left: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
 		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{},
 		apps: map[string]Machine{}, appNames: map[string][]Machine{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
+	}
+	for _, m := range inv.Left {
+		x.left["user:"+strings.ToLower(m.Email)], x.left["user:#"+m.AccountID] = m, m
 	}
 	for _, m := range inv.Machines {
 		x.byMachineID[m.ID] = m
@@ -294,6 +310,15 @@ func (x *index) user(s string) (string, bool) {
 	}
 	m, ok := x.byEmail[strings.ToLower(email)]
 	return m.AccountID, ok
+}
+
+// adder is user for who added a machine, who may have left the team since.
+func (x *index) adder(s string) (string, bool) {
+	if a, ok := x.user(s); ok {
+		return a, true
+	}
+	m, ok := x.left[strings.ToLower(s)]
+	return m.AccountID, ok && !strings.HasPrefix(s, "user:#")
 }
 
 // target resolves a single dst ("machine:db1", "tunnel:<name>", "env:team").

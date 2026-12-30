@@ -52,8 +52,14 @@ func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
 		link = temporaryShareLink(lease, machineID)
 	}
 	link.byPlan = tunnel.PausedByPlan
+	if tunnelEnded(tunnel) {
+		link.state, link.byPlan = linkEnded, false
+	}
 	return link
 }
+
+// linkEnded is the state of a lasting tunnel past its end: there is nothing left to do with it but look.
+const linkEnded = "ended"
 
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
 	return shareLink{byPlan: tunnel.PausedByPlan, id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, rules: tunnel.OpenToAccessRules, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
@@ -91,8 +97,15 @@ func (l shareLink) port() string {
 	return parsed.Port()
 }
 
+// ended reports whether a link of either kind is past its end and can only be viewed.
+func (l shareLink) ended() bool {
+	return l.state == linkEnded || l.temporary && (l.state == "expired" || l.state == "stopped" || l.state == "owner_disconnected")
+}
+
 func (l shareLink) lifetime() string {
 	switch {
+	case l.ended():
+		return ""
 	case l.deadline != nil:
 		return "stops " + relativeTime(l.deadline)
 	case !l.temporary:
@@ -102,6 +115,12 @@ func (l shareLink) lifetime() string {
 }
 
 func (l shareLink) stateLabel() string {
+	if l.ended() {
+		if l.state == linkEnded {
+			return linkEnded
+		}
+		return strings.ReplaceAll(l.state, "_", " ")
+	}
 	if l.byPlan {
 		return pausedByPlan
 	}
@@ -437,7 +456,9 @@ func runShareSelection(command *cobra.Command, state *latest[shareData], selecti
 			return nil
 		}
 		if selection.Action == "copy" {
-			copyLink(command, data.links[index].url)
+			if !data.links[index].ended() {
+				copyLink(command, data.links[index].url)
+			}
 			return nil
 		}
 		if err := linkMenu(command, data.links[index]); err != nil && !interactiveCanceled(err) {

@@ -568,7 +568,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		} else if withKey || !browserNavigation(r) {
 			writeErrorPage(w, http.StatusForbidden, refusal)
 		} else {
-			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(m.Host))
+			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(publishedName(m.Rule, m.Host)))
 		}
 		return r, func() {}, false
 	}

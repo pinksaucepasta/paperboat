@@ -16,11 +16,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 var (
 	ErrInvalid  = errors.New("The IP rules are not valid.")
 	ErrNotFound = errors.New("resource not found")
+	// ErrEnded: the tunnel is over, so nothing about it changes.
+	ErrEnded = errors.New("this tunnel has ended")
 )
 
 // MaxEntries bounds each list (limits.Limits.IPRuleEntries).
@@ -175,6 +178,13 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
+		}
+		var ended bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.id=$1 AND `+endpoints.EndedTunnel+`)`, id).Scan(&ended); err != nil {
+			return err
+		}
+		if ended {
+			return ErrEnded
 		}
 		var allowed, blocked []string
 		err := tx.QueryRow(ctx, `SELECT allow_cidrs,deny_cidrs FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2 FOR UPDATE`, kind, id).Scan(&allowed, &blocked)

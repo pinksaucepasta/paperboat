@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
@@ -246,6 +247,7 @@ func seedE2EAccounts(t *testing.T, ctx context.Context, application *app.App) {
 			t.Fatal(err)
 		}
 	}
+	testutil.VerifiedWorkspaceDomain(t, application.Store().SQL(), account, "", e2eOwnDomain) // TestE2EDeviceTunnel
 	for _, s := range []struct{ id, user, session, csrf string }{{"session_e2e", account, session, csrf}, {"session_e2e2", "usr_e2e2", session + "-2", csrf + "-2"}, {"session_e2e3", e2eMatrixAccount, e2eMatrixSession, e2eMatrixCSRF}} {
 		if _, err := application.Store().SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($4,$1,$2,$3,now()+interval '1 day',$4,now()+interval '1 day')`, s.user, hash(s.session), hash(s.csrf), s.id); err != nil {
 			t.Fatal(err)

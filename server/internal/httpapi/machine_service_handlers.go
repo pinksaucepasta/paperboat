@@ -22,6 +22,8 @@ func machineServiceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 400, "invalid_request", "Machine service request is invalid.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrConflict):
 		writeError(w, r, 409, "generation_conflict", "Machine service policy changed; refresh and retry.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrTeamOwned):
+		writeError(w, r, 409, "machine_team_owned", "This machine belongs to a team. Its team's policy decides who has private access; change it there.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied, nativeprivateaccess.ErrDenied):
 		writeError(w, r, 403, "forbidden", "Machine service access is not allowed.")
 	default:

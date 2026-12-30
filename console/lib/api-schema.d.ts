@@ -1427,7 +1427,7 @@ export interface paths {
         head?: never;
         /**
          * Change a tunnel
-         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.
+         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). An ended tunnel cannot be changed (tunnel_ended). Pending reconciliation returns the operation in data.
          */
         patch: operations["patch_v1_tunnels_tunnel_id"];
         trace?: never;
@@ -5590,7 +5590,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The errors customers were shown, newest first
+         * The errors customers were shown, newest first; grouped by program, operation and code when listing all errors
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_support"];
@@ -7270,6 +7270,50 @@ export interface paths {
          * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine. The caller must be able to manage the machine.
          */
         put: operations["put_v1_user_machines_machine_id_network_latency"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/machine-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who has access to a team's machines
+         * @description Keyset page ordered by machine id, for whoever reads the access policy; a member sees the machines they shared. It counts access given on the machine and access given by the policy's other rules.
+         */
+        get: operations["team_machine_access"];
+        put?: never;
+        /**
+         * Change access to a team machine
+         * @description Owners and admins, and the machine's owner, give and take actions on a team machine for everybody in the team and for up to 100 members, all or nothing. Actions not named stay as each of them has them.
+         */
+        post: operations["team_machine_access_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/machine-access/{machine_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read access to a team machine
+         * @description What everybody in the team (the first item) and each named member may do on the machine: given there by hand, and given by the policy's other rules.
+         */
+        get: operations["team_machine_access_detail"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -9431,12 +9475,12 @@ export interface paths {
         };
         /**
          * Read a machine's exit node offer
-         * @description Machine managers.
+         * @description Machine managers. For the selected workspace; with none selected, the one the machine lives in (Personal, or the team that owns it).
          */
         get: operations["get_v1_machines_machine_id_exit_node"];
         /**
          * Offer a machine as an exit node
-         * @description Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
+         * @description Machine managers. The offer is for the selected workspace alone (with none selected, the one the machine lives in) and ends when the machine leaves that workspace or moves. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
          */
         put: operations["put_v1_machines_machine_id_exit_node"];
         post?: never;
@@ -12385,6 +12429,7 @@ export interface components {
         TunnelRouteHostMatch: {
             /** @enum {unknown} */
             type: "managed_exact" | "exact" | "one_label_wildcard" | "catch_all";
+            /** @description For managed_exact: another name under the tunnel's own domain, which the tunnel then holds and which counts toward the names its workspace keeps. Left out, it is the tunnel's own address. Responses always name it. */
             hostname?: string;
             /** @constant */
             wildcard_labels?: 1;
@@ -12407,7 +12452,15 @@ export interface components {
         TunnelRouteOrigin: {
             /** @enum {unknown} */
             scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
+            /** @description host:port on the machine itself, or a socket path. With service, a response says the service's name and port (home:80), and what a request sends here is not read. */
             address: string;
+            /** @description The published app or device it leads to. It must be published by the tunnel's machine and reached by the tunnel's owner on this port; the server knows its address and follows it. */
+            service?: {
+                id: string;
+                /** @description Responses only. Absent once the service is no longer published. */
+                name?: string;
+                port: number;
+            };
             preserve_host: boolean;
             /** @description Origin HTTP Host override; independent of TLS server_name/SNI. */
             host_override?: string | null;
@@ -12724,6 +12777,7 @@ export interface components {
              * @enum {string}
              */
             access_mode?: "public" | "private";
+            /** @description New end time, or null for none. Works only while the tunnel has not ended. */
             expires_at?: string | null;
             /** @description Moves the tunnel's public address to <subdomain> under its current base domain. 3-63 lowercase letters, digits or hyphens, not only digits, not a reserved name, unique across all accounts. Make before break: the new address is published next to the old one and the old one stops once every live edge serves the new one (the operation stays running until then; if the edges do not confirm within the move timeout the change is undone and the operation fails with tunnel_address_not_ready). The old address then stays reserved to the tunnel for a cooldown. Applies to managed HTTP addresses; a tunnel nothing serves moves at once. Rate limited per account. Errors: address_not_available (a self-hosted workspace's tunnel has no Paperboat address; attach a custom domain), invalid_subdomain, subdomain_reserved (400), subdomain_taken, address_change_pending (409), address_blocked (403), rate_limited (429). */
             subdomain?: string;
@@ -13794,7 +13848,7 @@ export interface components {
             deleted: boolean;
             display_name: string;
             suspended: boolean;
-            /** @description Machines that members add wait for an owner or admin to accept them. */
+            /** @description Machines that members add wait for an owner or admin to accept them, except those of the people the policy file excepts. */
             approve_new_machines?: boolean;
             /** @description Members may reach the ports of machines shared into the team when their grant includes private_access. Off by default; an owner or admin changes it with action private_access. */
             allow_private_access?: boolean;
@@ -14002,7 +14056,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: running tunnels, plus one for every additional name a running tunnel has on Paperboat's domain (addresses on your own domains do not count); browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -14272,13 +14326,20 @@ export interface components {
             port_names: components["schemas"]["PortName"][];
             /** @description <name>.<domain> names of listed ports of this machine. They are port_names too. */
             top_level_names: components["schemas"]["PortName"][];
-            front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description The front desks set on the machine, one per workspace of the caller. Without one it is port 80 over http. */
+            front_desks: components["schemas"]["WorkspaceFrontDesk"][];
             /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
-            blocked_services?: string[];
+            blocked_services?: {
+                name: string;
+                /** @description The workspace it was made in: personal or a team. */
+                workspace: string;
+            }[];
             /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
             exit_node: boolean;
+            /** @description The workspaces where it is and may be: personal or a team slug. Left out when there are none. */
+            exit_workspaces?: string[];
         };
         MachineServiceNativeBinding: {
             /** @constant */
@@ -15177,7 +15238,7 @@ export interface components {
             kind: "personal" | "team";
             /** @enum {string} */
             role: "owner" | "admin" | "billing" | "auditor" | "member";
-            /** @description Team only: machines members add wait for an owner or admin. */
+            /** @description Team only: the machines this account adds wait for an owner or admin. */
             approve_new_machines?: boolean;
             /** @description Present (true) for a team whose members need a recent SSO sign-in. */
             sso_required?: boolean;
@@ -15358,6 +15419,8 @@ export interface components {
             delivery_generation: number;
             document_id: string;
             fence_generation: number;
+            /** @description The workspace's own team owns the machine: recipient_account then only names who enrolled it. */
+            team_owned: boolean;
         };
         /** @description Bounded metadata only; no ENV names, values or terminal content. Applied reports require null error_code; failed reports require environment_projection_invalid. Exact current source, recipient key, delivery document/generation and fence are checked before accepting a report. */
         EnvironmentVaultLayerObservation: {
@@ -15557,8 +15620,6 @@ export interface components {
             ownership: string;
             owner_account?: string;
             owner_team_id?: string;
-            /** @description Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key. */
-            recording_team_id?: string;
             id: string;
             environment_id: string;
             alias: string;
@@ -15627,8 +15688,10 @@ export interface components {
             tags?: string[];
             /** @description The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine. */
             recipe?: string;
-            /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
+            /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node) in the selected workspace; with none selected, in one of exit_workspaces. */
             exit_node_offered: boolean;
+            /** @description Without a selected workspace: the workspaces the machine is offered in, personal or a team slug, as far as the viewer manages it or may use it there. Left out when there are none. */
+            exit_workspaces?: string[];
             /** @description Present only on a machine running the Paperboat app: the app receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_an_app for an app machine of the caller's account. */
             app?: {
                 model?: string;
@@ -15870,6 +15933,47 @@ export interface components {
             action: "share" | "unshare" | "approve" | "decline" | "transfer_to_team" | "transfer_to_personal" | "remove";
             /** @description The machine id, for transfer_to_team, transfer_to_personal and remove. */
             confirmation?: string;
+        };
+        TeamMachineAccess: {
+            machine_id: string;
+            items: {
+                /** @description Empty for everybody in the team. */
+                account_id: string;
+                /** @description Given on this machine by hand; POST /v1/teams/{team_id}/machine-access changes it. */
+                granted: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Given by other rules of the access policy. */
+                policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Taken away by a deny, given or not. */
+                blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access. */
+                blocked_ports: string;
+            }[];
+        };
+        TeamMachineAccessChange: {
+            operation_id: string;
+            expected_generation: number;
+            machine_id: string;
+            /** @description Change what everybody in the team may do. */
+            everyone?: boolean;
+            /** @description Change what each of these members may do. */
+            account_ids?: string[];
+            /** @description Actions to give. */
+            add?: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+            /** @description Actions to take away. */
+            remove?: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+        };
+        TeamMachineAccessPage: {
+            items: components["schemas"]["TeamMachineAccessRow"][];
+            next_cursor?: string;
+            /** @description Every machine the caller may ask about. */
+            total: number;
+        };
+        TeamMachineAccessRow: {
+            machine_id: string;
+            /** @description What every member may do. */
+            team: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+            /** @description How many members may do more than that. */
+            people: number;
         };
         /** @description Sets what an audience may do on a team machine. Capabilities are the complete set; an inactive grant removes the access. */
         TeamMachineGrantRequest: {
@@ -16182,6 +16286,8 @@ export interface components {
         PortName: {
             name: string;
             port: number;
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         /** @description Where an unmatched <name>.<machine>.<domain> goes (a reverse proxy). Default port 80 over http. */
         MachineFrontDesk: {
@@ -17467,6 +17573,8 @@ export interface components {
             names?: string[];
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
         };
         MDNSService: {
             type: string;
@@ -17754,6 +17862,7 @@ export interface components {
         OperatorSupportReference: {
             support_reference: string;
             owner: components["schemas"]["OperatorPerson"];
+            people?: number;
             /** Format: date-time */
             last_seen: string;
             reports: number;
@@ -17958,6 +18067,8 @@ export interface components {
             last_seen_at?: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description Number of active sign-ins represented by this row (1 for the current browser). */
+            count: number;
         };
         /** @description Who may sign up, and from where. */
         SignInRules: {
@@ -18106,6 +18217,8 @@ export interface components {
                 message?: string;
             };
             problems: number;
+            /** @description Open problems reported for this machine, worst first. */
+            open_problems: components["schemas"]["InstallationProblem"][];
         };
         MainServers: {
             machines: components["schemas"]["MainServer"][];
@@ -18374,6 +18487,13 @@ export interface components {
             /** @enum {string} */
             code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
             message: string;
+        };
+        WorkspaceFrontDesk: {
+            /** @description The workspace it was made in: personal or a team. */
+            workspace: string;
+            port: number;
+            /** @enum {string} */
+            scheme: "http" | "https";
         };
     };
     responses: {
@@ -19944,6 +20064,8 @@ export interface operations {
                     resource_kind: "machine_service";
                     resource_id: string;
                     route_id: string;
+                    /** @description Required for an exit node: the workspace whose offer is used, personal or a team. */
+                    workspace?: string;
                     /** @enum {string} */
                     protocol: "tcp" | "udp";
                 };
@@ -21604,6 +21726,8 @@ export interface operations {
                 owner?: string;
                 /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
                 machine_id?: string;
+                /** @description Only tunnels that lead to this published app or device (exact service id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                service_id?: string;
             };
             header?: never;
             path?: never;
@@ -31980,7 +32104,7 @@ export interface operations {
                 account?: string;
                 /** @description A whole support reference or request id */
                 q?: string;
-                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
+                /** @description The errors around those of one support reference: of the same error, request or operation, or shown to the same person within ten minutes */
                 related?: string;
             };
             header?: never;
@@ -35918,6 +36042,114 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    team_machine_access: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor returned by the preceding page. */
+                cursor?: string;
+                /** @description Defaults to 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded page with the total. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamMachineAccessPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    team_machine_access_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMachineAccessChange"];
+            };
+        };
+        responses: {
+            /** @description Authenticated current state or exact committed operation result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamTeam"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    team_machine_access_detail: {
+        parameters: {
+            query?: {
+                /** @description A member to answer for; repeat it for up to 100. */
+                account_id?: string[];
+            };
+            header?: never;
+            path: {
+                team_id: string;
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everybody first, then the members in the order asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamMachineAccess"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     team_machine_grant: {
         parameters: {
             query?: never;
@@ -37711,6 +37943,10 @@ export interface operations {
     team_members: {
         parameters: {
             query?: {
+                /** @description Search text: matches the member's name or email. */
+                q?: string;
+                /** @description true leaves out members who left the team. */
+                active?: boolean;
                 /** @description Opaque cursor returned by the preceding page. */
                 cursor?: string;
                 /** @description Defaults to 50. */
@@ -40966,6 +41202,8 @@ export interface operations {
                 workspace?: string;
                 /** @description Only this machine's services. */
                 machine_id?: string;
+                /** @description Only services of this kind. */
+                kind?: "port" | "host" | "subnet" | "host_port";
                 /** @description Search text, at most 160 UTF-8 bytes: matches the name, fqdn, target or machine alias. */
                 q?: string;
                 limit?: number;
@@ -42275,7 +42513,10 @@ export interface operations {
     };
     delete_v1_auth_sessions_session_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When 1, ends every active non-current sign-in sharing this session's client label. */
+                group?: "1";
+            };
             header?: never;
             path: {
                 session_id: string;

@@ -60,6 +60,18 @@ func canHold(m api.UserMachine, me string) bool {
 		m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed && !m.PolicyOff("files")
 }
 
+// carrierFor finds a machine of machines that can take files here and send them on in the account's name: one of its own,
+// else a team's that the account manages, whose Inbox it may read. used, when set, is the only one that will do.
+func carrierFor(machines []api.UserMachine, me, used string) int {
+	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, me) && (used == "" || m.ID == used) })
+	if i < 0 {
+		i = slices.IndexFunc(machines, func(m api.UserMachine) bool {
+			return m.OwnerTeamID != "" && m.CanManage && receivesNow(m) && !m.PolicyOff("files") && (used == "" || m.ID == used)
+		})
+	}
+	return i
+}
+
 func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	c.transferEvent(t, "preparing", 0, "")
 	if err := c.takePlace(ctx, t); err != nil {

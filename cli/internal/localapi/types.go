@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -445,9 +446,13 @@ type ExitNode struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	// Workspaces are the ones that offer it, "personal" or a team.
+	Workspaces []string `json:"workspaces"`
 }
 
-func (n ExitNode) valid() bool { return safeValue(n.ID) && safeText(n.Name) }
+func (n ExitNode) valid() bool {
+	return safeValue(n.ID) && safeText(n.Name) && len(n.Workspaces) <= maxWorkspaces && !slices.ContainsFunc(n.Workspaces, func(id string) bool { return !safeValue(id) })
+}
 
 // WorkspaceStatus is one workspace (personal or a team) as `pb switch` names it, its machines under their names
 // there (id: name) and the Team Inbox requests waiting for this account in it.

@@ -1,9 +1,12 @@
 package planlimits
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -103,27 +106,57 @@ type TunnelMove struct {
 }
 
 // TunnelMovesTx is what has to change for the account's tunnels to fit the plan; with only, for that tunnel. What runs goes
-// before what the plan paused, and the oldest first. A tunnel a person paused is not looked at, nor one that ended. Only Free
-// pauses. An on-demand tunnel is never paused: it ends when nobody uses it, and the next one is refused.
+// before what the plan paused, and the oldest first; one that counts more than what is left, because of its names, is passed
+// over. A tunnel a person paused is not looked at, nor one that ended. Only Free pauses. An on-demand tunnel is never paused:
+// it ends when nobody uses it, and the next one is refused.
 func (l TunnelLimits) TunnelMovesTx(ctx context.Context, tx *db.Tx, plan Plan, only string) ([]TunnelMove, error) {
 	all, raw := l.On(plan)
-	rows, err := tx.Query(ctx, `WITH mine AS (
- SELECT t.id,t.created_by_host_id,t.created_at,t.paused_by_plan AS paused,
+	rows, err := tx.Query(ctx, `SELECT t.id,t.created_by_host_id AS machine,t.created_at,t.paused_by_plan AS paused,`+tunnelWeight+` AS weight,
   EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active') AS raw,
   EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id AND l.owner_session_kind='lazy_runtime') AS on_demand
  FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
  WHERE t.account_id=$1 AND t.owner_team_id IS NULL AND (t.paused_by_plan OR t.desired_state='active') AND `+standingTunnel+`
-), ports AS (
- SELECT *,raw AND row_number() OVER (PARTITION BY raw ORDER BY paused,created_at,id)>$3 AS too_many FROM mine
-), placed AS (
- SELECT *,NOT too_many AND row_number() OVER (PARTITION BY too_many ORDER BY paused,created_at,id)<=$2 AS runs FROM ports
-)
-SELECT id,created_by_host_id,CASE WHEN runs THEN 'active' ELSE 'paused' END,raw FROM placed
-WHERE runs=paused AND (runs OR $5 AND NOT on_demand) AND ($4='' OR id=$4) ORDER BY created_at,id`, l.Account, all, raw, only, plan == Free)
+ ORDER BY paused,t.created_at,t.id`, l.Account)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[TunnelMove])
+	type tunnel struct {
+		ID, Machine string
+		CreatedAt   time.Time
+		Paused      bool
+		Weight      int
+		Raw         bool
+		OnDemand    bool
+	}
+	mine, err := pgx.CollectRows(rows, pgx.RowToStructByPos[tunnel])
+	if err != nil {
+		return nil, err
+	}
+	fits := map[string]bool{}
+	for _, t := range mine {
+		if t.Raw {
+			if raw--; raw < 0 {
+				continue
+			}
+		}
+		if t.Weight <= all {
+			all -= t.Weight
+			fits[t.ID] = true
+		}
+	}
+	slices.SortStableFunc(mine, func(a, b tunnel) int { return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID)) })
+	var moves []TunnelMove
+	for _, t := range mine {
+		if fits[t.ID] != t.Paused || only != "" && t.ID != only {
+			continue
+		}
+		if t.Paused {
+			moves = append(moves, TunnelMove{ID: t.ID, Machine: t.Machine, State: "active", Raw: t.Raw})
+		} else if plan == Free && !t.OnDemand {
+			moves = append(moves, TunnelMove{ID: t.ID, Machine: t.Machine, State: "paused", Raw: t.Raw})
+		}
+	}
+	return moves, nil
 }
 
 // PausedTunnelsTx is how many tunnels of the account its plan pauses now; one that has ended starts no more.

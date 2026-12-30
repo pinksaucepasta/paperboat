@@ -294,7 +294,7 @@ func translate(err error) error {
 				return regionChoiceError{pgErr.Message} // names the port and the tunnel
 			case "custom_hostname_region":
 				return regionHostnameError{pgErr.Message}
-			case "tunnels_live_stable_endpoint", "managed_hostname_reserved":
+			case "tunnels_standing_stable_endpoint", "managed_hostname_reserved":
 				return ErrEndpointConflict
 			case "tunnel_address_holds_incoming":
 				return ErrAddressChangePending
@@ -396,6 +396,10 @@ func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []d
 			}
 			portHost := cmp.Or(row.RegionHost, strings.TrimPrefix(tunnels[i].StableEndpoint, "https://"))
 			tunnels[i].StableEndpoint = net.JoinHostPort(portHost, strconv.Itoa(row.Port))
+			continue
+		}
+		if row.Taken && !row.SelfHosted {
+			tunnels[i].StableEndpoint = ""
 			continue
 		}
 		tunnels[i].StableEndpoint = row.Endpoint

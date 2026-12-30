@@ -264,12 +264,28 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 	return m, ready, nil
 }
 
+// nodeLockWait is how long pbh apply waits for the node's service, which holds the node's lock for a moment after a restart.
+const nodeLockWait = 10 * time.Second
+
+func waitNodeConfig(ctx context.Context, dir string, wait time.Duration) (selfhost.Config, error) {
+	c, err := selfhost.WaitConfig(ctx, dir, wait)
+	var busy *selfhost.BusyError
+	if errors.As(err, &busy) {
+		holder := busy.Holder
+		if holder == "" {
+			holder = "another process"
+		}
+		return c, fmt.Errorf("%w: %w", commandError(holder+" is still changing this machine's node; wait for it to finish and run pbh apply again"), err)
+	}
+	return c, err
+}
+
 // updateNodeImages moves the node to the images of this pbh.
 func updateNodeImages(ctx context.Context, in machineInstall, out io.Writer) error {
 	if now, err := containers.LoadImages(in.dir); err != nil || now == in.images {
 		return err
 	}
-	c, err := selfhost.ReadConfig(in.dir)
+	c, err := waitNodeConfig(ctx, in.dir, nodeLockWait)
 	if err != nil {
 		return err
 	}

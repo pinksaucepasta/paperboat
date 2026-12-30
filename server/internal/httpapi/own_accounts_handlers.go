@@ -480,6 +480,16 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		return data(w, paging.ByOffset(out, limit, offset, total))
 	})
 	mine("DELETE /v1/auth/sessions/{session_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		group := r.URL.Query().Get("group")
+		if group != "" && group != "1" {
+			return signin.ErrInvalid
+		}
+		if group == "1" {
+			if err := s.EndSignInGroup(r.Context(), p.User.ID, p.Session.ID, r.PathValue("session_id")); err != nil {
+				return err
+			}
+			return done(w)
+		}
 		if err := s.EndSignIn(r.Context(), p.User.ID, r.PathValue("session_id")); err != nil {
 			return err
 		}

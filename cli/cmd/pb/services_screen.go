@@ -485,7 +485,7 @@ func actionHomeExit(command *cobra.Command) error {
 			})
 			machines, err := client.MachineServices(ctx)
 			group.Wait()
-			rows.machines = slices.DeleteFunc(machines, func(m api.MachineServicesMachine) bool { return !m.ExitNode })
+			rows.machines = slices.DeleteFunc(machines, func(m api.MachineServicesMachine) bool { return !slices.Contains(m.ExitWorkspaces, client.Workspace()) })
 			return rows, cmp.Or(statusErr, err)
 		},
 		menu: func(rows exitRows) selector.Options {
@@ -506,7 +506,7 @@ func actionHomeExit(command *cobra.Command) error {
 
 type exitRows struct {
 	status   exitnode.Status
-	machines []api.MachineServicesMachine // offered to this account
+	machines []api.MachineServicesMachine // offered in the active workspace
 }
 
 // exitItems lists the machines offered as an exit node and the way back to none. The machine in use stays listed when
@@ -529,7 +529,8 @@ func exitItems(machines []api.MachineServicesMachine, status exitnode.Status, se
 	for _, m := range machines {
 		about := "For browsers and apps that use the system proxy"
 		if m.MachineID == status.MachineID {
-			about = map[exitnode.State]string{exitnode.Active: "In use", exitnode.Offline: "In use, but offline: browsing is blocked", exitnode.NotAllowed: "In use, but not offered to you any more: browsing is blocked"}[status.State]
+			about = map[exitnode.State]string{exitnode.Active: "In use", exitnode.Offline: "In use, but offline: browsing is blocked", exitnode.NotAllowed: "In use, but not offered to you any more: browsing is blocked",
+				exitnode.SignInDue: "In use, but your team's sign-in is due: browsing is blocked until you run pb login"}[status.State]
 		}
 		items = append(items, selector.Item{ID: m.MachineID, Title: m.Alias, Description: about})
 	}

@@ -24,20 +24,19 @@ type Pagination struct {
 // UserMachine describes an enrolled machine. The control plane owns its lifecycle
 // and authorization; the CLI uses this metadata to select and manage it.
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	OwnerTeamID  string `json:"owner_team_id,omitempty"`
-	// RecordingTeamID is set only for the caller's own personal machine shared into a team: whose key it records with.
-	RecordingTeamID string   `json:"recording_team_id,omitempty"`
-	Permissions     []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Reach is set when only a rule for ports, services or the exit node lets the account see the machine: its details
 	// are empty then.
 	Reach *MachineReach `json:"reach,omitempty"`
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
 	Tags      []string `json:"tags,omitempty"`
 	CanManage bool     `json:"can_manage"`
-	// ExitNodeOffered: a manager offers the machine as an exit node.
+	// ExitNodeOffered: a manager offers the machine as an exit node, in the asked workspace or else in ExitWorkspaces.
 	ExitNodeOffered bool       `json:"exit_node_offered"`
+	ExitWorkspaces  []string   `json:"exit_workspaces"`
 	Shared          bool       `json:"shared"`
 	ID              string     `json:"id"`
 	EnvironmentID   string     `json:"environment_id"`
@@ -85,6 +84,11 @@ type Phone struct {
 	WaitingOn    []string `json:"waiting_on"`
 	// Waiting is each send that waits for it, oldest first.
 	Waiting []WaitingDelivery `json:"waiting"`
+}
+
+// ExitOfferedIn reports whether the machine is offered as an exit node in workspace, in a machine read with or without one.
+func (m UserMachine) ExitOfferedIn(workspace string) bool {
+	return m.ExitNodeOffered && (len(m.ExitWorkspaces) == 0 || slices.Contains(m.ExitWorkspaces, workspace))
 }
 
 // MachineReach is what an account that does not see a machine's details may use on it.

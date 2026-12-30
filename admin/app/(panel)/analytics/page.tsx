@@ -243,6 +243,7 @@ function Website({ d, product }: { d: Site; product?: Console }) {
 }
 
 function Product({ d }: { d: Console }) {
+  const sells = useFeature("billing")
   const bars = useBars()
   const stay = d.retention
   const active = {
@@ -276,19 +277,23 @@ function Product({ d }: { d: Console }) {
               ),
             },
           },
-          {
-            id: "paid",
-            title: "New paying customers",
-            counts: "Finished a checkout in this period",
-            ...d.paid,
-            chart: {
-              title: "New paying customers per day",
-              bars: bars(
-                d.daily.map((r) => ({ day: r.day, value: r.paid })),
-                "new",
-              ),
-            },
-          },
+          ...(sells
+            ? [
+                {
+                  id: "paid",
+                  title: "New paying customers",
+                  counts: "Finished a checkout in this period",
+                  ...d.paid,
+                  chart: {
+                    title: "New paying customers per day",
+                    bars: bars(
+                      d.daily.map((r) => ({ day: r.day, value: r.paid })),
+                      "new",
+                    ),
+                  },
+                },
+              ]
+            : []),
         ]}
       />
       <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">

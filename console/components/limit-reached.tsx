@@ -8,6 +8,7 @@ const limitCodes = new Set([
   "tunnel_limit_reached",
   "browser_terminal_limit_reached",
   "raw_tunnels_limit_reached",
+  "tunnel_names_limit_reached",
 ])
 
 export const isLimitReached = (error: unknown): error is ApiError =>
