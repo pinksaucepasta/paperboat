@@ -1,0 +1,445 @@
+// What a page shows while it loads must be the loaded page: opens every page, tab and dialog of the console or the admin panel
+// with slow answers, looks at every frame on the way, and fails when a frame is laid out differently or something jumps.
+//   node tools/web-loading.mjs console|admin OUT     the app is built; PW_MODULE, PW_CHROMIUM; ONLY=<pattern of page names>;
+//                                                    LOOKS=light-1280,dark-360 (these two by default); PICTURES=1; REPORT=1: never fails
+// Ways a page comes on screen, each with answers after 0.5 to 1.3 s, so its parts arrive one after another:
+//   open    by its address, as a first visitor;   again   the same, as a visitor whose lists remember their length;
+//   click   from another page;                    back    from the browser's history, everything still known: no placeholder at all;
+//   act     what is opened on a page: a dialog, a sheet, a tab.
+// OUT/summary.md is the table and OUT/results.json its numbers; OUT/pictures has the placeholder and the loaded page.
+import { spawn } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const [app, out] = process.argv.slice(2);
+const root = new URL("../", import.meta.url).pathname;
+const only = new RegExp(process.env.ONLY ?? "");
+const looks = (process.env.LOOKS || "light-1280,dark-360").split(",");
+const [appPort, stubPort] = app === "admin" ? [4410, 4411] : [4400, 4401];
+const origin = `http://127.0.0.1:${appPort}`;
+process.env.FIXTURE_PORT = `${stubPort}`;
+mkdirSync(join(out, "pictures"), { recursive: true });
+const { chromium } = await import(process.env.PW_MODULE);
+const { up, lists, consoleStub, vaultWorker, variables } = await import("./web-visual-diff.mjs");
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// ---- the pages -------------------------------------------------------------------------------------------------------------------
+
+/** A page's name, path, what to do on it, its cookies, and what the stub must be in first. */
+let pages;
+let prepare = async () => {};
+/** The same for every try, and different between the reads of one page. */
+const delayOf = (path) => [500, 900, 1300][[...path.split("?")[0]].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 3];
+
+if (app === "admin") {
+  const { pages: all, fixture } = await import("../admin/scripts/shots.mjs");
+  const plain = ([, path, act, , as]) => !act && !as && path.split("/").length === 2;
+  const page = (prefix, session) => ([name, path, act, before, as]) => ({
+    name: prefix + name,
+    path,
+    act,
+    before,
+    cookies: { "pb-operator-session": as ?? session, "pb-admin-csrf": "csrf-fixture" },
+  });
+  pages = [
+    ...all.filter(([name]) => !/login|selfhost-link/.test(name)).map(page("", "admin")),
+    ...all.filter(plain).filter(([name]) => !name.startsWith("emergency")).map(page("none-", "admin-none")),
+  ];
+  fixture.pending.clear();
+} else {
+  const { stubMachines, stubInspector } = await import("../console/scripts/machine-stub.mjs");
+  const { pages: selfhost } = await import("../console/scripts/shots-selfhost.mjs");
+  const stub = await consoleStub();
+  const { createServer } = await import("node:http");
+  await new Promise((ready) =>
+    createServer(async (request, response) => {
+      // The console sends the visitor's cookies on, from its server and from the browser.
+      if (/pb-slow=1/.test(request.headers.cookie ?? "")) await wait(delayOf(request.url));
+      stub.emit("request", request, response);
+    }).listen(stubPort, "127.0.0.1", ready),
+  );
+  const page = (prefix) => ([name, path, act, signedOut, workspace, server = "", scenario = "rows"]) => ({
+    name: prefix + name,
+    path,
+    act,
+    signedOut,
+    cookies: { "pb-stub": server, "pb-dev-session": scenario, "pb-workspace": workspace ?? "personal" },
+  });
+  const empty = ["/", "/terminals", "/tunnels", "/files", "/recipes", "/logs", "/team", "/config", "/access?tab=tokens"];
+  pages = [
+    ...lists.filter(([name]) => !/^agents-connect-(?!all)|^agents-connected|menu/.test(name)).map(page("")),
+    ...empty.map((path) =>
+      page("none-")([path.replace(/\W+/g, "-").replace(/^-$/, "machines").replace(/^-/, ""), path, undefined, false, "personal", "", "empty"]),
+    ),
+    ...selfhost.map(([name, path, act, out, workspace, server = "selfhost"]) => page("own-")([name, path, act, out, workspace, server])),
+  ].filter((one) => !one.signedOut); // the sign-in pages have checks of their own
+  const inbox = {
+    m1: ["quarterly-report.pdf", "backup-2026.tar.zst"].map((name, i) => ({
+      id: `file_${i}`,
+      name,
+      size: 48_213 * 40 ** i,
+      received_at: new Date(Date.now() - (i + 1) * 7_200_000).toISOString(),
+    })),
+  };
+  prepare = async (context, path) => {
+    await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox }));
+    await context.route("**/environment-vault/worker.js*", (route) =>
+      route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(variables)})` }),
+    );
+  };
+}
+pages = pages.filter(({ name }) => only.test(name));
+
+// ---- what is on screen, frame by frame -------------------------------------------------------------------------------------------
+
+/** Runs in the page before its own scripts: notes every painted frame in which something changed. */
+function record() {
+  const frames = (window.__frames = []);
+  window.__shifts = [];
+  let last = "";
+  const shown = () => {
+    const items = [];
+    for (const el of document.body?.querySelectorAll("*") ?? []) {
+      const tag = el.tagName.toLowerCase();
+      const skeleton = el.dataset?.slot === "skeleton";
+      const control = ["input", "textarea", "button"].includes(tag) || el.getAttribute("role") === "tab";
+      const own = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent);
+      const text = own.join("").replace(/\s+/g, " ").trim();
+      if (!text && !skeleton && !control && !["svg", "img", "canvas"].includes(tag)) continue;
+      if (tag === "script" || tag === "style" || tag === "noscript" || (el.closest("svg") && tag !== "svg")) continue;
+      // The sky of the card is decoration; toasts and tooltips come over the page.
+      if (el.closest("[data-paperboat-card] > [aria-hidden], [data-sonner-toaster], [role=tooltip], [aria-hidden=true][inert]"))
+        continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.opacity === "0" || style.clipPath === "inset(50%)") continue;
+      items.push({
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        text: text.slice(0, 80),
+        label: control ? (el.getAttribute("aria-label") || el.placeholder || el.textContent || "").trim().slice(0, 60) : "",
+        tag,
+        control,
+        skeleton,
+        // A control's own small icon (a row's "…") comes with its control; it needs no placeholder.
+        small: tag === "svg" && r.width <= 16 && Boolean(el.closest("button")),
+        page: Boolean(el.closest("main")),
+      });
+    }
+    return items;
+  };
+  const look = () => {
+    if (!document.body) return;
+    const items = shown();
+    const view = {
+      path: location.pathname + location.search,
+      dialogs: document.querySelectorAll("[role=dialog], [role=alertdialog]").length,
+      tab: [...document.querySelectorAll("[role=tab][aria-selected=true]")]
+        .filter((el) => el.getClientRects().length)
+        .map((el) => el.dataset.tab ?? el.textContent)
+        .join(),
+    };
+    const now = JSON.stringify([items, view]);
+    if (now === last) return;
+    last = now;
+    if (frames.length < 400) frames.push({ t: performance.now(), items, view });
+  };
+  const tick = () => {
+    look();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries())
+      window.__shifts.push({
+        t: entry.startTime,
+        value: entry.value,
+        nodes: entry.sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? "?").slice(0, 110)),
+      });
+  }).observe({ type: "layout-shift", buffered: true });
+}
+
+// ---- the comparison --------------------------------------------------------------------------------------------------------------
+
+// Fixed text: JSX text and label/title props in the source. Not fixed: text inside a conditional branch (after ?, :, && or ||), and
+// any string the code also uses as a value (`label: "Ready"`), which can be data in one place even where it is a label in another.
+const fixed = new Set();
+const values = new Set();
+for (const dir of [app, "packages/ui"].flatMap((base) => ["components", "app", "lib"].map((part) => `${base}/${part}/`))) {
+  let files = [];
+  try {
+    files = readdirSync(join(root, dir), { recursive: true }).filter((file) => /\.tsx?$/.test(file) && !/\.test\./.test(file));
+  } catch {}
+  for (const file of files) {
+    const src = readFileSync(join(root, dir, file), "utf8");
+    for (const m of src.matchAll(/(?:[:?]|return)\s*["“]([^"\n]+)["”]/g)) values.add(m[1]);
+    if (!file.endsWith(".tsx")) continue;
+    for (const m of src.matchAll(/<[A-Za-z][\w.]*\b[^<>]*>([^<>{}]+)(?=<)/g)) {
+      if (/(\?|:|&&|\|\|)$/.test(src.slice(Math.max(0, m.index - 12), m.index).replace(/[\s(]/g, ""))) continue;
+      const text = m[1].replace(/\s+/g, " ").trim();
+      if (/[A-Za-z]/.test(text)) fixed.add(text);
+    }
+    for (const m of src.matchAll(/\b(?:label|title|description|action)="([^"]+)"/g)) fixed.add(m[1]);
+  }
+}
+for (const value of values) fixed.delete(value);
+
+const overlap = (a, b) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
+};
+const say = (item) => `"${item.text || item.label || item.tag}" ${item.w}x${item.h}@${item.x},${item.y}`;
+/** What can be found again in another frame: a text or control that is there once. */
+const once = (items) => {
+  const groups = Map.groupBy(
+    items.filter((item) => item.text || item.label),
+    (item) => `${item.control ? item.tag : ""}:${(item.label || item.text).replace(/\d+/g, "#")}`,
+  );
+  return new Map([...groups].filter(([, same]) => same.length === 1).map(([key, [item]]) => [key, item]));
+};
+
+/** Every frame of `frames` against the last one. */
+function judge(frames, shifts, since) {
+  const result = { moved: 0, missing: 0, stray: 0, steps: 0, cls: 0, blank: 0, placeholder: 0, hidden: 0, notes: [] };
+  const loaded = frames.at(-1);
+  if (!loaded) return { ...result, notes: ["nothing was drawn"] };
+  const same = JSON.stringify(loaded.view);
+  const mine = frames.filter((frame) => JSON.stringify(frame.view) === same);
+  const counted = loaded.items.filter((item) => !item.small && (item.text || !item.control));
+  const [there, notes] = [once(loaded.items), new Map()];
+  const note = (kind, size, text) => {
+    if (!notes.has(kind) || notes.get(kind).size < size) notes.set(kind, { size, text });
+  };
+  let before;
+  mine.forEach((frame, index) => {
+    const lasts = (mine[index + 1]?.t ?? frame.t) - frame.t;
+    const placeholders = frame.items.filter((item) => item.skeleton);
+    if (placeholders.length) result.placeholder += lasts;
+    if (!frame.items.some((item) => item.page) && loaded.items.some((item) => item.page)) {
+      result.blank += lasts;
+      return;
+    }
+    // A frame or two between two states is not seen; what stays 50 ms is.
+    if (frame === loaded || lasts < 50) return;
+    for (const [key, item] of once(frame.items)) {
+      const now = there.get(key);
+      const by = now ? Math.max(Math.abs(now.x - item.x), Math.abs(now.y - item.y)) : 0;
+      if (by > result.moved) result.moved = by;
+      if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}`);
+    }
+    const missing = counted.filter((item) => !frame.items.some((one) => overlap(one, item) > 0.3));
+    const share = counted.length ? Math.round((missing.length / counted.length) * 100) : 0;
+    result.missing = Math.max(result.missing, share);
+    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}`);
+    const stray = placeholders.filter((item) => item.w >= 10 && !loaded.items.some((one) => overlap(one, item) > 0.3));
+    result.stray = Math.max(result.stray, stray.length);
+    if (stray.length) note("stray", stray.length, `${stray.length} placeholders where nothing loads: ${stray.slice(0, 3).map(say).join(", ")}`);
+    const covered = loaded.items.filter(
+      (item) =>
+        fixed.has(item.text) &&
+        placeholders.some((one) => overlap(one, item) > 0.5) &&
+        !frame.items.some((one) => one.text === item.text && overlap(one, item) > 0.3),
+    );
+    result.hidden = Math.max(result.hidden, covered.length);
+    if (covered.length) note("hidden", covered.length, `fixed text as a placeholder: ${covered.slice(0, 5).map((item) => `"${item.text}"`).join(", ")}`);
+    if (before) {
+      const fresh = placeholders.filter((item) => item.w >= 10 && !before.items.some((one) => overlap(one, item) > 0.3));
+      if (fresh.length) {
+        result.steps++;
+        note("steps", fresh.length, `another placeholder after ${Math.round(frame.t - since)} ms: ${fresh.slice(0, 3).map(say).join(", ")}`);
+      }
+    }
+    before = frame;
+  });
+  const first = mine.find((frame) => frame.items.some((item) => item.page))?.t ?? since;
+  for (const shift of shifts.filter((one) => one.t >= first)) {
+    result.cls += shift.value;
+    if (shift.value > 0.0005) note("cls", shift.value, `shift ${shift.value.toFixed(4)}: ${shift.nodes[0]}`);
+  }
+  result.cls = Number(result.cls.toFixed(4));
+  result.notes = [...notes.values()].map(({ text }) => text);
+  return result;
+}
+
+/** Why a page fails; nothing when it does not. */
+function faults(way, r) {
+  return [
+    r.moved > 2 && `moved ${r.moved}px`,
+    r.missing > 10 && `missing ${r.missing}%`,
+    r.stray > 2 && `stray ${r.stray}`,
+    r.hidden > 0 && `fixed text hidden ${r.hidden}`,
+    r.steps > 0 && `${r.steps + 1} placeholders in a row`,
+    r.cls >= 0.001 && `shift ${r.cls}`,
+    way === "back" && r.placeholder > 50 && `placeholder on a known page ${Math.round(r.placeholder)}ms`,
+    r.failed && r.failed,
+  ].filter(Boolean);
+}
+
+// ---- the run ---------------------------------------------------------------------------------------------------------------------
+
+const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", `${appPort}`, "-H", "127.0.0.1"], {
+  cwd: join(root, app),
+  env: {
+    ...process.env,
+    NEXT_TELEMETRY_DISABLED: "1",
+    ...(app === "admin"
+      ? {
+          ADMIN_ORIGIN: origin,
+          ADMIN_PAPERBOAT_SERVER_URL: `http://127.0.0.1:${stubPort}`,
+          STATUS_API_URL: `http://127.0.0.1:${stubPort}`,
+          STATUS_ADMIN_TOKEN: "fixture",
+        }
+      : { PAPERBOAT_SERVER_URL: `http://127.0.0.1:${stubPort}`, WORKOS_REDIRECT_URI: `${origin}/auth/callback` }),
+  },
+  stdio: ["ignore", "ignore", "inherit"],
+});
+process.on("exit", () => server.kill());
+await up(origin);
+// Scrollbars take room, as in Chrome on Windows and Linux: a page that grows past the window must not move for it.
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM, ignoreDefaultArgs: ["--hide-scrollbars"] });
+const results = [];
+
+async function visit(page, look) {
+  const [scheme, width] = [look.split("-")[0], Number(look.split("-")[1])];
+  const context = await browser.newContext({
+    viewport: { width, height: width > 600 ? 900 : 780 },
+    ...(width < 600 && { hasTouch: true, isMobile: true }),
+    colorScheme: scheme,
+    reducedMotion: "reduce",
+    timezoneId: "UTC",
+    locale: "en-US",
+  });
+  context.setDefaultTimeout(15_000);
+  let slow = false;
+  const cookies = (all) =>
+    context.addCookies(Object.entries(all).flatMap(([name, value]) => (value ? [{ name, value, url: origin }] : [])));
+  const slowly = async (on) => {
+    slow = on;
+    if (app === "console") on ? await cookies({ "pb-slow": "1" }) : await context.clearCookies({ name: "pb-slow" });
+  };
+  await cookies(page.cookies);
+  await prepare(context, page.path);
+  if (app === "admin")
+    await context.route("**/api/**", async (route) => {
+      if (slow) await wait(delayOf(new URL(route.request().url()).pathname));
+      await route.fallback().catch(() => {});
+    });
+  await context.addInitScript(record);
+  const tab = await context.newPage();
+  const now = () => tab.evaluate(() => performance.now());
+  /** Until nothing is loading and nothing has changed for a while. */
+  const settled = async () => {
+    await tab
+      .waitForFunction(
+        () =>
+          window.__frames?.length &&
+          performance.now() - window.__frames.at(-1).t > 700 &&
+          !window.__frames.at(-1).items.some((item) => item.skeleton),
+        undefined,
+        { timeout: 12_000, polling: 100 },
+      )
+      .catch(() => {});
+    await tab.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => {});
+  };
+  const picture = (way, state) =>
+    process.env.PICTURES && tab.screenshot({ path: join(out, "pictures", `${page.name}-${look}-${way}-${state}.png`) }).catch(() => {});
+  const measure = async (way, go) => {
+    let failed;
+    const since = way === "open" || way === "again" ? 0 : await now();
+    const early = process.env.PICTURES && wait(420).then(() => picture(way, "loading"));
+    try {
+      await go();
+    } catch (error) {
+      failed = `step failed: ${String(error.message).split("\n")[0].slice(0, 120)}`;
+    }
+    await early;
+    await settled();
+    await picture(way, "loaded");
+    const { frames, shifts } = await tab.evaluate(
+      (from) => ({
+        frames: window.__frames.filter((frame) => frame.t >= from),
+        shifts: window.__shifts.filter((shift) => shift.t >= from),
+      }),
+      since,
+    );
+    const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since), ...(failed && { failed }) };
+    if (frames.at(-1)?.items.some((item) => item.skeleton)) result.failed ??= "still loading after 12 s";
+    result.faults = faults(way, result);
+    results.push(result);
+  };
+  try {
+    if (page.act) {
+      await tab.goto(origin + page.path);
+      await settled();
+      await slowly(true);
+      await measure("act", () => page.act(tab));
+    } else {
+      await slowly(true);
+      await measure("open", () => tab.goto(origin + page.path, { waitUntil: "commit" }));
+      await measure("again", () => tab.goto(origin + page.path, { waitUntil: "commit" }));
+      // From a page that asks for little, whose links are fetched ahead as the sidebar's are.
+      const from = app === "admin" ? "/releases" : "/access/tokens/new";
+      if (page.path !== from) {
+        await slowly(false);
+        await tab.goto(origin + from);
+        await settled();
+        await tab.evaluate((to) => window.next.router.prefetch(to), page.path);
+        await wait(400);
+        await slowly(true);
+        await measure("click", () => tab.evaluate((to) => window.next.router.push(to), page.path));
+        await tab.evaluate((to) => window.next.router.push(to), from);
+        await tab.waitForURL(origin + from);
+        await settled();
+        await measure("back", async () => {
+          await tab.goBack();
+          await wait(300);
+        });
+      }
+    }
+  } catch (error) {
+    const failed = String(error.message).split("\n")[0].slice(0, 160);
+    results.push({ page: page.name, path: page.path, look, way: "-", ...judge([], [], 0), failed, faults: [failed] });
+  }
+  await context.close();
+}
+
+// Pages that put the fixture in a state of their own go last, one at a time.
+const jobs = looks.flatMap((look) => pages.map((page) => ({ page, look })));
+const alone = jobs.filter(({ page }) => page.before);
+const together = jobs.filter(({ page }) => !page.before);
+const started = Date.now();
+await Promise.all(
+  Array.from({ length: Number(process.env.WORKERS ?? 6) }, async () => {
+    for (let job; (job = together.shift()); ) await visit(job.page, job.look);
+  }),
+);
+for (const { page, look } of alone) {
+  page.before();
+  await visit(page, look);
+}
+await browser.close();
+
+results.sort((a, b) => a.page.localeCompare(b.page) || a.look.localeCompare(b.look));
+writeFileSync(join(out, "results.json"), JSON.stringify(results));
+const bad = results.filter((r) => r.faults.length);
+const table = [
+  `${app}: ${results.length} loads of ${pages.length} pages in ${Math.round((Date.now() - started) / 1000)} s, ${bad.length} not like the loaded page.`,
+  "",
+  "| page | look | way | moved px | not there % | stray | steps | shift | blank ms | placeholder ms | why |",
+  "|---|---|---|---|---|---|---|---|---|---|---|",
+  ...results.map(
+    (r) =>
+      `| ${r.page} | ${r.look} | ${r.way} | ${r.moved} | ${r.missing} | ${r.stray} | ${r.steps} | ${r.cls} | ${Math.round(r.blank)} | ${Math.round(r.placeholder)} | ${r.faults.join(", ")} |`,
+  ),
+].join("\n");
+writeFileSync(join(out, "summary.md"), `${table}\n`);
+console.log(table.split("\n")[0]);
+for (const r of bad) {
+  console.log(`FAIL  ${r.page}  ${r.look}  ${r.way}  ${r.path}: ${r.faults.join(", ")}`);
+  for (const text of r.notes) console.log(`        ${text}`);
+}
+process.exit(bad.length && !process.env.REPORT ? 1 : 0);
