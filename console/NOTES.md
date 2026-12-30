@@ -312,6 +312,10 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   somebody shares with you, where only the owner's machine could make one, a web app becomes a temporary tunnel.
 - **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **Requests** (`components/tunnels/inspector-*`, `lib/inspector/`): captures come from the machine over the encrypted channel and
+  stay in the page's memory. The search field's filters and the HAR file are the same as `pb tunnel inspect --filter` and
+  `--har`; both sides are held to `cli/cmd/pb/testdata/inspector_shared.json`. A webhook secret is React state only. A tree is drawn
+  only for JSON it can show exactly (`bodyView`); anything longer or odder is text, of which only what is in view is drawn.
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
   (`default_hostname` of `GET /v1/regions/own`, empty while no domain is ready). On own nodes a tunnel is always at
