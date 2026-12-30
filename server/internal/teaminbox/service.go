@@ -812,8 +812,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			JOIN team_members recipient_member ON recipient_member.team_id=r.team_id AND recipient_member.account_id=r.recipient_account AND recipient_member.active
 			JOIN user_machines d ON d.id=r.destination_machine_id AND `+recipientsMachine+` AND d.revoked_at IS NULL AND d.deleted_at IS NULL
 			WHERE r.request_id=$1 AND r.recipient_account=$2
-			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
+			AND `+requestSourceAllowed+`
 			AND d.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR d.observed_capabilities @> ARRAY['file_receive'])
 			AND (`+senderGranted+` OR `+senderSSODue+`))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr
