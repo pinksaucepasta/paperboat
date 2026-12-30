@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -18,7 +19,11 @@ type mail struct {
 }
 
 func (s *Service) mailTx(ctx context.Context, tx *db.Tx, to string, m mail) error {
-	return transactionalmail.EnqueueTx(ctx, tx, "mail_"+uuid.NewString(), nil, transactionalmail.Compose(s.Mail, to, m.subject, m.content))
+	err := transactionalmail.EnqueueTx(ctx, tx, "mail_"+uuid.NewString(), nil, transactionalmail.Compose(s.Mail, to, m.subject, m.content))
+	if errors.Is(err, transactionalmail.ErrOff) {
+		return ErrMailOff
+	}
+	return err
 }
 
 // NoticeTx tells a person that how they sign in changed: by mail, or in the console when there is no mail server or the
@@ -38,7 +43,7 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 		when += " " + strings.Join(more, " ")
 	}
 	const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
-	mailOn, err := transactionalmail.On(ctx, tx)
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
 	if err != nil {
 		return err
 	}

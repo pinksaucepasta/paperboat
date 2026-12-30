@@ -40,6 +40,9 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		defer done()
 		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, id)
 	}()
+	if _, e = store.SQL().ExecContext(ctx, `INSERT INTO installation_settings(name,value,updated_by) VALUES('mail_server','{}','test') ON CONFLICT DO NOTHING`); e != nil {
+		t.Fatal(e)
+	}
 	message := Message{To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
 	stop := errors.New("rollback product mutation")
 	e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {

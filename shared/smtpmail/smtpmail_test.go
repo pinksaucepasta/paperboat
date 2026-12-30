@@ -160,6 +160,30 @@ func TestOnlyAReplyIsRepeated(t *testing.T) {
 	}
 }
 
+// A mail server in one's own network is fine, but what is told names no address behind its name.
+func TestAFailureNamesNoAddress(t *testing.T) {
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := closed.Addr().String()
+	_ = closed.Close()
+	for name, dial := range map[string]func(context.Context, string, string) (net.Conn, error){
+		"refused": func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		},
+		"lookup": func(context.Context, string, string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "server misbehaving", Name: "mail.example.test", Server: "127.0.0.53:53"}}
+		},
+	} {
+		_, err := Server{Host: "mail.example.test", Port: 587, Username: "u", Password: testPassword, Dial: dial}.Send(t.Context(), testMessage())
+		var failure *Error
+		if !errors.As(err, &failure) || !strings.HasPrefix(failure.Told(), "mail failed at the connection: ") || strings.Contains(failure.Told(), "127.0.0") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestATakenMailIsSentEvenWhenTheGoodbyeFails(t *testing.T) {
 	s := startServer(t, true, func(s *smtpmailtest.Server) { s.Replies = map[string]string{"QUIT": ""} })
 	if id, err := s.Send(t.Context(), testMessage()); err != nil || id == "" {

@@ -1483,6 +1483,15 @@ try {
         )
         await dialog().getByRole("button", { name: "Cancel" }).click()
         await dialog().waitFor({ state: "detached" })
+        mail.password_lost = true
+        await open("/settings?tab=server")
+        await button("Enter password")
+        expect(await dialog().getByRole("button", { name: "Save" }).isDisabled(), "a lost password is kept")
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        await shot(`mail-password-lost-${width}`)
+        delete mail.password_lost
+        await open("/settings?tab=server")
         await menu("Remove")
         await Promise.all([sent("DELETE"), dialog().getByRole("button", { name: "Remove" }).click()])
         await dialog().waitFor({ state: "detached" })
@@ -1508,6 +1517,31 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step(
+    "without a mail server the problems lead to its settings, and an unknown one promises no mail",
+    async () => {
+      const problems = selfhostReads["/v1/admin/problems"]
+      const status = {
+        observed_at: new Date().toISOString(),
+        readiness: "unavailable",
+        configuration: { mail_mode: "unknown" },
+      }
+      problems.mail = false
+      try {
+        await open("/overview?tab=problems")
+        await main().locator("a", { hasText: "Set mail server" }).click()
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await p.route("**/v1/admin/status", (route) => route.fulfill({ json: { data: status } }))
+        await open("/users")
+        await inMenu("samuel.adeyemi@example.com", "Ban")
+        await dialog().getByText("cannot tell right now whether it sends mail").waitFor()
+        expect((await dialog().locator("[data-mail-preview]").count()) === 0, "a mail is promised")
+      } finally {
+        problems.mail = true
+        await p.unroute("**/v1/admin/status")
+      }
+    },
+  )
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({

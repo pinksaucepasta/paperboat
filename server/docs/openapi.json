@@ -25626,6 +25626,10 @@
           },
           "sender": {
             "type": "string"
+          },
+          "password_lost": {
+            "type": "boolean",
+            "description": "The saved password can no longer be decrypted: no mail goes out until it is entered again."
           }
         }
       },

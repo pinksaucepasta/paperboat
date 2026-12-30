@@ -717,6 +717,8 @@ func adminRedriveMail(service *operator.Service) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, operator.ErrNotFound):
 			writeError(w, r, http.StatusConflict, "mail_not_failed", "The mail is not in the failed list. It was sent, is still retrying, or does not exist.")
+		case errors.Is(err, transactionalmail.ErrOff):
+			writeError(w, r, http.StatusConflict, "mail_off", "No mail server is set. Set one under Settings, Server.")
 		default:
 			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The mail could not be requeued. Try again later.", err)
 		}

@@ -18510,6 +18510,8 @@ export interface components {
             port?: 465 | 587;
             username?: string;
             sender?: string;
+            /** @description The saved password can no longer be decrypted: no mail goes out until it is entered again. */
+            password_lost?: boolean;
         };
         MaintenanceInput: {
             on: boolean;

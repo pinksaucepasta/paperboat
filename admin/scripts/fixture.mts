@@ -1762,6 +1762,7 @@ function read(w: World, url: URL, session: string): unknown {
               }
             : { status: "healthy" },
         },
+        configuration: { mail_mode: "normal" },
       } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged(

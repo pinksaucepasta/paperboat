@@ -91,12 +91,19 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("mail failed at the %s: what answered there is not a mail server", e.Step)
 	case errors.As(e.cause, &missing) && missing.IsNotFound:
 		return fmt.Sprintf("mail failed at the %s: the mail server's name was not found", e.Step)
+	case errors.As(e.cause, &missing): // its text names the resolver
+		return fmt.Sprintf("mail failed at the %s: the mail server's name could not be looked up", e.Step)
 	case errors.As(e.cause, &certificate):
 		return fmt.Sprintf("mail failed at the %s: the mail server's certificate is not valid", e.Step)
 	case errors.As(e.cause, &network) && network.Timeout():
 		return fmt.Sprintf("mail failed at the %s: the mail server did not answer in time", e.Step)
 	}
-	return fmt.Sprintf("mail failed at the %s: %v", e.Step, e.cause)
+	cause := e.cause
+	var operation *net.OpError
+	if errors.As(cause, &operation) { // its own text names the address behind the server's name
+		cause = operation.Err
+	}
+	return fmt.Sprintf("mail failed at the %s: %v", e.Step, cause)
 }
 
 func (e *Error) Unwrap() error { return e.cause }

@@ -28,6 +28,10 @@ func (e *RetryAfterError) Error() string {
 //
 // On a server with its own accounts the invitation is a one-time link; url is that link when no mail carries it.
 func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, explicit bool) (url string, err error) {
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
+	if err != nil {
+		return "", err
+	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET latest_mail_id=NULL,mail_requested_at=now() WHERE invitation_id=$1`, id); err != nil {
 		return "", err
 	}
@@ -36,9 +40,8 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 	if _, err = tx.Exec(ctx, `DELETE FROM transactional_mail_outbox o WHERE invitation_id=$1 AND (lease_until IS NULL OR lease_until<now()) AND mail_id IS DISTINCT FROM (SELECT mail_id FROM transactional_mail_outbox WHERE invitation_id=$1 AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,mail_id DESC LIMIT 1)`, id); err != nil {
 		return "", err
 	}
-	mailOn, err := transactionalmail.On(ctx, tx)
-	if err != nil || !mailOn && !s.links {
-		return "", err
+	if !mailOn && !s.links {
+		return "", nil
 	}
 	var address, name string
 	var expires time.Time
@@ -136,7 +139,7 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		if done {
 			return nil
 		}
-		mailOn, err := transactionalmail.On(ctx, tx)
+		mailOn, err := transactionalmail.OnTx(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -201,7 +204,7 @@ func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRol
 	if err = tx.QueryRow(ctx, `UPDATE team_invitations SET expires_at=now()+$2*interval '1 second' WHERE invitation_id=$1 RETURNING expires_at`, id, s.mail.InvitationLifetimeSeconds).Scan(&out.ExpiresAt); err != nil {
 		return out, err
 	}
-	mailOn, err := transactionalmail.On(ctx, tx)
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
 	if err != nil {
 		return out, err
 	}

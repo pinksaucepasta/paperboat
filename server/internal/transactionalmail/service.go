@@ -38,7 +38,7 @@ type Service struct {
 }
 
 // EnqueueTx stores the finished mail under a stable id (its idempotency key)
-// atomically with the caller's product change. A nil invitation is generic mail.
+// atomically with the caller's product change. A nil invitation is generic mail. Without a mail server it is ErrOff.
 func EnqueueTx(ctx context.Context, tx *db.Tx, id string, invitation *string, message Message) error {
 	payload, err := json.Marshal(message)
 	if err != nil {
@@ -46,6 +46,11 @@ func EnqueueTx(ctx context.Context, tx *db.Tx, id string, invitation *string, me
 	}
 	if len(payload) > payloadLimit || len(id) < 1 || len(id) > 256 {
 		return errors.New("mail request exceeds payload or idempotency key bounds")
+	}
+	if on, err := OnTx(ctx, tx); err != nil {
+		return err
+	} else if !on {
+		return ErrOff
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO transactional_mail_outbox(mail_id,invitation_id,payload) VALUES($1,$2,$3)`, id, invitation, payload)
 	return err
@@ -61,7 +66,10 @@ func EnqueueOnceTx(ctx context.Context, tx *db.Tx, id string, message Message) (
 	if len(payload) > payloadLimit || len(id) < 1 || len(id) > 256 {
 		return false, errors.New("mail request exceeds payload or idempotency key bounds")
 	}
-	result, err := tx.Exec(ctx, `INSERT INTO transactional_mail_outbox(mail_id,payload) SELECT $1,$2::jsonb WHERE EXISTS(SELECT 1 FROM installation_settings WHERE name=$3) ON CONFLICT(mail_id) DO NOTHING`, id, payload, serverSetting)
+	if on, err := OnTx(ctx, tx); err != nil || !on {
+		return false, err
+	}
+	result, err := tx.Exec(ctx, `INSERT INTO transactional_mail_outbox(mail_id,payload) VALUES($1,$2) ON CONFLICT(mail_id) DO NOTHING`, id, payload)
 	if err != nil {
 		return false, err
 	}

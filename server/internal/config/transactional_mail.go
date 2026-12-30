@@ -5,6 +5,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,12 @@ type TransactionalMail struct {
 // smtpHeaderName is a header of the mail service's own: never one a mail already has.
 var smtpHeaderName = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)*-Idempotency-Key$`)
 
+// IsHTTPSOrigin reports whether raw is https and a host, with nothing that a link under it would carry along.
+func IsHTTPSOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && !u.ForceQuery && u.RawQuery == "" && !strings.Contains(raw, "#") && (u.Path == "" || u.Path == "/")
+}
+
 func (m TransactionalMail) Validate() error {
 	if m.InvitationLifetimeSeconds < 60 || m.InvitationLifetimeSeconds > int64(90*24*time.Hour/time.Second) {
 		return errors.New("mail invitation_lifetime_seconds must be between 60 and 7776000")
@@ -48,7 +55,7 @@ func (m TransactionalMail) Validate() error {
 		}
 	}
 	if m.SiteURL != "" {
-		if u, err := url.Parse(m.SiteURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		if !IsHTTPSOrigin(m.SiteURL) {
 			return errors.New("mail.site_url must be an HTTPS origin without credentials, path, query or fragment")
 		}
 	}

@@ -110,7 +110,7 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 	if slices.Contains(parts, string(installation.Watcher)) {
 		answer.Watch = &installation.Watch{} // empty says there is no mail server, and the watcher says so
 		server, err := transactionalmail.ReadServer(ctx, s.Store)
-		if err != nil {
+		if err != nil && !errors.Is(err, transactionalmail.ErrPasswordLost) { // lost: nothing the watcher could send with
 			return answer, fmt.Errorf("read the mail server: %w", err)
 		}
 		if server != nil {

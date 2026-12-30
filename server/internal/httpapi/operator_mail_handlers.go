@@ -61,6 +61,8 @@ func writeOperatorMailError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", string(invalid))
 	case errors.Is(err, transactionalmail.ErrPasswordNeeded):
 		writeError(w, r, http.StatusBadRequest, "mail_password_needed", "Enter the password. The saved one is only for the mail server it was entered for.")
+	case errors.Is(err, transactionalmail.ErrPasswordLost):
+		writeError(w, r, http.StatusBadRequest, "mail_password_needed", "The saved password can no longer be read. Enter it again.")
 	case errors.Is(err, transactionalmail.ErrNoConsole):
 		writeError(w, r, http.StatusConflict, "mail_unavailable", "This server does not know its console's https address, so mails could not link to it.")
 	case errors.Is(err, transactionalmail.ErrOff):
