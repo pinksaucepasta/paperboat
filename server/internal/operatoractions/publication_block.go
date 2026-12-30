@@ -93,9 +93,6 @@ WHERE r.hostname=$1 ORDER BY (e.desired_state='active') DESC, e.updated_at DESC 
 
 // noticeBlockedTx mails the owning account that its address was taken down, once per block version.
 func (s *Service) noticeBlockedTx(ctx context.Context, tx *db.Tx, host, reason, reference string, version int64) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	var creator, team string
 	err := tx.QueryRow(ctx, `SELECT coalesce(b.account_id,''),coalesce(route.owner_team_id,'')
 FROM paperboat.publication_blocks b

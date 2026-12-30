@@ -170,10 +170,12 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
             why(e) !== "" && ["Reason", why(e), true],
             Boolean(e.note) && ["Internal note", e.note, true],
             Boolean(e.target.id) && ["About", <TargetName key="a" target={e.target} />],
-            ...(e.targets ?? []).map((target): [string, React.ReactNode] => [
-              fieldName(target.kind),
-              <TargetName key={target.id} target={target} />,
-            ]),
+            ...(e.targets ?? [])
+              .filter((target) => !e.machine || target.kind !== "machine" || target.id !== e.machine.id)
+              .map((target): [string, React.ReactNode] => [
+                fieldName(target.kind),
+                <TargetName key={target.id} target={target} />,
+              ]),
             Boolean(e.machine) && [
               "Machine",
               e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>,

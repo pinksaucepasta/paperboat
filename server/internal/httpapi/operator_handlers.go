@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // operatorPolicy is what one staff route needs. Staff authority is independent of workspace/team membership; unknown routes deny.
@@ -83,6 +84,10 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/settings/github/setups":                           {"admin", "", "github-app", "", false},
 	"POST /v1/admin/settings/github/app":                              {"admin", "", "github-app", "github_app.connected", false},
 	"DELETE /v1/admin/settings/github/app":                            {"admin", "", "github-app", "github_app.removed", false},
+	"GET /v1/admin/settings/mail":                                     {"admin", "", "mail-server", "", false},
+	"PUT /v1/admin/settings/mail":                                     {"admin", "", "mail-server", "mail_server.changed", false},
+	"DELETE /v1/admin/settings/mail":                                  {"admin", "", "mail-server", "mail_server.removed", false},
+	"POST /v1/admin/settings/mail/test":                               {"admin", "", "mail-server", "", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
@@ -343,7 +348,7 @@ func operatorTargetKind(pattern string) string {
 var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
-	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "users": "account", "users/invitations": "sign_in",
+	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
@@ -402,6 +407,9 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.CustomerNotices != nil {
 		registerOperatorNotices(mux, opts)
+	}
+	if opts.Mail != nil {
+		registerOperatorMail(mux, opts)
 	}
 	if opts.Operator == nil {
 		return
@@ -664,9 +672,15 @@ func operatorStatus(opts Options) http.Handler {
 		for name, configured := range opts.Providers {
 			providers[name+"_configured"] = configured
 		}
-		mailMode := "normal"
-		if !opts.Config.Mail.Enabled() {
-			mailMode = "off"
+		mailMode := "off"
+		if opts.Mail != nil {
+			on, err := transactionalmail.On(r.Context(), opts.Mail.DB.Pool())
+			switch {
+			case err != nil:
+				mailMode = "unknown" // the page must still say what is wrong with the server
+			case on:
+				mailMode = "normal"
+			}
 		}
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "build": map[string]string{"version": buildinfo.Version, "commit": buildinfo.Commit}, "readiness": readiness, "dimensions": dimensions, "providers": providers, "configuration": map[string]any{"host_offline_after_seconds": opts.Config.UserMachines.OfflineAfter.Seconds(), "request_timeout_seconds": opts.Config.HTTP.RequestTimeout.Seconds(), "billing_policy": "/v1/admin/config/billing", "deployment_settings": "managed_by_deployment", "mail_mode": mailMode}}})
 	})
@@ -703,6 +717,8 @@ func adminRedriveMail(service *operator.Service) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, operator.ErrNotFound):
 			writeError(w, r, http.StatusConflict, "mail_not_failed", "The mail is not in the failed list. It was sent, is still retrying, or does not exist.")
+		case errors.Is(err, transactionalmail.ErrOff):
+			writeError(w, r, http.StatusConflict, "mail_off", "No mail server is set. Set one under Settings, Server.")
 		default:
 			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The mail could not be requeued. Try again later.", err)
 		}

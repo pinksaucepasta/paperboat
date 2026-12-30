@@ -27,10 +27,10 @@ import (
 // bandwidth is used up and its edge and relay traffic slows down.
 const BandwidthThrottledEvent = "bandwidth.limit_reached"
 
-// ConfigureNotificationMail supplies the deployment's mail policy. Without it (no mail
-// provider key) the Activity event is still recorded and no mail is queued.
-func (s *WorkspaceService) ConfigureNotificationMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+// ConfigureNotificationMail supplies the deployment's mail policy. While no mail server is
+// set the Activity event is still recorded and no mail is queued.
+func (s *WorkspaceService) ConfigureNotificationMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // planOf is what the workspace's plan includes now: Free's while it is not paid.
@@ -211,9 +211,6 @@ func (s *WorkspaceService) noticeBandwidthThrottledTx(ctx context.Context, tx *d
 		Metadata:       map[string]any{"workspace": workspaceID, "resets_at": window.end.UTC().Format(time.RFC3339)},
 	}); err != nil {
 		return err
-	}
-	if !s.mailEnabled {
-		return nil
 	}
 	return tryNoticeTx(ctx, tx, workspaceID, "bandwidth_throttled_mail", func(ctx context.Context, tx *db.Tx) error {
 		recipients, _, err := workspaceNoticeRecipientsTx(ctx, tx, workspaceID, "your personal workspace")

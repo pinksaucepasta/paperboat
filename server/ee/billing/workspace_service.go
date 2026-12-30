@@ -32,7 +32,6 @@ type WorkspaceService struct {
 	topupMaxQuantity int
 	portals          PortalConfigurations
 	mail             config.TransactionalMail
-	mailEnabled      bool
 }
 
 var ErrProductChanged = errors.New("billing product price changed")

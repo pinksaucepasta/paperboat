@@ -1784,6 +1784,7 @@ decode_failures
 decoded_bytes
 decoding
 decrypt
+decrypted
 decryption
 dedicated
 deep
@@ -3397,6 +3398,7 @@ installation_not_found
 installation_report_stale
 installation_report_unavailable
 installation_revoked
+installation_settings
 installation_signature_refused
 installation_unauthorized
 installed
@@ -4185,6 +4187,10 @@ mail_id
 mail_mode
 mail_not_failed
 mail_off
+mail_password_needed
+mail_server
+mail_server_unavailable
+mail_test_failed
 mail_unavailable
 main
 main_existed
@@ -5309,10 +5315,6 @@ paperboat_server_tunnel_lease_cleanup_total
 paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
-paperboat_smtp_host
-paperboat_smtp_password
-paperboat_smtp_port
-paperboat_smtp_username
 paperboat_state_directory
 paperboat_team
 paperboat_topup_operation
@@ -5891,6 +5893,7 @@ provider_failure
 provider_github
 provider_http_error
 provider_id
+provider_id_taken
 provider_in_use
 provider_outcome_uncertain
 provider_outcome_unknown
@@ -7148,6 +7151,7 @@ sends
 sendto
 sent
 sent_at
+sent_to
 sentry
 sentry_api_token
 sentry_delivery_failed
@@ -7209,6 +7213,7 @@ servernodes
 servers
 servers_on
 servers_on_by_file
+serversettings
 serves
 serves_detached
 serves_foreground
@@ -7431,11 +7436,7 @@ small
 smaller
 smallest
 smtp
-smtp_host
 smtp_idempotency_header
-smtp_password
-smtp_port
-smtp_username
 smtpmail
 snapshot
 snapshot_apply
@@ -7598,7 +7599,6 @@ starting
 starting_after
 starts
 starts_at
-starttls
 startup
 startup_params
 startuptype

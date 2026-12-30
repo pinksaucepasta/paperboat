@@ -1571,7 +1571,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
             ),
       }
     case "teams/acme/bucket":
-      return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
+      return null
     case "teams/acme/identity":
       return named("TeamIdentityStatus", {
         organization: true,

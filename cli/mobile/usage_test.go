@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,13 @@ func usageCore(t *testing.T, billing, usage any, seen *[]string) *Core {
 	}
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/v1/client-configuration":
+			features := `["billing"]`
+			if billing == serverfeature.MissingCode {
+				features = `[]`
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","features":`+features+`}}`)
 		case strings.HasPrefix(r.URL.Path, "/v1/billing/workspaces/"):
 			if seen != nil {
 				*seen = append(*seen, r.URL.Path)
@@ -253,9 +261,10 @@ func TestUsagePeriodsAndMachine(t *testing.T) {
 	if reply = usageOf(t, usageCore(t, usageBillingAnswer, usageAnswer, nil), `{"period":"24h"}`); !reply.Traffic.Hourly {
 		t.Fatalf("24h = %+v", reply.Traffic)
 	}
-	// Without billing the billing period is not one to ask for.
-	if reply = usageOf(t, usageCore(t, serverfeature.MissingCode, usageAnswer, nil), `{"period":"billing"}`); reply.Period != "30d" {
-		t.Fatalf("billing without billing = %q", reply.Period)
+	// Without billing the billing period is not one to ask for, and /v1/billing is never called.
+	seen = nil
+	if reply = usageOf(t, usageCore(t, serverfeature.MissingCode, usageAnswer, &seen), `{"period":"billing"}`); reply.Period != "30d" || slices.ContainsFunc(seen, func(p string) bool { return strings.HasPrefix(p, "/v1/billing/") }) {
+		t.Fatalf("billing without billing = %q asked %q", reply.Period, seen)
 	}
 	// No window from the server or the plan: the calendar month, under the name "month".
 	if reply = usageOf(t, usageCore(t, `{"data":{"usage_bytes":1,"allowance_bytes":2}}`, usageAnswer, nil), `{"period":"billing"}`); reply.Period != "month" || reply.Periods[0] != "month" {

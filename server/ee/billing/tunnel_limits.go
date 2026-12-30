@@ -258,9 +258,6 @@ func endingText(moves []planlimits.TunnelMove, all, raw int, ends time.Time, unp
 
 // mailOwnerTx mails the person a personal workspace belongs to, once per id.
 func (s *WorkspaceService) mailOwnerTx(ctx context.Context, tx *db.Tx, account, id, heading, text, button string) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	var address string
 	err := tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1 AND status='active' AND email_verified AND primary_email<>''`, account).Scan(&address)
 	if errors.Is(err, pgx.ErrNoRows) {
