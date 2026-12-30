@@ -187,18 +187,21 @@ END
 $function$;
 -- +goose StatementEnd
 
--- 1249's function; new: the public tunnels of a team's machine, everything on it for the team's owner and admins, and
--- "mine" is what I made.
+-- One page of the tunnels the account may manage and how many there are, in place of 1249's listed_tunnel_ids, which the
+-- server before this one still calls (drop it with the next deploy). New: the public tunnels of a team's machine, everything
+-- on it for the team's owner and admins, "mine" is what I made, and only the page's tunnels are ordered: the rest is counted.
 -- +goose StatementBegin
-CREATE OR REPLACE FUNCTION paperboat.listed_tunnel_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, lifetime text,
-    owner text, machine text, after_created_at timestamptz, after_id text, row_limit integer) RETURNS SETOF text
+CREATE FUNCTION paperboat.tunnel_page(actor text, workspace_set boolean, workspace_team text, q text, state text, lifetime text,
+    owner text, machine text, token text, service text, after_paused boolean, after_created_at timestamptz, after_id text, row_limit integer)
+    RETURNS TABLE(live bigint, paused bigint, total bigint, ids text[], owners text[])
 LANGUAGE plpgsql STABLE SET search_path TO 'paperboat','pg_catalog' SET plan_cache_mode TO 'force_custom_plan' AS $$
 #variable_conflict use_column
 BEGIN
  -- Without a team only the account's own machines count (hosts below): no tunnel on one of them, no list.
  IF NOT EXISTS(SELECT 1 FROM team_members AS tm WHERE tm.account_id = actor AND tm.active)
   AND NOT EXISTS(SELECT 1 FROM user_machines AS m JOIN tunnels AS t ON t.created_by_host_id = m.id
-   WHERE m.user_id = actor AND (listed_tunnel_ids.state IN ('all','ended','stopped','expired','owner_disconnected','deleted') OR t.deleted_at IS NULL)) THEN
+   WHERE m.user_id = actor AND (tunnel_page.state IN ('all','ended','stopped','expired','owner_disconnected','deleted') OR t.deleted_at IS NULL)) THEN
+  RETURN QUERY SELECT 0::bigint, 0::bigint, 0::bigint, '{}'::text[], '{}'::text[];
   RETURN;
  END IF;
  RETURN QUERY
@@ -235,13 +238,16 @@ BEGIN
    SELECT b.resource_id FROM team_resource_bindings AS b JOIN admin_of AS a ON a.team_id = b.team_id
    WHERE b.resource_kind = 'machine' AND b.active
  ), candidates AS MATERIALIZED (
-  SELECT t.id, t.account_id, t.owner_team_id, t.access_mode, t.created_by_host_id AS host_id, t.created_at,
-   t.deleted_at IS NOT NULL AS deleted, l.tunnel_id IS NOT NULL AS leased,
+  SELECT t.id, t.account_id, coalesce(t.owner_team_id, '') AS team, t.access_mode, t.created_by_host_id AS host_id, t.created_at,
+   t.deleted_at IS NOT NULL AS deleted, l.tunnel_id IS NOT NULL AS leased, runs.live, runs.paused,
+   CASE state WHEN 'current' THEN runs.live OR runs.paused WHEN 'live' THEN runs.live WHEN 'paused' THEN runs.paused ELSE true END AS wanted,
    -- Not EXISTS: the planner would hash every tunnel shared with the workspace for the few that have no team.
-   CASE WHEN workspace_team IS NOT NULL AND t.owner_team_id IS NULL THEN (SELECT b.active FROM team_resource_bindings AS b
-    WHERE b.team_id = workspace_team AND b.resource_kind = 'tunnel' AND b.resource_id = t.id AND b.owner_account = t.account_id AND b.active LIMIT 1) END AS bound
+   coalesce(CASE WHEN workspace_team IS NOT NULL AND t.owner_team_id IS NULL THEN (SELECT b.active FROM team_resource_bindings AS b
+    WHERE b.team_id = workspace_team AND b.resource_kind = 'tunnel' AND b.resource_id = t.id AND b.owner_account = t.account_id AND b.active LIMIT 1) END, false) AS bound
   FROM tunnels AS t LEFT JOIN tunnel_leases AS l ON l.tunnel_id = t.id
    CROSS JOIN LATERAL (SELECT CASE WHEN t.owner_team_id IS NULL THEN t.account_id ELSE t.created_by_actor_id END AS maker) AS made
+   CROSS JOIN LATERAL (SELECT t.desired_state='active' AND (t.expires_at IS NULL OR t.expires_at>now()) AS live,
+    t.desired_state='paused' AND (t.expires_at IS NULL OR t.expires_at>now()) AS paused) AS runs
   WHERE t.created_by_host_id IN (SELECT hosts.id FROM hosts)
     -- A team's owner or admin as such gets only the team's own tunnels.
     AND (t.owner_team_id IS NOT NULL OR ((t.account_id = actor OR t.access_mode IN ('private', 'team')) AND t.created_by_host_id IN (SELECT m.id FROM managed AS m)))
@@ -254,8 +260,10 @@ BEGIN
     AND (state IN ('all','ended','stopped','expired','owner_disconnected','deleted') OR t.deleted_at IS NULL)
     AND CASE state
      WHEN '' THEN true
+     WHEN 'current' THEN true
+     WHEN 'live' THEN true
+     WHEN 'paused' THEN true
      WHEN 'all' THEN t.deleted_at IS NULL OR l.tunnel_id IS NOT NULL
-     WHEN 'live' THEN t.desired_state='active' AND (t.expires_at IS NULL OR t.expires_at>now())
      WHEN 'expired' THEN l.end_reason='expired' OR (t.deleted_at IS NULL AND t.expires_at<=now())
      WHEN 'ended' THEN l.end_reason IS NOT NULL OR (t.deleted_at IS NULL AND t.expires_at<=now())
      WHEN 'stopped' THEN l.end_reason IN ('stopped','failed')
@@ -266,13 +274,14 @@ BEGIN
      ELSE t.desired_state=state END
     AND (owner='' OR CASE owner WHEN 'mine' THEN made.maker=actor WHEN 'shared' THEN made.maker<>actor ELSE made.maker=owner END)
     AND (machine='' OR t.created_by_host_id=machine)
-    AND (after_created_at IS NULL OR (t.created_at, t.id) < (after_created_at, after_id))
+    AND (service='' OR EXISTS(SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=t.id AND r.service_id=service AND r.deleted_at IS NULL))
+    AND (token IS NULL OR api_token_scope_sees_item(token, 'tunnel', t.id))
  ), groups AS MATERIALIZED (
   -- The decisions below read of a tunnel its owner, team, access, machine and whether it is deleted, temporary or shared with
   -- the workspace: tunnels alike in all of these get one decision, on any one of them.
-  SELECT c.account_id, c.owner_team_id, c.access_mode, c.host_id, c.deleted, min(c.id) AS one,
-   array_agg(c.id) AS ids, array_agg(c.created_at) AS created
-  FROM candidates AS c GROUP BY c.account_id, c.owner_team_id, c.access_mode, c.host_id, c.deleted, c.leased, c.bound
+  SELECT c.account_id, c.team, nullif(c.team, '') AS owner_team_id, c.access_mode, c.host_id, c.deleted, c.leased, c.bound, min(c.id) AS one,
+   count(*) FILTER (WHERE c.live) AS live, count(*) FILTER (WHERE c.paused) AS paused, count(*) FILTER (WHERE c.wanted) AS total
+  FROM candidates AS c GROUP BY c.account_id, c.team, c.access_mode, c.host_id, c.deleted, c.leased, c.bound
  ), judged AS MATERIALIZED (
   SELECT g.*, m.user_id AS host_user, m.owner_team_id AS host_team, m.configured_capabilities AS host_capabilities, a.team_id IS NOT NULL AS admins
   FROM groups AS g JOIN user_machines AS m ON m.deleted_at IS NULL AND m.id = g.host_id
@@ -284,19 +293,29 @@ BEGIN
   SELECT t.id, t.team_id, workspace_publisher_host_capability_allowed(actor, t.team_id, t.id, 'tunnel_manage') AS manage
   FROM (SELECT j.host_id AS id, j.owner_team_id AS team_id FROM judged AS j WHERE j.owner_team_id IS NOT NULL AND NOT j.admins
    UNION SELECT j.host_id, workspace_team FROM judged AS j WHERE workspace_team IS NOT NULL AND NOT j.admins) AS t
- )
- SELECT x.id FROM judged AS g
+ ), allowed AS MATERIALIZED (
+  SELECT g.* FROM judged AS g
   LEFT JOIN host_rights AS h ON h.id = g.host_id
   LEFT JOIN team_rights AS own ON own.id = g.host_id AND own.team_id = g.owner_team_id
   LEFT JOIN team_rights AS ws ON ws.id = g.host_id AND ws.team_id = workspace_team
-  CROSS JOIN LATERAL unnest(g.ids, g.created) AS x(id, created_at)
- WHERE g.admins OR (tunnel_management_decision(actor, g.one, g.account_id, g.owner_team_id, g.access_mode, g.deleted, g.host_user,
-   g.host_team, g.host_capabilities, own.manage, h.manage)
-  -- For the workspace's own tunnel that was this very decision.
-  AND (NOT workspace_set OR g.owner_team_id = workspace_team OR workspace_tunnel_management_decision(actor, workspace_team, g.one,
-   g.account_id, g.owner_team_id, g.access_mode, g.host_user, g.host_team, g.host_capabilities, ws.manage)))
- ORDER BY x.created_at DESC, x.id DESC
- LIMIT row_limit;
+  WHERE g.admins OR (tunnel_management_decision(actor, g.one, g.account_id, g.owner_team_id, g.access_mode, g.deleted, g.host_user,
+    g.host_team, g.host_capabilities, own.manage, h.manage)
+   -- For the workspace's own tunnel that was this very decision.
+   AND (NOT workspace_set OR g.owner_team_id = workspace_team OR workspace_tunnel_management_decision(actor, workspace_team, g.one,
+    g.account_id, g.owner_team_id, g.access_mode, g.host_user, g.host_team, g.host_capabilities, ws.manage)))
+ ), page AS MATERIALIZED (
+  -- 'current' is what runs, then what is paused. IS TRUE keeps the lookup hashed: as a join it may compare every pair.
+  SELECT c.id, c.account_id, c.created_at, state = 'current' AND c.paused AS later FROM candidates AS c
+  WHERE c.wanted AND ((c.host_id, c.account_id, c.team, c.access_mode, c.deleted, c.leased, c.bound)
+     IN (SELECT a.host_id, a.account_id, a.team, a.access_mode, a.deleted, a.leased, a.bound FROM allowed AS a)) IS TRUE
+   AND (after_id IS NULL OR (state = 'current' AND c.paused) > after_paused
+    OR ((state = 'current' AND c.paused) = after_paused AND (c.created_at, c.id) < (after_created_at, after_id)))
+  ORDER BY later, c.created_at DESC, c.id DESC LIMIT row_limit
+ )
+ SELECT coalesce(sum(a.live), 0)::bigint, coalesce(sum(a.paused), 0)::bigint, coalesce(sum(a.total), 0)::bigint,
+  ARRAY(SELECT p.id FROM page AS p ORDER BY p.later, p.created_at DESC, p.id DESC),
+  ARRAY(SELECT p.account_id FROM page AS p ORDER BY p.later, p.created_at DESC, p.id DESC)
+ FROM allowed AS a;
 END $$;
 -- +goose StatementEnd
 

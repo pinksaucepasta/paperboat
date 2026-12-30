@@ -12,12 +12,10 @@ import (
 )
 
 const countRunningTunnelsV1 = `-- name: CountRunningTunnelsV1 :one
-SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
-       count(*) FILTER (WHERE c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now())) AS paused
-FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
- AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
-  AND ($9::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$9::text AND r.deleted_at IS NULL))
+SELECT t.live::bigint AS live, t.paused::bigint AS paused
+FROM paperboat.tunnel_page($1::text, $2::boolean, $3::text,
+  $4::text, '', $5::text, $6::text, $7::text, $8::text,
+  $9::text, false, NULL, NULL, 0) AS t(live, paused, total, ids, owners)
 `
 
 type CountRunningTunnelsV1Params struct {
@@ -181,26 +179,10 @@ func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunne
 
 const listTunnelPageV1 = `-- name: ListTunnelPageV1 :one
 
-WITH seen AS MATERIALIZED (
- SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now()) AS paused,
-  c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
- FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
-   $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
-   $7::text, $8::text, NULL, NULL, NULL))
-  AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
-  AND ($10::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$10::text AND r.deleted_at IS NULL))
-), wanted AS MATERIALIZED (
- SELECT s.id, s.account_id, s.created_at, $5::text='current' AND s.paused AS later FROM seen AS s
- WHERE CASE $5::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
-), page AS MATERIALIZED (
- SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
- WHERE $11::text IS NULL OR w.later>$12::boolean
-  OR (w.later=$12::boolean AND (w.created_at, w.id)<($13::timestamptz, $11::text))
- ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $14
-)
-SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
- (SELECT count(*) FROM wanted)::bigint AS total,
- ARRAY(SELECT page.id FROM page ORDER BY page.place)::text[] AS ids, ARRAY(SELECT page.account_id FROM page ORDER BY page.place)::text[] AS owners
+SELECT t.live::bigint AS live, t.paused::bigint AS paused, t.total::bigint AS total, t.ids::text[] AS ids, t.owners::text[] AS owners
+FROM paperboat.tunnel_page($1::text, $2::boolean, $3::text,
+  $4::text, $5::text, $6::text, $7::text, $8::text, $9::text,
+  $10::text, $11::boolean, $12::timestamptz, $13::text, $14::integer) AS t(live, paused, total, ids, owners)
 `
 
 type ListTunnelPageV1Params struct {
@@ -214,9 +196,9 @@ type ListTunnelPageV1Params struct {
 	MachineID       string
 	ScopedToken     sql.NullString
 	ServiceID       string
-	AfterID         sql.NullString
 	AfterPaused     bool
 	AfterCreatedAt  sql.NullTime
+	AfterID         sql.NullString
 	RowLimit        int32
 }
 
@@ -230,8 +212,8 @@ type ListTunnelPageV1Row struct {
 
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 // can evolve independently from the leases and the route API.
-// One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 997), with how many
-// there are: one permission pass answers both. The state 'current' is what runs, then what is paused.
+// One page of the tunnels the account may manage, temporary ones too, with how many there are (tunnel_page, migration 1342).
+// The state 'current' is what runs, then what is paused.
 func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Params) (ListTunnelPageV1Row, error) {
 	row := q.db.QueryRow(ctx, listTunnelPageV1,
 		arg.AccountID,
@@ -244,9 +226,9 @@ func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Para
 		arg.MachineID,
 		arg.ScopedToken,
 		arg.ServiceID,
-		arg.AfterID,
 		arg.AfterPaused,
 		arg.AfterCreatedAt,
+		arg.AfterID,
 		arg.RowLimit,
 	)
 	var i ListTunnelPageV1Row
