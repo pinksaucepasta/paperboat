@@ -92,7 +92,6 @@ type Service struct {
 	store       *db.DB
 	audit       *audit.Writer
 	mail        config.TransactionalMail
-	mailEnabled bool
 	ownAccounts bool
 	// changed ends the sign-ins of an account and tells its person; set on a server with its own accounts.
 	changed func(ctx context.Context, tx *db.Tx, userID string) error
@@ -109,8 +108,8 @@ func NewService(store *db.DB) *Service { return &Service{store: store, audit: au
 
 // ConfigureMail supplies the deployment's mail policy for owner notices (a takedown). Without it
 // the audit event is still written and no mail is queued.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // Add adds a kind of action to the core's.

@@ -1803,6 +1803,7 @@ type InstallationSetting struct {
 	Value     []byte
 	UpdatedAt time.Time
 	UpdatedBy string
+	Sealed    []byte
 }
 
 type InstallationUpdate struct {

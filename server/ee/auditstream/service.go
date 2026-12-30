@@ -88,18 +88,17 @@ type activityLog interface {
 }
 
 type Service struct {
-	db          *db.DB
-	log         activityLog
-	cfg         config.Business
-	key         string
-	mail        config.TransactionalMail
-	mailEnabled bool
-	client      func() httpDoer
-	now         func() time.Time
+	db     *db.DB
+	log    activityLog
+	cfg    config.Business
+	key    string
+	mail   config.TransactionalMail
+	client func() httpDoer
+	now    func() time.Time
 }
 
-func New(store *db.DB, log *activity.Service, cfg config.Business, key string, mail config.TransactionalMail, mailEnabled bool) *Service {
-	return &Service{db: store, log: log, cfg: cfg, key: key, mail: mail, mailEnabled: mailEnabled,
+func New(store *db.DB, log *activity.Service, cfg config.Business, key string, mail config.TransactionalMail) *Service {
+	return &Service{db: store, log: log, cfg: cfg, key: key, mail: mail,
 		client: func() httpDoer { return publicdial.Client(15 * time.Second) }, now: time.Now}
 }
 

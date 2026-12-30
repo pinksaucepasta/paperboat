@@ -354,6 +354,8 @@ func init() {
 			"sign_in.provider_removed":         "removed the sign-in provider",
 			"github_app.connected":             "made the GitHub App",
 			"github_app.removed":               "removed the GitHub App",
+			"mail_server.changed":              "changed the mail server",
+			"mail_server.removed":              "removed the mail server",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",
 			"user.invited":                     "invited to the server",
 			"user.reset_link_created":          "made a link for a new password of",

@@ -58,7 +58,7 @@ type WorkerConfig struct {
 	Renewals           *certrenewal.Schedule // nil: the shared fallback only
 	LockTTL            time.Duration
 	MaxLifetime        time.Duration
-	Mail               config.TransactionalMail // zero: no mail server, nothing is mailed
+	Mail               config.TransactionalMail // what the mails look like and link to
 }
 
 // Worker checks workspace domains' verification CNAMEs and issues their wildcard certificates. It also

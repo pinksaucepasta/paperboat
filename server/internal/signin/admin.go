@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 const maxProviders = 20
@@ -39,7 +40,10 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	out := Settings{Rules: rules, YourAddress: audit.ClientFrom(ctx).IP, Mail: s.Mail.Enabled()}
+	out := Settings{Rules: rules, YourAddress: audit.ClientFrom(ctx).IP}
+	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
+		return Settings{}, err
+	}
 	err = s.Store.Pool().QueryRow(ctx, countPasswordOnly).Scan(&out.PasswordOnly)
 	return out, err
 }
@@ -62,7 +66,10 @@ func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules
 	if rules.Registrations == signinrules.RegistrationsEveryone && rules.JoinTeamID != "" && !confirmed {
 		return Settings{}, ErrEveryoneJoins
 	}
-	out := Settings{Rules: rules, YourAddress: address, Mail: s.Mail.Enabled()}
+	out := Settings{Rules: rules, YourAddress: address}
+	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
+		return Settings{}, err
+	}
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockSettingsTx(ctx, tx); err != nil {
 			return err
@@ -333,9 +340,12 @@ type Handover struct {
 
 // Invite invites somebody to the server, and into a team when one is named.
 func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (Handover, error) {
-	out := Handover{Mailed: s.Mail.Enabled(), ExpiresAt: time.Now().Add(signinlinks.InviteLifetime)}
-	err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out.URL = ""
+	var out Handover
+	err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		out = Handover{ExpiresAt: time.Now().Add(signinlinks.InviteLifetime)}
+		if out.Mailed, err = transactionalmail.OnTx(ctx, tx); err != nil {
+			return err
+		}
 		if team != "" {
 			if err := teams.LockTeam(ctx, tx, team); err != nil {
 				return err
@@ -394,7 +404,7 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 // ResetLink makes a link for a new password. Only an admin makes one for somebody who has a role in the admin panel: whoever
 // has the link can take the account.
 func (s *Service) ResetLink(ctx context.Context, operator, role, userID string) (Handover, error) {
-	out := Handover{Mailed: s.Mail.Enabled()}
+	var out Handover
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var found, staff bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.id=$1 AND u.status='active'),EXISTS(SELECT 1 FROM operator_accounts WHERE user_id=$1)`, userID).Scan(&found, &staff); err != nil {
@@ -410,6 +420,7 @@ func (s *Service) ResetLink(ctx context.Context, operator, role, userID string) 
 		if out.URL, out.ExpiresAt, err = s.resetLinkTx(ctx, tx, userID, operator); err != nil {
 			return err
 		}
+		out.Mailed = out.URL == ""
 		return adminEventTx(ctx, tx, operator, "user.reset_link_created", "account", userID)
 	})
 	return out, err

@@ -66,9 +66,9 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
   const [error, setError] = useState<Error>()
   const [once, setOnce] = useState<{ result: R; secrets: Secret[] }>()
   const why = reason.trim()
-  const mailOff =
-    useApiQuery<Data<"/v1/admin/status">>(["server-status"], props.mail ? "/v1/admin/status" : null).data?.configuration
-      ?.mail_mode === "off"
+  const mailMode = useApiQuery<Data<"/v1/admin/status">>(["server-status"], props.mail ? "/v1/admin/status" : null).data
+    ?.configuration?.mail_mode
+  const mailOff = mailMode === "off"
   const ready =
     (!props.reason || why !== "") &&
     (!props.confirmName || typed.trim() === props.confirmName) &&
@@ -133,7 +133,13 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
         {typeof props.children === "function" ? props.children(error) : props.children}
         {props.reason && (
           <TextField
-            label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"}
+            label={
+              props.reason === "sent"
+                ? mailOff || mailMode === "unknown"
+                  ? "Reason (shown to them)"
+                  : "Reason (sent to them)"
+                : "Reason"
+            }
             value={reason}
             onChange={setReason}
             maxLength={500}
@@ -151,7 +157,10 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
           />
         )}
         {mail && mailOff && <p className="text-sm">This server sends no mail, so tell them yourself.</p>}
-        {mail && !mailOff && (
+        {mail && mailMode === "unknown" && (
+          <p className="text-sm">The server cannot tell right now whether it sends mail. Try again in a moment.</p>
+        )}
+        {mail && !mailOff && mailMode !== "unknown" && (
           <div className="flex flex-col gap-2 rounded-lg bg-surface p-3 text-xs" data-mail-preview>
             <span className="font-medium">{mail.subject}</span>
             {mail.paragraphs.map((text) => (

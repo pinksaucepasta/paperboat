@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -43,7 +44,8 @@ func newProWorkspace(t *testing.T, web, tcp int) *proWorkspace {
 	}
 	x := fmt.Sprint(time.Now().UnixNano())
 	w := &proWorkspace{t: t, store: store, tunnels: tunnels, x: x, user: "fit_u_" + x, machine: "fit_m_" + x, service: billing.NewWorkspaceService(store, nil, "")}
-	w.service.ConfigureNotificationMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", ConsoleOrigin: "https://console.example.test"}, true)
+	w.service.ConfigureNotificationMail(config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	t.Cleanup(mailtest.On(t, store))
 	t.Cleanup(func() {
 		for _, q := range []string{
 			`DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE '%'||$1||'%'`,

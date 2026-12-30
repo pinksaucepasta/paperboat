@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
@@ -30,7 +31,7 @@ type invitationMailer struct {
 	err  error
 }
 
-func (m *invitationMailer) Send(_ context.Context, message smtpmail.Message) (string, error) {
+func (m *invitationMailer) Send(_ context.Context, _ smtpmail.Server, message smtpmail.Message) (string, error) {
 	m.sent = append(m.sent, message)
 	return "accepted-id", m.err
 }
@@ -164,10 +165,10 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	}
 	mails := &invitationMailer{err: &smtpmail.Error{Step: "content", Code: 451}}
 	policy := cfg.Mail
-	policy.From = "Paperboat <sender@example.test>"
 	policy.ConsoleOrigin = "https://console.example.test"
-	service.ConfigureMail(policy, true)
-	worker := transactionalmail.Service{DB: store, From: policy.From, Mailer: mails}
+	service.ConfigureMail(policy)
+	mailOff := mailtest.On(t, store)
+	worker := transactionalmail.Service{DB: store, Policy: policy, Deliver: mails.Send}
 	second := invite("mail-invite", "mail-recipient-"+suffix+"@example.test", "member")
 	call("owner", "GET", "/v1/team-invitations/"+second.InvitationID, nil, 200, &summary)
 	if summary.DeliveryState != "queued" || summary.LastSentAt != nil {
@@ -266,13 +267,13 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 
 	// Removing sender configuration must not claim an earlier acceptance as the
 	// result of the new request; its historical timestamp still remains accurate.
-	service.ConfigureMail(policy, false)
+	mailOff()
 	exec(`UPDATE paperboat.team_invitations SET mail_requested_at=now()-interval '2 minutes' WHERE invitation_id=$1`, second.InvitationID)
 	call("owner", "POST", resendPath, teams.AcceptRequest{OperationID: "sender-disabled"}, 200, &summary)
 	if summary.DeliveryState != "unconfigured" || summary.LastSentAt == nil || !summary.LastSentAt.Equal(sentAt) {
 		t.Fatal("unconfigured resend reused old delivery status")
 	}
-	service.ConfigureMail(policy, true)
+	defer mailtest.On(t, store)()
 	// Cancelled invitations cannot refresh; queued obsolete mail is suppressed.
 	call("owner", "POST", "/v1/teams/"+team+"/invitations/"+second.InvitationID+"/cancel", teams.MutationRequest{OperationID: "cancel", ExpectedGeneration: generation()}, 200, nil)
 	call("owner", "POST", resendPath, teams.AcceptRequest{OperationID: "after-cancel"}, 409, nil)

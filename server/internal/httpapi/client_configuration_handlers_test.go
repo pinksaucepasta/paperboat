@@ -67,7 +67,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.SupportEmail = "abuse@mail." + base
-			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			cfg.Mail.PrivacyURL = "https://www." + base + "/legal/privacy/"
 			w := httptest.NewRecorder()

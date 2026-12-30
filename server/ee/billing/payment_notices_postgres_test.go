@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 type renewalFixture struct {
@@ -54,7 +55,10 @@ func newRenewalFixture(t *testing.T, store *db.DB, suffix string, mailEnabled bo
 	}))
 	t.Cleanup(f.stripe.Close)
 	f.service = billing.NewWorkspaceService(store, billing.HTTPStripeClient{BaseURL: f.stripe.URL, APIKey: "sk_test_fixture", Client: f.stripe.Client()}, "")
-	f.service.ConfigureNotificationMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", ConsoleOrigin: "https://console.example.test"}, mailEnabled)
+	f.service.ConfigureNotificationMail(config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	if mailEnabled {
+		t.Cleanup(mailtest.On(t, store))
+	}
 	return f
 }
 
@@ -228,7 +232,8 @@ VALUES($1,$2,$3,$4,'active',$5,$6,$7)`, workspace, team, customer, subscription,
 	}))
 	defer stripe.Close()
 	service := billing.NewWorkspaceService(store, billing.HTTPStripeClient{BaseURL: stripe.URL, APIKey: "sk_test_fixture", Client: stripe.Client()}, "")
-	service.ConfigureNotificationMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", ConsoleOrigin: "https://console.example.test"}, true)
+	service.ConfigureNotificationMail(config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	t.Cleanup(mailtest.On(t, store))
 	apply := func(eventID, eventType, eventInvoice string) {
 		t.Helper()
 		raw := fmt.Sprintf(`{"id":%q,"type":%q,"created":%d,"data":{"object":{"id":%q,"object":"invoice","billing_reason":"subscription_cycle","attempt_count":2,"parent":{"type":"subscription_details","subscription_details":{"subscription":%q}}}}}`,
