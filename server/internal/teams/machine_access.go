@@ -206,46 +206,37 @@ func teamActions(c policy.Compiled, inv policy.Inventory, machine string) []stri
 	return out
 }
 
-// givenByPolicy are the actions that rest, a policy without its simple rules, gives account ("" is everybody) on
-// machine as a simple rule would: private_access only with every port one opens, or the rest could not be given by hand.
-func givenByPolicy(rest policy.Compiled, inv policy.Inventory, account, machine string) []string {
-	accounts := []string{account}
-	if account == "" {
-		accounts = nil
-		for _, m := range inv.Members {
-			accounts = append(accounts, m.AccountID)
-		}
-	}
+// everyMember are the actions that has says yes to for account, or for every member when account is "".
+func everyMember(inv policy.Inventory, account string, has func(account, action string) bool) []string {
 	return kept(MachineCapabilities, func(action string) bool {
-		ports := []int{0}
-		if action == policy.ActionPrivateAccess {
-			ports = []int{80, 443, 1024, 65535} // the ends of the default ports
-		}
-		return !slices.ContainsFunc(accounts, func(account string) bool {
-			return slices.ContainsFunc(ports, func(port int) bool {
-				return !rest.Decide(account, policy.Target{Kind: "machine", ID: machine}, action, port).Allowed
-			})
+		return !slices.ContainsFunc(inv.Members, func(m policy.Member) bool {
+			return (account == "" || m.AccountID == account) && !has(m.AccountID, action)
 		})
 	})
 }
 
-// blockedActions are the machine actions a deny takes from account ("" is everybody) on machine.
+// givenByPolicy are the actions that rest, a policy without its simple rules, gives account ("" is everybody) on
+// machine as a simple rule would: private_access only with every port one opens, or the rest could not be given by hand.
+func givenByPolicy(rest policy.Compiled, inv policy.Inventory, account, machine string) []string {
+	return everyMember(inv, account, func(account, action string) bool {
+		if given, _ := rest.DefaultPrivateAccess(account, machine); action == policy.ActionPrivateAccess && !given {
+			return false
+		}
+		return rest.Decide(account, policy.Target{Kind: "machine", ID: machine}, action, 0).Allowed
+	})
+}
+
+// blockedActions are the machine actions that account ("" is everybody) cannot be given by hand on machine: a deny takes
+// them, for private_access every port that a simple rule opens, or the machine's owner turned them off.
 func blockedActions(c policy.Compiled, inv policy.Inventory, account, machine string) []string {
-	target := policy.Target{Kind: "machine", ID: machine}
-	// Decide names a deny of private_access only where a rule also allows some port; one of every port blocks it without.
-	denied := map[string]bool{}
-	for _, g := range c.Denies {
-		if g.Action == policy.ActionPrivateAccess && g.Target == target && slices.Equal(g.Ports, []policy.PortRange{{From: 1, To: 65535}}) {
-			denied[g.Account] = true
+	return everyMember(inv, account, func(account, action string) bool {
+		d := c.Decide(account, policy.Target{Kind: "machine", ID: machine}, action, 0)
+		off := d.Reason == "denied_by_rule" && len(d.Rules) == 0 // the owner's own policy: no rule of this one
+		if action == policy.ActionPrivateAccess {
+			_, denied := c.DefaultPrivateAccess(account, machine)
+			return off || denied
 		}
-	}
-	return kept(MachineCapabilities, func(action string) bool {
-		for _, m := range inv.Members {
-			if (account == "" || m.AccountID == account) && c.Decide(m.AccountID, target, action, 0).Reason != "denied_by_rule" && !(action == policy.ActionPrivateAccess && denied[m.AccountID]) {
-				return false
-			}
-		}
-		return true
+		return d.Reason == "denied_by_rule"
 	})
 }
 

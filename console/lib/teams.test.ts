@@ -59,6 +59,32 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   expect(accessChange([ana], { terminal: true, files: false })).toEqual({ add: [], remove: [] })
 })
 
+test("a click on a box that is not fixed always changes something, whoever a deny keeps from the action", () => {
+  const id = "exec" as const
+  const kinds = [
+    { granted: [], policy: [], blocked: [] },
+    { granted: [id], policy: [], blocked: [] },
+    { granted: [], policy: [id], blocked: [] },
+    { granted: [id], policy: [id], blocked: [] },
+    { granted: [], policy: [], blocked: [id] },
+    { granted: [id], policy: [], blocked: [id] },
+  ]
+  for (const a of kinds)
+    for (const b of kinds) {
+      const box = accessBox([a, b], id, undefined)
+      if (box.fixed) continue
+      const on = !box.checked // what the checkbox reports: a mixed one is not checked
+      const change = accessChange([a, b], { [id]: on })
+      expect([a, b, change.add.length + change.remove.length]).toEqual([a, b, 1])
+      expect(accessBox([a, b], id, on)).toMatchObject({ checked: on, mixed: false })
+    }
+  // Ana has it by hand and is blocked, Ben has it: the box is Ben's, and clearing it can be saved.
+  expect(accessBox([kinds[5], kinds[1]], id, undefined)).toMatchObject({ checked: true, mixed: false, fixed: false })
+  expect(accessChange([kinds[5], kinds[1]], { [id]: false })).toEqual({ add: [], remove: [id] })
+  // The policy gives it to one and blocks the other: nothing is left to choose.
+  expect(accessBox([kinds[2], kinds[4]], id, undefined)).toMatchObject({ checked: true, fixed: true })
+})
+
 test("a line about some of the chosen people names up to two of them, and counts more", () => {
   expect(whichPeople(["Ben"], 1)).toBe("")
   expect(whichPeople(["Ben"], 2)).toBe("Ben")

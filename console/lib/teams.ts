@@ -331,8 +331,9 @@ export type MachineAccessEntry = Pick<Schemas["TeamMachineAccess"]["items"][numb
 export const maximumAccessPeople = 100
 
 /**
- * One action's box for the chosen people: ticked when all of them have it, mixed when only some do, fixed when the
- * policy gives it to all of them or takes it from all of them. `touched` is what the person ticked (true) or cleared (false).
+ * One action's box for the chosen people, about those of them whom a deny does not keep from it: ticked when all of them
+ * have it, mixed when only some do; fixed when the policy decides it for everybody chosen. `touched` is what the person
+ * ticked (true) or cleared (false); it counts only while saving it would change something.
  */
 export function accessBox<Entry extends MachineAccessEntry>(
   entries: Entry[],
@@ -341,17 +342,16 @@ export function accessBox<Entry extends MachineAccessEntry>(
 ) {
   const byPolicy = entries.filter((entry) => entry.policy.includes(id))
   const blocked = entries.filter((entry) => entry.blocked.includes(id))
-  const have = entries.filter(
-    (entry) => entry.policy.includes(id) || (entry.granted.includes(id) && !entry.blocked.includes(id)),
-  ).length
-  const given = entries.length > 0 && byPolicy.length === entries.length
-  const denied = entries.length > 0 && blocked.length === entries.length
+  const open = entries.filter((entry) => !entry.blocked.includes(id))
+  const have = open.filter((entry) => entry.policy.includes(id) || entry.granted.includes(id)).length
+  const { add, remove } = accessChange(entries, { [id]: touched })
+  const wanted = add.length || remove.length ? touched : undefined
   return {
     byPolicy,
     blocked,
-    fixed: given || denied,
-    checked: given || (!denied && (touched ?? (entries.length > 0 && have === entries.length))),
-    mixed: touched === undefined && have > 0 && have < entries.length,
+    fixed: entries.length > 0 && open.every((entry) => entry.policy.includes(id)),
+    checked: wanted ?? (open.length > 0 && have === open.length),
+    mixed: wanted === undefined && have > 0 && have < open.length,
   }
 }
 
@@ -361,19 +361,15 @@ export function whichPeople(names: string[], chosen: number) {
   return names.length > 2 ? `${names.length} of the ${chosen} people you chose` : names.join(" and ")
 }
 
-/** What saving sends: only the touched actions that change something for somebody chosen. */
+/** What saving sends: only the touched actions that change something for somebody chosen. A deny holds whatever is saved. */
 export function accessChange(entries: MachineAccessEntry[], touched: Partial<Record<MachineCapability, boolean>>) {
-  const ids = machineCapabilities.map((capability) => capability.id)
+  const changes = (on: boolean, has: (entry: MachineAccessEntry, id: MachineCapability) => boolean) =>
+    machineCapabilities
+      .map((capability) => capability.id)
+      .filter((id) => touched[id] === on && entries.some((entry) => !entry.blocked.includes(id) && has(entry, id)))
   return {
-    add: ids.filter(
-      (id) => touched[id] === true && entries.some((e) => !e.policy.includes(id) && !e.granted.includes(id)),
-    ),
-    remove: ids.filter(
-      (id) =>
-        touched[id] === false &&
-        entries.some((e) => e.granted.includes(id)) &&
-        !entries.every((e) => e.policy.includes(id)),
-    ),
+    add: changes(true, (entry, id) => !entry.policy.includes(id) && !entry.granted.includes(id)),
+    remove: changes(false, (entry, id) => !entry.policy.includes(id) && entry.granted.includes(id)),
   }
 }
 

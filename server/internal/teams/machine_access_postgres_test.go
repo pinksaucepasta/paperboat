@@ -132,15 +132,29 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 	if own, err := f.service.MachineAccess(f.ctx, f.owner, f.team, f.web1, []string{f.member, f.other}); err != nil || !slices.Equal(own.Items[1].Blocked, []string{"exec"}) || len(own.Items[0].Blocked)+len(own.Items[2].Blocked) != 0 {
 		t.Errorf("blocked for its owner only: %+v %v", own, err)
 	}
-	// A deny of private access as a whole blocks it for whom it is about, though no rule allows any; one of a port does not.
-	member, other := "user:"+f.email(f.member), "user:"+f.email(f.other)
-	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["machine:db1"], "deny": ["private_access"]}, {"src": ["%s"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [25]}]}`, member, other))
-	if got, err = detail(f.owner, f.member, f.other); err != nil || len(got.Items[0].Blocked) != 0 || !slices.Equal(got.Items[1].Blocked, []string{"private_access"}) || len(got.Items[2].Blocked) != 0 {
-		t.Errorf("private access blocked: %+v %v", got, err)
-	}
-	f.save(`{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"]}]}`)
-	if got, err = detail(f.owner, f.other); err != nil || !slices.Equal(got.Items[0].Blocked, []string{"private_access"}) || !slices.Equal(got.Items[1].Blocked, []string{"private_access"}) {
-		t.Errorf("private access blocked for everybody: %+v %v", got, err)
+	// Private access is blocked when no port that ticking it opens would open, and given when every one is open already.
+	member := "user:" + f.email(f.member)
+	for _, c := range []struct {
+		name, rules     string
+		blocked, policy bool // private_access, for member
+		everybody       bool // blocked for them too
+	}{
+		{name: "a deny without ports, and no allow", rules: `{"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"]}`, blocked: true},
+		{name: "a deny of exactly the default ports", rules: `{"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [80, 443, "1024-65535"]}`, blocked: true},
+		{name: "a deny of one port", rules: `{"src": ["` + member + `"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [25]}`},
+		{name: "only 22 allowed, and denied", rules: `{"src": ["*"], "dst": ["tag:t"], "allow": ["private_access"], "ports": [22]}, {"src": ["*"], "dst": ["machine:db1"], "deny": ["private_access"], "ports": [22]}`},
+		{name: "every default port allowed but one", rules: `{"src": ["*"], "dst": ["tag:t"], "allow": ["private_access"], "ports": [80, 443, "1024-5431", "5433-65535"]}`},
+		{name: "every default port allowed", rules: `{"src": ["*"], "dst": ["tag:t"], "allow": ["private_access"]}`, policy: true},
+		{name: "a deny for everybody", rules: `{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"]}`, blocked: true, everybody: true},
+	} {
+		f.save(`{"allow_private_access": true, "tags": {"tag:t": ["machine:db1"]}, "rules": [` + c.rules + `]}`)
+		got, err := detail(f.owner, f.member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(got.Items[1].Blocked, "private_access") != c.blocked || slices.Contains(got.Items[1].Policy, "private_access") != c.policy || slices.Contains(got.Items[0].Blocked, "private_access") != c.everybody {
+			t.Errorf("%s: %+v", c.name, got.Items)
+		}
 	}
 	for name, r := range map[string]MachineAccessChange{"nobody named": {MachineID: f.db1, Add: []string{"exec"}}, "nothing named": {MachineID: f.db1, Everyone: true},
 		"given and taken": {MachineID: f.db1, Everyone: true, Add: []string{"exec"}, Remove: []string{"exec"}}, "no such action": {MachineID: f.db1, Everyone: true, Add: []string{"exit_node"}},
