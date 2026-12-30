@@ -48,7 +48,7 @@ const scimDueSQL = scimWantedSQL + `, due AS (SELECT w.id,w.email,w.role,a.accou
   ELSE NOT EXISTS(SELECT 1 FROM team_members p WHERE p.team_id=$1 AND NOT p.active AND p.directory_user_id=w.id)
    AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.directory_user_id=w.id AND i.recipient_account IS NOT NULL AND i.cancelled_at IS NOT NULL AND i.accepted_at IS NULL)
    AND (d.direct OR NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_email=w.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL
-    AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=w.role AND i.expires_at>now()+interval '1 day')))
+    AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=w.role AND i.expires_at>now()+interval '2 days')))
   END)`
 
 // syncSCIM is the part of a worker tick that brings a bounded number of teams up to date; each also once a day, which renews

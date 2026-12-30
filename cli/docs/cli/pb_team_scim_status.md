@@ -1,10 +1,10 @@
 ## pb team scim status
 
-Show directory sync state, last sync and group roles
+Show people, groups and roles from your company
 
 ### Synopsis
 
-Show the team's directory sync state: the connected directory and its state, the number of directory users, when it last synced and any problem, whether only mapped groups are provisioned, and every directory group with the team role it maps to. Owners, admins and auditors can read it. Use --json for every field.
+Show whether SCIM is on, the address for your provider, the number of people it sent, when they were last applied and any problem, whether only people in mapped groups join, and every group with the team role it gives. Owners, admins and auditors can read it. Use --json for every field.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
@@ -27,5 +27,5 @@ pb team scim status <team> [flags]
 
 ### SEE ALSO
 
-* [pb team scim](pb_team_scim.md)	 - Directory sync (SCIM) for a team (owners and admins)
+* [pb team scim](pb_team_scim.md)	 - People and groups from your company (SCIM) for a team (owners and admins)
 

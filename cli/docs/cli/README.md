@@ -256,10 +256,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team machine unshare](pb_team_machine_unshare.md) | Withdraw the team's grants while retaining personal ownership |
 | [pb team remove](pb_team_remove.md) | Remove a team member |
 | [pb team role](pb_team_role.md) | Change a team member's role |
-| [pb team scim](pb_team_scim.md) | Directory sync (SCIM) for a team (owners and admins) |
-| [pb team scim map](pb_team_scim_map.md) | Map a directory group to a team role |
-| [pb team scim setup](pb_team_scim_setup.md) | Open the WorkOS Admin Portal to connect your directory |
-| [pb team scim status](pb_team_scim_status.md) | Show directory sync state, last sync and group roles |
+| [pb team scim](pb_team_scim.md) | People and groups from your company (SCIM) for a team (owners and admins) |
+| [pb team scim map](pb_team_scim_map.md) | Map a group of your company to a team role |
+| [pb team scim status](pb_team_scim_status.md) | Show people, groups and roles from your company |
+| [pb team scim token](pb_team_scim_token.md) | Create a token for your identity provider |
 | [pb team sso](pb_team_sso.md) | Single sign-on for a team (owners and admins) |
 | [pb team sso enforce](pb_team_sso_enforce.md) | Turn Require SSO on or off (shows who loses access first) |
 | [pb team sso exempt](pb_team_sso_exempt.md) | Mark or unmark a member as SSO exempt (break-glass) |
