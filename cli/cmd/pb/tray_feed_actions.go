@@ -207,43 +207,68 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 // switchWorkspace makes target the active workspace. A team that needs company sign-in opens its page in the browser, and
 // the switch follows once that is done; choosing any workspace meanwhile ends the wait.
 func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
+	f.mu.Lock()
+	if f.stopTeam != nil {
+		f.stopTeam()
+		f.stopTeam = nil
+	}
+	f.mu.Unlock()
+	if target == "personal" {
+		return f.switchTo(ctx, target)
+	}
+	pageCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	page, err := f.deps.teamPage(pageCtx, target)
+	if err != nil {
+		return err
+	}
+	if page == "" {
+		return f.switchTo(ctx, target)
+	}
+	name, account := target, ""
 	signIn, stop := context.WithCancel(ctx)
 	f.mu.Lock()
-	previous := f.stopTeam
 	f.stopTeam = stop
+	if f.account != nil {
+		account = f.account.Email
+		for _, workspace := range f.account.Workspaces {
+			if workspace.ID == target {
+				name = workspace.Name
+			}
+		}
+	}
 	f.mu.Unlock()
-	if previous != nil {
-		previous()
+	if f.openWeb(page) != nil {
+		f.notify("Sign in to "+name, strings.TrimSpace("Open this page on any device with the Paperboat account "+account)+": "+page, "")
+	}
+	go func() {
+		defer stop()
+		if err := f.deps.teamSignedIn(signIn, target); err != nil {
+			if signIn.Err() == nil { // else another choice, or the app ends
+				f.notify("Couldn't sign in to "+name, err.Error(), "")
+			}
+			return
+		}
+		if err := f.switchTo(signIn, target); err != nil && signIn.Err() == nil {
+			f.notify(trayFailureTitle(tray.ActionWorkspace), err.Error(), "")
+		}
+	}()
+	return nil
+}
+
+// switchTo runs one switch at a time. A click ends the wait for a sign-in before it comes here, so its choice is the last.
+func (f *trayFeed) switchTo(ctx context.Context, target string) error {
+	f.switching.Lock()
+	defer f.switching.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 	defer cancel()
-	page := ""
-	if target != "personal" {
-		var err error
-		if page, err = f.deps.teamPage(runCtx, target); err != nil {
-			return err
-		}
-	}
-	if page == "" {
-		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
-			return err
-		}
-		f.askRefresh()
-		return nil
-	}
-	if err := f.openWeb(page); err != nil {
+	if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
 		return err
 	}
-	go func() {
-		err := f.deps.teamSignedIn(signIn, target)
-		switch {
-		case signIn.Err() != nil: // another choice, or the app ends
-		case err != nil:
-			f.notify("Couldn't sign in to "+target, err.Error(), "")
-		default:
-			f.do(ctx, tray.ActionWorkspace+":"+target)
-		}
-	}()
+	f.askRefresh()
 	return nil
 }
 

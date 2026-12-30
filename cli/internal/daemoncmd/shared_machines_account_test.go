@@ -137,6 +137,34 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
 			t.Fatalf("due %t: team-a %+v, team-b %+v", due, a, b)
 		}
+		if lookup.answers("team-a") == due || !lookup.answers("team-b") {
+			t.Fatalf("due %t: a switch into team-a must read it again only after the sign-in", due)
+		}
+	}
+}
+
+// The sign-in can run out between the list of workspaces and the reads of the team.
+func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/workspaces" {
+			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":true}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
+	}))
+	t.Cleanup(server.Close)
+	scoped := func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	}
+	lookup := &teamSharedMachines{}
+	if _, err := lookup.join(t.Context(), nil, scoped, true); err != nil {
+		t.Fatal(err)
+	}
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 {
+		t.Fatalf("account %+v: %v", account, err)
 	}
 }
 

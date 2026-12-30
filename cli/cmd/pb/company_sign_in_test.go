@@ -168,10 +168,11 @@ func TestScriptsNeverWaitForACompanySignIn(t *testing.T) {
 			if name == "json" {
 				var failure struct {
 					Error struct {
-						Code string `json:"code"`
+						Code     string `json:"code"`
+						Recovery string `json:"recovery"`
 					} `json:"error"`
 				}
-				if err := json.Unmarshal([]byte(output), &failure); err != nil || failure.Error.Code != "team_sso_required" {
+				if err := json.Unmarshal([]byte(output), &failure); err != nil || failure.Error.Code != "team_sso_required" || failure.Error.Recovery != want {
 					t.Fatalf("code %q, %v\n%s", failure.Error.Code, err, output)
 				}
 			}

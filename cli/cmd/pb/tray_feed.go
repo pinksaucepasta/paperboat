@@ -77,6 +77,7 @@ type trayFeed struct {
 	// even when install.json names no login user to compare with.
 	refused   bool
 	inboxSeen int                // -1 until the first read
+	switching sync.Mutex         // held while pb switch runs
 	stopTeam  context.CancelFunc // ends the wait for a team's company sign-in
 	cutsTold  time.Time          // when a click on Update was answered with what the update ends
 	exitUsed  string             // the exit node seen carrying this computer's web browsing; "" once its loss was told

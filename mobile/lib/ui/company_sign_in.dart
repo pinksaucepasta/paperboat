@@ -44,6 +44,7 @@ class _CompanySignInState extends State<_CompanySignIn> {
 
   bool _waiting = false;
   bool _checking = false;
+  bool _opening = false;
   Timer? _limitTimer;
   bool _late = false;
 
@@ -54,17 +55,20 @@ class _CompanySignInState extends State<_CompanySignIn> {
   @override
   void initState() {
     super.initState();
+    widget.models.workspace.addListener(_read);
     if (widget.asked) unawaited(_open());
   }
 
   @override
   void dispose() {
+    widget.models.workspace.removeListener(_read);
     _limitTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _open() async {
     setState(() {
+      _opening = true;
       _waiting = true;
       _error = null;
       _link = null;
@@ -76,9 +80,17 @@ class _CompanySignInState extends State<_CompanySignIn> {
     final core = widget.models.core;
     String? page;
     try {
-      page = Uri.parse(
-        await core.consoleUrl(),
-      ).resolve('/login/team/${widget.team.id}').toString();
+      final console = Uri.parse(await core.consoleUrl());
+      page = console
+          .replace(
+            pathSegments: [
+              ...console.pathSegments.where((s) => s.isNotEmpty),
+              'login',
+              'team',
+              widget.team.id,
+            ],
+          )
+          .toString();
       await core.openBrowser(page);
     } catch (e) {
       if (!mounted) return;
@@ -88,6 +100,8 @@ class _CompanySignInState extends State<_CompanySignIn> {
         // Without the page there is nothing to wait for; with it, another device can open it.
         _waiting = page != null;
       });
+    } finally {
+      if (mounted) setState(() => _opening = false);
     }
   }
 
@@ -95,15 +109,19 @@ class _CompanySignInState extends State<_CompanySignIn> {
   Future<void> _check() async {
     if (!_waiting || _checking) return;
     _checking = true;
-    final workspace = widget.models.workspace;
-    await workspace.load();
+    await widget.models.workspace.load();
     _checking = false;
+  }
+
+  /// The list of workspaces was read, by [_check] or because the app came back.
+  void _read() {
     if (!mounted || !_waiting) return;
-    final team = workspace.byId(widget.team.id);
-    if (team != null && !team.needsSso) {
-      Navigator.of(context).pop(true);
-    } else if (team == null) {
+    final team = widget.models.workspace.byId(widget.team.id);
+    if (team == null) {
       _stop('You are not a member of ${widget.team.name} any more.');
+    } else if (!team.needsSso) {
+      _waiting = false;
+      Navigator.of(context).pop(true);
     } else if (_late) {
       _stop('You did not finish the company sign-in in time.');
     }
@@ -171,7 +189,7 @@ class _CompanySignInState extends State<_CompanySignIn> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: _open,
+            onPressed: _opening ? null : _open,
             child: Text(_waiting ? 'Open sign-in page' : 'Sign in'),
           ),
         ],

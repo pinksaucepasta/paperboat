@@ -636,6 +636,18 @@ func TestTrayFeedSwitchesAfterTheCompanySignIn(t *testing.T) {
 	}
 }
 
+func TestTrayFeedWithoutABrowserShowsTheSignInLinkAndWaits(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.setAccount(accountSnapshot(0, map[string]string{}).Account, "personal")
+	fake.teamPage, fake.openErr = "https://console.example.test/login/team/team-1", errors.New("no browser")
+	fake.teamSignedIn = func(context.Context) error { return nil } // signed in on another device
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	waitFor(t, "the switch", func() bool { return len(fake.pbRuns()) == 1 })
+	if note := oneNotification(t, out); note.Title != "Sign in to Team One" || !strings.Contains(note.Body, fake.teamPage) || !strings.Contains(note.Body, "dev@example.test") {
+		t.Fatalf("notification %+v", note)
+	}
+}
+
 func TestTrayFeedAnotherChoiceEndsTheWaitForACompanySignIn(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	fake.teamPage = "https://console.example.test/login/team/team-1"

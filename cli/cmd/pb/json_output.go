@@ -246,6 +246,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			// The target was refused before anything was sent or started.
 			result.StateChanged = false
 		}
+		if typed.Code == api.TeamSSORequiredCode {
+			result.StateChanged, result.Recovery = false, typed.Error()
+		}
 		if typed.Status == 403 && typed.Code == "team_subscription_required" {
 			result.StateChanged = false
 			result.Recovery = teamSubscriptionRecovery

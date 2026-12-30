@@ -133,7 +133,7 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		var unavailable *api.WorkspaceAccessError
 		var refused *api.APIError
 		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
-		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) {
+		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) && !signInDue(err) {
 			c.mu.Lock()
 			c.inbox = nil // the next account reads them all
 			c.mu.Unlock()
@@ -178,12 +178,14 @@ func (c *teamSharedMachines) held() (own []api.UserMachine, teams map[string][]a
 	return c.own, c.last
 }
 
-// answers reports whether the last lookup succeeded and lists the selected workspace.
+// answers reports whether the last lookup succeeded and lists the selected workspace's machines: not those of a team whose
+// company sign-in was due, so a switch into it after the sign-in reads them.
 func (c *teamSharedMachines) answers(selected string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, known := c.last[selected]
-	return !c.stale && (known || selected == personalWorkspace)
+	due := slices.ContainsFunc(c.workspaces, func(w clientapi.Workspace) bool { return w.ID == selected && w.NeedsSignIn() })
+	return !c.stale && !due && (known || selected == personalWorkspace)
 }
 
 // activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch
@@ -224,6 +226,12 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 		machines = append(machines, machine)
 	}
 	return machines
+}
+
+// signInDue is a refusal that only waits for the team's company sign-in.
+func signInDue(err error) bool {
+	var refused *api.APIError
+	return errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
 }
 
 // teamLookup is one answer of listTeamSharedMachines.
@@ -270,8 +278,8 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 			}
 			machines, err := client.ListUserMachines(ctx)
 			var unavailable *api.WorkspaceAccessError
-			if errors.As(err, &unavailable) {
-				return // the team was removed or suspended since the list above
+			if errors.As(err, &unavailable) || signInDue(err) {
+				return // the team was removed or suspended, or the sign-in ran out, since the list above
 			}
 			if err != nil {
 				failures[index] = fmt.Errorf("list machines shared by team %q: %w", team, err)
