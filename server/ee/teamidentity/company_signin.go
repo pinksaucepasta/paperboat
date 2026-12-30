@@ -67,7 +67,7 @@ type Entrance struct {
 func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitation string) (Entrance, error) {
 	out := Entrance{TeamID: team, Next: NextSignIn}
 	var private, jit, own, saml bool
-	err := tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id),allow_private_accounts,sso_jit,
+	err := tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id),allow_private_accounts,sso_jit OR `+groupsMappedSQL+`,
  EXISTS(SELECT 1 FROM team_oidc_providers p WHERE p.team_id=t.team_id AND p.live),
  EXISTS(SELECT 1 FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=t.team_id AND c->>'state'='active')
  FROM teams t WHERE team_id=$1 AND deleted_at IS NULL`, team).Scan(&out.Name, &private, &jit, &own, &saml)
@@ -145,7 +145,11 @@ func (s *Service) StartCompanySignIn(ctx context.Context, team, account, user, i
 	if live == nil {
 		return "", "", ErrNoCompanyProvider
 	}
-	return s.company.OIDC.Begin(ctx, s.db.Pool(), live.registration(s.callbackURL(team)), oidclogin.Trip{TeamID: team, Purpose: purposeSignIn, UserID: user})
+	registration, err := s.withGroups(ctx, *live, team, false)
+	if err != nil {
+		return "", "", err
+	}
+	return s.company.OIDC.Begin(ctx, s.db.Pool(), registration, oidclogin.Trip{TeamID: team, Purpose: purposeSignIn, UserID: user})
 }
 
 // StartTest sends an admin to the provider to try the settings: the saved ones that wait, or the ones in use.
@@ -171,7 +175,11 @@ func (s *Service) StartTest(ctx context.Context, account, team string) (address,
 	if err != nil {
 		return "", "", err
 	}
-	return s.company.OIDC.Begin(ctx, s.db.Pool(), p.registration(s.callbackURL(team)), oidclogin.Trip{TeamID: team, Purpose: purposeTest, UserID: account})
+	registration, err := s.withGroups(ctx, *p, team, true)
+	if err != nil {
+		return "", "", err
+	}
+	return s.company.OIDC.Begin(ctx, s.db.Pool(), registration, oidclogin.Trip{TeamID: team, Purpose: purposeTest, UserID: account})
 }
 
 func (s *Service) tested(ctx context.Context, q queryRower, team string) (*OIDCProvider, error) {
@@ -190,6 +198,8 @@ type SignedIn struct {
 	State   string        `json:"state"`
 	TeamID  string        `json:"team_id"`
 	Session *auth.Session `json:"-"`
+	// Groups are what the provider sent in a test sign-in; absent where it cannot send any.
+	Groups *TestedGroups `json:"groups,omitempty"`
 }
 
 // FinishCompanySignIn takes the provider's answer. user is who is signed in in this browser, or empty: a trip that began with
@@ -214,7 +224,11 @@ func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, br
 	if err != nil {
 		return SignedIn{}, err
 	}
-	person, err := s.company.OIDC.Finish(ctx, p.registration(s.callbackURL(team)), trip, code)
+	registration, err := s.withGroups(ctx, *p, team, trip.Purpose == purposeTest)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	person, err := s.company.OIDC.Finish(ctx, registration, trip, code)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -234,6 +248,8 @@ type companySignIn struct {
 	person     oidclogin.Person
 	// recordRead: the team's DNS record was there just now, so the address may find an account.
 	recordRead bool
+	// role is what the person's groups give in this team, or empty.
+	role string
 }
 
 // accountName is the provider's name for the person, as long as names may be here.
@@ -291,14 +307,19 @@ func (in *companySignIn) vouched(ctx context.Context) error {
 func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 	out := SignedIn{TeamID: in.team}
 	var join *joinRequest
+	var gone bool
 	err := teams.MembershipTx(ctx, in.db, func(ctx context.Context, tx *db.Tx) error {
-		out.State, out.Session, join = StateSignedIn, nil, nil
+		out.State, out.Session, join, gone = StateSignedIn, nil, nil, false
 		if err := teams.LockTeam(ctx, tx, in.team); err != nil {
 			return err
 		}
 		if in.test {
 			out.State = StateTested
-			return in.promoteTx(ctx, tx)
+			err := in.promoteTx(ctx, tx)
+			if err == nil {
+				out.Groups, err = in.testedGroupsTx(ctx, tx)
+			}
+			return err
 		}
 		// The provider may have been changed while the person was there.
 		now, err := provider(ctx, tx, in.team, true)
@@ -308,9 +329,15 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		if now == nil || now.Issuer != in.provider.Issuer || now.ClientID != in.provider.ClientID {
 			return oidclogin.ErrExpired
 		}
+		if err = in.groupRoleTx(ctx, tx); err != nil {
+			return err
+		}
 		account, err := in.accountTx(ctx, tx)
 		if err != nil {
 			return err
+		}
+		if gone, err = in.followGroupsTx(ctx, tx, account); err != nil || gone {
+			return err // out of the team is kept, and there is no session
 		}
 		if join, err = in.enterTx(ctx, tx, account); err != nil {
 			return err
@@ -327,6 +354,9 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		}
 		return nil
 	})
+	if err == nil && gone {
+		err = ErrNoAccess
+	}
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -500,7 +530,7 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 func (in *companySignIn) invitedTx(ctx context.Context, tx *db.Tx, account string) (member, may bool, err error) {
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active),
  t.sso_jit OR EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`) FROM teams t WHERE t.team_id=$1 AND t.deleted_at IS NULL`, in.team, account, in.person.Email).Scan(&member, &may)
-	return member, may, err
+	return member, may || in.role != "", err
 }
 
 // enterTx counts the sign-in for a member, and lets somebody in who may join: by an invitation to the work address or the

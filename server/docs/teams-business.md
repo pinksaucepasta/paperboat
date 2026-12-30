@@ -115,6 +115,18 @@ goes. A token reaches the people and groups of its own team only. Users and grou
 
 Every provisioning step is in the audit log with the actor `directory`.
 
+**Without SCIM: groups at sign-in.** A team with its own OpenID Connect provider can map the groups that the provider sends in
+the `groups` claim of the ID token (or of the user information) instead. Google sends none. The test sign-in shows which groups
+came.
+
+- Somebody in a mapped group becomes a member with its role at their first company sign-in. At every sign-in the role follows
+  the groups, and somebody in none of them leaves the team (reason "no longer in a group"); a missing claim counts as none.
+  A changed mapping counts within seconds, by the groups of each person's last sign-in.
+- Members an admin invited keep the role the admin gave. The owner is never changed.
+- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), nothing changes and the
+  Security page says so.
+- A person deactivated at the company cannot sign in there, but only SCIM ends a session that is open.
+
 ### WorkOS dashboard settings (Paperboat operators)
 
 Done once in the WorkOS dashboard, never by code: SSO enabled for the

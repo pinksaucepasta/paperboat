@@ -17372,6 +17372,25 @@
               },
               "error": {
                 "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "scim",
+                  "sign_in"
+                ],
+                "description": "Where the groups come from: SCIM, the groups claim at sign-in, or nothing that can send any."
+              },
+              "tested": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamTestedGroups"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -17380,7 +17399,9 @@
               "tokens",
               "users",
               "groups",
-              "mapped_only"
+              "mapped_only",
+              "source",
+              "tested"
             ]
           },
           "paid": {
@@ -25832,6 +25853,31 @@
           "changed_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TeamTestedGroups": {
+        "type": "object",
+        "description": "The groups the provider sent in the last test sign-in.",
+        "required": [
+          "at",
+          "sent",
+          "names"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent": {
+            "type": "boolean",
+            "description": "False when there was no groups claim."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
@@ -81094,6 +81140,9 @@
                         },
                         "team_id": {
                           "type": "string"
+                        },
+                        "groups": {
+                          "$ref": "#/components/schemas/TeamTestedGroups"
                         }
                       }
                     }

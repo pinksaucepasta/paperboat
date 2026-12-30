@@ -106,9 +106,14 @@ type SSO struct {
 	SignInURL   string `json:"sign_in_url"`
 }
 
-// DirStatus is the team's people and groups as its provider sends them over SCIM.
+// DirStatus is the team's people and groups as its provider sends them: over SCIM, or the groups at sign-in.
 type DirStatus struct {
+	// Enabled: SCIM is on.
 	Enabled bool `json:"enabled"`
+	// Source is where Groups come from: scim, sign_in, or empty without a provider that can send any.
+	Source string `json:"source"`
+	// Tested is what the last test sign-in brought (source sign_in).
+	Tested *TestedGroups `json:"tested"`
 	// BaseURL and one of the tokens go into the provider's settings.
 	BaseURL    string      `json:"base_url"`
 	Tokens     []SCIMToken `json:"tokens"`

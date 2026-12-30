@@ -42,7 +42,7 @@ func (s *Service) Sync(ctx context.Context) error {
 
 // syncTick is the work of one tick, run under the session lock.
 func (s *Service) syncTick(ctx context.Context) error {
-	errs := []error{s.syncSCIM(ctx), s.processJIT(ctx)}
+	errs := []error{s.syncSCIM(ctx), s.syncGroups(ctx), s.processJIT(ctx)}
 	if s.workos == nil {
 		return errors.Join(errs...)
 	}
@@ -274,7 +274,7 @@ func (s *Service) join(ctx context.Context, r joinRequest) error {
 		if err := teams.LockFor(ctx, tx, r.team); err != nil {
 			return err
 		}
-		if _, err := teams.ProvisionMemberTx(ctx, tx, r.team, r.account, "member", "", r.account); err != nil {
+		if err := admitByGroupTx(ctx, tx, r.team, r.account); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {

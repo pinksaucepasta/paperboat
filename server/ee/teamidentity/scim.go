@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -138,12 +139,12 @@ func (s *Service) readSCIMTx(ctx context.Context, tx *db.Tx, team string, out *D
 	err := tx.QueryRow(ctx, `SELECT synced_at,sync_error,(SELECT count(*) FROM team_scim_users u WHERE u.team_id=s.team_id AND u.active) FROM team_scim s WHERE team_id=$1`, team).
 		Scan(&out.SyncedAt, &problem, &out.Users)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return readSignInGroupsTx(ctx, tx, team, out)
 	}
 	if err != nil {
 		return err
 	}
-	out.Enabled = true
+	out.Enabled, out.Source = true, SourceSCIM
 	if problem != nil {
 		out.Error = *problem
 	}
@@ -203,17 +204,18 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 
 // setGroupRoleTx records each mapping that changes as its own event, so that the log says who changed which group's role.
 func setGroupRoleTx(ctx context.Context, tx *db.Tx, account, team, group, role string) error {
-	if len(group) == 0 || len(group) > 128 || role != "" && !teams.AssignableRole(role) {
+	if !oidclogin.GroupName(group) || role != "" && !teams.AssignableRole(role) {
 		return ErrInvalid
 	}
 	var there bool
 	var previous string
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_scim_groups WHERE team_id=$1 AND id=$2),
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_scim_groups WHERE team_id=$1 AND id=$2) OR NOT EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)
+	  AND EXISTS(SELECT 1 FROM team_oidc_providers WHERE team_id=$1 AND kind<>'google'),
 	 coalesce((SELECT role FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2),'')`, team, group).Scan(&there, &previous); err != nil {
 		return err
 	}
 	if role != "" && !there {
-		return ErrInvalid // no group the provider sent
+		return ErrInvalid // not a group of SCIM, and no provider that names groups at sign-in
 	}
 	if previous == role {
 		return nil
