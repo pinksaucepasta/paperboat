@@ -155,10 +155,10 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 	if r.Config != nil {
 		row("Config", "pulled from repository "+r.Config.Repository)
 	}
-	for _, t := range r.Tunnel {
-		target := t.From
-		if t.Port != 0 {
-			target = fmt.Sprintf("port %d", t.Port)
+	for _, t := range r.Tunnels {
+		target := t.Target
+		if port, _ := t.Origin(); port != 0 {
+			target = "port " + target
 		}
 		row("Tunnel", firstNonEmpty(t.Name, "named after the machine")+" to "+target)
 	}

@@ -18768,7 +18768,7 @@
               "repository"
             ]
           },
-          "tunnel": {
+          "tunnels": {
             "type": "array",
             "items": {
               "type": "object",

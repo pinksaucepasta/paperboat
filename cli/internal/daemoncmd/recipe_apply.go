@@ -235,8 +235,8 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		}
 		sections[section] = map[string]any{"ok": true}
 	}
-	if len(r.Tunnel) > 0 || len(state.Tunnels) > 0 {
-		note("tunnel", a.ensure(ctx, state.Tunnels, tunnelSpecs(r.Tunnel, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} }))
+	if len(r.Tunnels) > 0 || len(state.Tunnels) > 0 {
+		note("tunnel", a.ensure(ctx, state.Tunnels, tunnelSpecs(r.Tunnels, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} }))
 	}
 	machine := a.machineName()
 	if len(r.Services) > 0 || len(state.Services) > 0 {
@@ -358,20 +358,18 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 	out := map[string][]string{}
 	for _, t := range tunnels {
 		name := firstNonEmptyString(t.Name, machine)
-		if t.Name == "" && t.Port != 0 && len(tunnels) > 1 { // two of them cannot share the machine's name
-			name += "-" + strconv.Itoa(t.Port)
+		port, origin := t.Origin()
+		if t.Name == "" && port != 0 && len(tunnels) > 1 { // two of them cannot share the machine's name
+			name += "-" + strconv.Itoa(port)
 		}
 		args := []string{"tunnel", "create", name, "--json"}
-		if t.Port != 0 {
-			args = append(args, "--port", strconv.Itoa(t.Port))
+		if port != 0 {
+			args = append(args, "--port", strconv.Itoa(port))
 		} else {
-			args = append(args, "--from", t.From)
+			args = append(args, "--from", origin)
 		}
-		if t.Private {
-			args = append(args, "--private")
-		}
-		if t.Team {
-			args = append(args, "--team")
+		if t.Access != "" { // left out, the policy's default_access decides
+			args = append(args, "--"+t.Access)
 		}
 		if t.Domain != "" {
 			args = append(args, "--domain", t.Domain)

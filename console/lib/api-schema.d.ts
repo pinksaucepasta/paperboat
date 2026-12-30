@@ -16470,7 +16470,7 @@ export interface components {
             config?: {
                 repository: string;
             };
-            tunnel?: {
+            tunnels?: {
                 [key: string]: unknown;
             }[];
         } & {

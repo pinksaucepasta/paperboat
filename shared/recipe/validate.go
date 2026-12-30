@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"net"
+	pathpkg "path"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,19 +15,28 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
-
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 var (
-	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnel", "services", "exit_node"}
+	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnels", "services", "exit_node"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
 	configKeys  = []string{"repository"}
-	tunnelKeys  = []string{"name", "port", "from", "private", "team", "ttl", "domain", "host_header"}
+	tunnelKeys  = []string{"name", "target", "access", "ttl", "domain", "host_header"}
 	serviceKeys = []string{"target", "name", "ports"}
 )
+
+// accessModes are who can open a tunnel, in the words of the policy's default_access.
+var accessModes = []string{policy.AccessPublic, policy.AccessTeam, policy.AccessPrivate}
+
+// tunnelInstead is what to write for a key somebody would guess from pb tunnel create's flags.
+var tunnelInstead = map[string]string{
+	"port": `"target": "3000"`, "from": `"target": "http://localhost:3000"`,
+	"private": `"access": "private"`, "team": `"access": "team"`, "public": `"access": "public"`,
+}
 
 // MaxServices bounds a recipe's services block.
 const MaxServices = 16
@@ -101,8 +113,8 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 		}
 		r.Config = &Config{Repository: repo}
 	}
-	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
-		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
+	for i, t := range c.objects(raw, "tunnels", clientcaps.Current().RecipeTunnels) {
+		r.Tunnels = append(r.Tunnels, c.tunnel([]string{"tunnels", strconv.Itoa(i)}, t))
 	}
 	names := map[string]bool{}
 	for i, t := range c.objects(raw, "services", MaxServices) {
@@ -175,22 +187,49 @@ func validPorts(ports []policy.PortRange) bool {
 }
 
 func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
-	c.unknown(path, t, tunnelKeys)
+	c.unknown(path, t, append(slices.Clone(tunnelKeys), slices.Collect(maps.Keys(tunnelInstead))...))
+	for _, key := range slices.Sorted(maps.Keys(tunnelInstead)) {
+		if _, ok := t[key]; ok {
+			c.at(append(path, key), false, "unknown key %q. Write %s.", key, tunnelInstead[key])
+		}
+	}
 	var x Tunnel
 	x.Name = c.str(t, path, "name")
 	if x.Name != "" && !ValidName(x.Name) {
 		c.at(append(path, "name"), true, "a tunnel name is lowercase letters, digits and -, up to 63 characters.")
 	}
-	_, hasPort := t["port"]
-	_, hasFrom := t["from"]
-	if hasPort == hasFrom {
-		c.at(path, false, "a tunnel needs \"port\" or \"from\", not both.")
+	x.Target, x.Access = c.str(t, path, "target"), c.str(t, path, "access")
+	switch _, ok := t["target"]; {
+	case !ok:
+		c.at(path, false, "a tunnel needs \"target\": a port, a host and port, or an address, like \"target\": \"3000\".")
+	case x.Target != "" && !validTunnelTarget(x.Target):
+		c.at(append(path, "target"), true, "target is a port (3000), a host and port (192.168.1.10:8080) or an address with its port (http, https, h2c, tcp, udp or unix, like https://localhost:8443), without a path.")
 	}
-	x.Port, x.From = c.port(t, path, "port"), c.str(t, path, "from")
-	x.Private, x.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
+	if x.Access != "" && !slices.Contains(accessModes, x.Access) {
+		c.at(append(path, "access"), true, "access is \"public\" (anyone with the link), \"team\" or \"private\", not %q.", x.Access)
+	}
 	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
 	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
+}
+
+// validTunnelTarget is what pb tunnel create accepts: a port, or an address with its port; host:port alone is http.
+func validTunnelTarget(target string) bool {
+	port, origin := Tunnel{Target: target}.Origin()
+	if origin == "" {
+		return port >= 1 && port <= 65535 && strconv.Itoa(port) == target
+	}
+	scheme, address, _ := strings.Cut(origin, "://")
+	switch scheme {
+	case "unix":
+		return strings.HasPrefix(address, "/") && pathpkg.Clean(address) == address && !strings.ContainsAny(address, "\x00\r\n\t@?#")
+	case "http", "https", "h2c", "tcp", "udp":
+	default:
+		return false
+	}
+	host, portText, err := net.SplitHostPort(address)
+	n, portErr := strconv.Atoi(portText)
+	return err == nil && portErr == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == portText && connectorprotocol.ValidOriginHostName(host)
 }
 
 // service checks one services entry with the same rules as pb service publish and stores it canonical, with the
@@ -351,18 +390,6 @@ func (c *checker) boolean(t map[string]any, path []string, key string) bool {
 		c.at(append(slices.Clone(path), key), true, "%s must be true or false.", key)
 	}
 	return b
-}
-
-func (c *checker) port(t map[string]any, path []string, key string) int {
-	v, ok := t[key]
-	if !ok {
-		return 0
-	}
-	n, isInt := integer(v)
-	if !isInt || n < 1 || n > 65535 {
-		c.at(append(slices.Clone(path), key), true, "%s must be a port number from 1 to 65535, like \"%s\": 3000.", key, key)
-	}
-	return int(n)
 }
 
 // duration checks an optional duration in [min, max]; ok is false when it is absent or invalid.
