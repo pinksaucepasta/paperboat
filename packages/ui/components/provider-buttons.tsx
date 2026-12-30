@@ -21,7 +21,7 @@ export function ProviderButtons({
   return (
     <div className="flex flex-col gap-2">
       {or && (
-        <div className="mb-2 flex items-center gap-2.5 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+        <div className="mb-2 flex items-center gap-2.5 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
           or
         </div>
       )}

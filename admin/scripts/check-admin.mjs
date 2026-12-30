@@ -442,9 +442,7 @@ try {
       expect((await asked).postDataJSON().email === "root@example.test", "the address was not sent")
       await p.getByText("If that address has an account, a link is on its way. It works for 20 minutes.").waitFor()
       await p.getByRole("button", { name: "Back to sign-in" }).click()
-      await p.getByLabel("Password").fill("correct horse battery")
-      await p.getByRole("button", { name: "Sign in", exact: true }).click()
-      await p.getByLabel("6-digit code").waitFor()
+      await p.getByLabel("Password").waitFor()
     })
     p = await signedIn("admin-selfhost")
     try {

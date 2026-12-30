@@ -405,7 +405,7 @@ async function shoot(tree, look, out, port) {
       origin: origins.console,
       path,
       act,
-      selfHosted: server.startsWith("selfhost"),
+      selfHosted: server?.startsWith("selfhost"),
       cookies: {
         "pb-stub": server,
         ...(!signedOut && {

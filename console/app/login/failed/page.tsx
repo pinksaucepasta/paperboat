@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import { Button } from "@/components/button"
+import { CopyRow } from "@/components/copy-button"
 import { SignInCard } from "@/components/sign-in-card"
 import { isSupportReference } from "@/lib/error-reference"
 
@@ -26,5 +27,5 @@ export default function LoginFailedPage({ searchParams }: { searchParams: Search
 async function Reference({ searchParams }: { searchParams: Search }) {
   const { ref } = await searchParams
   if (!isSupportReference(ref)) return null
-  return <code className="truncate rounded-md bg-muted px-2 py-1 text-sm">{ref}</code>
+  return <CopyRow value={ref} title={ref} className="h-9 gap-2 rounded-lg bg-muted font-mono text-xs" />
 }

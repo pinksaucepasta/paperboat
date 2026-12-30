@@ -46,7 +46,7 @@ export function PasswordForm<T>({
         />
         {forgot && (
           <TextButton
-            className="absolute top-0 right-0 text-sm text-muted-foreground hover:text-foreground hover:underline"
+            className="absolute top-0 right-0 text-xs leading-snug text-muted-foreground hover:text-foreground hover:underline"
             onClick={forgot}
           >
             Forgot password?
