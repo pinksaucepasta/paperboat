@@ -1,9 +1,9 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Config sync a team's policy starts (config_sync "sync"): for a member's own machine what its owner answered, and for
--- every machine when to try again and why the last start failed. The rule itself lives only in the policy file.
+-- Config sync a team's policy starts (config_sync "sync"): for a member's own machine what its owner answered each
+-- team, and for every machine when to try again and why the last start failed. The rule itself lives only in the policy file.
 CREATE TABLE paperboat.team_config_syncs (
-    machine_id text PRIMARY KEY REFERENCES paperboat.user_machines(id) ON DELETE CASCADE,
+    machine_id text NOT NULL REFERENCES paperboat.user_machines(id) ON DELETE CASCADE,
     team_id text NOT NULL REFERENCES paperboat.teams(team_id) ON DELETE CASCADE,
     -- Who answered and for which repository and branch: another owner, repository or branch is asked again.
     owner_account text REFERENCES paperboat.users(id) ON DELETE CASCADE,
@@ -12,6 +12,7 @@ CREATE TABLE paperboat.team_config_syncs (
     answered_at timestamp with time zone,
     failure text NOT NULL DEFAULT '' CHECK (length(failure) <= 500),
     next_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (machine_id, team_id),
     CHECK ((accepted IS NULL) = (answered_at IS NULL)),
     CHECK (accepted IS NULL OR owner_account IS NOT NULL AND repository_id IS NOT NULL)
 );

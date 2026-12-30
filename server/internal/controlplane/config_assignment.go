@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -324,7 +325,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if !environment.OwnerUserID.Valid || environment.OwnerUserID.String != userID || environment.DesiredState != "active" {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentForbidden
 	}
-	rule, err := machineRule(ctx, s.store, userID, machineID)
+	rule, err := ruleForRepository(ctx, s.store, userID, machineID, cmp.Or(pullRepositoryID, pushRepositoryID))
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
@@ -379,8 +380,16 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 			Mode:             mode, ConsentState: "pending", WarningRevision: sql.NullString{String: warningRevision, Valid: true},
 			AutomaticUpdates: automaticUpdates, ExpectedVersion: expectedVersion, Now: now, PathRules: rulesJSON, RepositoryBindings: bindingsJSON, ConfigurationRevision: configurationRevision, Source: source, AdoptedTeamID: nullableString(teamID),
 		})
-		if err != nil || !accept {
+		if err != nil {
 			return err
+		}
+		if source != ConfigSourceTeamPolicy { // the owner's own choice takes an earlier yes to a team back
+			if _, err := tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=NULL,answered_at=NULL WHERE machine_id=$1 AND accepted`, machineID); err != nil {
+				return err
+			}
+		}
+		if !accept {
+			return nil
 		}
 		assignment, err = s.acceptConsentTx(ctx, tx, userID, environmentID, warningRevision, assignment.Version)
 		return err
@@ -493,6 +502,8 @@ func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userI
 type ConfigWarningFacts struct {
 	Revision string `json:"revision"`
 	Text     string `json:"text"`
+	// SyncsFrom is what runs on the machine now, so a change can say what it replaces.
+	SyncsFrom *ConfigSyncSource `json:"syncs_from,omitempty"`
 }
 
 func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID string) (ConfigWarningFacts, error) {
@@ -514,9 +525,17 @@ func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID
 	if repository == "" {
 		repository = "this repository"
 	}
+	assignment, err := s.store.Queries().GetControlConfigAssignment(ctx, environmentID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ConfigWarningFacts{}, err
+	}
+	source, err := teamSync{assignment: assignment}.syncSource(ctx, s.store)
+	if err != nil {
+		return ConfigWarningFacts{}, err
+	}
 	return ConfigWarningFacts{
-		Revision: s.warningRevision,
-		Text:     "Anyone who can open " + repository + " can read the synced files, old versions included.",
+		Revision: s.warningRevision, SyncsFrom: source,
+		Text: "Anyone who can open " + repository + " can read the synced files, old versions included.",
 	}, nil
 }
 

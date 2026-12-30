@@ -244,7 +244,9 @@ func configStatus(c *command.Context) error {
 		for _, line := range append(configSkippedLines(item), configConflictLines(item)...) {
 			fmt.Fprintln(c.Writer, line)
 		}
-		if request := item.TeamRequest; request != nil {
+		if request := item.TeamRequest; request != nil && request.Replaces != nil {
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s instead of %s. Run `pb config sync apply` on this machine to switch, or decline in the console.\n", request.TeamName, request.RepositoryName, request.Replaces.Name)
+		} else if request != nil {
 			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s. Run `pb config sync apply` on this machine to accept, or `pb config unassign %s` to decline.\n", request.TeamName, request.RepositoryName, name)
 			continue
 		}

@@ -212,6 +212,19 @@ const machinePath = (machineId: string) => `machines/${encodeURIComponent(machin
 
 /** What the person agrees to before a machine syncs; the sentence is the server's. */
 export type ConfigWarning = Schemas["ConfigWarning"]
+
+/** Says what a start, change or accepted request takes the place of; pb says it in the same words (configSyncReplaces). */
+export function replacesText(
+  machine: string,
+  from: { name: string; branch: string },
+  to: { name: string; branch?: string },
+) {
+  // The same name is another branch, or another team's connection.
+  const same = from.name === to.name
+  const old = same ? `${from.name} (${from.branch})` : from.name
+  const next = same && to.branch ? `${to.name} (${to.branch})` : to.name
+  return `${machine} now syncs from ${old}. It will sync from ${next} instead. Files already on it stay until the new repository changes them.`
+}
 export const configWarningQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["config-sync", "warning", machineId] as const,

@@ -18954,6 +18954,9 @@
           },
           "text": {
             "type": "string"
+          },
+          "syncs_from": {
+            "$ref": "#/components/schemas/ConfigSyncSource"
           }
         },
         "required": [
@@ -19649,6 +19652,26 @@
           }
         }
       },
+      "ConfigSyncSource": {
+        "type": "object",
+        "description": "The repository a machine syncs from now.",
+        "required": [
+          "repository_id",
+          "name",
+          "branch"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          }
+        }
+      },
       "ConfigTeamSyncRequest": {
         "type": "object",
         "required": [
@@ -19686,6 +19709,9 @@
           "changed": {
             "type": "boolean",
             "description": "Accepted before, and the paths it writes changed since."
+          },
+          "replaces": {
+            "$ref": "#/components/schemas/ConfigSyncSource"
           }
         }
       },

@@ -83,6 +83,7 @@ func TestConfigStatusNamesTheTeamsRequest(t *testing.T) {
 		}
 		writeAPIData(t, w, api.ConfigSyncStatus{Environments: []api.ConfigSyncEnvironmentState{
 			{MachineID: "machine1", Alias: "laptop", TeamRequest: &api.ConfigTeamRequest{TeamName: "Acme", RepositoryName: "acme/config"}},
+			{MachineID: "machine3", Alias: "nas", TeamRequest: &api.ConfigTeamRequest{TeamName: "Acme", RepositoryName: "acme/config", Replaces: &api.ConfigSyncSource{Name: "me/dotfiles"}}},
 			{MachineID: "machine2", Alias: "build", TeamFailure: "The repository is not connected."},
 		}})
 	}))
@@ -93,7 +94,7 @@ func TestConfigStatusNamesTheTeamsRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Team Acme wants to sync its config here from acme/config.", "`pb config sync apply`", "`pb config unassign laptop`", "did not start: The repository is not connected."} {
+	for _, want := range []string{"Team Acme wants to sync its config here from acme/config.", "`pb config sync apply`", "`pb config unassign laptop`", "from acme/config instead of me/dotfiles. Run `pb config sync apply` on this machine to switch, or decline in the console.", "did not start: The repository is not connected."} {
 		if !strings.Contains(output, want) {
 			t.Errorf("%q is missing in:\n%s", want, output)
 		}

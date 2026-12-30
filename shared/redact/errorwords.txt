@@ -7798,6 +7798,7 @@ sync_revision
 sync_revision_floor
 sync_uncertain
 syncs
+syncs_from
 syntax
 sys_vendor
 syscall

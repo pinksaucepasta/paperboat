@@ -193,9 +193,10 @@ With `"sync": "pull_only"` in a team's rule nobody has to run anything:
 - A machine the team owns starts by itself, also later when it was offline, and goes on when the person who added it
   leaves the team. Changed paths are taken over by themselves. Only the policy stops it.
 - A member's own machine asks its owner first. `pb config status` names the request, `pb config sync apply` on the machine
-  accepts it and `pb config unassign <machine>` declines it or takes the acceptance back; the console and the phone app
-  ask too. Another repository or branch, or changed paths, are asked again. The owner's own choice and personal policy
+  accepts it and `pb config unassign <machine>` declines it or takes the acceptance back; the console asks too. Another repository or branch, or changed paths, are asked again. The owner's own choice and personal policy
   still come first, unless the rule says `"allow_other_repository": false`.
+- A machine syncs from one place at a time. While something syncs, another team only asks, and the confirmation names what
+  is replaced. Choosing another repository yourself takes an earlier yes to a team back.
 - Every destination must be inside the home folder; one outside it stops the start and the status says which.
 - Removing `sync` or the rule, or the machine leaving the team, stops the sync. Files already there stay.
 

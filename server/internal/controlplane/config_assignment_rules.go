@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -31,27 +32,59 @@ type ConfigMachineRuleView struct {
 	Sync string `json:"sync,omitempty"`
 	// signInDue: the owner's SSO sign-in in TeamID ran out. The rule still counts; the team's repository is not given.
 	signInDue bool
+	// blocked: another team's rule refuses this one's repository on the machine.
+	blocked bool
 }
 
-// MachineRule resolves the config_sync rule for one of the user's machines: the owner's personal policy, then the
-// policies of the teams the machine is shared into (by team ID); the first rule whose target is machine:* or one of the
-// machine's tags in that policy wins. Only a team rule that refuses other repositories comes before the owner's.
+// MachineRule is the config_sync rule for one of the user's machines, as machineRules orders them. Where teams' policies
+// start the sync, it is the one that waits for the owner, else the one that runs (config_team_sync.go).
 // Prior art: Tailscale policy nodeAttrs (attributes chosen by tag in the policy file).
 func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machineID string) (ConfigMachineRuleView, error) {
 	if _, err := s.ownedMachineEnvironment(ctx, userID, machineID); err != nil {
 		return ConfigMachineRuleView{}, err
 	}
-	rule, err := machineRule(ctx, s.store, userID, machineID)
-	if err == nil && rule.signInDue {
+	syncs, err := teamSyncsOf(ctx, s.store, machineID)
+	if err != nil {
+		return ConfigMachineRuleView{}, err
+	}
+	rule := noConfigRule
+	if len(syncs.rules) > 0 {
+		rule = syncs.rules[0].rule
+	}
+	if main := syncs.main(); main.state != teamSyncNone && main.rule.Matched {
+		rule = main.rule
+		if waiting := syncs.waiting(); len(waiting) > 0 && main.state != teamSyncWaiting {
+			rule = waiting[0].rule
+		}
+	}
+	if rule.signInDue {
 		return ConfigMachineRuleView{}, workspace.ErrSSORequired
 	}
-	return rule, err
+	return rule, nil
 }
 
-// machineRule is MachineRule for a machine already known to be userID's. A machine a team owns follows that team's policy
-// only, whoever added it. The team's policy counts as in
+var noConfigRule = ConfigMachineRuleView{State: "none", AllowOtherRepository: true}
+
+// ruleForRepository is the rule that picks this repository for the machine, else the first one.
+func ruleForRepository(ctx context.Context, store *db.DB, userID, machineID, repositoryID string) (ConfigMachineRuleView, error) {
+	rules, err := machineRules(ctx, store, userID, machineID)
+	if err != nil || len(rules) == 0 {
+		return noConfigRule, err
+	}
+	for _, rule := range rules {
+		if rule.RepositoryID == repositoryID && !rule.blocked {
+			return rule, nil
+		}
+	}
+	return rules[0], nil
+}
+
+// machineRules are the config_sync rules for a machine already known to be userID's: the owner's personal policy's alone,
+// else those of the teams the machine is shared into (by team ID); in each policy the first rule whose target is machine:*
+// or one of the machine's tags. A team rule that refuses other repositories comes before the owner's and blocks the other
+// teams'. A machine a team owns follows that team's policy only, whoever added it. The team's policy counts as in
 // team_machine_bound_for except for the SSO sign-in: letting it run out must not free the machine from the rule.
-func machineRule(ctx context.Context, store *db.DB, userID, machineID string) (ConfigMachineRuleView, error) {
+func machineRules(ctx context.Context, store *db.DB, userID, machineID string) ([]ConfigMachineRuleView, error) {
 	rows, err := store.SQL().QueryContext(ctx, `
 SELECT coalesce(p.team_id,''), p.source,
        coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),''),
@@ -65,15 +98,16 @@ WHERE p.owner_account=$1 AND NOT EXISTS(SELECT 1 FROM user_machines m WHERE m.id
          AND m.owner_team_id IS NULL AND b.owner_account=m.user_id AND team_paid_entitled(t.team_id)))
 ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 	if err != nil {
-		return ConfigMachineRuleView{}, err
+		return nil, err
 	}
 	defer rows.Close()
-	view := ConfigMachineRuleView{State: "none", AllowOtherRepository: true}
+	var rules []ConfigMachineRuleView
+	refusing := -1
 	for rows.Next() {
 		var teamID, source, tags string
 		var signInDue bool
 		if err := rows.Scan(&teamID, &source, &tags, &signInDue); err != nil {
-			return ConfigMachineRuleView{}, err
+			return nil, err
 		}
 		d, errs := policy.Parse([]byte(source))
 		if len(errs) > 0 {
@@ -83,28 +117,50 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 		if !ok {
 			continue
 		}
-		if allowOther := rule.AllowOtherRepository == nil || *rule.AllowOtherRepository; !view.Matched || view.AllowOtherRepository && !allowOther {
-			view = ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: rule.Branch, State: "connect_on_apply",
-				AllowOtherRepository: allowOther, Sync: rule.Sync, signInDue: signInDue}
+		allowOther := rule.AllowOtherRepository == nil || *rule.AllowOtherRepository
+		if !allowOther && refusing < 0 {
+			refusing = len(rules)
 		}
+		branch := rule.Branch
+		if branch == "" {
+			branch = "main"
+		}
+		rules = append(rules, ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: branch, State: "connect_on_apply",
+			AllowOtherRepository: allowOther, Sync: rule.Sync, signInDue: signInDue})
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return ConfigMachineRuleView{}, err
+		return nil, err
 	}
-	if !view.Matched {
-		return view, nil
+	switch personal := len(rules) > 0 && rules[0].TeamID == ""; {
+	case personal && refusing < 0:
+		rules = rules[:1]
+	case personal:
+		rules = rules[refusing : refusing+1]
+	case refusing >= 0:
+		first := rules[refusing]
+		rules = append([]ConfigMachineRuleView{first}, slices.Delete(rules, refusing, refusing+1)...)
+		for i := range rules[1:] {
+			rules[i+1].blocked = true
+		}
 	}
-	if view.Branch == "" {
-		view.Branch = "main"
+	for i := range rules {
+		if err := connectRule(ctx, store, userID, &rules[i]); err != nil {
+			return nil, err
+		}
 	}
+	return rules, nil
+}
+
+// connectRule names the connected repository a rule means.
+func connectRule(ctx context.Context, store *db.DB, userID string, view *ConfigMachineRuleView) (err error) {
 	if view.TeamID != "" {
-		if view.RepositoryID, err = teamRepositoryForRule(ctx, store, userID, view); err != nil {
-			return ConfigMachineRuleView{}, err
+		if view.RepositoryID, err = teamRepositoryForRule(ctx, store, userID, *view); err != nil {
+			return err
 		}
 		view.ReadOnly = view.RepositoryID != ""
 		if view.ReadOnly && view.signInDue {
 			view.RepositoryID = ""
-			return view, nil
+			return nil
 		}
 	}
 	if view.RepositoryID == "" {
@@ -112,12 +168,12 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM $4 AND (external_ref=$2 OR clone_url=$2) AND default_branch=$3
 ORDER BY created_at, id LIMIT 1`, userID, view.Repository, view.Branch, teamRepositoryCapability).Scan(&view.RepositoryID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return view, nil
+			return nil
 		}
 		if err != nil {
-			return ConfigMachineRuleView{}, err
+			return err
 		}
 	}
 	view.State = "connected"
-	return view, nil
+	return nil
 }

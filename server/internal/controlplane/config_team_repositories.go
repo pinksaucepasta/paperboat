@@ -289,7 +289,7 @@ func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string
 		return false, err
 	}
 	for _, machine := range machines {
-		if rule, err := machineRule(ctx, store, userID, machine); err != nil || rule.RepositoryID == repository.ID {
+		if rule, err := ruleForRepository(ctx, store, userID, machine, repository.ID); err != nil || rule.RepositoryID == repository.ID {
 			return err == nil, err
 		}
 	}

@@ -1839,6 +1839,7 @@ const state = {
       repository_name: "acme/server-config",
       branch: "main",
       changed: false,
+      replaces: { repository_id: "repo_1", name: "ana/dotfiles", branch: "main" },
     }),
   ],
 }

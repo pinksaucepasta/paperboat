@@ -50,6 +50,9 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 		}
 		in.RepositoryID, source = rule.RepositoryID, ConfigSourceTagRule
 	}
+	if rule, err = ruleForRepository(ctx, s.store, userID, machineID, in.RepositoryID); err != nil {
+		return none, err
+	}
 	repository, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, dbsqlc.GetOwnedControlConfigRepositoryParams{ID: in.RepositoryID, OwnerUserID: userID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, ErrAssignmentForbidden

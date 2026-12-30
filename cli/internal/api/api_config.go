@@ -63,6 +63,14 @@ type ConfigMachineRule struct {
 type ConfigWarningFacts struct {
 	Revision string `json:"revision"`
 	Text     string `json:"text"`
+	// SyncsFrom is what runs on the machine now; nil for nothing.
+	SyncsFrom *ConfigSyncSource `json:"syncs_from"`
+}
+
+type ConfigSyncSource struct {
+	RepositoryID string `json:"repository_id"`
+	Name         string `json:"name"`
+	Branch       string `json:"branch"`
 }
 
 type Favorite struct {
@@ -220,6 +228,8 @@ type ConfigSyncEnvironmentState struct {
 type ConfigTeamRequest struct {
 	TeamName       string `json:"team_name"`
 	RepositoryName string `json:"repository_name"`
+	// Replaces is what the machine syncs from now and no longer will.
+	Replaces *ConfigSyncSource `json:"replaces"`
 }
 
 type ConfigSyncPathSummary struct {

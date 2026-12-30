@@ -193,7 +193,7 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
 	}
 	// The policy decides now, not only when the owner applied it; also over a credential made a moment ago.
-	rule, err := machineRule(ctx, s.store, environment.OwnerUserID.String, holder.MachineID)
+	rule, err := ruleForRepository(ctx, s.store, environment.OwnerUserID.String, holder.MachineID, repository.ID)
 	if err != nil {
 		return ConfigRepositoryAccess{}, err
 	}

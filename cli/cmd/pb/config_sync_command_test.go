@@ -217,6 +217,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	mutations, consents, started := 0, 0, 0
 	version := int64(0)
 	var submitted map[string]any
+	syncsFrom := "" // the repository that runs already
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer token" {
 			t.Error("account read missing authentication")
@@ -231,6 +232,10 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		case "GET /v1/machines/machine/config-rule":
 			writeAPIData(t, w, map[string]any{"matched": false, "state": "none", "allow_other_repository": true})
 		case "GET /v1/machines/machine/config-assignment":
+			if syncsFrom != "" {
+				writeAPIData(t, w, map[string]any{"id": "assignment", "version": version, "consent_state": "accepted", "source": "machine", "pull_repository_id": syncsFrom})
+				return
+			}
 			writeAPIData(t, w, map[string]any{"version": version})
 		case "PUT /v1/machines/machine/config-assignment":
 			mutations++
@@ -244,7 +249,11 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		case "GET /v1/machines":
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{{ID: "machine", Alias: "machine", Platform: "linux"}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/machines/machine/config-assignment/warning":
-			writeAPIData(t, w, map[string]any{"revision": "warning-exact", "text": "Anyone who can open Source can read the synced files, old versions included."})
+			facts := map[string]any{"revision": "warning-exact", "text": "Anyone who can open Source can read the synced files, old versions included."}
+			if syncsFrom != "" {
+				facts["syncs_from"] = map[string]any{"repository_id": syncsFrom, "name": "me/dotfiles", "branch": "main"}
+			}
+			writeAPIData(t, w, facts)
 		case "POST /v1/machines/machine/config-assignment/consent":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
@@ -327,6 +336,15 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	if _, err := execute("apply", "--json"); err == nil || mutations != 1 {
 		t.Fatal("apply ran again without --yes")
 	}
+	// Replacing what runs is named; applying the same repository again replaces nothing.
+	for from, named := range map[string]bool{"other": true, "repo": false} {
+		syncsFrom = from
+		output, err := execute("apply", "--json")
+		if err == nil || mutations != 1 || strings.Contains(output, "machine now syncs from me/dotfiles. It will sync from Source instead. Files already on it stay until the new repository changes them. Anyone who can open Source") != named {
+			t.Fatalf("replacing %s: %v %s", from, err, output)
+		}
+	}
+	syncsFrom = ""
 	output, err = execute("validate", "--json")
 	if err != nil || !strings.Contains(output, `"schema_version":"1.0"`) || strings.Contains(output, `"password"`) {
 		t.Fatalf("unsafe JSON validation: %v %s", err, output)

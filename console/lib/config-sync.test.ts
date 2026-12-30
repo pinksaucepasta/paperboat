@@ -6,6 +6,7 @@ import {
   teamReconnect,
   teamReconnectPath,
   teamRequestDetail,
+  replacesText,
   warningText,
   type ConfigEnvironment,
 } from "@/lib/config-sync"
@@ -41,6 +42,15 @@ test("warning text names the chosen repository on start or change and keeps serv
     "Anyone who can open work/$cfg can read the synced files, old versions included.",
   )
   expect(warningText("Custom server text.", "ana/dotfiles")).toBe("Custom server text.")
+})
+
+test("what a change replaces is named, with the branches where the names are the same", () => {
+  expect(replacesText("nas", { name: "me/dotfiles", branch: "main" }, { name: "acme/config", branch: "main" })).toBe(
+    "nas now syncs from me/dotfiles. It will sync from acme/config instead. Files already on it stay until the new repository changes them.",
+  )
+  expect(replacesText("nas", { name: "acme/config", branch: "main" }, { name: "acme/config", branch: "live" })).toBe(
+    "nas now syncs from acme/config (main). It will sync from acme/config (live) instead. Files already on it stay until the new repository changes them.",
+  )
 })
 
 test("team sync request detail shows the branch or that its paths changed", () => {

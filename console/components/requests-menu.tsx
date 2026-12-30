@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { BellEmpty, BellMenu } from "@/components/bell-menu"
@@ -12,6 +13,7 @@ import { ApiError, useApiQuery, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
 import { answerTeamSyncRequest, teamRequestDetail, type ConfigTeamSyncRequest } from "@/lib/config-sync"
 import { decideRequest, type InboxRequest } from "@/lib/files"
+import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import {
@@ -260,7 +262,7 @@ function ConfigSyncRequests({
   return (
     <>
       {rows.slice(from, from + requestsPageSize).map((row) => (
-        <ConfigSyncRequestRow key={row.machine_id} row={row} />
+        <ConfigSyncRequestRow key={`${row.machine_id}:${row.team_id}`} row={row} />
       ))}
       <ListPager page={page} size={requestsPageSize} total={rows.length} go={go} />
     </>
@@ -278,6 +280,7 @@ function ConfigSyncRequestRow({ row }: { row: ConfigTeamSyncRequest }) {
       if (error instanceof ApiError && error.status === 409) void refresh()
     },
   })
+  const [replacing, setReplacing] = useState(false)
   const team = row.team_name || row.team_id
   const machine = row.machine_name || row.machine_id
   const detail = teamRequestDetail(row)
@@ -292,7 +295,12 @@ function ConfigSyncRequestRow({ row }: { row: ConfigTeamSyncRequest }) {
           {detail}
         </span>
       </div>
-      <Answer pending={answer.isPending} error={answer.error} answer={answer.mutate} />
+      <Answer
+        pending={answer.isPending}
+        error={answer.error}
+        answer={(reply) => (reply === "accept" && replacesSync(row) ? setReplacing(true) : answer.mutate(reply))}
+      />
+      {replacing && replacesSync(row) && <AcceptTeamSync request={row} onClose={() => setReplacing(false)} />}
     </div>
   )
 }

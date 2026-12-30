@@ -167,12 +167,12 @@ func (f *teamSyncFixture) requests() []TeamSyncRequest {
 
 func (f *teamSyncFixture) answer(accept bool) {
 	f.Helper()
-	rule, err := machineRule(context.Background(), f.store, f.member, f.shared)
+	sync, err := teamSyncOf(context.Background(), f.store, f.shared)
 	if err != nil {
 		f.Fatal(err)
 	}
 	f.now = f.now.Add(time.Second)
-	if err := f.service.AnswerTeamSync(context.Background(), f.member, f.shared, rule.RepositoryID, accept); err != nil {
+	if err := f.service.AnswerTeamSync(context.Background(), f.member, f.shared, sync.rule.RepositoryID, accept); err != nil {
 		f.Fatal(err)
 	}
 }
@@ -581,6 +581,16 @@ func TestAnotherTeamsRuleOnlyAsksWhileOneRuns(t *testing.T) {
 	if got := f.requests(); len(got) != 1 || got[0].TeamID != f.team {
 		t.Fatalf("requests = %+v", got)
 	}
+	running := f.assignment(f.sharedEnvironment).RepositoryID.String
+	if from := f.requests()[0].Replaces; from == nil || from.RepositoryID != running || from.Name != "acme/config" || from.Branch != "main" {
+		t.Errorf("the request names %+v as what it replaces", from)
+	}
+	if facts, err := f.service.Warning(context.Background(), f.member, f.shared); err != nil || facts.SyncsFrom == nil || facts.SyncsFrom.RepositoryID != running {
+		t.Errorf("the start's terms name %+v %v", facts.SyncsFrom, err)
+	}
+	if rule, err := f.service.MachineRule(context.Background(), f.member, f.shared); err != nil || rule.TeamID != f.team {
+		t.Errorf("pb config sync apply would accept %+v %v", rule, err)
+	}
 	f.answerFor(f.team, true)
 	f.run()
 	f.expect("switched", f.shared, true)
@@ -671,7 +681,7 @@ func TestRefusingOthersReplacesTheOwnersSyncOnlyAfterTheirYes(t *testing.T) {
 	f.policy(teamSyncURL, teamSyncOn+`,"allow_other_repository":false`)
 	f.run()
 	a := f.assignment(f.sharedEnvironment)
-	if a.RepositoryID.String != own || a.ConsentState != "accepted" || a.RevokedAt.Valid || len(f.requests()) != 1 {
+	if a.RepositoryID.String != own || a.ConsentState != "accepted" || a.RevokedAt.Valid || len(f.requests()) != 1 || f.requests()[0].Replaces == nil {
 		t.Fatalf("replaced without their yes: %+v %+v", a, f.requests())
 	}
 	if err := f.service.Clear(context.Background(), f.member, f.shared, a.Version); err != nil {

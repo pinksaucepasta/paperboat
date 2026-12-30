@@ -37,6 +37,7 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
+import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
@@ -389,6 +390,7 @@ function TeamSyncRequestSection({ request }: { request: ConfigTeamSyncRequest })
       if (error instanceof ApiError && error.status === 409) void refresh()
     },
   })
+  const [replacing, setReplacing] = useState(false)
   const detail = teamRequestDetail(request)
   return (
     <Section title="Team request">
@@ -409,11 +411,15 @@ function TeamSyncRequestSection({ request }: { request: ConfigTeamSyncRequest })
           <Button variant="outline" disabled={answer.isPending} onClick={() => answer.mutate(false)}>
             Decline
           </Button>
-          <Button disabled={answer.isPending} onClick={() => answer.mutate(true)}>
+          <Button
+            disabled={answer.isPending}
+            onClick={() => (replacesSync(request) ? setReplacing(true) : answer.mutate(true))}
+          >
             Accept
           </Button>
         </div>
       </SettingRow>
+      {replacing && replacesSync(request) && <AcceptTeamSync request={request} onClose={() => setReplacing(false)} />}
       {answer.isError && (
         <p className="border-b border-divider py-2 text-sm text-destructive">
           <ErrorMessage error={answer.error} />

@@ -16529,6 +16529,7 @@ export interface components {
         ConfigWarning: {
             revision: string;
             text: string;
+            syncs_from?: components["schemas"]["ConfigSyncSource"];
         };
         ConfigRepositoryCandidate: {
             provider: string;
@@ -16732,6 +16733,12 @@ export interface components {
                 }[];
             };
         };
+        /** @description The repository a machine syncs from now. */
+        ConfigSyncSource: {
+            repository_id: string;
+            name: string;
+            branch: string;
+        };
         ConfigTeamSyncRequest: {
             machine_id: string;
             machine_name: string;
@@ -16742,6 +16749,7 @@ export interface components {
             branch: string;
             /** @description Accepted before, and the paths it writes changed since. */
             changed: boolean;
+            replaces?: components["schemas"]["ConfigSyncSource"];
         };
         ConfigMachineRule: {
             matched: boolean;

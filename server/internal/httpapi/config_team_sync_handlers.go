@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // teamSyncRequests lists the teams that want to sync their config to the person's own machines.
@@ -50,6 +51,8 @@ func teamSyncAnswer(service *controlplane.ConfigAssignmentService) http.HandlerF
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, controlplane.ErrAssignmentForbidden):
 			writeError(w, r, http.StatusNotFound, "not_found_or_forbidden", "The machine was not found, or is not yours.")
+		case errors.Is(err, workspace.ErrSSORequired):
+			writeWorkspaceError(w, r, err)
 		case errors.Is(err, controlplane.ErrAssignmentConflict):
 			writeError(w, r, http.StatusConflict, "version_conflict", "The team's request changed meanwhile. Reload and look at it again.")
 		default:

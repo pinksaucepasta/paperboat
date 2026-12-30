@@ -231,6 +231,9 @@ assignment, approval, and runtime API bodies remain JSON.
   `PUT /v1/machines/{machine_id}/config-assignment/team-request` (`repository_id`, `accept`) answers; agents and API tokens
   get `403`. Consent on an assignment with that source, and removing it, are the same answers. What no longer holds (the
   rule, the plan, the machine's place in the team, the answer) is refused at the next repository access and then ended.
+  A machine syncs from one place: another team's rule only asks while something syncs, `replaces` in its request (and
+  `syncs_from` beside the consent warning) names that, and accepting one team ends the acceptance of another. Assigning
+  another repository by hand takes an acceptance back.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same

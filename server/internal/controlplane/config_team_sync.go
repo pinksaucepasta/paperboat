@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -68,71 +69,162 @@ func (t teamSync) mayRead() bool {
 	return t.state == teamSyncRunning || t.state == teamSyncStart || t.state == teamSyncWaiting && t.changed
 }
 
-func teamSyncOf(ctx context.Context, store *db.DB, machineID string) (teamSync, error) {
-	t := teamSync{state: teamSyncNone}
-	var answerOwner, answerRepository string
-	var accepted sql.NullBool
-	var answeredAt, observedAt sql.NullTime
+// teamSyncs is what the policies want on one machine: one entry for each rule, in the order of machineRules. The machine
+// syncs from one place; main says from which.
+type teamSyncs struct {
+	base  teamSync // the machine without a rule
+	rules []teamSync
+}
+
+// teamSyncAnswer is a row of team_config_syncs.
+type teamSyncAnswer struct {
+	Team, Owner, Repository string
+	Accepted                *bool
+	At                      *time.Time
+}
+
+func teamSyncsOf(ctx context.Context, store *db.DB, machineID string) (teamSyncs, error) {
+	t := teamSync{state: teamSyncNone, rule: noConfigRule}
 	var statusCode, statusAssignment string
-	err := store.SQL().QueryRowContext(ctx, `SELECT m.user_id,m.alias,m.environment_id,m.owner_team_id IS NOT NULL,
- coalesce(s.owner_account,''),coalesce(s.repository_id,''),s.accepted,s.answered_at,coalesce(st.error_code,''),coalesce(st.assignment_id,''),st.observed_at
- FROM paperboat.live_user_machines m LEFT JOIN paperboat.team_config_syncs s ON s.machine_id=m.id
- LEFT JOIN paperboat.control_config_sync_statuses st ON st.environment_id=m.environment_id WHERE m.id=$1`, machineID).
-		Scan(&t.userID, &t.alias, &t.environmentID, &t.teamOwned, &answerOwner, &answerRepository, &accepted, &answeredAt, &statusCode, &statusAssignment, &observedAt)
+	var observedAt sql.NullTime
+	err := store.SQL().QueryRowContext(ctx, `SELECT m.user_id,m.alias,m.environment_id,m.owner_team_id IS NOT NULL,coalesce(st.error_code,''),coalesce(st.assignment_id,''),st.observed_at
+ FROM paperboat.live_user_machines m LEFT JOIN paperboat.control_config_sync_statuses st ON st.environment_id=m.environment_id WHERE m.id=$1`, machineID).
+		Scan(&t.userID, &t.alias, &t.environmentID, &t.teamOwned, &statusCode, &statusAssignment, &observedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return t, ErrAssignmentForbidden
+		return teamSyncs{base: t}, ErrAssignmentForbidden
 	}
 	if err != nil {
-		return t, err
+		return teamSyncs{base: t}, err
 	}
 	t.assignment, err = store.Queries().GetControlConfigAssignment(ctx, t.environmentID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return t, err
+		return teamSyncs{base: t}, err
 	}
-	if t.rule, err = machineRule(ctx, store, t.userID, machineID); err != nil {
-		return t, err
+	out := teamSyncs{base: t}
+	rows, err := store.Pool().Query(ctx, `SELECT team_id,coalesce(owner_account,''),coalesce(repository_id,''),accepted,answered_at FROM paperboat.team_config_syncs WHERE machine_id=$1`, machineID)
+	if err != nil {
+		return out, err
 	}
-	a := t.assignment
-	end := func(otherwise teamSyncState) (teamSync, error) {
-		if t.state = otherwise; t.live() {
-			t.state = teamSyncStop
+	answers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[teamSyncAnswer])
+	if err != nil {
+		return out, err
+	}
+	rules, err := machineRules(ctx, store, t.userID, machineID)
+	if err != nil {
+		return out, err
+	}
+	paused := statusCode == "configuration_changed" && statusAssignment == t.assignment.ID && observedAt.Valid && observedAt.Time.After(t.assignment.UpdatedAt)
+	for _, rule := range rules {
+		each, answer := t, teamSyncAnswer{}
+		if i := slices.IndexFunc(answers, func(a teamSyncAnswer) bool { return a.Team == rule.TeamID }); i >= 0 {
+			answer = answers[i]
 		}
-		return t, nil
+		each.rule = rule
+		each.state, each.changed = each.judge(answer, paused)
+		out.rules = append(out.rules, each)
 	}
+	return out, nil
+}
+
+// judge is the state of one rule, whatever other rules want.
+func (t teamSync) judge(answer teamSyncAnswer, paused bool) (state teamSyncState, changed bool) {
+	a := t.assignment
 	switch {
 	case t.rule.Sync == "":
-		return end(teamSyncNone)
+		return teamSyncNone, false
+	case t.rule.blocked:
+		if t.live() && a.AdoptedTeamID.String == t.rule.TeamID {
+			return teamSyncHeld, false
+		}
+		return teamSyncNone, false
 	case t.rule.signInDue:
-		t.state = teamSyncHeld
-		return t, nil
+		return teamSyncHeld, false
 	case !t.rule.ReadOnly || t.rule.RepositoryID == "":
-		return end(teamSyncMissing)
+		return teamSyncMissing, false
 	}
 	same := a.RepositoryID.String == t.rule.RepositoryID && a.AdoptedTeamID.String == t.rule.TeamID
-	pending := t.live() && same && a.ConsentState != "accepted" // the terms were replaced
-	paused := t.live() && same && statusCode == "configuration_changed" && statusAssignment == a.ID && observedAt.Valid && observedAt.Time.After(a.UpdatedAt)
-	t.state = teamSyncStart
-	if t.live() && same && !pending && !paused {
-		t.state = teamSyncRunning
+	again := t.live() && same && (a.ConsentState != "accepted" || paused) // the terms were replaced, or its paths changed
+	state = teamSyncStart
+	if t.live() && same && !again {
+		state = teamSyncRunning
 	}
-	if t.teamOwned {
-		return t, nil
+	switch {
+	case t.teamOwned:
+		return state, false
+	case t.ownChoice() && (same || t.rule.AllowOtherRepository): // it comes first; with this repository it is theirs
+		return teamSyncNone, false
+	case answer.Accepted == nil || answer.Owner != t.userID || answer.Repository != t.rule.RepositoryID:
+		return teamSyncWaiting, false
+	case !*answer.Accepted:
+		return teamSyncDeclined, false
+	case again && !answer.At.After(a.UpdatedAt):
+		return teamSyncWaiting, true
 	}
-	// The machine's own choice comes first, and a sync its owner already runs with this repository is theirs.
-	if own := !t.live() && a.RepositoryID.Valid && !a.RevokedAt.Valid; own && (same || t.rule.AllowOtherRepository) {
-		t.state = teamSyncNone
-		return t, nil
+	return state, false
+}
+
+// ownChoice: the machine syncs, and its owner started that.
+func (t teamSync) ownChoice() bool {
+	return t.assignment.Source != ConfigSourceTeamPolicy && t.running()
+}
+
+// running: something syncs on the machine, whoever started it.
+func (t teamSync) running() bool {
+	return t.assignment.RepositoryID.Valid && !t.assignment.RevokedAt.Valid && t.assignment.ConsentState == "accepted"
+}
+
+// main is the one that counts. What a team's policy runs stays while that team's rule wants it: another team only asks.
+func (s teamSyncs) main() teamSync {
+	best := s.base
+	if best.live() {
+		for _, t := range s.rules {
+			if t.rule.TeamID == t.assignment.AdoptedTeamID.String && (t.state == teamSyncRunning || t.state == teamSyncStart || t.state == teamSyncHeld || t.changed) {
+				return t
+			}
+		}
 	}
-	if !accepted.Valid || answerOwner != t.userID || answerRepository != t.rule.RepositoryID {
-		return end(teamSyncWaiting)
+	order := []teamSyncState{teamSyncStart, teamSyncWaiting, teamSyncHeld, teamSyncMissing, teamSyncDeclined, teamSyncNone}
+	for _, t := range s.rules {
+		if !best.rule.Matched || slices.Index(order, t.state) < slices.Index(order, best.state) {
+			best = t
+		}
 	}
-	if !accepted.Bool {
-		return end(teamSyncDeclined)
+	if best.live() && best.state != teamSyncStart {
+		best.state = teamSyncStop
 	}
-	if (pending || paused) && !answeredAt.Time.After(a.UpdatedAt) {
-		t.state, t.changed = teamSyncWaiting, true
+	return best
+}
+
+// waiting are the teams the owner has not answered.
+func (s teamSyncs) waiting() (out []teamSync) {
+	for _, t := range s.rules {
+		if t.state == teamSyncWaiting {
+			out = append(out, t)
+		}
 	}
-	return t, nil
+	return out
+}
+
+func teamSyncOf(ctx context.Context, store *db.DB, machineID string) (teamSync, error) {
+	syncs, err := teamSyncsOf(ctx, store, machineID)
+	return syncs.main(), err
+}
+
+// ConfigSyncSource is the repository a machine syncs from now.
+type ConfigSyncSource struct {
+	RepositoryID string `json:"repository_id"`
+	Name         string `json:"name"`
+	Branch       string `json:"branch"`
+}
+
+// syncSource names what runs on the machine, nil for nothing. It is for the machine's owner: also a repository of a
+// workspace they do not look at.
+func (t teamSync) syncSource(ctx context.Context, store *db.DB) (*ConfigSyncSource, error) {
+	if !t.running() {
+		return nil, nil
+	}
+	source := &ConfigSyncSource{RepositoryID: t.assignment.RepositoryID.String}
+	return source, store.SQL().QueryRowContext(ctx, `SELECT display_name,coalesce(default_branch,'') FROM paperboat.control_config_repositories WHERE id=$1`, source.RepositoryID).Scan(&source.Name, &source.Branch)
 }
 
 // TeamSyncRequest is a team that wants to sync its config to the person's own machine.
@@ -147,6 +239,8 @@ type TeamSyncRequest struct {
 	Branch         string `json:"branch"`
 	// Changed: accepted before, and the paths it writes changed since.
 	Changed bool `json:"changed"`
+	// Replaces is what the machine syncs from now and no longer will.
+	Replaces *ConfigSyncSource `json:"replaces,omitempty"`
 }
 
 // TeamSyncRequests are the requests that wait for the person's answer.
@@ -165,22 +259,26 @@ func teamSyncRequests(ctx context.Context, store *db.DB, userID string, only []s
 		return nil, err
 	}
 	for _, machine := range machines {
-		t, err := teamSyncOf(ctx, store, machine)
+		syncs, err := teamSyncsOf(ctx, store, machine)
 		if errors.Is(err, ErrAssignmentForbidden) { // removed meanwhile
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if t.state != teamSyncWaiting {
-			continue
+		for _, t := range syncs.waiting() {
+			request := TeamSyncRequest{MachineID: machine, MachineName: t.alias, TeamID: t.rule.TeamID, RepositoryID: t.rule.RepositoryID, Branch: t.rule.Branch, Changed: t.changed}
+			if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(t.display_name,t.team_id),r.display_name FROM paperboat.teams t, paperboat.control_config_repositories r WHERE t.team_id=$1 AND r.id=$2`,
+				t.rule.TeamID, t.rule.RepositoryID).Scan(&request.TeamName, &request.RepositoryName); err != nil {
+				return nil, err
+			}
+			if t.assignment.RepositoryID.String != t.rule.RepositoryID {
+				if request.Replaces, err = t.syncSource(ctx, store); err != nil {
+					return nil, err
+				}
+			}
+			out = append(out, request)
 		}
-		request := TeamSyncRequest{MachineID: machine, MachineName: t.alias, TeamID: t.rule.TeamID, RepositoryID: t.rule.RepositoryID, Branch: t.rule.Branch, Changed: t.changed}
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(t.display_name,t.team_id),r.display_name FROM paperboat.teams t, paperboat.control_config_repositories r WHERE t.team_id=$1 AND r.id=$2`,
-			t.rule.TeamID, t.rule.RepositoryID).Scan(&request.TeamName, &request.RepositoryName); err != nil {
-			return nil, err
-		}
-		out = append(out, request)
 	}
 	return out, nil
 }
@@ -199,14 +297,24 @@ func queryStrings(ctx context.Context, store *db.DB, query string, args ...any) 
 // AnswerTeamSync records what the owner of a machine said to the team's request for this repository. Declining also takes
 // an earlier acceptance back. Nothing is written on the machine here: an accepted one starts when it is online.
 func (s *ConfigAssignmentService) AnswerTeamSync(ctx context.Context, userID, machineID, repositoryID string, accept bool) error {
-	t, err := teamSyncOf(ctx, s.store, machineID)
+	syncs, err := teamSyncsOf(ctx, s.store, machineID)
 	if err != nil {
 		return err
 	}
-	if t.teamOwned || t.userID != userID {
+	if syncs.base.teamOwned || syncs.base.userID != userID {
 		return ErrAssignmentForbidden
 	}
-	if t.rule.Sync == "" || repositoryID == "" || t.rule.RepositoryID != repositoryID || accept && t.state != teamSyncWaiting && t.state != teamSyncDeclined && t.state != teamSyncStart && t.state != teamSyncRunning {
+	i := slices.IndexFunc(syncs.rules, func(t teamSync) bool {
+		return t.rule.Sync != "" && !t.rule.blocked && repositoryID != "" && t.rule.RepositoryID == repositoryID
+	})
+	if i < 0 {
+		if slices.ContainsFunc(syncs.rules, func(t teamSync) bool { return t.rule.Sync != "" && t.rule.signInDue }) {
+			return workspace.ErrSSORequired
+		}
+		return ErrAssignmentConflict
+	}
+	t := syncs.rules[i]
+	if accept && t.state != teamSyncWaiting && t.state != teamSyncDeclined && t.state != teamSyncStart && t.state != teamSyncRunning {
 		return ErrAssignmentConflict
 	}
 	return s.answerTeamSync(ctx, userID, machineID, t, accept)
@@ -223,7 +331,7 @@ func (s *ConfigAssignmentService) answerTeamSync(ctx context.Context, userID, ma
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if t.assignment = current; t.live() {
+			if t.assignment = current; t.live() && current.AdoptedTeamID.String == t.rule.TeamID {
 				return s.stopTeamSyncTx(ctx, tx, userID, current)
 			}
 		}
@@ -238,8 +346,13 @@ func (s *ConfigAssignmentService) answerTeamSync(ctx context.Context, userID, ma
 
 func recordTeamSyncAnswer(ctx context.Context, tx *db.Tx, userID, machineID, teamID, repositoryID string, accept bool, at time.Time) error {
 	_, err := tx.Exec(ctx, `INSERT INTO team_config_syncs(machine_id,team_id,owner_account,repository_id,accepted,answered_at,next_attempt_at) VALUES($1,$2,$3,$4,$5,$6,$6)
- ON CONFLICT(machine_id) DO UPDATE SET team_id=EXCLUDED.team_id,owner_account=EXCLUDED.owner_account,repository_id=EXCLUDED.repository_id,accepted=EXCLUDED.accepted,
+ ON CONFLICT(machine_id,team_id) DO UPDATE SET owner_account=EXCLUDED.owner_account,repository_id=EXCLUDED.repository_id,accepted=EXCLUDED.accepted,
  answered_at=EXCLUDED.answered_at,failure='',next_attempt_at=EXCLUDED.next_attempt_at`, machineID, teamID, userID, repositoryID, accept, at)
+	if err != nil || !accept {
+		return err
+	}
+	// One place at a time: a yes to this team ends the yes to another.
+	_, err = tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=false,answered_at=$3 WHERE machine_id=$1 AND team_id<>$2 AND accepted`, machineID, teamID, at)
 	return err
 }
 
@@ -249,6 +362,9 @@ func (s *ConfigAssignmentService) declineTeamSync(ctx context.Context, userID, m
 	t, err := teamSyncOf(ctx, s.store, machineID)
 	if err != nil {
 		return false, err
+	}
+	if t.ownChoice() { // stopping what the owner started is no answer to a team
+		return false, nil
 	}
 	asked := !t.teamOwned && (t.state == teamSyncWaiting || t.state == teamSyncStart || t.state == teamSyncRunning)
 	if !asked && !t.live() {
@@ -260,7 +376,12 @@ func (s *ConfigAssignmentService) declineTeamSync(ctx context.Context, userID, m
 	if asked {
 		return t.live() || expectedVersion == 0, s.answerTeamSync(ctx, userID, machineID, t, false)
 	}
-	return true, s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.stopTeamSyncTx(ctx, tx, userID, t.assignment) })
+	return true, s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=false,answered_at=$3 WHERE machine_id=$1 AND team_id=$2 AND accepted`, machineID, t.assignment.AdoptedTeamID.String, s.clock().UTC()); err != nil {
+			return err
+		}
+		return s.stopTeamSyncTx(ctx, tx, userID, t.assignment)
+	})
 }
 
 // stopTeamSyncTx ends what the policy started; the files stay on the machine. actor is empty when the policy ended it.
@@ -341,7 +462,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		at time.Time
 	}
 	var start []due
-	settled, wanted := []string{}, []string{}
+	settled, wanted, wantedBy := []string{}, []string{}, []string{}
 	for _, p := range policies {
 		document, errs := policy.Parse([]byte(p.Source))
 		if len(errs) > 0 {
@@ -354,7 +475,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		}
 		rows, err := s.store.Pool().Query(ctx, `SELECT m.id,coalesce((SELECT string_agg(t.tag,' ') FROM paperboat.workspace_policy_tags t JOIN paperboat.workspace_policies w ON w.id=t.policy_id WHERE w.team_id=$1 AND t.machine_id=m.id),''),
  coalesce(r.clone_url,''),coalesce(r.default_branch,''),
- m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND coalesce(m.owner_team_id=$1 OR s.accepted AND s.team_id=$1,false) AND coalesce(s.next_attempt_at<=$2,true),
+ m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND coalesce(m.owner_team_id=$1 OR s.accepted,false) AND coalesce(s.next_attempt_at<=$2,true),
  coalesce(a.source='team_policy' AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND a.consent_state='accepted' AND r.state='active'
   AND (coalesce(m.owner_team_id=$1,false) OR s.accepted AND s.owner_account=m.user_id AND s.repository_id=a.repository_id
    AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies own WHERE own.owner_account=m.user_id AND position('config_sync' IN own.source)>0))
@@ -362,7 +483,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
  coalesce(s.next_attempt_at,m.created_at)
  FROM paperboat.team_resource_bindings b JOIN paperboat.live_user_machines m ON m.id=b.resource_id
  LEFT JOIN paperboat.control_config_assignments a ON a.machine_id=m.id LEFT JOIN paperboat.control_config_repositories r ON r.id=a.repository_id
- LEFT JOIN paperboat.control_config_sync_statuses st ON st.environment_id=m.environment_id LEFT JOIN paperboat.team_config_syncs s ON s.machine_id=m.id
+ LEFT JOIN paperboat.control_config_sync_statuses st ON st.environment_id=m.environment_id LEFT JOIN paperboat.team_config_syncs s ON s.machine_id=m.id AND s.team_id=$1
  WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active`, p.TeamID, s.clock().UTC())
 		if err != nil {
 			return nil, err
@@ -376,7 +497,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 			if !ok || rule.Sync == "" {
 				continue
 			}
-			wanted = append(wanted, m.ID)
+			wanted, wantedBy = append(wanted, m.ID), append(wantedBy, p.TeamID)
 			branch := rule.Branch
 			if branch == "" {
 				branch = "main"
@@ -389,7 +510,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		}
 	}
 	// What kept a sync from starting says nothing where no rule starts one any more.
-	if _, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure='' WHERE failure<>'' AND NOT (machine_id=ANY($1::text[]))`, wanted); err != nil {
+	if _, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure='' WHERE failure<>'' AND (machine_id,team_id) NOT IN (SELECT * FROM unnest($1::text[],$2::text[]))`, wanted, wantedBy); err != nil {
 		return nil, err
 	}
 	// Longest waiting first, whatever the team, so no team's machines keep the others out.
@@ -425,7 +546,7 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 		return err
 	}
 	if t.state == teamSyncMissing {
-		return s.teamSyncFailed(ctx, machineID, "The team has not connected this repository. Connect it on Config sync.")
+		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, "The team has not connected this repository. Connect it on Config sync.")
 	}
 	repository, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, dbsqlc.GetOwnedControlConfigRepositoryParams{ID: t.rule.RepositoryID, OwnerUserID: t.userID})
 	if err != nil {
@@ -433,7 +554,7 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 	}
 	read, err := access.readTeamForPlan(ctx, repository)
 	if errors.Is(err, ErrConfigRepositoryUnreachable) {
-		return s.teamSyncFailed(ctx, machineID, "GitHub no longer lets the team read this repository. Connect it again on Config sync.")
+		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, "GitHub no longer lets the team read this repository. Connect it again on Config sync.")
 	}
 	if err != nil {
 		return err
@@ -441,7 +562,7 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 	planned, refusal, err := plan(ctx, t.userID, machineID, configsync.PlanRequest{MachineName: t.alias, RepositoryID: read.RepositoryID, CloneURL: read.CloneURL, Branch: read.Branch,
 		Transport: read.Transport, Mode: configsync.ModePullOnly, SharedConfig: read.SharedConfig, TeamPolicy: true})
 	if refusal != "" {
-		return s.teamSyncFailed(ctx, machineID, refusal)
+		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, refusal)
 	}
 	if err != nil {
 		return err
@@ -453,16 +574,16 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 func (s *ConfigAssignmentService) claimTeamSync(ctx context.Context, machineID string, t teamSync) (bool, error) {
 	now := s.clock().UTC()
 	tag, err := s.store.Pool().Exec(ctx, `INSERT INTO paperboat.team_config_syncs AS s(machine_id,team_id,next_attempt_at) VALUES($1,$2,$3)
- ON CONFLICT(machine_id) DO UPDATE SET team_id=EXCLUDED.team_id,next_attempt_at=EXCLUDED.next_attempt_at WHERE s.next_attempt_at<=$4`, machineID, t.rule.TeamID, now.Add(teamSyncRetry), now)
+ ON CONFLICT(machine_id,team_id) DO UPDATE SET next_attempt_at=EXCLUDED.next_attempt_at WHERE s.next_attempt_at<=$4`, machineID, t.rule.TeamID, now.Add(teamSyncRetry), now)
 	return err == nil && tag.RowsAffected() == 1, err
 }
 
 // teamSyncFailed keeps what a person has to fix; it holds names and paths of the config files, never their content.
-func (s *ConfigAssignmentService) teamSyncFailed(ctx context.Context, machineID, reason string) error {
+func (s *ConfigAssignmentService) teamSyncFailed(ctx context.Context, machineID, teamID, reason string) error {
 	if runes := []rune(reason); len(runes) > 500 {
 		reason = string(runes[:500])
 	}
-	_, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure=$2,next_attempt_at=$3 WHERE machine_id=$1`, machineID, reason, s.clock().UTC().Add(teamSyncRefusedRetry))
+	_, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.team_config_syncs SET failure=$3,next_attempt_at=$4 WHERE machine_id=$1 AND team_id=$2`, machineID, teamID, reason, s.clock().UTC().Add(teamSyncRefusedRetry))
 	return err
 }
 
@@ -470,10 +591,10 @@ func (s *ConfigAssignmentService) teamSyncFailed(ctx context.Context, machineID,
 // each time the machine reads the repository.
 func (s *ConfigAssignmentService) startTeamSync(ctx context.Context, machineID string, t teamSync, planned configsync.Plan) error {
 	if planned.Mode != configsync.ModePullOnly || !planned.AutomaticUpdates || !validConfigurationRevision(planned.Revision) {
-		return errors.Join(ErrConfigSyncPlanInvalid, s.teamSyncFailed(ctx, machineID, "The machine did not work out its config sync."))
+		return errors.Join(ErrConfigSyncPlanInvalid, s.teamSyncFailed(ctx, machineID, t.rule.TeamID, "The machine did not work out its config sync."))
 	}
 	if err := ValidateConfigMachineRules(planned.PathRules, nil, t.rule.RepositoryID, ""); err != nil {
-		return s.teamSyncFailed(ctx, machineID, "The config sync files of the machine or the repository cannot be used as they are. Run `pb config sync validate` on the machine to see why.")
+		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, "The config sync files of the machine or the repository cannot be used as they are. Run `pb config sync validate` on the machine to see why.")
 	}
 	current, err := teamSyncOf(ctx, s.store, machineID)
 	if err != nil {
@@ -492,7 +613,7 @@ func (s *ConfigAssignmentService) startTeamSync(ctx context.Context, machineID s
 	}
 	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// Held until the end: an owner who says no at this moment either comes first, or finds it started and stops it.
-		tag, err := tx.Exec(ctx, `UPDATE team_config_syncs SET failure='' WHERE machine_id=$1 AND ($2 OR accepted AND owner_account=$3 AND repository_id=$4)`, machineID, t.teamOwned, t.userID, t.rule.RepositoryID)
+		tag, err := tx.Exec(ctx, `UPDATE team_config_syncs SET failure='' WHERE machine_id=$1 AND team_id=$5 AND ($2 OR accepted AND owner_account=$3 AND repository_id=$4)`, machineID, t.teamOwned, t.userID, t.rule.RepositoryID, t.rule.TeamID)
 		if err != nil {
 			return err
 		}

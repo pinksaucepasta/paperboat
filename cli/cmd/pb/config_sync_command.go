@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -505,6 +506,15 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 			repository = "this repository"
 		}
 		impact := fmt.Sprintf("Anyone who can open %s can read the synced files, old versions included. Apply configuration revision %s to this machine (%s), %s, %d explicit mapped paths?", repository, projection.Revision, registration.MachineID, projection.Mode, len(projection.PathRules))
+		if projection.Enabled && current.ID != "" && current.ConsentState == "accepted" {
+			facts, err := client.ConfigWarning(cmd.Context(), registration.MachineID)
+			if err != nil {
+				return friendlyCommandError(err)
+			}
+			if from := facts.SyncsFrom; from != nil && from.RepositoryID != cmp.Or(projection.PullRepositoryID, projection.PushRepositoryID) {
+				impact = configSyncReplaces(cmp.Or(configSyncMachineNamesFor(machines, registration.MachineID).Own, "This machine"), *from, repository, rule.Branch) + " " + impact
+			}
+		}
 		if err := confirmContextMutationMessage(c, scope, impact, impact+" Run it again with --yes."); err != nil {
 			return err
 		}
@@ -562,6 +572,18 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		fmt.Fprintln(cmd.OutOrStdout(), "Configuration applied to this machine.")
 	}
 	return nil
+}
+
+// configSyncReplaces says what a change takes the place of; the console says it in the same words (replacesText).
+func configSyncReplaces(machine string, from api.ConfigSyncSource, to, branch string) string {
+	old := from.Name
+	if old == to { // another branch, or another team's connection
+		old += " (" + from.Branch + ")"
+		if branch != "" {
+			to += " (" + branch + ")"
+		}
+	}
+	return fmt.Sprintf("%s now syncs from %s. It will sync from %s instead. Files already on it stay until the new repository changes them.", machine, old, to)
 }
 
 // configSyncRuleChoice returns the repository a workspace policy config_sync rule picks when the
