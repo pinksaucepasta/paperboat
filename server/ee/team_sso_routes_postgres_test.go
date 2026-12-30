@@ -384,6 +384,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	cfg := config.Default()
 	cfg.Database, cfg.Extension = config.Database{Driver: "postgres", DSN: dsn}, own
 	cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.AllowedOrigins = rolesOrigin, []string{rolesOrigin}
+	cfg.MCP.AuthorizationServer = "https://sign-in.example.test" // or a team's agents are not on this server
 	cfg.Secrets.EdgeControlCredential = "sso-walk-edge-credential-0123456789"
 	cfg.Secrets.SessionKeys, cfg.Secrets.EncryptionKey = []string{ssoSessionKey}, "sso-walk-encryption-key-0123456789"
 	seed, err := db.Open(cfg.Database)

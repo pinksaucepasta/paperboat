@@ -91,9 +91,9 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
  u.email_verified AND `+companyAccountSQL+`,
  EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
   AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email))),
- EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>t.sso_session_seconds)),
+ EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>coalesce(t.sso_session_seconds,$4))),
  EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id)
- FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining); err != nil {
+ FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining); err != nil {
 		return Entrance{}, err
 	}
 	switch {

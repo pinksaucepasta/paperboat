@@ -4583,6 +4583,7 @@ needed
 needed_bytes
 needs
 needs_action
+needs_approval
 needs_full
 needs_login
 needs_name

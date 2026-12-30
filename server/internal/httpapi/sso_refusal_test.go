@@ -15,8 +15,11 @@ import (
 // A refused machine or tunnel of a team that waits for the caller's SSO sign-in says so on every route; every other
 // refusal, and one the sign-in would not change, stays what it was.
 func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
-	due := func(_ context.Context, account string, about usermachines.SSOSubject) (bool, error) {
-		return account == "usr_1" && (about.Machine == "m_team" || about.Tunnel == "t_team" || about.Service == "s_team" || about.Session == "term_team" || about.Team == "team"), nil
+	due := func(_ context.Context, account string, about usermachines.SSOSubject) (string, error) {
+		if account == "usr_1" && (about.Machine == "m_team" || about.Tunnel == "t_team" || about.Service == "s_team" || about.Session == "term_team" || about.Team == "team") {
+			return "team", nil
+		}
+		return "", nil
 	}
 	for _, c := range []struct {
 		path, code string

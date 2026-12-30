@@ -228,11 +228,7 @@ if (serverConfig) {
     "network flow log retention",
   )
   // SAML is an add-on at any team size (no seat minimum); its monthly price is in business.go.
-  expect(
-    "/pricing/",
-    `SAML is a paid add-on ($${number(business, /SAMLAddonCents: (\d+)/) / 100}/mo)`,
-    "add-on price",
-  )
+  expect("/pricing/", `SAML is a paid add-on ($${number(business, /SAMLAddonCents: (\d+)/) / 100}/mo)`, "add-on price")
   expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
   expect(
     "/pricing/",
