@@ -59,6 +59,12 @@ func TestAnAPITokenKeepsItsApprovalPostgres(t *testing.T) {
 			}
 		}
 	}
+	// The pb session that was refused has ended; pb makes the next one with the same token, still without the person.
+	again := func(when string) {
+		t.Helper()
+		bearers["pb session"] = f.session(t, secret)
+		works(when, true)
+	}
 	works("signed in", true)
 	signedIn("2 hours")
 	works("ran out", true)
@@ -90,15 +96,15 @@ func TestAnAPITokenKeepsItsApprovalPostgres(t *testing.T) {
 	f.exec(t, `UPDATE users SET status='disabled' WHERE id=$1`, f.user)
 	works("banned", false)
 	f.exec(t, `UPDATE users SET status='active' WHERE id=$1`, f.user)
-	works("let in again", true)
+	again("let in again")
 	f.exec(t, `UPDATE api_tokens SET expires_at=now() WHERE id=$1`, token.ID)
 	works("expired", false)
 	f.exec(t, `UPDATE api_tokens SET expires_at=now()+interval '1 day' WHERE id=$1`, token.ID)
-	works("not expired", true)
+	again("not expired")
 	f.exec(t, `UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team.ID, f.user)
 	works("not a member", false)
 	f.exec(t, `UPDATE team_members SET active=true WHERE team_id=$1 AND account_id=$2`, team.ID, f.user)
-	works("a member again", true)
+	again("a member again")
 	// The team's owner sees and deletes it.
 	page, err := f.tokens.List(t.Context(), boss, team, "active", 50, "")
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != token.ID {
@@ -165,7 +171,9 @@ func TestAnOpenConnectionIsJudgedByItsLoginPostgres(t *testing.T) {
 	f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machine, boss)
 	f.exec(t, `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,$1,'build','linux','amd64','/w','online','occupied',true,1)`, machine, boss, team.ID)
 	f.exec(t, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, team.ID, machine, boss)
-	f.exec(t, `INSERT INTO team_machine_grants(team_id,machine_id,audience,capabilities,generation,active) VALUES($1,$2,'all_members',ARRAY['terminal'],1,true) ON CONFLICT DO NOTHING`, team.ID, machine)
+	f.exec(t, `INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:x') ON CONFLICT DO NOTHING`, team.ID)
+	f.exec(t, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,99,false,'role','member','machine',$2,'terminal',int4range(1,65536) FROM workspace_policies WHERE team_id=$1`, team.ID, machine)
 	logins := map[string]string{"token": "cli_token_" + f.user, "person": "cli_person_" + f.user}
 	for name, login := range logins {
 		f.exec(t, `INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,api_token_id) VALUES($1,$2,'pb','x','cli','linux',ARRAY['machines:connect'],'active',now(),now(),nullif($3,''))`,
@@ -187,11 +195,11 @@ func TestAnOpenConnectionIsJudgedByItsLoginPostgres(t *testing.T) {
 	stand("signed in", map[string]bool{"token": true, "person": true})
 	signedIn("2 hours")
 	stand("ran out", map[string]bool{"token": true, "person": false})
-	// A change of the team's machines looks at all its open connections.
-	f.exec(t, `UPDATE team_machine_grants SET capabilities=ARRAY['terminal','files'],generation=generation+1 WHERE team_id=$1 AND machine_id=$2`, team.ID, machine)
+	// A change of the team's policy looks at all its open connections.
+	f.exec(t, `UPDATE workspace_policies SET version=version+1 WHERE team_id=$1`, team.ID)
 	var state string
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT state FROM user_machine_access_sessions WHERE id='open_'||$1::text`, logins["token"]).Scan(&state); err != nil || state != "active" {
-		t.Errorf("the token's connection is %q after a change of the machine's rules: %v", state, err)
+		t.Errorf("the token's connection is %q after a change of the policy: %v", state, err)
 	}
 	f.exec(t, `UPDATE api_tokens SET sso_approved_at=NULL WHERE id=$1`, token.ID)
 	stand("not approved", map[string]bool{"token": false, "person": false})
