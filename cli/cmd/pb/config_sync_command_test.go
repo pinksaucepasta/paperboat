@@ -369,7 +369,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		worker, err := configsync.MergeAssignedConfigs(shared, machine, "", root, false)
+		worker, err := configsync.MergeAssignedConfigs(shared, machine, "", root, false, true)
 		if err != nil {
 			t.Fatal(err)
 		}

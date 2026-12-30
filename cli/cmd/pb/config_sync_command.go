@@ -345,17 +345,19 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	var effective configsync.EffectiveConfig
 	var sharedRevision string
 	for attempt := 0; attempt < 2; attempt++ {
+		readOnly := false
 		if primary != nil {
-			_, access, err := resolve(primary)
+			repository, access, err := resolve(primary)
 			if err != nil {
 				return configSyncProjection{}, err
 			}
+			readOnly = repository.TeamID != ""
 			shared, sharedRevision, err = configsync.ReadSharedRepositoryConfig(ctx, cacheRoot, credentialRoot, access, configsync.DefaultSourceConfigLimits())
 			if err != nil {
 				return configSyncProjection{}, configRepositoryReadFailure(err)
 			}
 		}
-		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy)
+		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy, readOnly)
 		if err != nil {
 			return configSyncProjection{}, configSyncPathRuleRefusal(err)
 		}
@@ -498,10 +500,6 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	requested, rule, err := configSyncRuleChoice(cmd.Context(), client, registration.MachineID, machine, requested, current)
 	if err != nil {
 		return err
-	}
-	if rule.ReadOnly && machine.Mode == nil {
-		mode := configsync.ModePullOnly
-		machine.Mode = &mode
 	}
 	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home, rule.Sync != "")
 	if err != nil {

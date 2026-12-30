@@ -129,7 +129,7 @@ func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if effective, err := MergeAssignedConfigs(source, machine, "laptop", home, true); err != nil || effective.Revision != planned.Revision {
+	if effective, err := MergeAssignedConfigs(source, machine, "laptop", home, true, true); err != nil || effective.Revision != planned.Revision {
 		t.Errorf("the worker reads %s, planned %s (%v)", effective.Revision, planned.Revision, err)
 	}
 	at := func(local string) string { return `{"paths": {"x": {"local_path": "` + local + `", "kind": "file"}}}` }
@@ -148,5 +148,29 @@ func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 	// The same file started by its owner may name any place, as before.
 	if _, err := consolePlan(t, machineSource(t, ""), at(outside), ModePullOnly); err != nil {
 		t.Errorf("started by its owner: %v", err)
+	}
+}
+
+// A repository a team's connection reads is pulled only, also when no policy started it, and the person's file stays as it is.
+func TestPlanForConsoleOnlyPullsAReadOnlyRepository(t *testing.T) {
+	const file = `{"mode": "bidirectional", "automatic_updates": false}`
+	path := machineSource(t, file)
+	home := canonicalDir(t)
+	plan, err := PlanForConsole(context.Background(), path, home, canonicalDir(t), canonicalDir(t), wire.PlanRequest{
+		MachineName: "laptop", RepositoryID: "cfgrepo_1", RepositoryName: "acme/config", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
+		Mode: ModePullOnly, ReadOnly: true, SharedConfig: &wire.SharedFile{Revision: "head", Content: `{}`},
+	})
+	if err != nil || plan.Mode != ModePullOnly || plan.AutomaticUpdates {
+		t.Fatalf("%+v %v", plan, err)
+	}
+	machine, err := LoadSourceConfig(path, DefaultSourceConfigLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective, err := MergeAssignedConfigs(SourceConfig{}, machine, "laptop", home, false, true); err != nil || effective.Revision != plan.Revision {
+		t.Fatalf("the worker reads %s, planned %s (%v)", effective.Revision, plan.Revision, err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != file {
+		t.Fatalf("the file was changed to %s", data)
 	}
 }

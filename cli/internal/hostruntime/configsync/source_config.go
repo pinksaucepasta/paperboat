@@ -238,13 +238,17 @@ func MergeSourceConfigs(shared, machine SourceConfig, machineName string) (Effec
 }
 
 // MergeAssignedConfigs is MergeSourceConfigs for what the server assigned. What a team's policy started nobody looks at
-// before it is written, so it only pulls, updates by itself, and no destination may leave the home folder.
-func MergeAssignedConfigs(shared, machine SourceConfig, machineName, home string, teamPolicy bool) (EffectiveConfig, error) {
+// before it is written, so it only pulls, updates by itself, and no destination may leave the home folder. A repository the
+// team's connection reads (readOnly) is only pulled, whoever started it and whatever the files say.
+func MergeAssignedConfigs(shared, machine SourceConfig, machineName, home string, teamPolicy, readOnly bool) (EffectiveConfig, error) {
+	mode, automatic := ModePullOnly, true
+	if teamPolicy || readOnly {
+		machine.Mode = &mode
+	}
 	if !teamPolicy {
 		return MergeSourceConfigs(shared, machine, machineName)
 	}
-	mode, automatic := ModePullOnly, true
-	machine.Mode, machine.AutomaticUpdates = &mode, &automatic
+	machine.AutomaticUpdates = &automatic
 	effective, err := MergeSourceConfigs(shared, machine, machineName)
 	if err != nil {
 		return EffectiveConfig{}, err

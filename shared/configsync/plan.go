@@ -16,6 +16,8 @@ type PlanRequest struct {
 	SharedConfig *SharedFile    `json:"shared_config,omitempty"`
 	// TeamPolicy: the team's policy starts it (see RuntimeDescriptor.TeamPolicy).
 	TeamPolicy bool `json:"team_policy,omitempty"`
+	// ReadOnly: see RuntimeDescriptor.ReadOnly.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Plan is the effective configuration the machine worked out from the shared file and its own.

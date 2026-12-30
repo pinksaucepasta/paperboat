@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -262,6 +263,13 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 		}
 	}
 	works("applied")
+	runtimeCredential, err := credentials.Issue(ctx, identity.Credential, proofFor("runtime-credential-"+suffix, "/v1/config/credentials"), body, "POST", "/v1/config/credentials")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if descriptor, err := NewConfigRuntimeService(store, leases, config.ConfigSync{}).Get(ctx, identity.Credential, runtimeCredential.Credential, proofFor("runtime-"+suffix, "/v1/config/runtime"), body, "POST", "/v1/config/runtime"); err != nil || !descriptor.ReadOnly || descriptor.TeamPolicy {
+		t.Fatalf("the machine is not told that the repository is read only: read_only=%v team_policy=%v %v", descriptor.ReadOnly, descriptor.TeamPolicy, err)
+	}
 	if _, err := machineIssue("push"); err == nil {
 		t.Fatal("the machine got write access to the team's repository")
 	}

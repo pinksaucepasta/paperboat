@@ -42,7 +42,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The repository's "+SharedSourceConfigPath)
 	}
-	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy)
+	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy, request.ReadOnly)
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The config sync files together")
 	}
@@ -54,7 +54,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		if machine, err = ParseSourceConfig(changed, limits); err != nil {
 			return wire.Plan{}, err
 		}
-		if effective, err = MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy); err != nil {
+		if effective, err = MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy, request.ReadOnly); err != nil {
 			return wire.Plan{}, err
 		}
 	}

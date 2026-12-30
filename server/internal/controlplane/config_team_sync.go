@@ -563,7 +563,7 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 		return err
 	}
 	planned, refusal, err := plan(ctx, t.userID, machineID, configsync.PlanRequest{MachineName: t.alias, RepositoryID: read.RepositoryID, RepositoryName: repository.DisplayName, CloneURL: read.CloneURL, Branch: read.Branch,
-		Transport: read.Transport, Mode: configsync.ModePullOnly, SharedConfig: read.SharedConfig, TeamPolicy: true})
+		Transport: read.Transport, Mode: configsync.ModePullOnly, SharedConfig: read.SharedConfig, TeamPolicy: true, ReadOnly: true})
 	if refusal != "" {
 		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, refusal)
 	}

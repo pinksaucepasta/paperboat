@@ -80,6 +80,8 @@ type RuntimeDescriptor struct {
 	// TeamPolicy: the team's policy started this sync. The machine then only pulls, applies updates without asking, and
 	// refuses every destination outside the home folder.
 	TeamPolicy bool `json:"team_policy,omitempty"`
+	// ReadOnly: a team's connection reads the repository, so the machine only pulls, whatever its files say.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Assignment is a config assignment as the control plane serves it to the account (user session). Pull is omitted

@@ -225,7 +225,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		r.diagnostics.ManifestHealth = "invalid"
 		return PreparedPublication{}, err
 	}
-	effective, err := MergeAssignedConfigs(shared, r.machineSource, r.descriptor.MachineAlias, r.homeRoot, r.descriptor.TeamPolicy)
+	effective, err := MergeAssignedConfigs(shared, r.machineSource, r.descriptor.MachineAlias, r.homeRoot, r.descriptor.TeamPolicy, r.descriptor.ReadOnly)
 	if err != nil {
 		return PreparedPublication{}, err
 	}
