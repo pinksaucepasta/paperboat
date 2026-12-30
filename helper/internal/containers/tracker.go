@@ -192,7 +192,7 @@ func trackerEnvironment(host, connection string, keys TrackerKeys) string {
 		"GLITCHTIP_RETENTION_DAYS=" + strconv.Itoa(trackerDays),
 		"ENABLE_USER_REGISTRATION=false",
 		"ENABLE_ORGANIZATION_CREATION=false",
-		"GLITCHTIP_ENABLE_UPTIME=false",
+		"GLITCHTIP_ENABLE_UPTIME=false", // the server's own Problems page does that
 		"LOG_LEVEL=WARNING",
 	}, "\n") + "\n"
 }

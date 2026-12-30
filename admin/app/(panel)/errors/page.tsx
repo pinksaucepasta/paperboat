@@ -19,7 +19,7 @@ export default function ErrorsPage() {
   const router = useRouter()
   const tracker = useFeature("error_tracker")
   const [typed, setTyped, asked] = useUrlSearch("q")
-  const [tab, setTab] = useTab(tracker ? (["shown", "tracker"] as const) : (["shown"] as const))
+  const [tab, setTab] = useTab(tracker ? (["shown", "tracker", "slow"] as const) : (["shown"] as const))
   const [show, setShow] = useUrlParam("show", "failures")
   const request = requestIn(asked)
   const search = (text: string) => {
@@ -40,7 +40,7 @@ export default function ErrorsPage() {
       <ListToolbar
         search={{ value: typed, onChange: search, placeholder: "Paste a reference (support_…, request_…)" }}
         filters={
-          asked || tab === "tracker"
+          asked || tab !== "shown"
             ? []
             : [
                 {
@@ -62,9 +62,10 @@ export default function ErrorsPage() {
           tabs={[
             { id: "shown", title: "Shown to people" },
             { id: "tracker", title: "All failures" },
+            { id: "slow", title: "Slow requests" },
           ]}
         >
-          {tab === "tracker" ? <TrackerIssues /> : list}
+          {tab === "tracker" ? <TrackerIssues /> : tab === "slow" ? <SlowRequests /> : list}
         </Tabbed>
       ) : (
         list
@@ -106,6 +107,43 @@ function TrackerIssues() {
           header: "Last seen",
           className: "hidden w-32 sm:table-cell xl:w-[14%]",
           cell: (i) => <Time iso={i.last_seen} relative />,
+        },
+      ]}
+    />
+  )
+}
+
+type SlowRequest = Data<"/v1/admin/sentry/slow-requests">["items"][number]
+
+const formatDuration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`)
+
+/** What the programs recorded of their requests and pages, the slowest first; each opens in the error tracker. */
+function SlowRequests() {
+  const list = useCursorList<Data<"/v1/admin/sentry/slow-requests">>(
+    "/v1/admin/sentry/slow-requests",
+    {},
+    { refetchMs: 60_000 },
+  )
+  return (
+    <CursorTable
+      what="the slow requests"
+      list={list}
+      rows={(d) => d.items}
+      rowKey={(r: SlowRequest) => r.url}
+      empty="Nothing recorded yet."
+      columns={[
+        {
+          header: "Request or page",
+          cell: (r) => <Name onOpen={() => window.open(r.url, "_blank", "noopener,noreferrer")} title={r.name} />,
+        },
+        { header: "Part", className: "hidden w-40 lg:table-cell xl:w-[16%]", cell: (r) => r.project },
+        { header: "Typical", className: "w-20 sm:w-24 xl:w-[12%]", cell: (r) => formatDuration(r.typical_ms) },
+        { header: "Slowest 5%", className: "w-24 xl:w-[12%]", cell: (r) => formatDuration(r.slow_ms) },
+        { header: "Recorded", className: "hidden w-24 sm:table-cell xl:w-[12%]", cell: (r) => formatCount(r.count) },
+        {
+          header: "Last seen",
+          className: "hidden w-32 xl:table-cell xl:w-[14%]",
+          cell: (r) => <Time iso={r.last_seen} relative />,
         },
       ]}
     />

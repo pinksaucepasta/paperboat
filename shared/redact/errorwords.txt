@@ -7445,6 +7445,7 @@ slow
 slow_consumer
 slow_down
 slow_mbit
+slow_ms
 slug
 small
 smaller
@@ -8447,6 +8448,7 @@ type
 type_change
 typed
 typed_routes
+typical_ms
 ubuntu
 udp
 udp4

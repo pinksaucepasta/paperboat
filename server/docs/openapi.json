@@ -13236,6 +13236,69 @@
           }
         }
       },
+      "SlowRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "name",
+          "url",
+          "typical_ms",
+          "slow_ms",
+          "count",
+          "last_seen"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "url": {
+            "type": "string",
+            "description": "Its page in the error tracker."
+          },
+          "typical_ms": {
+            "type": "number",
+            "description": "Half of the recorded ones took less."
+          },
+          "slow_ms": {
+            "type": "number",
+            "description": "One in twenty of the recorded ones took longer."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many were recorded, a sample of all."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SlowRequestPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/SlowRequest"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
       "SentryDetail": {
         "type": "object",
         "additionalProperties": false,
@@ -52591,6 +52654,101 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/SentryIssuePage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/slow-requests": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_slow_requests",
+        "summary": "The requests and pages the error tracker has recorded times of, the slowest first",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SlowRequestPage"
                     }
                   }
                 }

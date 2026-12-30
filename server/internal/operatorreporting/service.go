@@ -122,39 +122,49 @@ func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
 
 func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
 	page := paging.New[Issue](nil)
-	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
-		return page, ErrInvalid
-	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
-	ours := map[trackerProject]bool{}
-	for _, slug := range s.Projects {
-		p, err := s.project(ctx, slug)
-		if err != nil {
-			return page, err
-		}
-		ours[p] = true
-		query.Add("project", p.ID)
-	}
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
 	var issues []trackerIssue
-	header, err := s.get(ctx, "/api/0/organizations/"+url.PathEscape(s.Organization)+"/issues/", query, &issues)
+	ours, next, err := s.ofProjects(ctx, "issues", query, cursor, limit, &issues)
 	if err != nil {
 		return page, err
 	}
 	for _, v := range issues[:min(len(issues), limit)] {
-		if !ours[v.Project] {
+		if ours[v.Project.ID] != v.Project.Slug || v.Project.Slug == "" {
 			return IssuePage{}, fmt.Errorf("%w: it answered with another project's issue", ErrUnavailable)
 		}
 		if token(v.ID) != "" {
 			page.Items = append(page.Items, s.issue(v))
 		}
 	}
-	page.NextCursor = nextCursor(header.Get("Link"))
+	page.NextCursor = next
 	return page, nil
+}
+
+// ofProjects reads one page of the organization's list into into, asked for the configured projects only: their slugs by id,
+// and the next page's cursor.
+func (s *Service) ofProjects(ctx context.Context, list string, query url.Values, cursor string, limit int, into any) (ours map[string]string, next string, err error) {
+	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
+		return nil, "", ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
+	ours = map[string]string{}
+	for _, slug := range s.Projects {
+		p, err := s.project(ctx, slug)
+		if err != nil {
+			return nil, "", err
+		}
+		ours[p.ID] = p.Slug
+		query.Add("project", p.ID)
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	header, err := s.get(ctx, "/api/0/organizations/"+url.PathEscape(s.Organization)+"/"+list+"/", query, into)
+	if err != nil {
+		return nil, "", err
+	}
+	return ours, nextCursor(header.Get("Link")), nil
 }
 
 // project is the tracker's own id for one of the configured projects.

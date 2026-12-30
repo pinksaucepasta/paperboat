@@ -156,7 +156,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   `?q=` by a whole support reference or request id, `?related=` those around one reference (same request or operation, or
   the same person within ten minutes).
 - `/v1/admin/sentry/issues`: the issues of the error tracker (anything that serves the Sentry web API), only when it is configured: title, ids, counts,
-  times and a link. `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
+  times and a link. `/v1/admin/sentry/slow-requests` lists the recorded requests and pages with their typical time and the time one in
+  twenty is over (GlitchTip only; another tracker gives an empty list). `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
   `/v1/admin/sentry/events/{event_id}` (one event, as a support record names it) add the error's type and value, up to 50
   stack frames, Paperboat's own tags, release, environment and up to 30 breadcrumbs; never requests, headers, cookies,
   users, addresses or contexts. Only the configured projects are read. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,

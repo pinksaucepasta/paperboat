@@ -75,6 +75,7 @@ export const pages = [
   ["team-members", "/teams/team_200?tab=members"],
   ["errors", "/errors"],
   ["errors-tracker", "/errors?tab=tracker"],
+  ["errors-slow", "/errors?tab=slow"],
   ["error", `/errors/${reference("err")}`],
   [
     "error-all-frames",

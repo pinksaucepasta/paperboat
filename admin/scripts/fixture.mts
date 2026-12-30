@@ -1571,6 +1571,20 @@ function read(w: World, url: URL, session: string): unknown {
         const issue = p.split("/")[3]
         return issue === "9199" ? down : trackerDetail(issue)
       }
+      if (id === "slow-requests")
+        return paged(
+          Array.from({ length: w.size === "none" ? 0 : 4 }, (_, i): S["SlowRequest"] => ({
+            project: pick(["server", "console", "admin"], i),
+            name: pick(["GET /v1/machines", "/machines/[id]", "/overview", "worker_operational_health"], i),
+            url: `https://errors.example.test/org/performance/transaction-groups/${i + 1}`,
+            typical_ms: [1840.4, 610, 320.2, 90][i],
+            slow_ms: [9200, 2400, 870.6, 410][i],
+            count: [48, 1204, 31, 7][i],
+            last_seen: ago(i * 2 * hour + 4 * minute),
+          })),
+          url,
+          (x) => x.url,
+        )
       return paged(
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),

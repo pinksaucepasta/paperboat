@@ -5679,6 +5679,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/sentry/slow-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requests and pages the error tracker has recorded times of, the slowest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_sentry_slow_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/sentry/issues/{project}/{issue_id}": {
         parameters: {
             query?: never;
@@ -15144,6 +15164,27 @@ export interface components {
         };
         SentryIssuePage: {
             items: components["schemas"]["SentryIssue"][];
+            next_cursor?: string;
+        };
+        SlowRequest: {
+            project: string;
+            name: string;
+            /** @description Its page in the error tracker. */
+            url: string;
+            /** @description Half of the recorded ones took less. */
+            typical_ms: number;
+            /** @description One in twenty of the recorded ones took longer. */
+            slow_ms: number;
+            /**
+             * Format: int64
+             * @description How many were recorded, a sample of all.
+             */
+            count: number;
+            /** Format: date-time */
+            last_seen: string;
+        };
+        SlowRequestPage: {
+            items: components["schemas"]["SlowRequest"][];
             next_cursor?: string;
         };
         SentryDetail: {
@@ -32639,6 +32680,67 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["SentryIssuePage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_sentry_slow_requests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SlowRequestPage"];
                     };
                 };
             };
