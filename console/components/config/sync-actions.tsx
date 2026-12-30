@@ -13,7 +13,7 @@ import {
 } from "@/lib/config-sync"
 import { StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { SyncTerms } from "@/components/config/sync-terms"
-import type { Machine } from "@/lib/api"
+import { machineOwner, meQuery, useApiQuery, type Machine } from "@/lib/api"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
@@ -32,12 +32,25 @@ export const canForce = (environment: ConfigEnvironment) =>
   environment.consent_state !== "pending"
 
 /** What can be done to a machine's sync from here; conflicts themselves are resolved in Git, on the machine. */
-export function SyncActions({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
+export function SyncActions({
+  environment,
+  machine,
+  policyStarted = false,
+  rulePending = false,
+}: {
+  environment: ConfigEnvironment
+  machine?: Machine
+  policyStarted?: boolean
+  rulePending?: boolean
+}) {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   const [dialog, setDialog] = useState<"terms" | "remove" | ForceAction | null>(null)
   const [changing, setChanging] = useState(false)
   const mine = useOwnMachine(machine)
+  const me = useApiQuery(meQuery).data
+  const teamOwned = Boolean(machine && machineOwner(machine, me) === "team")
+  const hideTeamControls = teamOwned && (policyStarted || (environment.source === "team" && rulePending))
   const fenced = environment.assignment_version !== undefined && environment.repository_name
   const approve = useMutation({ mutationFn: () => approveConfigRevision(environment), onSuccess: refresh })
   if (!fenced) return null
@@ -45,6 +58,11 @@ export function SyncActions({ environment, machine }: { environment: ConfigEnvir
   const waiting = canApprove(environment)
   const force = canForce(environment)
   const mode = environment.mode
+  const showPull = force && mode !== "push_only"
+  const showPush = force && mode !== "pull_only"
+  const showChange = Boolean(machine && mine && !hideTeamControls)
+  const showStop = !pending && !hideTeamControls
+  if (!pending && !waiting && !showPull && !showPush && !showChange && !showStop && !approve.isError) return null
   return (
     <Section title="Manage">
       {pending && (
@@ -67,33 +85,33 @@ export function SyncActions({ environment, machine }: { environment: ConfigEnvir
           <ErrorMessage error={approve.error} />
         </p>
       )}
-      {force && mode !== "push_only" && (
+      {showPull && (
         <SettingRow label="Pull from repository" description="Replace this machine’s files with the repository’s.">
           <Button variant="outline" onClick={() => setDialog("force_pull")}>
             Pull
           </Button>
         </SettingRow>
       )}
-      {force && mode !== "pull_only" && (
+      {showPush && (
         <SettingRow label="Push to repository" description="Replace the repository’s files with this machine’s.">
           <Button variant="outline" onClick={() => setDialog("force_push")}>
             Push
           </Button>
         </SettingRow>
       )}
-      {machine && mine && !changing && (
+      {machine && showChange && !changing && (
         <SettingRow label="Repository and direction" description="Sync another repository, or the other way.">
           <Button variant="outline" onClick={() => setChanging(true)}>
             Change
           </Button>
         </SettingRow>
       )}
-      {machine && mine && changing && (
+      {machine && showChange && changing && (
         <div className="border-b border-divider pb-4">
           <StartSync machine={machine} environment={environment} onDone={() => setChanging(false)} />
         </div>
       )}
-      {!pending && (
+      {showStop && (
         <SettingRow label="Stop syncing" description="The machine stops syncing at once.">
           <DangerButton onClick={() => setDialog("remove")}>Stop syncing</DangerButton>
         </SettingRow>
@@ -127,12 +145,16 @@ export function SyncActions({ environment, machine }: { environment: ConfigEnvir
           mutation={{ mutationFn: () => forceConfig(environment, dialog), onSuccess: refresh }}
         />
       )}
-      {dialog === "remove" && (
+      {dialog === "remove" && showStop && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setDialog(null)}
           title={`Stop syncing ${environment.alias}?`}
-          description="It stops syncing now. To start again, review and accept the terms."
+          description={
+            policyStarted
+              ? "It stops syncing now. Files already on it stay."
+              : "It stops syncing now. To start again, review and accept the terms."
+          }
           action="Stop syncing"
           pending="Stopping…"
           mutation={{ mutationFn: () => removeConfigConsent(environment), onSuccess: refresh }}

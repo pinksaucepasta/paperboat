@@ -493,3 +493,58 @@ func TestMachineSectionNeedsMachineNameAndKnownSyntax(t *testing.T) {
 		t.Fatalf("valid section rejected: %v", err)
 	}
 }
+
+// Nobody looks at what a team's policy syncs before it is written, so a changed shared file reaches neither outside the
+// home folder nor a folder that is never synced, even when the server already saved it.
+func TestTeamPolicySyncNeverWritesWhereItMayNot(t *testing.T) {
+	for _, tc := range []struct {
+		name, repository, local string
+		approved                bool // the server saved exactly these paths
+	}{
+		{"saved paths", "tool.conf", "~/tool.conf", true},
+		{"changed paths wait", "tool.conf", "~/tool.conf", false},
+		{"outside home", "tool.conf", "", true},
+		{"ssh", "ssh/authorized_keys", "~/.ssh/authorized_keys", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, state, repoRoot, outside := resolvedTempDir(t), resolvedTempDir(t), resolvedTempDir(t), resolvedTempDir(t)
+			local := tc.local
+			if local == "" {
+				local = filepath.Join(outside, "tool.conf")
+			}
+			shared := SourceConfig{Paths: map[string]RuleConfig{tc.repository: completeRule(local, "file")}}
+			effective, err := MergeSourceConfigs(SourceConfig{Mode: modePointer(ModePullOnly), AutomaticUpdates: boolPointer(true), Paths: shared.Paths}, SourceConfig{}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := marshalTestSource(shared)
+			for name, content := range map[string]string{SharedSourceConfigPath: string(data), tc.repository: "from the team"} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(repoRoot, name)), 0700); err != nil {
+					t.Fatal(err)
+				}
+				writeTestFile(t, filepath.Join(repoRoot, name), content)
+			}
+			head := commitAll(t, initSourceTestRepository(t, repoRoot), "shared")
+			descriptor := testRuntimeDescriptor()
+			descriptor.TeamPolicy, descriptor.Mode, descriptor.AutomaticUpdates = true, ModePullOnly, true
+			if tc.approved {
+				descriptor.PathRules, descriptor.ConfigurationRevision = effective.PathRules, effective.Revision
+			}
+			reconciler, err := NewPlaintextWorkspaceReconciler(WorkspaceReconcilerConfig{HomeRoot: home, StateRoot: state, Descriptor: descriptor})
+			if err == nil {
+				_, err = reconciler.Reconcile(context.Background(), repoRoot, RemoteSnapshot{Revision: head})
+			}
+			if tc.name == "saved paths" {
+				if got, readErr := os.ReadFile(filepath.Join(home, "tool.conf")); err != nil || readErr != nil || string(got) != "from the team" {
+					t.Fatalf("%q %v %v", got, readErr, err)
+				}
+				return
+			}
+			for _, path := range []string{filepath.Join(home, "tool.conf"), filepath.Join(outside, "tool.conf"), filepath.Join(home, ".ssh/authorized_keys")} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("wrote %s: %v", path, err)
+				}
+			}
+		})
+	}
+}

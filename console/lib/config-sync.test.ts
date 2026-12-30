@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test"
-import { errorDetail, machinesStop, teamReconnect, teamReconnectPath, warningText } from "@/lib/config-sync"
+import {
+  errorDetail,
+  machinesStop,
+  syncState,
+  teamReconnect,
+  teamReconnectPath,
+  teamRequestDetail,
+  replacesText,
+  warningText,
+  type ConfigEnvironment,
+} from "@/lib/config-sync"
 
 test("removing a team repository says how many machines stop syncing it", () => {
   expect(machinesStop(1)).toBe("1 machine stops syncing this repository. Files already on them stay.")
@@ -32,4 +42,65 @@ test("warning text names the chosen repository on start or change and keeps serv
     "Anyone who can open work/$cfg can read the synced files, old versions included.",
   )
   expect(warningText("Custom server text.", "ana/dotfiles")).toBe("Custom server text.")
+})
+
+test("what a change replaces is named, with the branches where the names are the same", () => {
+  expect(replacesText("nas", { name: "me/dotfiles", branch: "main" }, { name: "acme/config", branch: "main" })).toBe(
+    "nas now syncs from me/dotfiles. It will sync from acme/config instead. Files already on it stay until the new repository changes them.",
+  )
+  expect(replacesText("nas", { name: "acme/config", branch: "main" }, { name: "acme/config", branch: "live" })).toBe(
+    "nas now syncs from acme/config (main). It will sync from acme/config (live) instead. Files already on it stay until the new repository changes them.",
+  )
+})
+
+test("team sync request detail shows the branch or that its paths changed", () => {
+  expect(teamRequestDetail({ repository_name: "acme/config", branch: "main", changed: false })).toBe(
+    "acme/config · main",
+  )
+  expect(teamRequestDetail({ repository_name: "acme/config", branch: "main", changed: true })).toBe(
+    "acme/config · its paths changed",
+  )
+})
+
+test("team_request and team_failure mark the row as needing attention with an amber dot", () => {
+  const base: ConfigEnvironment = {
+    machine_id: "m1",
+    environment_id: "env_1",
+    alias: "laptop",
+    state: "disabled",
+    automatic_updates: false,
+    managed_path_count: 0,
+    conflicts: [],
+    review: [],
+    skipped: [],
+    recovery_actions: [],
+  }
+  const request = {
+    machine_id: "m1",
+    machine_name: "laptop",
+    team_id: "acme",
+    team_name: "Acme",
+    repository_id: "repo_1",
+    repository_name: "acme/config",
+    branch: "main",
+    changed: false,
+  }
+  expect(syncState({ ...base, team_request: request })).toEqual({
+    ok: false,
+    label: "Waiting for you",
+    attention: true,
+    danger: false,
+  })
+  expect(syncState({ ...base, state: "healthy", team_request: { ...request, changed: true } })).toEqual({
+    ok: false,
+    label: "Waiting for you",
+    attention: true,
+    danger: false,
+  })
+  expect(syncState({ ...base, team_failure: "Repository access expired" })).toEqual({
+    ok: false,
+    label: "Couldn’t start",
+    attention: true,
+    danger: false,
+  })
 })
