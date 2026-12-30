@@ -3,6 +3,7 @@ package teamidentity
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"testing"
 )
 
@@ -91,4 +92,35 @@ func TestPostgresSCIMAuthentik(t *testing.T) {
 		t.Fatalf("suspended, still %q", got)
 	}
 	f.want(204, "DELETE", "/Users/"+id, "")
+}
+
+// JumpCloud publishes no bodies, only the order of its requests: https://jumpcloud.com/support/provision-and-manage-users-and-groups-in-apps-using-custom-scim-identity-management-integration
+// (the connection test, a test person and a test group at activation, then the search by address and by name). It does not say
+// whether it changes with PUT or PATCH, so both are sent; the bodies are the standard's own.
+func TestPostgresSCIMJumpCloudOrder(t *testing.T) {
+	f := newSCIMFixture(t, testStore(t), "jumpcloud")
+	f.want(200, "GET", "/Users", "")
+	email := "activation@" + f.domain
+	user := func(family string) string {
+		return `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],"userName":"` + email + `","name":{"givenName":"Test","familyName":"` + family + `"},"displayName":"Test","active":true,
+	 "emails":[{"value":"` + email + `","type":"work","primary":true}],"title":"Tester","userType":"x","locale":"en","preferredLanguage":"en","addresses":[],"phoneNumbers":[],"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"department":"QA","employeeNumber":"1"}}`
+	}
+	id := f.want(201, "POST", "/Users", user("One"))["id"].(string)
+	f.want(200, "GET", "/Users/"+id, "")
+	if out := f.want(200, "PUT", "/Users/"+id, user("Two")); out["name"].(map[string]any)["familyName"] != "Two" {
+		t.Fatalf("changed: %v", out)
+	}
+	for _, query := range []string{`emails eq "` + email + `"`, `emails.value eq "` + email + `"`, `userName eq "` + email + `"`} {
+		if out := f.want(200, "GET", "/Users?filter="+url.QueryEscape(query), ""); out["totalResults"] != 1.0 {
+			t.Fatalf("%s: %v", query, out)
+		}
+	}
+	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Activation","members":[{"value":"`+id+`"}]}`)["id"].(string)
+	f.want(200, "GET", "/Groups/"+group, "")
+	f.want(200, "PUT", "/Groups/"+group, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Activated","members":[]}`)
+	f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"add","path":"members","value":[{"value":"`+id+`"}]}`))
+	f.want(204, "DELETE", "/Groups/"+group, "")
+	f.want(204, "DELETE", "/Users/"+id, "")
+	f.want(404, "GET", "/Users/"+id, "")
+	f.want(201, "POST", "/Users", user("Again")) // activated a second time
 }
