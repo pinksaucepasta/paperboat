@@ -242,7 +242,7 @@ func TestARequestKeyStaysWithItsMachineOnPostgres(t *testing.T) {
 	}
 	here, there := f.host, "mch_tm_second_"+f.suffix
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,owner_team_id,public_identity_key)
- VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['tunnel_host'],$4,'key-'||$1)`, there, f.enroller, "env_"+there, f.team)
+ VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['tunnel_host'],$4,repeat('k',43))`, there, f.enroller, "env_"+there, f.team)
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, f.team, there, f.enroller)
 	f.host = there
 	f.grant("", "tunnel_manage")

@@ -157,10 +157,9 @@ JOIN control_tunnel_nodes node ON node.id=x.edge_node_id AND node.process_epoch=
 WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND node.tunnel_endpoints_epoch=x.edge_process_epoch
  AND ra.route_id IN (SELECT route_id FROM valid_carrier)
  AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
- -- A personal public tunnel stops while the policy of its machine's owner, a person or a team, denies public ones there; few
- -- policies have such a rule.
+ -- A personal public tunnel stops while its owner's own policy denies public ones there; few policies have such a rule.
  AND (t.owner_team_id IS NOT NULL OR t.access_mode<>'public' OR NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies w JOIN paperboat.workspace_policy_rules d ON d.policy_id=w.id AND d.action='public_tunnel' AND d.deny
-  WHERE (w.owner_account=m.user_id AND m.owner_team_id IS NULL) OR w.team_id=m.owner_team_id) OR NOT paperboat.tunnel_public_denied(t.account_id,NULL,m.id))
+  WHERE w.owner_account=m.user_id) OR NOT paperboat.tunnel_public_denied(t.account_id,NULL,m.id))
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
  -- A tunnel of a published service serves while the service is there and the tunnel's owner reaches it.
  AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,ra.machine_id,r.origin_address))
