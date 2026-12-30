@@ -7087,6 +7087,7 @@ segment
 segments
 select
 select_account
+select_machine_team
 selected
 selected_at
 selected_member
