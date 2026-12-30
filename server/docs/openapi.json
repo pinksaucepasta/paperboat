@@ -24145,7 +24145,8 @@
               "signed_in",
               "second_factor",
               "second_factor_setup",
-              "confirm_email"
+              "confirm_email",
+              "tested"
             ],
             "description": "What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa."
           },
@@ -24172,6 +24173,9 @@
             "type": "string",
             "maxLength": 128,
             "description": "Only when the admin panel was opened (a link for an admin, or a provider with the purpose admin_panel): the CSRF token of that session, as after signing in there."
+          },
+          "groups": {
+            "$ref": "#/components/schemas/TeamTestedGroups"
           }
         }
       },
@@ -24421,7 +24425,10 @@
           "registrations",
           "trusts_email",
           "callback_url",
-          "admin_callback_url"
+          "admin_callback_url",
+          "groups",
+          "tested",
+          "groups_error"
         ],
         "properties": {
           "provider_id": {
@@ -24460,6 +24467,28 @@
             "type": "string",
             "format": "uri",
             "description": "To enter at the provider too, for signing in to the admin panel."
+          },
+          "groups": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/SignInGroupRole"
+            },
+            "description": "The teams and roles that its groups give."
+          },
+          "tested": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TeamTestedGroups"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups_error": {
+            "type": "string",
+            "description": "Why somebody's groups could not be used at their last sign-in."
           }
         }
       },
@@ -25878,6 +25907,33 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SignInGroupRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "group",
+          "team_id",
+          "role"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "team_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "admin",
+              "auditor"
+            ]
           }
         }
       }
@@ -74067,6 +74123,207 @@
         "responses": {
           "204": {
             "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/sign-in/providers/{provider_id}/groups": {
+      "put": {
+        "operationId": "put_v1_admin_settings_sign_in_providers_provider_id_groups",
+        "summary": "Set the teams and roles that a provider's groups give",
+        "description": "Replaces the whole list. A change reaches the people whom a group put into a team within seconds; others join at their next sign-in. Error codes: team_not_found.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "groups"
+                ],
+                "properties": {
+                  "groups": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "$ref": "#/components/schemas/SignInGroupRole"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SignInProvider"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/sign-in/providers/{provider_id}/test": {
+      "post": {
+        "operationId": "post_v1_admin_settings_sign_in_providers_provider_id_test",
+        "summary": "Test a provider",
+        "description": "Open url in this browser. The way back shows which groups the provider sends and signs nobody in. Error codes: provider_unreachable.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Error"

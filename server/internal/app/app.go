@@ -1106,6 +1106,12 @@ func New(opts Options) (*App, error) {
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
+	if signIn != nil {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_sign_in_groups", periodicTunnelWorker(5*time.Second, func(ctx context.Context) error {
+			workers.IterationFailure(ctx, "sign_in_groups", "sign_in_groups_failed", signIn.SyncGroups(ctx))
+			return ctx.Err()
+		}), progress))
+	}
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
 	// tables; every window is an hour or longer. A pass that spent its budget has a backlog and runs again next minute.
 	const tableRetentionEvery = 10 * time.Minute

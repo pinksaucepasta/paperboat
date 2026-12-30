@@ -93,6 +93,46 @@ func DeprovisionMemberTx(ctx context.Context, tx *db.Tx, team, account, reason s
 	return directoryAudit(ctx, tx, "", team, "directory.member_removed", map[string]any{"target_account": account, "reason": reason})
 }
 
+// ReasonNoGroup is why somebody left whom a group had put into the team.
+const ReasonNoGroup = "no longer in a group"
+
+// GroupLink marks a member whom a group named at sign-in put into the team, in the column that says who manages a member.
+func GroupLink(account string) string { return "grp:" + account }
+
+// FollowGroupTx gives a member with GroupLink the role their groups give now, or takes them out of the team ("" as role).
+// The caller holds LockTeam.
+func FollowGroupTx(ctx context.Context, tx *db.Tx, team, account, role string) (left bool, err error) {
+	if role == "" {
+		if err = DeprovisionMemberTx(ctx, tx, team, account, ReasonNoGroup); err != nil {
+			return false, err
+		}
+		// Who comes back into a group comes back here.
+		if _, err = tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, team, account); err != nil {
+			return false, err
+		}
+		return true, advance(ctx, tx, team)
+	}
+	changed, err := ProvisionMemberTx(ctx, tx, team, account, role, GroupLink(account), "")
+	if err != nil || !changed {
+		return false, err
+	}
+	return false, advance(ctx, tx, team)
+}
+
+// JoinByGroupTx makes somebody a member because of a group, unless the team is suspended or gone. A full team is a
+// LimitError. The caller holds LockTeam.
+func JoinByGroupTx(ctx context.Context, tx *db.Tx, team, account, role string) error {
+	var usable bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE team_id=$1 AND deleted_at IS NULL AND NOT suspended)`, team).Scan(&usable); err != nil || !usable {
+		return err
+	}
+	if err := capacity(ctx, tx, account, team); err != nil {
+		return err
+	}
+	_, err := FollowGroupTx(ctx, tx, team, account, role)
+	return err
+}
+
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory
 // was disconnected) and cancels its held invitations.
 func UnlinkDirectoryTx(ctx context.Context, tx *db.Tx, team string) error {

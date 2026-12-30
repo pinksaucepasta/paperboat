@@ -37,6 +37,9 @@ func (s *Service) provider(t *testing.T, ctx context.Context, f *oidclogintest.I
 func (s *Service) trip(t *testing.T, ctx context.Context, f *oidclogintest.Issuer, id, purpose, userID string) (state, browser string) {
 	t.Helper()
 	address, browser, err := s.StartProvider(ctx, id, purpose, userID)
+	if purpose == purposeTest {
+		address, browser, err = s.TestProvider(ctx, id)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

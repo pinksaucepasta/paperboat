@@ -3160,6 +3160,16 @@ type SignInProvider struct {
 	Registrations      bool
 	TrustsEmail        bool
 	CreatedAt          time.Time
+	GroupsTestedAt     sql.NullTime
+	GroupsTested       []string
+	GroupsProblem      sql.NullString
+}
+
+type SignInProviderGroup struct {
+	ProviderID string
+	GroupName  string
+	TeamID     string
+	Role       string
 }
 
 type SignInProviderTrip struct {
@@ -3285,6 +3295,18 @@ type TeamBucket struct {
 	UpdatedAt   time.Time
 }
 
+type TeamCompanyIdentity struct {
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
+	Groups      []string
+}
+
 type TeamConfigRepository struct {
 	TeamID               string
 	ExternalRepositoryID string
@@ -3304,6 +3326,13 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDomainProof struct {
+	TeamID    string
+	Domain    string
+	Token     string
+	CreatedAt time.Time
 }
 
 type TeamIdentityState struct {
@@ -3452,6 +3481,19 @@ type TeamMember struct {
 	DirectoryUserID      sql.NullString
 }
 
+type TeamOidcProvider struct {
+	TeamID             string
+	Live               bool
+	Kind               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	ChangedAt          time.Time
+	GroupsTestedAt     sql.NullTime
+	GroupsTested       []string
+	GroupsProblem      sql.NullString
+}
+
 type TeamOperation struct {
 	AccountID     string
 	OperationID   string
@@ -3490,6 +3532,51 @@ type TeamResourceGrant struct {
 	Permission   string
 	Generation   int64
 	Active       bool
+}
+
+type TeamScim struct {
+	TeamID         string
+	Revision       int64
+	SyncedRevision int64
+	SyncedAt       sql.NullTime
+	SyncError      sql.NullString
+	RetryAfter     sql.NullTime
+	CreatedAt      time.Time
+}
+
+type TeamScimGroup struct {
+	TeamID     string
+	ID         string
+	Name       string
+	ExternalID string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type TeamScimMember struct {
+	TeamID  string
+	GroupID string
+	UserID  string
+}
+
+type TeamScimToken struct {
+	ID         string
+	TeamID     string
+	SecretHash []byte
+	CreatedAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
+type TeamScimUser struct {
+	TeamID     string
+	ID         string
+	UserName   string
+	ExternalID string
+	Email      string
+	Active     bool
+	Attributes []byte
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type TeamSsoDomain struct {
@@ -3951,6 +4038,7 @@ type UserIdentity struct {
 	Email           string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Groups          []string
 }
 
 type UserMachine struct {

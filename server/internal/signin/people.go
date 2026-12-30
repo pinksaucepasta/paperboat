@@ -124,6 +124,9 @@ func (s *Service) Disconnect(ctx context.Context, userID, providerID string) err
 		if _, err = tx.Exec(ctx, `DELETE FROM user_identities WHERE user_id=$1 AND provider='oidc:'||$2`, userID, providerID); err != nil {
 			return err
 		}
+		if _, err = s.followGroupsTx(ctx, tx, userID, ""); err != nil {
+			return err
+		}
 		if err = s.eventTx(ctx, tx, userID, "user.provider_disconnected", map[string]any{"provider": name}); err != nil {
 			return err
 		}

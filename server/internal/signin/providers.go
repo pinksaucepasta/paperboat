@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -24,18 +25,24 @@ const (
 	PurposeSignIn     = "sign_in"
 	PurposeConnect    = "connect"
 	PurposeAdminPanel = "admin_panel"
+	purposeTest       = "test"
 )
 
 type provider struct {
 	id, name, issuer, clientID          string
 	enabled, registrations, trustsEmail bool
 	secret                              []byte
+	mapped                              bool // its groups give teams
+	groupsProblem                       string
+	groupsTestedAt                      *time.Time
+	groupsTested                        []string
 }
 
-const providerColumns = `id,name,issuer,client_id,coalesce(client_secret_cipher,''::bytea),enabled,registrations,trusts_email`
+const providerColumns = `id,name,issuer,client_id,coalesce(client_secret_cipher,''::bytea),enabled,registrations,trusts_email,
+ EXISTS(SELECT 1 FROM paperboat.sign_in_provider_groups g WHERE g.provider_id=sign_in_providers.id),coalesce(groups_problem,''),groups_tested_at,groups_tested`
 
 func scanProvider(row pgx.Row) (p provider, err error) {
-	err = row.Scan(&p.id, &p.name, &p.issuer, &p.clientID, &p.secret, &p.enabled, &p.registrations, &p.trustsEmail)
+	err = row.Scan(&p.id, &p.name, &p.issuer, &p.clientID, &p.secret, &p.enabled, &p.registrations, &p.trustsEmail, &p.mapped, &p.groupsProblem, &p.groupsTestedAt, &p.groupsTested)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -65,14 +72,14 @@ func providerError(err error) error {
 // callbackURL is one of two addresses: the console's or the admin panel's.
 func (s *Service) callbackURL(id, purpose string) string {
 	origin := s.ConsoleOrigin
-	if purpose == PurposeAdminPanel {
+	if purpose == PurposeAdminPanel || purpose == purposeTest {
 		origin = s.AdminOrigin
 	}
 	return strings.TrimRight(origin, "/") + "/login/provider/" + id
 }
 
 func (s *Service) client(p provider, purpose string) oidclogin.Provider {
-	return oidclogin.Provider{Issuer: p.issuer, ClientID: p.clientID, Secret: p.secret, RedirectURL: s.callbackURL(p.id, purpose)}
+	return oidclogin.Provider{Issuer: p.issuer, ClientID: p.clientID, Secret: p.secret, RedirectURL: s.callbackURL(p.id, purpose), Groups: p.mapped || purpose == purposeTest}
 }
 
 // StartProvider begins a trip: the provider's page to open, and the cookie that binds the way back to this browser. userID is
@@ -100,6 +107,8 @@ type person struct {
 	name string
 	// confirmed: the provider says so, or the admin trusts its addresses and it does not say otherwise.
 	confirmed bool
+	groups    oidclogin.Groups
+	asked     bool // for the groups
 }
 
 // ask reads who came back.
@@ -108,7 +117,7 @@ func (s *Service) ask(ctx context.Context, p provider, t oidclogin.Trip, code st
 	if err != nil {
 		return person{}, providerError(err)
 	}
-	out := person{identity: identity{provider: p.id, subject: who.Subject, email: who.Email}, confirmed: who.EmailVerified || p.trustsEmail && !who.EmailVerifiedSaid}
+	out := person{identity: identity{provider: p.id, subject: who.Subject, email: who.Email}, confirmed: who.EmailVerified || p.trustsEmail && !who.EmailVerifiedSaid, groups: who.Groups, asked: p.mapped}
 	if out.name, err = cleanName(who.Name); err != nil {
 		out.name, _ = cleanName(who.Username)
 	}
@@ -124,13 +133,16 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 	if t.Purpose == PurposeConnect && (userID == "" || t.UserID != userID) {
 		return Outcome{}, ErrExpired
 	}
-	p, err := scanProvider(s.Store.Pool().QueryRow(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers WHERE id=$1 AND enabled`, id))
+	p, err := scanProvider(s.Store.Pool().QueryRow(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers WHERE id=$1 AND (enabled OR $2)`, id, t.Purpose == purposeTest))
 	if err != nil {
 		return Outcome{}, err
 	}
 	who, err := s.ask(ctx, p, t, code)
 	if err != nil {
 		return Outcome{}, err
+	}
+	if t.Purpose == purposeTest {
+		return s.finishTest(ctx, p, who)
 	}
 	var out Outcome
 	err = s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -151,11 +163,17 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 		switch {
 		case t.Purpose == PurposeConnect:
 			out = Outcome{State: StateSignedIn}
-			return s.connectTx(ctx, tx, userID, who.identity)
+			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
+				return err
+			}
+			return s.groupsTx(ctx, tx, now, userID, who)
 		case t.Purpose == PurposeAdminPanel:
 			out, err = s.providerAdminTx(ctx, tx, known)
 			return err
 		case known != "":
+			if err = s.groupsTx(ctx, tx, now, known, who); err != nil {
+				return err
+			}
 			out, err = s.beginTx(ctx, tx, known, id)
 			return err
 		}
@@ -205,6 +223,9 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
 				return Outcome{}, err
 			}
+			if err = s.groupsTx(ctx, tx, p, userID, who); err != nil {
+				return Outcome{}, err
+			}
 			return s.beginTx(ctx, tx, userID, p.id)
 		}
 		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
@@ -221,8 +242,21 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
  OR EXISTS(SELECT 1 FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1 AND expires_at>now())`, who.email).Scan(&invited); err != nil {
 		return Outcome{}, err
 	}
-	if !invited && !p.registrations {
-		return Outcome{}, auth.ErrRegistrationsOff
+	if !invited {
+		grouped, err := groupLetsInTx(ctx, tx, p, who)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !grouped && !p.registrations {
+			return Outcome{}, auth.ErrRegistrationsOff
+		}
+		if grouped { // like an invitation, unless they could register anyway and so join the team for new people too
+			rules, err := signinrules.Read(ctx, tx)
+			if err != nil {
+				return Outcome{}, err
+			}
+			invited = !p.registrations || auth.MayRegister(rules, who.email, true, audit.ClientFrom(ctx).IP) != nil
+		}
 	}
 	if err = signinrules.CheckAddress(ctx, tx); err != nil {
 		return Outcome{}, err
@@ -238,6 +272,9 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 		return Outcome{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$3,$4)`, userID, who.identity.name(), who.subject, who.email); err != nil {
+		return Outcome{}, err
+	}
+	if err = s.groupsTx(ctx, tx, p, userID, who); err != nil {
 		return Outcome{}, err
 	}
 	out, err = s.beginTx(ctx, tx, userID, p.id)

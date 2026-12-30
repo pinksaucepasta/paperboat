@@ -64,6 +64,7 @@ const (
 const (
 	StateSignedIn     = "signed_in"
 	StateConfirmEmail = "confirm_email"
+	StateTested       = "tested"
 	stepFactor        = "second_factor"
 	stepFactorSetup   = "second_factor_setup"
 
@@ -97,6 +98,7 @@ type Outcome struct {
 	JoinedTeam *auth.JoinedTeam
 	Session    *auth.Session         // console: the session, or the unfinished sign-in under the same cookie names
 	Operator   *operatorauth.Session // admin panel
+	Groups     *oidclogin.TestedGroups
 }
 
 // identity is a person at a provider.

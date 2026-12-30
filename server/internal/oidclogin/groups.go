@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -24,6 +25,14 @@ type Groups struct {
 	Sent bool
 	// Problem is why the groups are not known, for an admin: then they mean nothing, not that there are none.
 	Problem string
+}
+
+// TestedGroups is what a provider sent in a test sign-in.
+type TestedGroups struct {
+	At time.Time `json:"at"`
+	// Sent is false when there was no groups claim.
+	Sent  bool     `json:"sent"`
+	Names []string `json:"names"`
 }
 
 type groupClaims struct {

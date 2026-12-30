@@ -21,7 +21,7 @@ const (
 
 	reasonDeactivated = "deactivated at the company"
 	reasonDeleted     = "removed at the company"
-	reasonNoGroup     = "no longer in a group"
+	reasonNoGroup     = teams.ReasonNoGroup
 )
 
 // scimWantedSQL is who team $1 should have by its provider, and with which role: the highest of the mapped groups.

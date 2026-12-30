@@ -199,7 +199,7 @@ type SignedIn struct {
 	TeamID  string        `json:"team_id"`
 	Session *auth.Session `json:"-"`
 	// Groups are what the provider sent in a test sign-in; absent where it cannot send any.
-	Groups *TestedGroups `json:"groups,omitempty"`
+	Groups *oidclogin.TestedGroups `json:"groups,omitempty"`
 }
 
 // FinishCompanySignIn takes the provider's answer. user is who is signed in in this browser, or empty: a trip that began with

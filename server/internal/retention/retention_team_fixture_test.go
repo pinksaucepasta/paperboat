@@ -55,6 +55,8 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_scim_groups(team_id,id,name) VALUES($1,'scg_1','Admins')`, team)
 	exec(`INSERT INTO paperboat.team_scim_members(team_id,group_id,user_id) VALUES($1,'scg_1','scu_1')`, team)
 	exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,'member')`, team, "grp-"+safe)
+	exec(`INSERT INTO paperboat.sign_in_providers(id,name,issuer,client_id,enabled,registrations,trusts_email) VALUES('retentionfixture','Fixture','https://idp.example.test','client',false,false,false) ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO paperboat.sign_in_provider_groups(provider_id,group_name,team_id,role) VALUES('retentionfixture','ops',$1,'member')`, team)
 	// The session insert seeds a default 'owner' policy row via trigger; adopt it.
 	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='team', team_id=$2 WHERE terminal_session_id=$1`, session, team)
 	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,'team',$3,'{}',1,$2)`, tunnel, user, team)

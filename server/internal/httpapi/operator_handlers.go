@@ -78,6 +78,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/settings/sign-in/providers":                        {"admin", "", "sign-in-providers", "", false},
 	"POST /v1/admin/settings/sign-in/providers":                       {"admin", "", "sign-in-providers", "sign_in.provider_added", false},
 	"PUT /v1/admin/settings/sign-in/providers/{provider_id}":          {"admin", "provider_id", "", "sign_in.provider_changed", false},
+	"PUT /v1/admin/settings/sign-in/providers/{provider_id}/groups":   {"admin", "provider_id", "", "sign_in.provider_changed", false},
+	"POST /v1/admin/settings/sign-in/providers/{provider_id}/test":    {"admin", "provider_id", "", "", false},
 	"DELETE /v1/admin/settings/sign-in/providers/{provider_id}":       {"admin", "provider_id", "", "sign_in.provider_removed", false},
 	"GET /v1/admin/settings/github":                                   {"admin", "", "github-app", "", false},
 	"POST /v1/admin/settings/github/setups":                           {"admin", "", "github-app", "", false},

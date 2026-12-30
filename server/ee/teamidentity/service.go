@@ -113,7 +113,7 @@ type DirStatus struct {
 	// Source is where Groups come from: scim, sign_in, or empty without a provider that can send any.
 	Source string `json:"source"`
 	// Tested is what the last test sign-in brought (source sign_in).
-	Tested *TestedGroups `json:"tested"`
+	Tested *oidclogin.TestedGroups `json:"tested"`
 	// BaseURL and one of the tokens go into the provider's settings.
 	BaseURL    string      `json:"base_url"`
 	Tokens     []SCIMToken `json:"tokens"`

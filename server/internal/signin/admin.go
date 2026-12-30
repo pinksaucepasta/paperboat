@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
@@ -154,11 +155,20 @@ type Provider struct {
 	TrustsEmail      bool   `json:"trusts_email"`
 	CallbackURL      string `json:"callback_url"`
 	AdminCallbackURL string `json:"admin_callback_url"`
+	// Groups is what its groups give; Tested what the last test sign-in brought; GroupsError why groups could not be used.
+	Groups      []GroupRole             `json:"groups"`
+	Tested      *oidclogin.TestedGroups `json:"tested"`
+	GroupsError string                  `json:"groups_error"`
 }
 
 func (s *Service) view(p provider) Provider {
-	return Provider{ID: p.id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID, On: p.enabled, Registrations: p.registrations, TrustsEmail: p.trustsEmail,
-		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel)}
+	out := Provider{ID: p.id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID, On: p.enabled, Registrations: p.registrations, TrustsEmail: p.trustsEmail,
+		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel),
+		Groups: []GroupRole{}, GroupsError: p.groupsProblem}
+	if p.groupsTestedAt != nil {
+		out.Tested = &oidclogin.TestedGroups{At: *p.groupsTestedAt, Sent: p.groupsTested != nil, Names: append([]string{}, p.groupsTested...)}
+	}
+	return out
 }
 
 func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
@@ -175,7 +185,37 @@ func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
 		}
 		out = append(out, s.view(p))
 	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = s.Store.Pool().Query(ctx, `SELECT g.provider_id,g.group_name,g.team_id,g.role FROM paperboat.sign_in_provider_groups g JOIN paperboat.teams t USING(team_id) WHERE t.deleted_at IS NULL ORDER BY lower(g.group_name),g.group_name,g.team_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var g GroupRole
+		if err = rows.Scan(&id, &g.Group, &g.TeamID, &g.Role); err != nil {
+			return nil, err
+		}
+		if i := slices.IndexFunc(out, func(p Provider) bool { return p.ID == id }); i >= 0 {
+			out[i].Groups = append(out[i].Groups, g)
+		}
+	}
 	return out, rows.Err()
+}
+
+func (s *Service) readProvider(ctx context.Context, id string) (Provider, error) {
+	all, err := s.Providers(ctx)
+	if err != nil {
+		return Provider{}, err
+	}
+	i := slices.IndexFunc(all, func(p Provider) bool { return p.ID == id })
+	if i < 0 {
+		return Provider{}, ErrNotFound
+	}
+	return all[i], nil
 }
 
 func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provider, err error) {
@@ -274,7 +314,10 @@ func (s *Service) UpdateProvider(ctx context.Context, admin, id string, in Provi
 		}
 		return adminEventTx(ctx, tx, admin, "sign_in.provider_changed", "sign_in_provider", id, changes...)
 	})
-	return s.view(p), err
+	if err != nil {
+		return Provider{}, err
+	}
+	return s.readProvider(ctx, id)
 }
 
 func (s *Service) RemoveProvider(ctx context.Context, admin, id string) error {
@@ -312,8 +355,14 @@ func adminStaysTx(ctx context.Context, tx *db.Tx, without string) error {
 	return err
 }
 
+// forgetProviderTx ends everybody's connection to the provider. Whom only its groups put into a team is an ordinary member
+// from then on: nobody loses a team because an admin changed a setting.
 func forgetProviderTx(ctx context.Context, tx *db.Tx, id string) error {
-	for _, query := range []string{`DELETE FROM user_identities WHERE provider='oidc:'||$1`, `DELETE FROM sign_in_provider_trips WHERE provider_id=$1`} {
+	for _, query := range []string{
+		`UPDATE team_members m SET directory_user_id=NULL FROM user_identities i WHERE i.provider='oidc:'||$1 AND i.user_id=m.account_id AND m.active AND m.directory_user_id='grp:'||m.account_id
+ AND NOT EXISTS(SELECT 1 FROM user_identities o JOIN sign_in_provider_groups g ON o.provider='oidc:'||g.provider_id AND g.group_name=ANY(o.groups) WHERE o.user_id=m.account_id AND g.team_id=m.team_id AND g.provider_id<>$1)`,
+		`UPDATE sign_in_providers SET groups_tested_at=NULL,groups_tested=NULL,groups_problem=NULL WHERE id=$1`,
+		`DELETE FROM user_identities WHERE provider='oidc:'||$1`, `DELETE FROM sign_in_provider_trips WHERE provider_id=$1`} {
 		if _, err := tx.Exec(ctx, query, id); err != nil {
 			return err
 		}

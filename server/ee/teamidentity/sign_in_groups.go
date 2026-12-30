@@ -21,14 +21,6 @@ const (
 	SourceSignIn = "sign_in"
 )
 
-// TestedGroups is what the provider sent in a test sign-in.
-type TestedGroups struct {
-	At time.Time `json:"at"`
-	// Sent is false when there was no groups claim.
-	Sent  bool     `json:"sent"`
-	Names []string `json:"names"`
-}
-
 // groupsMappedSQL: groups at sign-in count in team t, and one of them gives a role.
 const groupsMappedSQL = `(NOT EXISTS(SELECT 1 FROM paperboat.team_scim s WHERE s.team_id=t.team_id) AND EXISTS(SELECT 1 FROM paperboat.team_directory_group_roles g WHERE g.team_id=t.team_id))`
 
@@ -36,9 +28,6 @@ const groupsMappedSQL = `(NOT EXISTS(SELECT 1 FROM paperboat.team_scim s WHERE s
 func roleOfGroupsSQL(team, groups string) string {
 	return `(SELECT g.role FROM paperboat.team_directory_group_roles g WHERE g.team_id=` + team + ` AND g.group_id=ANY(` + groups + `) ORDER BY array_position(ARRAY['admin','billing','auditor','member'],g.role) LIMIT 1)`
 }
-
-// groupLink marks a member whom a group put into the team, in the column that names who manages a member.
-func groupLink(account string) string { return "grp:" + account }
 
 // withGroups is the registration for one trip: it asks for groups where they count, or in a test where the provider has any.
 func (s *Service) withGroups(ctx context.Context, p OIDCProvider, team string, test bool) (oidclogin.Provider, error) {
@@ -51,12 +40,12 @@ func (s *Service) withGroups(ctx context.Context, p OIDCProvider, team string, t
 	return out, err
 }
 
-func (in *companySignIn) testedGroupsTx(ctx context.Context, tx *db.Tx) (*TestedGroups, error) {
+func (in *companySignIn) testedGroupsTx(ctx context.Context, tx *db.Tx) (*oidclogin.TestedGroups, error) {
 	if in.provider.Kind == KindGoogle {
 		return nil, nil
 	}
 	groups := in.person.Groups
-	out := &TestedGroups{At: time.Now().UTC(), Sent: groups.Sent, Names: nonNil(groups.Names)}
+	out := &oidclogin.TestedGroups{At: time.Now().UTC(), Sent: groups.Sent, Names: nonNil(groups.Names)}
 	var names any
 	if groups.Sent {
 		names = out.Names
@@ -116,14 +105,8 @@ func applyGroupsTx(ctx context.Context, tx *db.Tx, team, account string) (gone b
 	case !live:
 		_, err = tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, team, account)
 		return false, err
-	case role == "":
-		return true, departTx(ctx, tx, team, groupLink(account), "", reasonNoGroup)
 	}
-	changed, err := teams.ProvisionMemberTx(ctx, tx, team, account, role, groupLink(account), "")
-	if err != nil || !changed {
-		return false, err
-	}
-	return false, teams.AdvanceTx(ctx, tx, team)
+	return teams.FollowGroupTx(ctx, tx, team, account, role)
 }
 
 // syncGroups applies a changed mapping to the people whom a group put in, by the groups of their last sign-in.
@@ -164,7 +147,7 @@ func admitByGroupTx(ctx context.Context, tx *db.Tx, team, account string) error 
 	var err error
 	switch {
 	case role != "":
-		_, err = teams.ProvisionMemberTx(ctx, tx, team, account, role, groupLink(account), "")
+		_, err = teams.ProvisionMemberTx(ctx, tx, team, account, role, teams.GroupLink(account), "")
 	case everybody && !off: // whom the company deactivated over SCIM does not come back this way
 		_, err = teams.ProvisionMemberTx(ctx, tx, team, account, "member", "", account)
 	}
@@ -185,7 +168,7 @@ func readSignInGroupsTx(ctx context.Context, tx *db.Tx, team string, out *DirSta
 	}
 	out.Source = SourceSignIn
 	if at != nil {
-		out.Tested = &TestedGroups{At: *at, Sent: tested != nil, Names: nonNil(tested)}
+		out.Tested = &oidclogin.TestedGroups{At: *at, Sent: tested != nil, Names: nonNil(tested)}
 	}
 	if problem != nil {
 		out.Error = *problem
