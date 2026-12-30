@@ -3365,6 +3365,19 @@ type TeamDomainProof struct {
 	CreatedAt time.Time
 }
 
+type TeamGoogleDirectory struct {
+	TeamID      string
+	ClientEmail string
+	KeyCipher   []byte
+	SavedAt     time.Time
+	DueAt       time.Time
+	ReadAt      sql.NullTime
+	MappedAt    sql.NullTime
+	ReadError   sql.NullString
+	Held        int32
+	Confirmed   bool
+}
+
 type TeamIdentityState struct {
 	TeamID          string
 	Domains         []byte

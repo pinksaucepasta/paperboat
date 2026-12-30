@@ -7826,6 +7826,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/identity/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read people and groups from Google Workspace
+         * @description Takes the JSON key file of a Google service account that may read users and groups. Google is asked with it before it is stored, encrypted. Read every 15 minutes. Error codes: google_key_invalid, google_refused, directory_scim_on, company_domain_missing, sso_needs_plan.
+         */
+        put: operations["team_identity_google_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/google/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the Google Workspace now
+         * @description With confirm the next read may remove more than half of the people that Google brought.
+         */
+        post: operations["team_identity_google_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity/scim": {
         parameters: {
             query?: never;
@@ -16476,8 +16516,17 @@ export interface components {
                  * @description Where the groups come from: SCIM, the groups claim at sign-in, or nothing that can send any.
                  * @enum {string}
                  */
-                source: "" | "scim" | "sign_in";
+                source: "" | "google" | "scim" | "sign_in";
                 tested: components["schemas"]["TeamTestedGroups"] | null;
+                /** @description The reading of a Google Workspace (source google). */
+                google: {
+                    /** @description The service account. */
+                    client_email: string;
+                    /** Format: date-time */
+                    read_at: string | null;
+                    /** @description How many people the last read would remove, when that is more than half and an admin has to confirm it; else 0. */
+                    held: number;
+                } | null;
             };
             /** @description The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of. */
             paid: boolean;
@@ -37634,6 +37683,79 @@ export interface operations {
                     group_roles?: {
                         [key: string]: "" | "admin" | "billing" | "auditor" | "member";
                     };
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_google_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The whole key file. */
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_google_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirm: boolean;
                 };
             };
         };

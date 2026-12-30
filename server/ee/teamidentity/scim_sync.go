@@ -55,7 +55,8 @@ const scimDueSQL = scimWantedSQL + `, due AS (SELECT w.id,w.email,w.role,a.accou
 // its open invitations.
 func (s *Service) syncSCIM(ctx context.Context) error {
 	rows, err := s.db.Pool().Query(ctx, `SELECT s.team_id FROM paperboat.team_scim s JOIN paperboat.teams t USING(team_id)
-	 WHERE t.deleted_at IS NULL AND (s.revision<>s.synced_revision OR s.synced_at<now()-interval '1 day') AND (s.retry_after IS NULL OR s.retry_after<=now())
+	 WHERE t.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM paperboat.team_google_directory g WHERE g.team_id=s.team_id AND (g.read_at IS NULL OR g.mapped_at>g.read_at))
+	  AND (s.revision<>s.synced_revision OR s.synced_at<now()-interval '1 day') AND (s.retry_after IS NULL OR s.retry_after<=now())
 	 ORDER BY s.synced_at NULLS FIRST LIMIT 5`)
 	if err != nil {
 		return err

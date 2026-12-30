@@ -59,21 +59,15 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if !t.paid {
 			return ErrNeedsPlan
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO team_scim(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team)
-		if err != nil {
+		var google bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_google_directory WHERE team_id=$1)`, team).Scan(&google); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 1 {
-			// Whoever something else managed is an ordinary member until SCIM names them, and its groups mean nothing here.
-			if err = teams.UnlinkDirectoryTx(ctx, tx, team); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1`, team); err != nil {
-				return err
-			}
-			if err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.scim_on", nil); err != nil {
-				return err
-			}
+		if google {
+			return ErrGoogleOn
+		}
+		if _, err = directoryOnTx(ctx, tx, account, team, "directory.scim_on"); err != nil {
+			return err
 		}
 		var tokens int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_scim_tokens WHERE team_id=$1`, team).Scan(&tokens); err != nil {
@@ -92,6 +86,22 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 	}
 	out.Status, err = s.changed(ctx, account, team)
 	return out, err
+}
+
+// directoryOnTx turns the sync on, unless it is; first is whether it did.
+func directoryOnTx(ctx context.Context, tx *db.Tx, account, team, action string) (first bool, err error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO team_scim(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	// Whoever something else managed is an ordinary member until the provider names them, and its groups mean nothing here.
+	if err = teams.UnlinkDirectoryTx(ctx, tx, team); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1`, team); err != nil {
+		return false, err
+	}
+	return true, teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, nil)
 }
 
 // RemoveSCIMToken ends one token; the provider gets no answer with it from then on.
@@ -148,6 +158,17 @@ func (s *Service) readSCIMTx(ctx context.Context, tx *db.Tx, team string, out *D
 		return err
 	}
 	out.Enabled, out.Source = true, SourceSCIM
+	var google GoogleStatus
+	var readProblem string
+	switch err = tx.QueryRow(ctx, `SELECT client_email,read_at,held,coalesce(read_error,'') FROM team_google_directory WHERE team_id=$1`, team).Scan(&google.ClientEmail, &google.ReadAt, &google.Held, &readProblem); {
+	case err == nil:
+		out.Source, out.Google = SourceGoogle, &google
+		if problem == nil && readProblem != "" {
+			problem = &readProblem
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
 	if problem != nil {
 		out.Error = *problem
 	}
@@ -196,6 +217,11 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 		}
 		if err = changedSCIMTx(ctx, tx, team); err != nil {
 			return err
+		}
+		if len(in.GroupRoles) > 0 { // who is in a newly mapped Google group is read first
+			if _, err = tx.Exec(ctx, `UPDATE team_google_directory SET due_at=now(),mapped_at=clock_timestamp() WHERE team_id=$1`, team); err != nil {
+				return err
+			}
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.settings_changed", nil, audit.Change{Field: "mapped_only", Before: t.mappedOnly, After: mappedOnly})
 	})

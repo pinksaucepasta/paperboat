@@ -23,6 +23,8 @@ func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, rea
 	mux.Handle("PUT /v1/teams/{team_id}/identity/exempt", write(teamIdentity(s, "exempt")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/directory", write(teamIdentity(s, "directory")))
 	mux.Handle("GET /v1/teams/{team_id}/identity/log", read(teamIdentity(s, "log")))
+	mux.Handle("PUT /v1/teams/{team_id}/identity/google", write(teamIdentity(s, "google")))
+	mux.Handle("POST /v1/teams/{team_id}/identity/google/read", write(teamIdentity(s, "google_read")))
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim", write(teamIdentity(s, "scim_off")))
 	mux.Handle("POST /v1/teams/{team_id}/identity/scim/tokens", write(teamIdentity(s, "scim_token")))
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim/tokens/{token_id}", write(teamIdentity(s, "scim_token_remove")))
@@ -100,6 +102,22 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 				return
 			}
 			out, err = s.UpdateDirectory(r.Context(), account, team, in)
+		case "google":
+			var in struct {
+				Key string `json:"key"`
+			}
+			if !decodeStrictJSON(w, r, &in) {
+				return
+			}
+			out, err = s.SaveGoogle(r.Context(), account, team, in.Key)
+		case "google_read":
+			var in struct {
+				Confirm bool `json:"confirm"`
+			}
+			if !decodeStrictJSON(w, r, &in) {
+				return
+			}
+			out, err = s.ReadGoogleNow(r.Context(), account, team, in.Confirm)
 		case "scim_off":
 			out, err = s.StopSCIM(r.Context(), account, team)
 		case "scim_token":
@@ -120,6 +138,7 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	var review *teamidentity.ReviewRequired
 	var provider teamidentity.ErrWorkOS
+	var google *teamidentity.GoogleRefused
 	switch {
 	case errors.As(err, &review):
 		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "access": review.Access, "digest": review.Digest})
@@ -137,6 +156,14 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 409, "scim_token_limit", "The team has two tokens already. Remove the one your provider no longer uses.")
 	case errors.Is(err, teamidentity.ErrSCIMOff):
 		writeError(w, r, 404, "scim_off", "This token is gone, or SCIM is off for the team.")
+	case errors.Is(err, teamidentity.ErrGoogleOn):
+		writeError(w, r, 409, "directory_google_on", "People come from Google. Turn directory sync off first.")
+	case errors.Is(err, teamidentity.ErrSCIMOn):
+		writeError(w, r, 409, "directory_scim_on", "People come over SCIM. Turn directory sync off first.")
+	case errors.Is(err, teamidentity.ErrGoogleKey):
+		writeError(w, r, 400, "google_key_invalid", "This is not the key file of a Google service account. Use the whole JSON file.")
+	case errors.As(err, &google):
+		writeError(w, r, 409, "google_refused", google.Error())
 	case errors.Is(err, teamidentity.ErrOrganizationTaken):
 		writeError(w, r, 409, "sso_organization_conflict", "This SSO organization is already linked to another team. Contact support and share the reference below.", err)
 	case errors.Is(err, teamidentity.ErrNotConfigured):

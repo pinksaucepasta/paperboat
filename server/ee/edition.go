@@ -97,6 +97,7 @@ func parts(core app.Core) (app.Parts, error) {
 
 	teamIdentity.ConfigureSCIM(cfg.HTTP.PublicBaseURL)
 	teamIdentity.ConfigureNotices(cfg.Mail)
+	teamIdentity.ConfigureGoogle(teamidentity.Google{GoogleDirectory: own.Providers.GoogleDirectory, HTTP: publicdial.Client(30 * time.Second)})
 
 	services := routes.Services{
 		Billing:             workspaceBilling,
@@ -138,7 +139,9 @@ func parts(core app.Core) (app.Parts, error) {
 			}})
 	}
 	workers = append(workers, app.Worker{Name: "worker_team_identity", Job: "team_identity_sync", Code: "team_identity_sync_failed",
-		Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
+		Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync},
+		app.Worker{Name: "worker_google_directory", Job: "google_directory_read", Code: "google_directory_read_failed",
+			Every: 10 * time.Second, Timeout: 4 * time.Minute, Run: teamIdentity.ReadGoogle})
 
 	regional := servernodes.Regional{Domain: own.RegionalDomain, HTTPSAddress: own.RegionalHTTPSAddress}
 	names, err := servernodes.NewRegionalDNS(store, cfg, regional)

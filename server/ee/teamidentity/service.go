@@ -75,6 +75,7 @@ type Service struct {
 	returnURL string
 	seats     SeatChanger
 	mail      config.TransactionalMail // of notices to the owner and the admins
+	google    *Google                  // nil: no Google Workspace is read here
 	company   *Company                 // nil: teams have no provider of their own here
 	scimURL   string                   // the SCIM server as providers reach it
 	// invitationLifetime (seconds) is the configured invitation lifetime; held directory
@@ -123,10 +124,12 @@ type SSO struct {
 type DirStatus struct {
 	// Enabled: SCIM is on.
 	Enabled bool `json:"enabled"`
-	// Source is where Groups come from: scim, sign_in, or empty without a provider that can send any.
+	// Source is where Groups come from: scim, google, sign_in, or empty without a provider that can send any.
 	Source string `json:"source"`
 	// Tested is what the last test sign-in brought (source sign_in).
 	Tested *oidclogin.TestedGroups `json:"tested"`
+	// Google is the reading of a Google Workspace (source google).
+	Google *GoogleStatus `json:"google"`
 	// BaseURL and one of the tokens go into the provider's settings.
 	BaseURL    string      `json:"base_url"`
 	Tokens     []SCIMToken `json:"tokens"`

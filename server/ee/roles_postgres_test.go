@@ -70,6 +70,8 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"PUT", "/v1/teams/roles-team/identity/directory", `{"mapped_only":false}`, "OA"},
 	{"POST", "/v1/teams/roles-team/identity/scim/tokens", ``, "OA"},
 	{"DELETE", "/v1/teams/roles-team/identity/scim/tokens/none", ``, "OA"},
+	{"PUT", "/v1/teams/roles-team/identity/google", `{"key":""}`, "OA"},
+	{"POST", "/v1/teams/roles-team/identity/google/read", `{"confirm":false}`, "OA"},
 	{"DELETE", "/v1/teams/roles-team/identity/scim", ``, "OA"},
 	{"PUT", "/v1/teams/roles-team/audit-streams/https", `{"url":"not-a-url"}`, "OA"},
 	{"POST", "/v1/workspaces/roles-team/policy/validate", `{"policy":"{}"}`, "OAU"},
