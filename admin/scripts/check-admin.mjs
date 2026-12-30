@@ -1034,7 +1034,11 @@ try {
         .getByLabel(/^Reason/)
         .fill(REASON)
       await dialog().getByLabel(/^Type/).fill("127.0.0.1")
+      await dialog()
+        .getByText(/^Your time \(/)
+        .waitFor()
       await shot("admin-maintenance-dialog")
+      await shotPair("admin-maintenance-dialog")
       await dialog().getByLabel(/^Type/).fill("")
       const [on] = await confirm("Turn on", { reason: REASON, name: "127.0.0.1" })
       expect(
