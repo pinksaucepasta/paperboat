@@ -2090,7 +2090,6 @@ don't
 done
 dot
 dotenv
-dotfiles
 down
 downgrade
 download
@@ -2461,6 +2460,7 @@ exceeded
 exceeds
 excessive
 exchange
+exclude
 exclusive
 exe
 exec
@@ -3648,6 +3648,7 @@ journal
 journald
 json
 json_trailing
+jsonfile
 jsonl
 junction
 just
@@ -7884,6 +7885,7 @@ team_bucket_unavailable
 team_buckets
 team_changed
 team_config_repositories
+team_config_syncs
 team_create
 team_created
 team_creation

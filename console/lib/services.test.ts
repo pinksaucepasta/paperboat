@@ -307,9 +307,7 @@ test("a rule is added on top of the file's own, comments kept", () => {
 })
 
 test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
-  const repositories = [
-    { repository_id: "r1", display_name: "acme/dotfiles", default_branch: "trunk" },
-  ]
+  const repositories = [{ repository_id: "r1", display_name: "acme/dotfiles", default_branch: "trunk" }]
   const rule = { dst: ["machine:*"], repository: repositories[0].display_name, branch: "trunk" }
   const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
   expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })

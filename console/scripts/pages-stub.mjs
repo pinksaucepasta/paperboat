@@ -2165,17 +2165,17 @@ export const server = createServer((request, response) => {
     const send = (status, body, headers = {}) => {
       // A server without plans pauses nothing for one.
       if (selfhosted && Array.isArray(body?.data?.items))
-        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
+        body.data.items = body.data.items.map((row) =>
+          row.paused_by_plan
+            ? { ...row, paused_by_plan: false }
+            : row.access_token === false
+              ? { ...row, access_token: row.provider === "github" }
+              : row,
+        )
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(
-        selfhosted
-          ? text
-              .replaceAll('"role":"billing"', '"role":"auditor"')
-              .replaceAll('"access_token":false', '"access_token":true')
-          : text,
-      )
+      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
