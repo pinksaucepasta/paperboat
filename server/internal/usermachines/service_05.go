@@ -1142,23 +1142,6 @@ func (s *Service) RevokeUserMachineSessions(ctx context.Context, userMachineID, 
 	return s.revokeSessionCredentials(ctx, rows)
 }
 
-// RevokeUserSessions is called after an entitlement revocation. It has the
-// same durable retry behavior as an explicit machine disconnect.
-func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string) error {
-	if strings.TrimSpace(userID) == "" || strings.TrimSpace(reason) == "" {
-		return errors.New("user-machine user revocation input is incomplete")
-	}
-	rows, err := s.db.Queries().RevokeUserMachineAccessSessionsForUser(ctx, dbsqlc.RevokeUserMachineAccessSessionsForUserParams{UserID: userID, Reason: sql.NullString{String: reason, Valid: true}})
-	if err != nil {
-		return err
-	}
-	sessions := make([]dbsqlc.RevokeUserMachineAccessSessionsRow, len(rows))
-	for i, row := range rows {
-		sessions[i] = dbsqlc.RevokeUserMachineAccessSessionsRow(row)
-	}
-	return s.revokeSessionCredentials(ctx, sessions)
-}
-
 // revokeMachinePeerCredentials revokes the machine's CLI sessions (its enrollment's) and its peer authority (its own
 // and those sessions' certificates) before the serializable revoke, in a short READ COMMITTED transaction under the
 // same account removal lock. Both bump the peer identities of the account's other machines (triggers
