@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"strings"
 	"time"
 )
@@ -29,6 +30,9 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	// Approvals of one account queue on its machine lock before their snapshot (planlimits.InTxHolding): taken
 	// inside, concurrent pairings exhausted their serialization retries as each other's pivots.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil { // before the machine's row, as every writer of a team
+			return err
+		}
 		pairing, err := tx.Queries().GetUserMachinePairingForCode(ctx, sql.NullString{String: strings.TrimSpace(userCode), Valid: true})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -190,12 +194,12 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if !errors.Is(identityErr, sql.ErrNoRows) {
 				return identityErr
 			}
-			if err := s.reserveSeat(ctx, tx, userID, sql.NullString{}); err != nil {
-				return err
-			}
 			machineID := newID("machine")
 			retired, err := s.retireForFreshEnrollmentTx(ctx, tx, userID, pairing.ReplacesMachineID.String, machineID)
 			if err != nil {
+				return err
+			}
+			if err := s.reserveSeat(ctx, tx, userID, retired.OwnerTeamID); err != nil {
 				return err
 			}
 			ownName, err := heldByReplacedRecord(ctx, tx, userID, pairing.RequestedAlias.String, pairing.ReplacesMachineID.String)

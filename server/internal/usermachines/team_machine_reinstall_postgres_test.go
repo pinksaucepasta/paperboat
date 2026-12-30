@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // A team's machine is set up, recovered and paired again by whoever manages it, whoever enrolled it, and stays the team's.
@@ -221,6 +224,36 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 	service.seats = limitSeatAuthorizer{}
 	if got, err := setup(admin); err != nil || got.ID != machine.ID {
 		t.Errorf("a team's released machine, the admin at their limit: %q, %v", got.ID, err)
+	}
+
+	service.seats = testSeatAuthorizer{}
+
+	// An approval waits for a writer of the teams before it holds the machine: the writer takes the machine second.
+	approval, err := service.CreatePairing(ctx, PairingInput{Alias: "shared", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/workspace", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`), Verifier: "team-lock-verifier-" + uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := make(chan error, 1)
+	if err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil {
+			return err
+		}
+		go func() {
+			_, err := service.Approve(t.Context(), admin, approval.UserCode)
+			approved <- err
+		}()
+		select {
+		case err := <-approved:
+			return fmt.Errorf("the approval did not wait (%v)", err)
+		case <-time.After(time.Second):
+		}
+		_, err := tx.Exec(ctx, `SELECT id FROM paperboat.user_machines WHERE id=$1 FOR UPDATE NOWAIT`, machine.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Fatalf("the approval after the writer: %v", err)
 	}
 
 	// Removing the machine signs out whoever set it up, and ends what their sign-in on it had.

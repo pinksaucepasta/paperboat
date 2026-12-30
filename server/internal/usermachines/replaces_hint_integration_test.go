@@ -154,7 +154,11 @@ func TestFreshEnrollmentReplacesTheNamedRetiredRecord(t *testing.T) {
 		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1::text,$1,'active',5,now()-interval '1 hour',now()+interval '1 hour')`, team)
 		addMachine(record0, otherID, "rack-"+role, "disconnected", "released")
 		exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, record0, team)
+		if role == "admin" {
+			service.seats = limitSeatAuthorizer{} // the team's machine takes none of the admin's own places
+		}
 		fresh := enroll("host-"+role, record0)
+		service.seats = testSeatAuthorizer{}
 		wantTeam, wantName := "", "host-member"
 		if role == "admin" {
 			wantTeam, wantName = team, "rack-admin"
