@@ -113,7 +113,7 @@ SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.gen
 FROM endpoint_edge_assignments x
 JOIN endpoints e ON e.id=x.endpoint_id AND e.desired_state='active'
 JOIN tunnels t ON t.id=e.tunnel_id
-JOIN users owner ON owner.id=t.account_id AND owner.status='active'
+JOIN users owner ON owner.id=t.account_id
 LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
 JOIN endpoint_routes er ON er.id=x.route_id
 JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
@@ -164,6 +164,7 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  -- A tunnel of a published service serves while the service is there and the tunnel's owner reaches it.
  AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,ra.machine_id,r.origin_address))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
+ AND (owner.status='active' OR m.owner_team_id=t.owner_team_id) -- a team's own does not end with the account of who added the machine
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4
  AND ($5::text='' OR r.id=$5)

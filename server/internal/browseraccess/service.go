@@ -684,12 +684,16 @@ func (a authority) sessionGeneration() int64 {
 	return a.generation
 }
 
+// ownerStands is the SQL test that what account $2 holds on machine $3 did not end with that account: a team's machine is the
+// team's, whoever added it.
+const ownerStands = `((SELECT status='active' FROM users WHERE id=$2) IS TRUE OR EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND owner_team_id IS NOT NULL))`
+
 func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string) (authority, error) {
 	if resolved, handled, err := applyMachineServicePrincipal(ctx, tx, a, account); handled {
 		return resolved, err
 	}
 	var active bool
-	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND (SELECT status='active' FROM users WHERE id=$2) IS TRUE`, account, a.owner).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND `+ownerStands, account, a.owner, a.machine).Scan(&active); err != nil {
 		return a, err
 	}
 	if !active {

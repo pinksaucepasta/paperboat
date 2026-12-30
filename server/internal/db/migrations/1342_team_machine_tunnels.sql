@@ -21,8 +21,9 @@ END
 $function$;
 -- +goose StatementEnd
 
--- Whether machine may make a tunnel for the team that owns it, with nobody signed in: an active member may do exactly that
--- there. Nobody signs in, so no single sign-on is asked for.
+-- Whether the team that owns machine may have a tunnel (or one open to everyone) there, whoever makes it: an active member may
+-- do exactly that. A new one the machine makes for its team and one that runs are asked the same. Nobody signs in, so no single
+-- sign-on is asked for. A policy tells members apart by role, groups and name only: one of each kind is asked, not all of them.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.team_host_acts(team text, machine text, to_everyone boolean) RETURNS boolean
  LANGUAGE plpgsql STABLE
@@ -35,8 +36,12 @@ BEGIN
   SELECT 1 FROM user_machines m
   JOIN teams t ON t.team_id = m.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended
   JOIN team_resource_bindings b ON b.team_id = t.team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active
-  JOIN team_members p ON p.team_id = t.team_id AND p.active
-  JOIN users u ON u.id = p.account_id AND u.status = 'active'
+  JOIN workspace_policies w ON w.team_id = t.team_id
+  CROSS JOIN LATERAL (SELECT min(p.account_id) AS account_id FROM team_members p JOIN users u ON u.id = p.account_id AND u.status = 'active'
+   WHERE p.team_id = t.team_id AND p.active
+   GROUP BY CASE WHEN p.account_id = t.owner_account THEN 'owner' ELSE p.role END,
+    ARRAY(SELECT g.group_name FROM workspace_policy_groups g WHERE g.policy_id = w.id AND g.account_id = p.account_id ORDER BY 1),
+    CASE WHEN EXISTS(SELECT 1 FROM workspace_policy_rules r WHERE r.policy_id = w.id AND r.subject_kind = 'account' AND r.subject_id = p.account_id) THEN p.account_id END) p
   WHERE m.id = $2 AND t.team_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL
    AND NOT isempty(workspace_policy_ports(p.account_id, t.team_id, m.id, 'tunnel_manage'))
    AND (NOT $3 OR NOT workspace_rule_denies(p.account_id, t.team_id, m.id, 'public_tunnel'))));
@@ -126,8 +131,8 @@ $function$;
 -- +goose StatementEnd
 
 -- 1016's function; new: a tunnel on a machine its team owns is judged without its maker. It stops when the team loses its
--- plan or is suspended, when the machine leaves the team, or when a rule denies tunnels (or public ones) there to every
--- member. A machine's own services (lazy_runtime) are private access, not tunnels somebody opened. And everywhere a public
+-- plan or is suspended, when the machine leaves the team, or when no active member is left who may make such a tunnel there
+-- (team_host_acts). A machine's own services (lazy_runtime) are private access, not tunnels somebody opened. And everywhere a public
 -- tunnel stops when a rule denies those to its maker.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.workspace_tunnel_stands(maker text, team text, tunnel text)
@@ -147,8 +152,7 @@ BEGIN
    JOIN team_resource_bindings b ON b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active
    WHERE x.id=$3 AND t.team_id=$2 AND x.owner_team_id=$2 AND team_paid_entitled($2)
     AND (EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=x.id AND l.owner_session_kind='lazy_runtime')
-     OR (m.configured_capabilities @> ARRAY['tunnel_host']::text[] AND NOT workspace_rule_denies('',$2,m.id,'tunnel_manage')
-      AND (x.access_mode<>'public' OR NOT workspace_rule_denies('',$2,m.id,'public_tunnel')))))
+     OR (m.configured_capabilities @> ARRAY['tunnel_host']::text[] AND team_host_acts($2,m.id,x.access_mode='public'))))
   ELSE EXISTS(
   SELECT 1 FROM tunnels x JOIN user_machines m ON m.id=x.created_by_host_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   JOIN teams t ON t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended
@@ -396,14 +400,15 @@ END
 $function$;
 -- +goose StatementEnd
 
--- 1015's function; new: the private TCP tunnels a team's machine made itself (machine_made_tunnel_open).
+-- 1015's function; new: the private TCP tunnels a team's machine made itself (machine_made_tunnel_open), and a team's machine
+-- whose adder's account ended.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, machine text, port integer) RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
     LANGUAGE sql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
     AS $$
  WITH host AS (
- SELECT m.* FROM user_machines m JOIN users owner ON owner.id=m.user_id AND owner.status='active'
+ SELECT m.* FROM user_machines m JOIN users owner ON owner.id=m.user_id AND (owner.status='active' OR m.owner_team_id IS NOT NULL)
  WHERE m.id=machine AND port BETWEEN 1 AND 65535 AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND m.state NOT IN ('pending','revoked','deleted') AND m.seat_state='occupied'
  AND EXISTS(SELECT 1 FROM users u WHERE u.id=actor AND u.status='active')
@@ -444,6 +449,70 @@ CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, mac
  ;
 $$;
 -- +goose StatementEnd
+
+-- 1285's function; new: a team's machine whose adder's account ended.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.machine_lan_service_authorities(actor text, machine text, service text, port integer, lan_address text DEFAULT NULL)
+    RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ WITH host AS (
+ SELECT m.id, m.user_id, m.owner_team_id, n.id AS service_id, n.owner_team_id AS service_team FROM machine_port_names n
+ JOIN user_machines m ON m.id = n.machine_id JOIN users owner ON owner.id = m.user_id AND (owner.status = 'active' OR m.owner_team_id IS NOT NULL)
+ WHERE n.id = service AND m.id = machine AND n.kind <> 'port'
+ AND machine_lan_service_authorities.port BETWEEN 1 AND 65535
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('pending', 'revoked', 'deleted') AND m.seat_state = 'occupied'
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id = actor AND u.status = 'active')
+ )
+ SELECT 'lan_service'::text, h.service_id, 1::bigint, h.service_team FROM host h
+ WHERE service_reach_allowed(actor, h.service_team, h.service_id, machine_lan_service_authorities.port, lan_address);
+$$;
+-- +goose StatementEnd
+
+-- 837's view; new: a team's machine whose adder's account ended.
+CREATE OR REPLACE VIEW paperboat.inspector_native_admissions AS
+ SELECT i.credential_id,
+    i.account_id,
+    i.owner_account_id,
+    i.native_cli_session_id,
+    i.native_machine_id,
+    i.expires_at
+   FROM ((((paperboat.inspector_credentials i
+     JOIN paperboat.cli_client_sessions c ON (((c.id = i.native_cli_session_id) AND (c.user_id = i.account_id) AND (c.state = 'active'::text) AND (c.revoked_at IS NULL))))
+     JOIN paperboat.user_machines m ON (((m.id = i.native_machine_id) AND (m.user_id = i.owner_account_id) AND (m.installation_generation = i.native_machine_generation) AND (m.deleted_at IS NULL) AND (m.revoked_at IS NULL))))
+     JOIN paperboat.users actor ON (((actor.id = i.account_id) AND (actor.status = 'active'::text))))
+     JOIN paperboat.users owner ON (((owner.id = i.owner_account_id) AND ((owner.status = 'active'::text) OR (m.owner_team_id IS NOT NULL)))))
+  WHERE ((i.revoked_at IS NULL) AND (((i.team_id IS NULL) AND (i.account_id = i.owner_account_id)) OR (EXISTS ( SELECT 1
+           FROM (((paperboat.teams t
+             JOIN paperboat.team_members tm ON (((tm.team_id = t.team_id) AND (tm.account_id = i.account_id))))
+             JOIN paperboat.team_resource_bindings b ON (((b.team_id = t.team_id) AND (b.resource_kind = i.resource_kind) AND (b.resource_id = i.resource_id))))
+             JOIN paperboat.workspace_policies w ON ((w.team_id = t.team_id)))
+          WHERE ((t.team_id = i.team_id) AND (t.deleted_at IS NULL) AND (t.generation = i.team_generation) AND tm.active AND (tm.membership_generation = i.membership_generation) AND b.active AND (b.owner_account = i.owner_account_id) AND (b.generation = i.binding_generation) AND (w.version = i.grant_generation) AND paperboat.workspace_policy_resource_allowed(i.account_id, t.team_id, i.resource_kind, i.resource_id, i.action))))) AND ((i.resource_kind = 'tunnel'::text) AND (EXISTS ( SELECT 1
+           FROM (paperboat.tunnels t
+             JOIN paperboat.tunnel_routes r ON ((r.tunnel_id = t.id)))
+          WHERE ((t.id = i.resource_id) AND (t.account_id = i.owner_account_id) AND (t.desired_state = 'active'::text) AND (t.deleted_at IS NULL) AND ((t.expires_at IS NULL) OR (t.expires_at > now())) AND (r.id = i.route_id) AND (r.generation = i.route_generation) AND (r.generation = i.target_generation) AND (r.generation = i.resource_generation) AND (r.desired_state = 'active'::text) AND (r.deleted_at IS NULL) AND (t.created_by_host_id = i.native_machine_id)
+           AND (NOT EXISTS ( SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id = t.id AND (l.end_reason IS NOT NULL OR l.lease_deadline <= now()))))))));
+
+-- A machine that changes hands leaves its browser ports behind: a person's do not become the team's, nor a team's a person's.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.end_browser_ports_of_moved_machine() RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'paperboat', 'pg_catalog'
+AS $function$
+DECLARE ended text[];
+BEGIN
+ WITH gone AS (UPDATE lazy_access_policies p SET deleted_at = now(), updated_at = now(), generation = p.generation + 1
+  WHERE p.machine_id = NEW.id AND p.deleted_at IS NULL RETURNING p.id)
+ SELECT array_agg(gone.id) INTO ended FROM gone;
+ UPDATE team_resource_grants g SET active = false, generation = g.generation + 1 WHERE g.resource_kind = 'lazy_policy' AND g.resource_id = ANY(ended) AND g.active;
+ UPDATE team_resource_bindings b SET active = false, generation = b.generation + 1 WHERE b.resource_kind = 'lazy_policy' AND b.resource_id = ANY(ended) AND b.active;
+ RETURN NULL;
+END
+$function$;
+-- +goose StatementEnd
+CREATE TRIGGER user_machines_end_browser_ports AFTER UPDATE OF owner_team_id ON paperboat.user_machines
+ FOR EACH ROW WHEN (OLD.owner_team_id IS DISTINCT FROM NEW.owner_team_id) EXECUTE FUNCTION paperboat.end_browser_ports_of_moved_machine();
 
 -- +goose Down
 -- Forward only (zero users).

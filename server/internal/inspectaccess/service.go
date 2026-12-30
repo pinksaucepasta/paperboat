@@ -273,7 +273,7 @@ func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) erro
 // machine connectivity) fails closed here.
 func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, action string) (authority, error) {
 	var bothActive bool
-	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND (SELECT status='active' FROM users WHERE id=$2) IS TRUE`, account, a.owner).Scan(&bothActive); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND ($3 OR (SELECT status='active' FROM users WHERE id=$2) IS TRUE)`, account, a.owner, a.onTeamHost).Scan(&bothActive); err != nil {
 		return a, err
 	}
 	if !bothActive {

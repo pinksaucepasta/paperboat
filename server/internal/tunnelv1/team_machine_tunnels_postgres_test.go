@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
@@ -84,6 +85,11 @@ func (f *teamMachine) deny(subject, action string) {
 	if subject == "" {
 		kind = "all"
 	}
+	f.denyKind(kind, subject, action)
+}
+
+func (f *teamMachine) denyKind(kind, subject, action string) {
+	f.t.Helper()
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,900,true,$2,$3,'all_machines','',$4,int4range(1,65535,'[]') FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, kind, subject, action)
 }
@@ -410,5 +416,72 @@ func TestPublicTunnelsOnAPersonalMachineOnPostgres(t *testing.T) {
 	f.refused("the owner's public tunnel under a rule against it", err)
 	if _, err = personal(f.enroller, "owner-private", AccessPrivate); err != nil {
 		t.Errorf("the owner's private tunnel: %v", err)
+	}
+}
+
+// The account of whoever added the machine ends or is banned: the team's tunnel and who may change it stay as they were.
+func TestATeamsTunnelOutlivesTheAccountThatAddedItsMachineOnPostgres(t *testing.T) {
+	f := newTeamMachine(t)
+	f.grant("", "tunnel_manage")
+	tunnel := f.mustCreate(f.member, "adder-gone", AccessPrivate)
+	t.Cleanup(func() { f.exec(`UPDATE paperboat.users SET status='active' WHERE id=$1`, f.enroller) })
+	for _, status := range []string{"suspended", "deleted"} {
+		f.exec(`UPDATE paperboat.users SET status=$2 WHERE id=$1`, f.enroller, status)
+		f.stands("the tunnel, the adder "+status, tunnel.ID, true)
+		right, err := accessrights.Of(context.Background(), f.database.Pool(), f.member, accessrights.Resource{Kind: "tunnel", ID: tunnel.ID, Owner: f.enroller, Machine: f.host, Action: "tunnel_manage"}, true)
+		if err != nil || !right.Change {
+			t.Errorf("the adder %s: a member may change who opens it: %+v, %v", status, right, err)
+		}
+		f.mustCreate(f.member, "after-"+status, AccessPublic)
+	}
+}
+
+// A running tunnel and a new one follow one rule: allowed while an active member may make such a one there, however the rule
+// names people.
+func TestADenyForEverybodyStopsRunningTunnelsHoweverItIsWrittenOnPostgres(t *testing.T) {
+	f := newTeamMachine(t)
+	everybody := []string{f.boss, f.enroller, f.member, f.other}
+	f.grant("", "tunnel_manage")
+	tunnel := f.mustCreate(f.host, "denied", AccessPublic)
+	for _, action := range []string{"tunnel_manage", "public_tunnel"} {
+		check := func(what string, want bool) {
+			t.Helper()
+			f.stands(action+" denied to "+what, tunnel.ID, want)
+			if _, err := f.create(f.host, strings.NewReplacer(" ", "-", "_", "-").Replace(action+" "+what), AccessPublic); (err == nil) != want {
+				t.Errorf("%s denied to %s: a new one = %v, want allowed %v", action, what, err, want)
+			}
+			f.undeny()
+		}
+		f.deny(f.member, action)
+		check("one person", true)
+		for _, account := range everybody {
+			f.deny(account, action)
+		}
+		check("every single person", false)
+		for _, account := range everybody {
+			f.exec(`INSERT INTO paperboat.workspace_policy_groups(policy_id,group_name,account_id) SELECT id,'everybody',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, account)
+		}
+		f.denyKind("group", "everybody", action)
+		check("a group of all", false)
+		f.exec(`DELETE FROM paperboat.workspace_policy_groups WHERE group_name='everybody' AND policy_id IN (SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, f.team)
+	}
+	// Only the owner, an admin, may make tunnels here: a rule against admins leaves nobody.
+	f.grant("")
+	f.grant(f.boss, "tunnel_manage")
+	f.stands("a tunnel only the owner may make", tunnel.ID, true)
+	f.denyKind("role", "admin", "tunnel_manage")
+	f.stands("a tunnel denied to the last who might", tunnel.ID, false)
+	f.undeny()
+
+	temporary, err := f.lease(f.boss, "denied-lease", "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.grant("", "tunnel_manage")
+	f.grant("") // saved: nobody may any more
+	f.grant(f.boss)
+	var ended bool
+	if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT end_reason IS NOT NULL FROM paperboat.tunnel_leases WHERE tunnel_id=$1`, temporary.ID).Scan(&ended); err != nil || !ended {
+		t.Errorf("a temporary tunnel nobody may make ended = %v, %v", ended, err)
 	}
 }

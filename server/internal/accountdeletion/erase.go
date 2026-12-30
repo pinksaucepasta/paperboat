@@ -72,15 +72,16 @@ var eraseSteps = []struct{ name, query string }{
 	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
 
 	{"personal tunnel leases", `UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
-	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`},
-	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1`},
-	{"lazy runtime owners", `DELETE FROM lazy_runtime_owners WHERE account_id=$1`},
+	// What is on a machine they added to a team is the team's: browser ports, domains, logs and who may open a tunnel stay.
+	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL))`},
+	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL)`},
+	{"lazy runtime owners", `DELETE FROM lazy_runtime_owners WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL)`},
 	{"personal endpoints", `DELETE FROM endpoints WHERE account_id=$1 AND owner_team_id IS NULL`},
 
 	{"personal tunnel routes", `UPDATE tunnel_routes SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
-	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL`},
+	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=tunnel_domains.tunnel_id)`},
 	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', paused_by_plan=false, deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
-	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1`},
+	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1 AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=tunnel_log_entries.tunnel_id)`},
 
 	{"config conflict resolutions", `DELETE FROM control_config_conflict_resolutions WHERE requested_by_user_id=$1`},
 	{"personal config credentials", `DELETE FROM control_config_credentials WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
@@ -115,7 +116,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"transfer destination defaults", `DELETE FROM user_transfer_destination_defaults WHERE user_id=$1`},
 	{"personal bucket", `DELETE FROM personal_buckets WHERE account_id=$1`},
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
-	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
+	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1 AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=browser_viewer_policies.resource_id)`},
 	{"browser viewer policies changed for others", `UPDATE browser_viewer_policies SET updated_by_account=owner_account_id WHERE updated_by_account=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},
 

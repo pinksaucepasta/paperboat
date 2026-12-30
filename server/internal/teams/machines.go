@@ -238,8 +238,10 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if r.Confirmation != r.MachineID {
 				return ErrInvalid
 			}
+			// The person's own tunnels do not become the team's; their browser ports end with the move (migration 1342).
 			var published bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.access_mode='public' AND t.deleted_at IS NULL AND t.created_by_host_id=$1)`, r.MachineID).Scan(&published); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=$1 AND t.deleted_at IS NULL AND (t.access_mode='public' OR t.owner_team_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id AND l.owner_session_kind='lazy_runtime')))`, r.MachineID).Scan(&published); err != nil {
 				return err
 			}
 			if published {

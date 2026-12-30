@@ -55,7 +55,7 @@ func Of(ctx context.Context, q interface {
 	var active, manages, made bool
 	var adminTeam string
 	err := q.QueryRow(ctx, `SELECT coalesce(m.owner_team_id,''), m.user_id,
- (SELECT count(*)=2 FROM (VALUES ($1::text),($2::text)) who(id) JOIN paperboat.users u ON u.id=who.id AND u.status='active'),
+ EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND (m.owner_team_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$2 AND u.status='active')),
  -- A tunnel has its own management decision, which asks the same policy action.
  coalesce(CASE WHEN m.owner_team_id IS NULL THEN false WHEN $3::text='tunnel' THEN paperboat.tunnel_management_allowed($1,$4)
   ELSE paperboat.machine_capability_allowed($1,m.id,$6::text) END,false),

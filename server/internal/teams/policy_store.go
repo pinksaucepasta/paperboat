@@ -635,11 +635,10 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
   AND CASE WHEN $1::text = '' THEN m.user_id=$2 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$1 OR EXISTS(SELECT 1
    FROM team_resource_bindings b WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END
   AND l.owner_session_kind <> 'lazy_runtime' -- these are private access (machine_service_authorities), not tunnels somebody opened
-  -- A tunnel on the team's own machine is the team's: only a rule for every member ends it, whoever made it.
+  -- A tunnel on the team's own machine is the team's: it ends when no member may make such a one there, whoever made it.
   AND CASE WHEN m.owner_team_id IS NULL THEN NOT paperboat.machine_capability_allowed(t.account_id, m.id, 'tunnel_manage')
     OR t.access_mode='public' AND paperboat.tunnel_public_denied(t.account_id, t.owner_team_id, m.id)
-   ELSE paperboat.workspace_rule_denies('', m.owner_team_id, m.id, 'tunnel_manage')
-    OR t.access_mode='public' AND paperboat.workspace_rule_denies('', m.owner_team_id, m.id, 'public_tunnel') END`, w.TeamID, w.Owner).Scan(&denied); err != nil {
+   ELSE paperboat.team_paid_entitled(m.owner_team_id) AND NOT paperboat.team_host_acts(m.owner_team_id, m.id, t.access_mode='public') END`, w.TeamID, w.Owner).Scan(&denied); err != nil {
 		return cur, nil, err
 	}
 	if _, err = endpoints.EndLeasesTx(ctx, tx, denied, "stopped", time.Now().UTC()); err != nil {

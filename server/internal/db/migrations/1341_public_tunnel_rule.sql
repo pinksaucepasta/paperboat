@@ -4,7 +4,7 @@
 -- the machine's owner.
 SET LOCAL lock_timeout = '5s';
 
--- Whether a deny of team's policy on capability covers actor on machine. '' asks whether it covers every member.
+-- Whether a deny of team's policy on capability covers actor on machine.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.workspace_rule_denies(actor text, team text, machine text, capability text) RETURNS boolean
  LANGUAGE plpgsql STABLE
@@ -21,7 +21,6 @@ BEGIN
   CROSS JOIN LATERAL (SELECT CASE WHEN t.owner_account = $1 THEN 'owner' ELSE p.role END AS role) a
   WHERE w.team_id = $2
    AND (r.subject_kind = 'all' OR (r.subject_kind = 'account' AND r.subject_id = $1)
-     OR (r.subject_kind = 'role' AND $1 = '' AND r.subject_id = 'member')
      OR (r.subject_kind = 'role' AND a.role IS NOT NULL AND (r.subject_id = 'member' OR r.subject_id = a.role OR (r.subject_id = 'admin' AND a.role = 'owner')))
      OR (r.subject_kind = 'group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id = w.id AND g.group_name = r.subject_id AND g.account_id = $1)))
    AND (r.target_kind = 'all_machines' OR (r.target_kind = 'machine' AND r.target_id = $3)

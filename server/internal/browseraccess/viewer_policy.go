@@ -436,7 +436,7 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 	}
 	var actorEmail string
 	var emailVerified, actorActive, ownerActive bool
-	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',owner.status='active' FROM users actor JOIN users owner ON owner.id=$2 WHERE actor.id=$1`, account, a.owner).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',`+ownerStands+` FROM users actor WHERE actor.id=$1`, account, a.owner, a.machine).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
 		return a, mapMissing(err)
 	}
 	if !actorActive || !ownerActive {

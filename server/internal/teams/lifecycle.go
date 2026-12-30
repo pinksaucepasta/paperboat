@@ -22,7 +22,7 @@ WHERE team_id=$1 AND revoked_at IS NULL AND ($2='' OR account_id=$2)`,
 		`UPDATE team_resource_bindings b SET active=false,generation=b.generation+1
 WHERE b.team_id=$1 AND b.active AND ($2='' OR (b.owner_account=$2 AND b.resource_kind<>'env'
 AND NOT (b.resource_kind='machine' AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=b.resource_id AND m.owner_team_id=$1))
-AND NOT (b.resource_kind='tunnel' AND EXISTS(SELECT 1 FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE t.id=b.resource_id AND m.owner_team_id=$1))
+AND NOT (b.resource_kind='tunnel' AND EXISTS(SELECT 1 FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE t.id=b.resource_id AND m.owner_team_id=$1 AND t.owner_team_id=$1))
 AND NOT (b.resource_kind='lazy_policy' AND EXISTS(SELECT 1 FROM lazy_access_policies p JOIN user_machines m ON m.id=p.machine_id WHERE p.id=b.resource_id AND m.owner_team_id=$1))))`,
 		`UPDATE team_resource_grants g SET active=false,generation=g.generation+1
 WHERE g.team_id=$1 AND g.active AND EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=g.team_id AND b.resource_kind=g.resource_kind AND b.resource_id=g.resource_id AND NOT b.active) AND $2::text IS NOT NULL`,
