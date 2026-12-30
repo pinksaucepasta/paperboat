@@ -335,7 +335,7 @@ export const connectRepository = (body: {
 export const disconnectRepository = (id: string) =>
   apiAction(`config-repositories/${encodeURIComponent(id)}?workspace=personal`, { method: "DELETE" })
 
-/** A GitHub repository the team connected, read through the team's own connection. */
+/** A repository the team connected: read through its GitHub connection, or by each machine at its address (git). */
 export type TeamRepository = Schemas["TeamConfigRepository"]
 const teamRepositories = (teamId: string) => `teams/${encodeURIComponent(teamId)}/config-repositories`
 export const teamRepositoriesQuery = (teamId: string) =>
@@ -381,6 +381,16 @@ export const teamReconnectQuery = (target: ReturnType<typeof teamReconnect>) =>
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  })
+/** Connects a repository by its address; each machine reads it with its own credentials. */
+export const connectTeamAddress = (
+  teamId: string,
+  { external_ref, display_name, branch }: Parameters<typeof connectRepository>[0],
+) =>
+  apiAction(`${teamRepositories(teamId)}/git`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ external_ref, display_name, branch }),
   })
 /** Connects the repository an access token reads (`GitHubStatus.team_token_url`), or gives a connected one a new token. */
 export const connectTeamToken = (teamId: string, token: string, repositoryId?: string) =>

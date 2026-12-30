@@ -109,7 +109,9 @@ export function StartSync({
     ? `${machine.alias} is offline. Bring it online first: nothing is kept for later.`
     : unconnected
       ? "Connect the policy rule’s repository first."
-      : undefined
+      : !selected && rule.data.state === "not_connected"
+        ? "The policy rule’s repository is connected no more."
+        : undefined
   return (
     <div className="flex w-full flex-col gap-3 text-left">
       <div className={syncing ? undefined : "border-t border-divider"}>

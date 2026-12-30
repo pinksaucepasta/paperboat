@@ -55,6 +55,28 @@ func teamConfigRepositoryConnectToken(service *controlplane.ConfigAssignmentServ
 	}
 }
 
+// teamConfigRepositoryConnectAddress connects a repository by its address. The server gets no credentials for it and does
+// not ask it anything: each machine reads it with its own.
+func teamConfigRepositoryConnectAddress(service *controlplane.ConfigAssignmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := principalFromContext(r.Context())
+		var in struct {
+			ExternalRef string `json:"external_ref"`
+			DisplayName string `json:"display_name"`
+			Branch      string `json:"branch"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		if err := service.ConnectTeamRepositoryAddress(r.Context(), p.User.ID, r.PathValue("team_id"), in.ExternalRef, in.DisplayName, in.Branch); err != nil {
+			writeTeamConfigRepositoryError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func teamConfigRepositoryDisconnect(service *controlplane.ConfigAssignmentService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())

@@ -609,6 +609,13 @@ function PolicyRule(props: {
           This machine uses its recipe’s repository, which comes before the rule.
         </p>
       )}
+      {rule.state === "not_connected" && (
+        <p className="text-sm text-muted-foreground">
+          {rule.team_id
+            ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
+            : "This repository is connected no more. Connect it again, or change your policy."}
+        </p>
+      )}
       {rule.state === "connect_on_apply" && !mine && (
         <p className="text-sm text-muted-foreground">
           The repository isn’t connected yet. Its owner’s apply connects it.
@@ -623,7 +630,7 @@ function PolicyRule(props: {
             Connect a repository
           </Button>
           {connecting && (
-            <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+            <ConnectDialog url={rule.repository_url} branch={rule.branch} onClose={() => setConnecting(false)} />
           )}
           {apply && <ApplyCommand machine={apply} />}
         </>

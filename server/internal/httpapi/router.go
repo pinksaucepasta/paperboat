@@ -606,10 +606,14 @@ func NewRouter(opts Options) http.Handler {
 				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
 				// pb names the keys a removed member had; the service lets only owners and admins read.
 				teamRepositories := requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments))
+				// An address carries no access of anybody's, so pb connects one too.
+				teamAddress := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectAddress(opts.ConfigAssignments)))
 				if opts.DeviceAuth != nil {
+					teamAddress = requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, teamConfigRepositoryConnectAddress(opts.ConfigAssignments))))
 					teamRepositories = requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", teamConfigRepositories(opts.ConfigAssignments)))
 				}
 				mux.Handle("GET /v1/teams/{team_id}/config-repositories", teamRepositories)
+				mux.Handle("POST /v1/teams/{team_id}/config-repositories/git", teamAddress)
 				mux.Handle("POST /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectToken(opts.ConfigAssignments))))
 				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))

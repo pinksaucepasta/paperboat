@@ -34,6 +34,8 @@ type ConfigRepository struct {
 	Provider    string `json:"provider"`
 	ExternalRef string `json:"external_ref"`
 	DisplayName string `json:"display_name"`
+	// TeamID: the team whose connection reads it.
+	TeamID string `json:"team_id,omitempty"`
 }
 
 type ConfigPathRule = wireconfig.PathRule
@@ -45,13 +47,15 @@ type ConfigAssignment = wireconfig.Assignment
 // ConfigMachineRule is the workspace policy config_sync rule that picks a machine's repository
 // when its owner made no explicit choice (GET /v1/machines/{id}/config-rule).
 type ConfigMachineRule struct {
-	Matched      bool   `json:"matched"`
-	TeamID       string `json:"team_id"`
-	Target       string `json:"target"`
-	Repository   string `json:"repository"`
-	Branch       string `json:"branch"`
-	RepositoryID string `json:"repository_id"`
-	State        string `json:"state"`
+	Matched    bool   `json:"matched"`
+	TeamID     string `json:"team_id"`
+	Target     string `json:"target"`
+	Repository string `json:"repository"`
+	// RepositoryURL is what the owner connects for a repository machines read with their own credentials.
+	RepositoryURL string `json:"repository_url"`
+	Branch        string `json:"branch"`
+	RepositoryID  string `json:"repository_id"`
+	State         string `json:"state"`
 	// AllowOtherRepository false: the server refuses another repository for this machine.
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
@@ -138,6 +142,11 @@ func (c *Client) ConnectCustomConfigRepository(ctx context.Context, endpoint, di
 	var out ConfigRepository
 	err := c.do(ctx, http.MethodPost, "/v1/config-repositories", map[string]string{"provider": "git", "external_ref": endpoint, "display_name": displayName, "branch": branch}, &out)
 	return out, err
+}
+
+// ConnectTeamConfigRepository connects a repository by its address for the team (owners and admins).
+func (c *Client) ConnectTeamConfigRepository(ctx context.Context, team, address, name, branch string) error {
+	return c.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/config-repositories/git", map[string]string{"external_ref": address, "display_name": name, "branch": branch}, nil)
 }
 
 func (c *Client) ConfigRepositoryReadAccess(ctx context.Context, repositoryID, endpoint string) (configsync.RepositoryReadAccess, error) {

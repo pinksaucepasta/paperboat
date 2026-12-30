@@ -217,8 +217,13 @@ assignment, approval, and runtime API bodies remain JSON.
   Changing targets, path rules, repository bindings, mode, warning revision, adoption, or re-enabling a revoked assignment creates
   a new identity. Personal targets belong to the authenticated account. `POST .../approve` binds approval
   to the exact currently observed pull revision and assignment version; stale revisions fail.
-- `GET /v1/teams/{team_id}/config-repositories` and `PUT|DELETE .../{repository_id}` are the GitHub repositories a team
-  gave its machines: owners and admins, console session only. PUT checks with GitHub that the person administers the
+- `GET /v1/teams/{team_id}/config-repositories` lists the repositories a team connected, `DELETE .../{repository_id}`
+  removes one. `POST .../git` (`external_ref`, `display_name`, `branch`) connects one by its address, also from pb: the
+  server gets no credentials and makes no request to it, its ID comes from the address, and each machine reads it with
+  its own credentials like a personal `provider=git` one. Names are unique in the team, as in an account: `409
+  repository_name_taken`. A `config_sync` rule is written with the name and stored with the ID.
+- `PUT /v1/teams/{team_id}/config-repositories/{repository_id}` connects a GitHub repository: owners and admins, console
+  session only. It checks with GitHub that the person administers the
   repository in an installation of the App, and connects it or repairs a connection that ended (`state: "ended"`).
   Which machines use one is only the policy's `config_sync`. The server then reads it with an installation token for
   that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection

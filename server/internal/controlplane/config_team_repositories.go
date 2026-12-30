@@ -3,7 +3,9 @@ package controlplane
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -160,6 +162,36 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 			}
 		}
 		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_connected", grant.RepositoryID)
+	})
+}
+
+// ConnectTeamRepositoryAddress gives the team a repository by its address: GitLab, a Git server of its own, ssh or a path on
+// the machines. Each machine reads it with credentials of its own; the server has none and never asks the address. Its ID
+// comes from the address, so another address is another repository.
+func (s *ConfigAssignmentService) ConnectTeamRepositoryAddress(ctx context.Context, userID, teamID, address, name, branch string) error {
+	address = strings.TrimSpace(address)
+	name, branch, err := customRepository(address, name, branch)
+	if err != nil || len(address) > 512 {
+		return ErrAssignmentInvalid
+	}
+	sum := sha256.Sum256([]byte(address))
+	id := "git_" + hex.EncodeToString(sum[:16])
+	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, teamID); err != nil {
+			return err
+		}
+		if err := teamManagerTx(ctx, tx, userID, teamID); err != nil {
+			return err
+		}
+		if name, err = teamRepositoryNameTx(ctx, tx, teamID, id, address, name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,display_name,clone_url,default_branch,connected_by) VALUES($1,$2,$3,$4,$5,$6)
+ ON CONFLICT(team_id,external_repository_id) DO UPDATE SET display_name=EXCLUDED.display_name,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,connected_at=now()`,
+			teamID, id, name, address, branch, userID); err != nil {
+			return err
+		}
+		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_connected", id)
 	})
 }
 

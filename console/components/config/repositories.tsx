@@ -143,16 +143,7 @@ export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; u
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
-        {linked && !url && (
-          <ToggleGroup
-            value={[source]}
-            onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
-            variant="segmented"
-          >
-            <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
-            <ToggleGroupItem value="git">Git URL</ToggleGroupItem>
-          </ToggleGroup>
-        )}
+        {linked && !url && <SourceToggle source={source} onChange={setSource} />}
         {source === "github" ? (
           <GitHubPicker
             connect={(candidate) =>
@@ -170,6 +161,26 @@ export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; u
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Where a repository is: picked from GitHub, or any other by its address. */
+export function SourceToggle({
+  source,
+  onChange,
+}: {
+  source: "github" | "git"
+  onChange: (source: "github" | "git") => void
+}) {
+  return (
+    <ToggleGroup
+      value={[source]}
+      onValueChange={(value) => value[0] && onChange(value[0] as "github" | "git")}
+      variant="segmented"
+    >
+      <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
+      <ToggleGroupItem value="git">Git URL</ToggleGroupItem>
+    </ToggleGroup>
   )
 }
 
@@ -307,14 +318,21 @@ export function ConnectGitHubPrompt({ message }: { message: string }) {
   )
 }
 
-function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; onCancel: () => void }) {
-  const { onDone, onCancel } = props
+/** `connect` gives the repository to a team; without it, it is your own. */
+export function GitUrlForm(props: {
+  url?: string
+  branch?: string
+  connect?: (body: Parameters<typeof connectRepository>[0]) => Promise<unknown>
+  onDone: () => void
+  onCancel: () => void
+}) {
+  const { onDone, onCancel, connect: add = connectRepository } = props
   const [url, setUrl] = useShellState(`config/repositories.tsx:url:${props.url ?? ""}`, props.url ?? "")
   const [name, setName] = useShellState("config/repositories.tsx:name", "")
   const [branch, setBranch] = useShellState(`config/repositories.tsx:branch:${props.url ?? ""}`, props.branch || "main")
   const connect = useMutation({
-    mutationFn: () =>
-      connectRepository({
+    mutationFn: (): Promise<unknown> =>
+      add({
         provider: "git",
         external_ref: url.trim(),
         branch: branch.trim() || "main",
