@@ -207,14 +207,21 @@ func (s *Service) eventTx(ctx context.Context, tx *db.Tx, userID, event string, 
 }
 
 // confirmAddressTx is for somebody who opened a link in the mailbox of the account's address. The first time, everything that
-// could sign in before goes: whoever made the account need not be who has the mailbox.
+// could sign in before goes: whoever made the account need not be who has the mailbox. The authenticator of somebody with a role
+// in the admin panel stays: a mailbox alone must not open the panel.
 func (s *Service) confirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*auth.JoinedTeam, error) {
 	var confirmed bool
 	if err := tx.QueryRow(ctx, `SELECT email_verified FROM users WHERE id=$1`, userID).Scan(&confirmed); err != nil || confirmed {
 		return nil, err
 	}
-	if err := credentials.People.RemoveFactor(ctx, tx, userID); err != nil {
+	staff, err := operatorauth.StaffTx(ctx, tx, userID)
+	if err != nil {
 		return nil, err
+	}
+	if !staff {
+		if err := credentials.People.RemoveFactor(ctx, tx, userID); err != nil {
+			return nil, err
+		}
 	}
 	for _, query := range []string{
 		`DELETE FROM user_identities WHERE user_id=$1`,
