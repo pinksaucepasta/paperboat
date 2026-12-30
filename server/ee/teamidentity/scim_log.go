@@ -81,7 +81,7 @@ func (s *Service) serveSCIM(w http.ResponseWriter, r *http.Request, team string,
 	if !ok {
 		answer = out.detail()
 	}
-	s.record(r.Context(), team, logDirectory, kind+"_"+verb, subject, ok, answer)
+	s.logEntry(r.Context(), team, logDirectory, kind+"_"+verb, subject, ok, answer)
 }
 
 // scimTarget is what a path below scimPath is about.

@@ -49,7 +49,7 @@ func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 		} {
 			w := httptest.NewRecorder()
 			write(w, httptest.NewRequest("GET", "/v1/workspaces/team/recipes", nil))
-			if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) || !strings.Contains(w.Body.String(), "your company's SSO") {
+			if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) || !strings.Contains(w.Body.String(), "needs your company sign-in") {
 				t.Errorf("%s %d: %d %s", name, status, w.Code, w.Body.String())
 			}
 		}

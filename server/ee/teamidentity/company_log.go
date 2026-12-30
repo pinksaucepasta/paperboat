@@ -50,8 +50,8 @@ func clip(text string, most int) string {
 	return announcements.Clip(strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), ""), most)
 }
 
-// record keeps an entry. A lost one changes nothing for anybody, so a failure is only logged.
-func (s *Service) record(ctx context.Context, team, source, action, subject string, ok bool, answer string) {
+// logEntry keeps an entry. A lost one changes nothing for anybody, so a failure is only logged.
+func (s *Service) logEntry(ctx context.Context, team, source, action, subject string, ok bool, answer string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var id int64
@@ -178,7 +178,7 @@ func (s *Service) signInEnded(ctx context.Context, team, email string, err error
 			break
 		}
 	}
-	s.record(ctx, team, logSignIn, "sign_in", email, false, answer)
+	s.logEntry(ctx, team, logSignIn, "sign_in", email, false, answer)
 	s.signInBroken(ctx, team, err)
 }
 

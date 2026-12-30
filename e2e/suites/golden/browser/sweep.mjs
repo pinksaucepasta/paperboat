@@ -41,6 +41,9 @@ export const NOT_SWEPT = {
   "/link": "needs a one-time sign-in link",
   "/login": "the sign-in page; the sweep is signed in",
   "/login/provider/[providerId]": "needs a sign-in provider of a self-hosted server",
+  "/login/team/[team]": "needs a team with its own company sign-in",
+  "/login/team/[team]/callback": "where the company's provider sends the browser back to",
+  "/team/sign-in": "needs a team with its own company sign-in",
   "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
@@ -65,6 +68,7 @@ const pickers = ["/terminals", "/tunnels", "/files", "/environment", "/config", 
 export const POLLS = [
   poll("team-inbox/requests", 60, "lib/requests.ts", "all"),
   poll("team-invitations", 60, "lib/requests.ts", "all"),
+  poll("auth/teams/:id", 3, "lib/team-sign-in.ts"), // while the team adds the person who just signed in
   poll("teams/:id", 60, "lib/requests.ts", "all"),
   // Presence: 3 s only while it matters and the server does not tell of changes (HELD); 10 s later, 60 s while it does.
   poll("machines", 3, "lib/presence.ts", [...pickers, "/access/tokens/new", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),

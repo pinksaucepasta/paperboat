@@ -236,7 +236,7 @@ func (s *Service) readGoogleTeam(ctx context.Context, team string, sealed []byte
 	if _, err = s.db.Pool().Exec(keep, `UPDATE paperboat.team_google_directory SET read_error=$2 WHERE team_id=$1 AND saved_at=$3`, team, clip(problem, 300), saved); err != nil {
 		return err
 	}
-	s.record(keep, team, logDirectory, "directory_read", "Google Workspace", false, problem)
+	s.logEntry(keep, team, logDirectory, "directory_read", "Google Workspace", false, problem)
 	s.failed(keep, team, logDirectory, problem)
 	return nil
 }

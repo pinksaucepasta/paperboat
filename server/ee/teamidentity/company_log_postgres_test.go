@@ -98,7 +98,7 @@ func TestPostgresCompanyLogOfADirectory(t *testing.T) {
 	// Bounded: the oldest go.
 	f.exec(`INSERT INTO paperboat.team_company_log(team_id,source,action,subject,ok,answer) SELECT $1,'directory','user_read','x',false,'' FROM generate_series(1,$2)`, f.team, maxCompanyLog+100)
 	for range logTrim {
-		f.s.record(context.Background(), f.team, logDirectory, "user_read", "x", false, "")
+		f.s.logEntry(context.Background(), f.team, logDirectory, "user_read", "x", false, "")
 	}
 	if n := f.count(`SELECT count(*) FROM paperboat.team_company_log WHERE team_id=$1`, f.team); n > maxCompanyLog+logTrim {
 		t.Fatalf("%d entries", n)
