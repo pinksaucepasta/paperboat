@@ -341,6 +341,9 @@ func (g *guardServer) closeOwned() error {
 		retired = append(retired, lease.listener)
 	}
 	g.leases = kept
+	for _, source := range g.sshSources { // their rules go with the leases'; their connections go on
+		source.released, source.owner = true, nil
+	}
 	g.names = map[controlConn]map[string]string{}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	// With no lease left the rules are the fail-closed set (block lines only), loaded before the sockets close.
@@ -767,7 +770,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 			g.fail(err)
 		}
 	}
-	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn }) // reports itself
+	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn })
 }
 
 // servedNames is every (hostname, address) conn holds a listener for. The browser gateway's own address is never a
@@ -901,7 +904,7 @@ func (g *guardServer) ensurePolicy(ctx context.Context) error {
 		return g.applyRules(ctx)
 	}
 	leases := g.sortedLeases()
-	intact, checkErr := policyIntact(ctx, g.cfg, leases)
+	intact, checkErr := policyIntact(ctx, g.policyConfig(), leases)
 	if checkErr == nil && intact {
 		return nil
 	}
@@ -938,6 +941,13 @@ func (g *guardServer) sortedLeases() []*guardedLease {
 	return leases
 }
 
+// policyConfig is cfg with the rules this guard's managed SSH connections need now. Registry lock held.
+func (g *guardServer) policyConfig() Config {
+	cfg := g.cfg
+	cfg.sshRules = g.sshRules()
+	return cfg
+}
+
 func (g *guardServer) applyRules(ctx context.Context) error {
 	leases := g.sortedLeases()
 	if !g.rulesSkipped && usermode.Enabled() { // no root, no rules: checkedListener checks every caller instead
@@ -947,7 +957,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	if g.rulesSkipped {
 		return nil
 	}
-	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
+	if err := applyPolicy(ctx, g.policyConfig(), leases); err != nil {
 		if !g.cfg.Container || g.rulesApplied {
 			return err // a later failure with the table in the kernel is a real failure, never a fallback
 		}
@@ -958,6 +968,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	}
 	g.policyPending = false
 	g.rulesApplied = !g.rulesSkipped
+	g.closeReleasedSSHSources()
 	return nil
 }
 

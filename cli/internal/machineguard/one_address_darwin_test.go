@@ -76,7 +76,7 @@ func newRealGuard(t *testing.T) *realGuard {
 			_ = exec.Command("/sbin/pfctl", "-a", anchor, "-F", "all").Run()
 		}
 		darwinPlatform.Lock()
-		darwinPlatform.applied, darwinPlatform.ssh, darwinPlatform.sshApplied = "", "", ""
+		darwinPlatform.applied, darwinPlatform.sshApplied = "", ""
 		darwinPlatform.Unlock()
 		darwinAnchor = previousAnchor
 	})
@@ -208,6 +208,13 @@ func TestRealGuardServesEveryMachineFromOneAddress(t *testing.T) {
 		}
 	}
 	works("start")
+	checkUDPLease(t, g.client, "udp."+testBrowserDomain, netip.MustParseAddr("127.100.23.71"), port, func(udp string) {
+		host, udpPort, _ := net.SplitHostPort(udp)
+		foreign := exec.Command("/usr/bin/nc", "-u", "-w", "1", host, udpPort)
+		foreign.Stdin = strings.NewReader("foreign")
+		foreign.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: otherUID, Gid: 20}}
+		_ = foreign.Run() // refused; a packet that arrived fails the check
+	})
 
 	// The listen ports: straight connections, by the owner and by another user, get nothing.
 	listenPorts := []net.Listener{first, second}
@@ -377,6 +384,14 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 		<-ended
 		return got, nil
 	}
+	sshRules := func() string {
+		t.Helper()
+		rules, err := exec.Command("/sbin/pfctl", "-a", darwinAnchor+darwinSSHAnchor, "-s", "nat").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(rules)
+	}
 	first, second := dial("127.0.3.200"), dial("127.0.9.200")
 	if got := lo0Addresses(t); !slices.Equal(got, []string{"127.0.0.1"}) {
 		t.Fatalf("lo0 during managed SSH: %q", got)
@@ -424,6 +439,15 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 	third := dial("127.0.3.200")
 	_ = third.Close()
 
+	// Only the managed SSH rules flushed: the policy watch sees it and puts them back.
+	if rules := sshRules(); !strings.Contains(rules, "-> 127.0.9.200") {
+		t.Fatalf("rules with an open session: %q", rules)
+	}
+	if output, err := exec.Command("/sbin/pfctl", "-a", darwinAnchor+darwinSSHAnchor, "-F", "all").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	awaitRestore(t, g.guardServer, func() bool { return strings.Contains(sshRules(), "-> 127.0.9.200") })
+
 	// sshd down: the kernel's own answer, at once, and the port is given back.
 	_ = sshd.Close()
 	connect, err := g.client.sshSource(t.Context(), netip.MustParseAddr("127.0.3.200"), port)
@@ -439,10 +463,7 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.wg.Wait()
-	darwinPlatform.Lock()
-	left := darwinPlatform.ssh
-	darwinPlatform.Unlock()
-	if left != "" {
+	if left := sshRules(); left != "" {
 		t.Fatalf("rules left after the bridge: %q", left)
 	}
 }
@@ -501,6 +522,30 @@ func TestRealGuardWorksBesideForeignTranslationRules(t *testing.T) {
 	if got := accepted.RemoteAddr().(*net.TCPAddr).IP.String(); got != "127.0.3.200" {
 		t.Errorf("sshd saw %s", got)
 	}
+}
+
+// The guard's own refusal is reported at once; a connection that ended is replaced.
+func TestSSHSourcesAsksOnceForARefusal(t *testing.T) {
+	previousBind, asked := bindSSHSource, 0
+	t.Cleanup(func() { bindSSHSource = previousBind })
+	bindSSHSource = func() (net.Listener, int, error) { asked++; return nil, 0, errors.New("no port") }
+	near, far := unixPair(t)
+	server := &unixControlConn{far}
+	g := &guardServer{names: map[controlConn]map[string]string{}, connections: map[controlConn]string{server: ""}}
+	g.wg.Add(1)
+	go g.serveConnection(t.Context(), server)
+	client := &Client{conn: near}
+	sources := &SSHSources{client: client}
+	if _, err := sources.Socket(t.Context(), netip.MustParseAddr("127.0.3.200"), 22); err == nil || !strings.Contains(err.Error(), "no port") || asked != 1 {
+		t.Fatalf("got %v after %d requests, want the refusal after one", err, asked)
+	}
+	if sources.client != client {
+		t.Fatal("a refusal dropped the connection, and with it every other session's source")
+	}
+	if err := errors.Join(sources.Close(), sources.Close()); err != nil || !client.ended() {
+		t.Fatalf("close: %v", err)
+	}
+	g.wg.Wait()
 }
 
 // Every lease takes one free port; when none is left the refusal says so, and the machine is skipped like any refused one.

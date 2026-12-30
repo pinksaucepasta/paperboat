@@ -109,11 +109,13 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 	resetDarwinPlatform(t, t.TempDir())
 	anchorFilter := "pfctl -a " + darwinAnchor + " -sr"
 	anchorNat := "pfctl -a " + darwinAnchor + " -s nat"
+	sshNat := "pfctl -a " + darwinAnchor + darwinSSHAnchor + " -s nat"
 	const lease = "127.100.253.71"
 	good := func() map[string]string {
 		return map[string]string{
 			anchorFilter:    "block drop quick on ! lo0 inet from any to 127.100.0.0/16\n",
 			anchorNat:       "",
+			sshNat:          "nat on lo0 inet proto tcp from 127.0.0.1 port 50001 to 127.0.0.1 port 22 -> 127.0.3.200\n",
 			"pfctl -sr":     "scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"com.apple/*\" all\n",
 			"pfctl -s nat":  "nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n",
 			"pfctl -s info": "Status: Enabled for 0 days 00:01:00\n",
@@ -128,6 +130,7 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 		err     bool
 	}{
 		"nothing changed":       {func(map[string]string) {}, false, false},
+		"managed SSH flushed":   {func(pf map[string]string) { pf[sshNat] = "" }, true, false},
 		"anchor flushed":        {func(pf map[string]string) { pf[anchorFilter] = "" }, true, false},
 		"root reloaded":         {func(pf map[string]string) { pf["pfctl -sr"] = "scrub-anchor \"com.apple/*\" all fragment reassemble\n" }, true, false},
 		"lo0 skipped":           {func(pf map[string]string) { pf["pfctl -s Interfaces"] = "lo0 (skip)" }, true, true},
@@ -147,9 +150,13 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 				t.Fatal(err)
 			}
 			darwinPlatform.Lock()
-			darwinPlatform.applied, darwinPlatform.verified = applied, ""
+			darwinPlatform.applied, darwinPlatform.sshApplied, darwinPlatform.verified = applied, pf[sshNat], ""
 			darwinPlatform.Unlock()
-			t.Cleanup(func() { darwinPlatform.Lock(); darwinPlatform.applied = ""; darwinPlatform.Unlock() })
+			t.Cleanup(func() {
+				darwinPlatform.Lock()
+				darwinPlatform.applied, darwinPlatform.sshApplied = "", ""
+				darwinPlatform.Unlock()
+			})
 			c.change(pf)
 			*calls = nil
 			intact, err := protectionIntact(context.Background(), Config{}, []*guardedLease{{ip: lease, port: 8080}})

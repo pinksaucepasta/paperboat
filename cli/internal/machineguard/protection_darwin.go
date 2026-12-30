@@ -21,8 +21,7 @@ var darwinPlatform struct {
 	sync.Mutex
 	stateDir   string
 	aliased    bool   // the guard put redirectListenIP on lo0 (the journal)
-	ssh        string // the nat rules of the managed SSH connections (applySSHSources)
-	sshApplied string // the same as pfctl printed them after they were loaded; "" when there are none
+	sshApplied string // the managed SSH nat rules as pfctl printed them after they were loaded; "" when there are none
 	applied    string // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
 	// pfGeneration as it was before the last whole check that found the policy intact; "" when none did since an apply.
 	verified   string
@@ -211,7 +210,7 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 	if _, err = darwinRun(ctx, rules, "/sbin/pfctl", "-a", darwinAnchor, "-f", "-"); err != nil {
 		return darwinStep("load the Paperboat PF anchor", err)
 	}
-	if err = darwinLoadSSHRulesLocked(ctx, darwinPlatform.ssh); err != nil {
+	if err = darwinLoadSSHRulesLocked(ctx, cfg.sshRules); err != nil {
 		return darwinStep("load the managed SSH PF rules", err)
 	}
 	if needHook {

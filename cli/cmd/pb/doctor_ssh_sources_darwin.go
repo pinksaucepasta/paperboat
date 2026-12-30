@@ -19,6 +19,7 @@ import (
 func doctorSSHSourceProbes() []doctorpkg.Probe {
 	return []doctorpkg.Probe{{Code: "managed_ssh_sources", Run: func(ctx context.Context) doctorpkg.Check {
 		sources := &machineguard.SSHSources{}
+		defer sources.Close()
 		if !sources.Available(ctx) {
 			return doctorSSHSourcesCheck(false, nil)
 		}

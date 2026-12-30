@@ -85,7 +85,7 @@ func darwinLoadSSHRulesLocked(ctx context.Context, rules string) error {
 	if _, err := darwinRun(ctx, rules, "/sbin/pfctl", "-a", darwinAnchor+darwinSSHAnchor, "-f", "-"); err != nil {
 		return err
 	}
-	darwinPlatform.ssh, darwinPlatform.sshApplied = rules, ""
+	darwinPlatform.sshApplied = ""
 	if rules == "" {
 		return nil
 	}
@@ -116,6 +116,8 @@ type SSHSources struct {
 	client *Client
 }
 
+// Available reports whether a guard is there at all, busy or not: without one the bridge connects from 127.0.0.1, and with
+// one that cannot give a source it must refuse the session instead.
 func (s *SSHSources) Available(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -129,8 +131,7 @@ func (s *SSHSources) Available(ctx context.Context) bool {
 
 // Socket prepares one connection to 127.0.0.1:port that arrives from source; connect makes it.
 func (s *SSHSources) Socket(ctx context.Context, source netip.Addr, port uint16) (connect func(context.Context) (net.Conn, error), err error) {
-	// A connection the guard ended (it restarted) fails once and then reports net.ErrClosed; the third try has a new one.
-	for range 3 {
+	for range 2 { // a guard that restarted ended the connection: once more over a new one
 		var client *Client
 		if client, err = s.connected(ctx); err != nil {
 			return nil, err
@@ -138,15 +139,38 @@ func (s *SSHSources) Socket(ctx context.Context, source netip.Addr, port uint16)
 		if connect, err = client.sshSource(ctx, source, port); err == nil {
 			return connect, nil
 		}
-		if errors.Is(err, net.ErrClosed) {
-			s.mu.Lock()
-			if s.client == client {
-				s.client = nil
-			}
-			s.mu.Unlock()
+		if !client.ended() {
+			return nil, err // the guard's own answer
+		}
+		s.mu.Lock()
+		if s.client == client {
+			s.client = nil
+		}
+		s.mu.Unlock()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, err
 		}
 	}
 	return nil, err
+}
+
+// Close ends the connection to the guard, and with it every source.
+func (s *SSHSources) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return nil
+	}
+	client := s.client
+	s.client = nil
+	return client.Close()
+}
+
+// ended reports a connection that is gone; a guard that answers with an error keeps it.
+func (c *Client) ended() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conn == nil
 }
 
 func (s *SSHSources) connected(ctx context.Context) (*Client, error) {
