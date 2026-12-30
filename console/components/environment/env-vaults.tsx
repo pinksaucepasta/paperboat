@@ -24,13 +24,12 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
-import { EmptySkeleton } from "@/components/skeletons"
+import { EmptySkeleton, TextSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
@@ -203,7 +202,7 @@ export function VaultPage({ name }: { name?: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/environment/vaults">Environment</CrumbLink>
-        {name ? <Crumb>{name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {name ? <Crumb>{name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {vaults.isError && !vaults.data ? (
@@ -213,10 +212,10 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <PageTitle>{name ?? <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
+              <PageTitle>{name ?? <TextSkeleton line="text-2xl" className="w-40" />}</PageTitle>
               <div className="text-sm text-muted-foreground">
                 {!vault ? (
-                  <Skeleton className="my-0.5 h-4 w-40" />
+                  <TextSkeleton className="w-40" />
                 ) : vault.recipes.length ? (
                   `Read by ${vault.recipes.length === 1 ? "recipe" : "recipes"} ${vault.recipes.join(", ")}`
                 ) : (

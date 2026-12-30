@@ -11,6 +11,7 @@ import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
 import { useCursorList } from "@/lib/paging"
 
 type Session = Schemas["OperatorCustomerSession"]
@@ -22,15 +23,16 @@ const kinds: Record<Session["kind"], string> = {
 }
 
 /** Where a user is signed in, and from which addresses lately. */
-export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
+export function SignIns({ id, name, version }: { id: string; name: string; version?: number }) {
   const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(
     `${path}/sessions`,
     {},
     { refetchMs: 60_000 },
   )
-  const ips =
-    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`, 60_000).data?.ips ?? []
+  const addresses = useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`, 60_000)
+  const ips = addresses.data?.ips
+  const count = useCount("addresses", ips?.length ?? (addresses.isError ? 0 : undefined))
   return (
     <>
       <Panel title="Signed in now">
@@ -60,7 +62,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             },
           ]}
           actions={(s) =>
-            s.kind === "machine"
+            s.kind === "machine" || version === undefined
               ? []
               : [
                   {
@@ -88,10 +90,11 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
           }
         />
       </Panel>
-      {ips.length > 0 && (
+      {count > 0 && (
         <Panel title="Recent addresses">
           <Table
             items={ips}
+            placeholders={count}
             rowKey={(v) => v.ip}
             empty=""
             columns={[

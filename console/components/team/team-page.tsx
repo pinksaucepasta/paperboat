@@ -34,6 +34,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ListToolbar } from "@/components/list-toolbar"
 import { useShellState } from "@/lib/use-shell-state"
 import { cleanInput } from "@/lib/lowercase"
+import { TextSkeleton } from "@/components/skeletons"
 
 export function TeamPage() {
   const workspace = useWorkspace()
@@ -402,8 +403,8 @@ function TeamRowsSkeleton() {
         <div key={index} className="flex h-16 items-center gap-3 px-3 text-sm">
           <Skeleton className="size-9 rounded-md" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <Skeleton className="my-[3px] h-3.5 w-32" />
-            <Skeleton className="my-[3px] h-2.5 w-48" />
+            <TextSkeleton className="w-32" />
+            <TextSkeleton line="text-xs" className="w-48" />
           </span>
           <span className="text-muted-foreground">Open</span>
         </div>

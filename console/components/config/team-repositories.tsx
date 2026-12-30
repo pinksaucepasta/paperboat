@@ -27,6 +27,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The GitHub repositories a team's machines read through the team's own connection (owners and admins). */
 export function TeamRepositories({ team }: { team: string }) {
@@ -257,7 +258,7 @@ function ConnectDialog({ team, onClose, onDone }: { team: string; onClose: () =>
         {github.isError ? (
           <LoadError what="your GitHub accounts" error={github.error} retry={() => github.refetch()} />
         ) : !github.data ? (
-          <Skeleton className="my-3 h-4 w-48" />
+          <TextSkeleton line="my-3 text-sm" className="w-48" />
         ) : github.data.accounts.length > 0 ? (
           <GitHubPicker connect={(candidate) => connectTeamRepository(team, candidate.external_id)} onDone={onDone} />
         ) : (

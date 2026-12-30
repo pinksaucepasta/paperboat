@@ -25,6 +25,7 @@ import { Way } from "@/components/way"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { TextSkeleton } from "@/components/skeletons"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
@@ -312,8 +313,8 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
-            <Skeleton className="my-1 h-6 w-24 bg-foreground/10" />
-            <Skeleton className="my-[3px] h-3 w-28 bg-foreground/10" />
+            <TextSkeleton line="text-2xl" className="w-24 bg-foreground/10" />
+            <TextSkeleton line="text-xs" className="w-28 bg-foreground/10" />
           </div>
           <dl className="flex gap-6">
             {namedPaths().map((path) => (

@@ -6,13 +6,14 @@ import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
 import { HoverTip } from "@/components/hover-tip"
 import { StatusDot, WithDot } from "@/components/status-dot"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
 import { useAllPages } from "@/lib/paging"
 import { serviceMachines, type ServicePart } from "@/lib/main-servers"
 import { regionState, regionStateLabel } from "@/lib/selfhost"
 import { cn } from "@/lib/utils"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The first page: whether the service works now, and how many there are of everything. Each line opens its page. */
 export function Overview() {
@@ -59,6 +60,17 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => {
 
 type MainServers = Data<"/v1/admin/main-servers">
 
+/** A part while it loads, as `PartRow` draws one. */
+const PartLoading = ({ alwaysState }: { alwaysState?: boolean }) => (
+  <li className={row}>
+    <div className="flex min-w-0 flex-col sm:flex-1">
+      <TextSkeleton className="w-32" />
+      <TextSkeleton line="text-xs" className="w-40" />
+    </div>
+    {alwaysState && <TextSkeleton className="w-28" />}
+  </li>
+)
+
 function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }) {
   return (
     <li className={row}>
@@ -95,8 +107,6 @@ function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }
 function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
-  const failed = [status, mains].find((q) => q.isError && !q.data)
-  if (failed) return <ErrorBlock what="the servers" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
   const server: Part = {
     key: "server",
@@ -107,17 +117,16 @@ function Service() {
     tone: ready ? "ok" : "now",
   }
   const parts: Part[] | undefined = status.data && mains.data ? serviceMachines(mains.data, server) : undefined
+  const length = useCount("servers", parts?.length, 1)
+  const failed = [status, mains].find((q) => q.isError && !q.data)
+  if (failed) return <ErrorBlock what="the servers" error={failed.error!} retry={() => failed.refetch()} />
   return (
     <Panel title="Servers">
       <ul
-        className={cn("grid border-t border-divider", parts && parts.length > 1 && "sm:grid-cols-2 sm:gap-x-10")}
+        className={cn("grid border-t border-divider", length > 1 && "sm:grid-cols-2 sm:gap-x-10")}
         data-service={parts?.length}
       >
-        {!parts && (
-          <li className={row}>
-            <Skeleton className="h-4 w-48" />
-          </li>
-        )}
+        {!parts && Array.from({ length }, (_, n) => <PartLoading key={n} />)}
         {parts?.map((p) => (
           <PartRow key={p.key} part={p} />
         ))}
@@ -129,13 +138,15 @@ function Service() {
 /** One row per region with its nodes and machines; hidden when there is none. */
 function Regions() {
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", 60_000)
+  const length = useCount("regions", regions.data?.length, 1)
   if (regions.isError && !regions.data)
     return <ErrorBlock what="the regions" error={regions.error} retry={() => regions.refetch()} />
-  if (!regions.data || regions.data.length === 0) return null
+  if (length === 0) return null
   return (
     <Panel title="Regions">
-      <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-regions={regions.data.length}>
-        {regions.data.map((r) => (
+      <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-regions={regions.data?.length}>
+        {!regions.data && Array.from({ length }, (_, n) => <PartLoading key={n} alwaysState />)}
+        {regions.data?.map((r) => (
           <PartRow key={r.id} part={regionPart(r)} alwaysState />
         ))}
       </ul>
@@ -143,75 +154,81 @@ function Regions() {
   )
 }
 
-type Figure = { title: string; href: string; value: string; wrong?: boolean; notes: React.ReactNode[] }
+type Figure = { title: string; href: string; value?: string; wrong?: boolean; notes: React.ReactNode[] }
 
 /** What there is of everything, as far as the role may see it. */
 function Numbers() {
   const query = useApiQuery<Data<"/v1/admin/overview">>(["overview"], "/v1/admin/overview", 60_000)
   const sells = useFeature("billing")
   const publishes = useFeature("releases")
+  const people = useCan("people")
+  const operate = useCan("operate")
+  const released = useCount("release", query.data && Number(Boolean(query.data.release)), 1) > 0
   if (query.isError && !query.data)
     return <ErrorBlock what="the numbers" error={query.error} retry={() => query.refetch()} />
   const d = query.data
   const newOnes = (n: number) => n > 0 && `${formatCount(n)} new this week`
   const customers = (title: string, href: string, c?: Schemas["OperatorOverviewCustomers"]): Figure[] =>
-    c ? [{ title, href, value: formatCount(c.total), notes: [newOnes(c.new_week)] }] : []
+    people ? [{ title, href, value: c && formatCount(c.total), notes: [c && newOnes(c.new_week)] }] : []
   const unpaid = { users: d?.users?.unpaid ?? 0, teams: d?.teams?.unpaid ?? 0 }
-  const figures: Figure[] | undefined = d && [
-    ...customers("Users", "/users", d.users),
-    ...customers("Teams", "/teams", d.teams),
+  const figures: Figure[] = [
+    ...customers("Users", "/users", d?.users),
+    ...customers("Teams", "/teams", d?.teams),
     {
       title: "Machines",
       href: "/machines",
-      value: formatCount(d.machines.total),
-      notes: [
-        <RecordLink key="online" href="/machines?state=online">
-          {formatCount(d.machines.online)} online
-        </RecordLink>,
-        newOnes(d.machines.new_week),
-      ],
+      value: d && formatCount(d.machines.total),
+      notes: d
+        ? [
+            <RecordLink key="online" href="/machines?state=online">
+              {formatCount(d.machines.online)} online
+            </RecordLink>,
+            newOnes(d.machines.new_week),
+          ]
+        : [],
     },
-    ...(d.traffic_month !== undefined
+    ...(operate
       ? [
           {
             title: "Direct traffic",
             href: "/machines",
-            value: formatBytes(d.traffic_month.direct_bytes),
+            value: d?.traffic_month && formatBytes(d.traffic_month.direct_bytes),
             notes: ["This month, between machines"],
           },
           {
             title: "Relay traffic",
             href: "/regions",
-            value: formatBytes(d.traffic_month.relay_bytes),
+            value: d?.traffic_month && formatBytes(d.traffic_month.relay_bytes),
             notes: ["This month, through your relays"],
           },
           {
             title: "Edge traffic",
             href: "/regions",
-            value: formatBytes(d.traffic_month.edge_bytes),
+            value: d?.traffic_month && formatBytes(d.traffic_month.edge_bytes),
             notes: ["This month, through your tunnels"],
           },
         ]
       : []),
-    ...(publishes && d.release
+    ...(publishes && operate && released
       ? [
           {
             title: "Current release",
             href: "/releases",
-            value: d.release.version,
+            value: d?.release?.version,
             notes: [
-              d.release.machines > 0 &&
+              d?.release &&
+                d.release.machines > 0 &&
                 `${Math.floor((d.release.updated / d.release.machines) * 100)}% of machines updated`,
             ],
           },
         ]
       : []),
-    ...(sells && d.users
+    ...(sells && people
       ? [
           {
             title: "Failed payments",
             href: unpaid.users || !unpaid.teams ? "/users?state=unpaid" : "/teams?state=unpaid",
-            value: formatCount(unpaid.users + unpaid.teams),
+            value: d && formatCount(unpaid.users + unpaid.teams),
             wrong: unpaid.users + unpaid.teams > 0,
             notes: [
               unpaid.users > 0 && (
@@ -235,17 +252,11 @@ function Numbers() {
       <ul
         className={cn(
           "grid grid-cols-2 gap-x-10 border-t border-divider",
-          figures?.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3",
+          figures.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3",
         )}
-        data-figures={figures?.length}
+        data-figures={d && figures.length}
       >
-        {!figures &&
-          [0, 1, 2].map((n) => (
-            <li key={n} className="border-b border-divider py-3">
-              <Skeleton className="h-14 w-24" />
-            </li>
-          ))}
-        {figures?.map((f) => (
+        {figures.map((f) => (
           <li key={f.title} className="relative flex min-w-0 flex-col gap-1 border-b border-divider py-3">
             <Link
               href={f.href}
@@ -253,20 +264,21 @@ function Numbers() {
             >
               {f.title}
             </Link>
-            <span
+            <div
               className={`truncate text-xl font-semibold tabular-nums ${f.wrong ? "text-destructive" : ""}`}
               title={f.value}
             >
-              {f.value}
-            </span>
-            <span className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground">
+              {f.value ?? <TextSkeleton line="text-xl" className="w-20" />}
+            </div>
+            <div className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground">
+              {!d && !f.notes.some(Boolean) && <TextSkeleton line="text-xs" className="w-24" />}
               {f.notes.filter(Boolean).map((note, i, all) => (
                 <span key={i}>
                   {note}
                   {i < all.length - 1 && ","}
                 </span>
               ))}
-            </span>
+            </div>
           </li>
         ))}
       </ul>

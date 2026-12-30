@@ -32,6 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The Git repositories your machines can sync config with: connect one, disconnect one. */
 export function ConfigRepositories() {
@@ -204,7 +205,7 @@ export function GitHubPicker({
         <ErrorMessage error={failed.error} />
       </p>
     )
-  if (!pages[0].data) return <Skeleton className="my-3 h-4 w-48" />
+  if (!pages[0].data) return <TextSkeleton line="my-3 text-sm" className="w-48" />
   if (items.length === 0)
     return missing.length > 0 ? (
       <FailedAccounts accounts={missing} />

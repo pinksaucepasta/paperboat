@@ -24,7 +24,6 @@ import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { isOver } from "@/components/tunnels/tunnel-status"
@@ -33,6 +32,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { ListTable } from "@/components/list-table"
 import { useShellState } from "@/lib/use-shell-state"
+import { TextSkeleton } from "@/components/skeletons"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none: "No answer" }
@@ -56,7 +56,7 @@ function Frame({ id, name, children }: { id: string; name?: string; children: Re
         {name ? (
           <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>{name}</CrumbLink>
         ) : (
-          <Skeleton className="my-0.5 h-4 w-24" />
+          <TextSkeleton className="w-24" />
         )}
         <Crumb>Requests</Crumb>
       </PageHeader>

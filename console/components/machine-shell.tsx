@@ -22,9 +22,9 @@ import { PageTabs } from "@/components/page-tabs"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The stand-in id a machine's views get in the prerendered shell, which can't know the real one. */
 export const pendingMachine = "pending"
@@ -226,7 +226,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-            {alias ? <PageTitle>{alias}</PageTitle> : <Skeleton className="my-1 h-6 w-48" />}
+            {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}

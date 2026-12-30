@@ -66,8 +66,7 @@ import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ListSkeleton } from "@/components/skeletons"
+import { ListSkeleton, TextSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -346,7 +345,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
           <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
-            {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />
+            {roleLabels[role]} · <TextSkeleton line="text-xs" className="w-20" />
           </p>
         </div>
         {admin && (

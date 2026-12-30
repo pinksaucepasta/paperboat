@@ -5,6 +5,15 @@ import { cn } from "@/lib/utils"
 
 /* Loading states shaped like what they stand in for, so nothing moves when the data lands. */
 
+/** The place of one line of text: as high as that line, whatever its font (`line`), with a bar as high as its letters. */
+export function TextSkeleton({ line = "text-sm", className }: { line?: string; className?: string }) {
+  return (
+    <span className={cn("flex h-[1lh] items-center", line)}>
+      <Skeleton className={cn("h-[0.8em] max-w-full", className)} />
+    </span>
+  )
+}
+
 /** What is said instead of a list or card, as high as its placeholders were: the page does not move when they go. */
 export function InPlaceOf({ placeholder, children }: { placeholder: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -51,8 +60,8 @@ export function ListSkeleton({
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className={cn("flex items-center gap-3 border-b border-divider py-2", rowClassName)}>
           <div className="flex min-w-0 flex-1 flex-col justify-center">
-            <Skeleton className="my-0.5 h-4 w-40" />
-            <Skeleton className={cn("my-0.5 h-4 max-w-full", detail)} />
+            <TextSkeleton className="w-40" />
+            <TextSkeleton className={detail} />
           </div>
           {action && <Skeleton className="h-8 w-16 shrink-0" />}
         </div>

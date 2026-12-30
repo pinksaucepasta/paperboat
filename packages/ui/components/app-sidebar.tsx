@@ -51,15 +51,21 @@ export function NavigationGroups({
   groups,
   isActive,
   badge,
+  prefetch,
 }: {
   groups: readonly { label?: string; items: readonly NavigationItem[] }[]
   isActive: (href: string) => boolean
   badge?: (href: string) => number | undefined
+  /** Next's `prefetch`: true fetches the whole page ahead, for an app whose pages have no static shell. */
+  prefetch?: true
 }) {
   const { setOpenMobile } = useSidebar()
   const item = ({ href, title, icon: Icon }: NavigationItem) => (
     <SidebarMenuItem key={href}>
-      <SidebarMenuButton isActive={isActive(href)} render={<Link href={href} onClick={() => setOpenMobile(false)} />}>
+      <SidebarMenuButton
+        isActive={isActive(href)}
+        render={<Link href={href} prefetch={prefetch} onClick={() => setOpenMobile(false)} />}
+      >
         {/* Filled marks where you are, the way Tailscale and Linear do. */}
         <Icon weight={isActive(href) ? "fill" : "regular"} />
         <span>{title}</span>

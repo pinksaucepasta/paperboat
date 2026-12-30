@@ -32,7 +32,11 @@ function Releases() {
       {rollouts.isError && !rollouts.data ? (
         <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} />
       ) : (
-        <CurrentRelease rollout={current} latest={newest.data?.latest_version} />
+        <CurrentRelease
+          rollout={current}
+          latest={newest.data?.latest_version}
+          ready={!rollouts.isPending && !newest.isLoading}
+        />
       )}
       <Panel title="Who runs what">
         {versions.isError && !versions.data ? (

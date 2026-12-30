@@ -54,6 +54,7 @@ import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/sec
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
 import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
 export function TunnelPage({ id }: { id: string }) {
@@ -65,7 +66,7 @@ export function TunnelPage({ id }: { id: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
-        {tunnel ? <Crumb>{tunnel.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {tunnel ? <Crumb>{tunnel.name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (

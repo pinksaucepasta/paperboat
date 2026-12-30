@@ -6,9 +6,9 @@ import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
-import { Skeleton } from "@/components/ui/skeleton"
-import { loadAhead } from "@/lib/load-later"
+import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** A page: its crumbs and search, and the one content column. A record's page passes `parent`. */
 export function Page({
@@ -31,7 +31,7 @@ export function Page({
         }
       >
         {parent && <CrumbLink href={parent.href}>{parent.title}</CrumbLink>}
-        <Crumb>{title ?? <Skeleton className="my-0.5 h-4 w-24" />}</Crumb>
+        <Crumb>{title ?? <TextSkeleton className="w-24" />}</Crumb>
       </HeaderBar>
       <PageMain className="flex flex-col gap-8">{children}</PageMain>
     </>
@@ -53,13 +53,13 @@ export function RecordHeader({
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
         {typeof title === "string" || !title ? (
-          <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+          <PageTitle>{title ?? <TextSkeleton line="text-2xl" className="w-48" />}</PageTitle>
         ) : (
           title
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {title === undefined ? (
-            <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
+            <TextSkeleton className="w-72" />
           ) : (
             shown.map((fact, index) => (
               <span key={index} className="flex max-w-full min-w-0 items-center">
@@ -81,12 +81,23 @@ export function RecordHeader({
   )
 }
 
-export type Attention = { key: string; title: string; detail?: React.ReactNode; action?: React.ReactNode }
+export type Attention = { key: string; title: React.ReactNode; detail?: React.ReactNode; action?: React.ReactNode }
 
-/** What is wrong with a record, above everything else; nothing when nothing is. */
-export function NeedsAttention({ items }: { items: (Attention | false | undefined | null)[] }) {
-  const shown = items.filter((item): item is Attention => Boolean(item))
-  if (shown.length === 0) return null
+/**
+ * What is wrong with a record, above everything else; nothing when nothing is. Until all of it is known (`ready`) it keeps
+ * the room of what was wrong last time.
+ */
+export function NeedsAttention({ items, ready }: { items: (Attention | false | undefined | null)[]; ready: boolean }) {
+  const known = items.filter((item): item is Attention => Boolean(item))
+  const count = useCount("attention", ready ? known.length : undefined)
+  if (count === 0) return null
+  const shown: Attention[] = ready
+    ? known
+    : Array.from({ length: count }, (_, n) => ({
+        key: `${n}`,
+        title: <TextSkeleton className="w-40" />,
+        detail: <TextSkeleton className="w-72" />,
+      }))
   return (
     <section
       className="flex flex-col divide-y divide-warning/15 rounded-lg bg-warning/10"
@@ -96,8 +107,8 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
       {shown.map((item) => (
         <div key={item.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
-            <span className="font-medium">{item.title}</span>
-            {item.detail && <span className="text-muted-foreground">{item.detail}</span>}
+            <div className="font-medium">{item.title}</div>
+            {item.detail && <div className="text-muted-foreground">{item.detail}</div>}
           </div>
           {item.action}
         </div>
@@ -106,31 +117,23 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
   )
 }
 
-/** A tab bar and what it switches. `ahead` loads a tab that comes after the page, once the pointer or focus reaches it. */
+/** A tab bar and what it switches. */
 export function Tabbed<Id extends string>({
   label,
   tabs,
   value,
   onChange,
-  ahead,
   children,
 }: {
   label: string
   tabs: readonly PageTab<Id>[]
   value: Id
   onChange: (id: Id) => void
-  ahead?: Partial<Record<Id, () => Promise<unknown>>>
   children: React.ReactNode
 }) {
-  const reach = (event: React.SyntheticEvent) => {
-    const load = ahead?.[(event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab as Id]
-    if (load) loadAhead(load)
-  }
   return (
     <div className="flex flex-col gap-6">
-      <div onPointerOver={reach} onFocus={reach}>
-        <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
-      </div>
+      <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
       <div {...tabPanelProps(value)} className="flex min-w-0 flex-col gap-10">
         {children}
       </div>
@@ -163,16 +166,29 @@ export const Copied = ({ value }: { value: string }) => (
   <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
 )
 
-export type Fact = [label: string, value: React.ReactNode, sentence?: boolean] | false | undefined | null
+/** A value of a record that is still loading, on the line of the value. */
+export const FactSkeleton = ({ className = "w-32" }: { className?: string }) => <TextSkeleton className={className} />
 
-/** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
+/** `count` lines of a record whose labels depend on it. */
+export const loadingFacts = (count: number): Fact[] =>
+  Array.from({ length: count }, (_, n) => [
+    `${n}`,
+    <FactSkeleton key={n} />,
+    false,
+    <FactSkeleton key={n} className="w-24" />,
+  ])
+
+export type Fact =
+  [label: string, value: React.ReactNode, sentence?: boolean, shown?: React.ReactNode] | false | undefined | null
+
+/** Label and value rows of one record (a fourth part stands for the label while that is unknown), two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
     <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (
-            <Detail key={row[0]} label={row[0]} sentence={row[2]}>
+            <Detail key={row[0]} label={row[3] ?? row[0]} sentence={row[2]}>
               {row[1]}
             </Detail>
           ),

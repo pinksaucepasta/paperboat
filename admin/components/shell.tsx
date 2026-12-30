@@ -1,7 +1,6 @@
 "use client"
 
 import { UserGearIcon } from "@phosphor-icons/react"
-import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
@@ -9,11 +8,11 @@ import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { loadActionDialog } from "@/components/action-dialog"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
+import { HeaderBar } from "@/components/header-bar"
 import { operatorName } from "@/components/links"
 import { MaintenanceBar } from "@/components/maintenance-bar"
 import { DropdownMenuItem } from "@/components/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/sidebar"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorQuery, post, useApiQuery, type Operator, type Role } from "@/lib/api"
 import { useLoadWhenIdle } from "@/lib/load-later"
 import { navigationFor } from "@/lib/sections"
@@ -33,11 +32,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (ended) router.replace(`/login?return_to=${encodeURIComponent(pathname)}`)
   }, [ended, router, pathname])
   if (me.isError && !ended) return <ErrorBlock what="your session" error={me.error} retry={() => me.refetch()} />
+  // The server knows the operator already (OperatorFromServer); without its answer only the frame stands.
   if (!me.data || ended) {
     return (
-      <div className="flex h-svh items-center justify-center" data-state="loading">
-        <Skeleton className="h-4 w-40" />
-      </div>
+      <SidebarProvider>
+        <AppSidebar tag="Admin" navigation={null} userMenu={null} />
+        <SidebarInset className="min-w-0" data-state="loading">
+          <HeaderBar>{null}</HeaderBar>
+        </SidebarInset>
+      </SidebarProvider>
     )
   }
   return (
@@ -59,6 +62,7 @@ function Navigation({ role, features, pathname }: { role: Role; features: string
   return (
     <NavigationGroups
       groups={navigationFor(role, features)}
+      prefetch
       isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
     />
   )
@@ -67,8 +71,6 @@ function Navigation({ role, features, pathname }: { role: Role; features: string
 /** The account menu: who is signed in, their own sign-in settings, the theme and Sign out. */
 function OperatorMenu({ operator }: { operator: Operator }) {
   const { setOpenMobile } = useSidebar()
-  const router = useRouter()
-  const client = useQueryClient()
   return (
     <AccountMenu
       initials={initials(operatorName(operator))}
@@ -87,8 +89,8 @@ function OperatorMenu({ operator }: { operator: Operator }) {
       }
       onSignOut={async () => {
         await post("/v1/operator/logout").catch(() => {})
-        client.clear()
-        router.replace("/login")
+        // A whole page load: nothing of this operator stays, neither answers nor pages fetched ahead.
+        window.location.assign("/login")
       }}
     />
   )

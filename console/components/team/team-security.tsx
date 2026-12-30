@@ -37,9 +37,9 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextSkeleton } from "@/components/skeletons"
 
 /**
  * Team → Security: verified domains, single sign-on (require it, session length, sign-up on first
@@ -185,7 +185,7 @@ const joinAbout = "People from your verified domains become members the first ti
 
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 function SecuritySkeleton() {
-  const value = <Skeleton className="my-0.5 h-4 w-32" />
+  const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (
     <div className="flex flex-col gap-10">

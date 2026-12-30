@@ -3,8 +3,11 @@
 import { useState } from "react"
 import { BarChart, type Bar } from "@/components/bar-chart"
 import { Panel } from "@/components/page"
+import { Skeleton } from "@/components/ui/skeleton"
 import { formatCount } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** How a number changed against the period before it; nothing when both are zero. */
 export function Change({
@@ -33,8 +36,9 @@ export type Metric = {
   id: string
   title: string
   /** What it counts, in one line. */ counts: string
-  value: number
-  previous: number
+  /** Undefined while it loads. */
+  value?: number
+  previous?: number
   chart: { title: string; bars: Bar[] }
 }
 
@@ -63,10 +67,16 @@ export function Metrics({ metrics }: { metrics: Metric[] }) {
           >
             <span className="text-sm">{m.title}</span>
             <span className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tabular-nums">{formatCount(m.value)}</span>
-              <span className="text-xs">
-                <Change value={m.value} previous={m.previous} />
-              </span>
+              {m.value === undefined || m.previous === undefined ? (
+                <TextSkeleton line="text-2xl" className="w-20" />
+              ) : (
+                <>
+                  <span className="text-2xl font-semibold tabular-nums">{formatCount(m.value)}</span>
+                  <span className="text-xs">
+                    <Change value={m.value} previous={m.previous} />
+                  </span>
+                </>
+              )}
             </span>
             <span className="text-xs text-muted-foreground">{m.counts}</span>
           </button>
@@ -85,7 +95,7 @@ export function Steps({
 }: {
   title: string
   info: string
-  steps: { title: string; count: number }[]
+  steps: { title: string; count?: number }[]
 }) {
   const first = Math.max(1, steps[0]?.count ?? 0)
   return (
@@ -93,21 +103,26 @@ export function Steps({
       <ol className="grid gap-x-6 gap-y-5 sm:grid-cols-4">
         {steps.map((step, index) => {
           const before = steps[index - 1]?.count ?? 0
-          const lost = index > 0 && before > 0 ? Math.round((1 - step.count / before) * 100) : undefined
+          const reached = step.count ?? 0
+          const lost = index > 0 && before > 0 ? Math.round((1 - reached / before) * 100) : undefined
           return (
             <li key={step.title} className="flex flex-col gap-1.5">
               <div className="flex h-24 items-end rounded-md bg-surface max-sm:h-2">
                 <div
                   className="w-full rounded-md bg-primary/70 max-sm:hidden"
-                  style={{ height: `${Math.max(2, (step.count / first) * 100)}%` }}
+                  style={{ height: `${Math.max(2, (reached / first) * 100)}%` }}
                 />
                 <div
                   className="h-2 rounded-md bg-primary/70 sm:hidden"
-                  style={{ width: `${Math.max(2, (step.count / first) * 100)}%` }}
+                  style={{ width: `${Math.max(2, (reached / first) * 100)}%` }}
                 />
               </div>
               <span className="flex items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold tabular-nums">{formatCount(step.count)}</span>
+                {step.count === undefined ? (
+                  <TextSkeleton line="text-xl" className="w-14" />
+                ) : (
+                  <span className="text-lg font-semibold tabular-nums">{formatCount(step.count)}</span>
+                )}
                 {lost !== undefined && lost > 0 && <span className="text-xs text-muted-foreground">{lost}% lost</span>}
               </span>
               <span className="text-sm text-muted-foreground">{step.title}</span>
@@ -129,16 +144,31 @@ export function TopList({
   title: string
   info: string
   empty: string
-  rows: { name: string; count: number; note?: string }[]
+  /** Undefined while they load. */
+  rows?: { name: string; count: number; note?: string }[]
 }) {
-  const most = Math.max(1, ...rows.map((r) => r.count))
+  const most = Math.max(1, ...(rows ?? []).map((r) => r.count))
+  const length = useCount(`top:${title}`, rows?.length, 5)
   return (
     <Panel title={title} info={info}>
-      {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>
+      {length === 0 ? (
+        !rows ? (
+          <div className="py-6">
+            <TextSkeleton line="text-sm justify-center" className="w-32" />
+          </div>
+        ) : (
+          <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>
+        )
       ) : (
         <ul className="flex flex-col gap-1 text-sm">
-          {rows.map((r) => (
+          {!rows &&
+            Array.from({ length }, (_, n) => (
+              <li key={n} className="flex h-8 items-center justify-between gap-3 pl-2.5">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-4 w-8" />
+              </li>
+            ))}
+          {rows?.map((r) => (
             <li key={r.name} className="flex h-8 items-center gap-3">
               <span className="relative flex h-full min-w-0 flex-1 items-center px-2.5">
                 <span

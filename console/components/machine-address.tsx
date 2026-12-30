@@ -8,7 +8,7 @@ import { Detail } from "@/components/detail"
 import { InfoTip } from "@/components/info-tip"
 import { Time } from "@/components/time"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** Every name a machine has, each copied by clicking its row. */
 function AddressList({ hostnames }: { hostnames: string[] }) {
@@ -29,7 +29,7 @@ export function MachineAddressStack({ machine }: { machine: Machine }) {
   return (
     <div className="flex min-w-0 flex-col items-start font-mono text-code">
       {/* Until the domain is known the address line holds its place, never "name." alone. */}
-      {hostname ? <CopyText value={hostname} /> : <Skeleton className="my-[4px] h-3 w-40" />}
+      {hostname ? <CopyText value={hostname} /> : <TextSkeleton line="text-xs" className="w-40" />}
       {machine.assigned_ip && (
         <CopyText value={machine.assigned_ip} title={computerTitle} className="text-xs text-muted-foreground" />
       )}

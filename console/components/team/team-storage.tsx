@@ -16,10 +16,10 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { TextSkeleton } from "@/components/skeletons"
 
 /**
  * Team → Storage: the team's own S3-compatible bucket, for terminal recordings and files that wait for an offline machine.
@@ -94,7 +94,7 @@ function Bucket({
       >
         {bucket.data === undefined ? (
           <Row label="Bucket">
-            <Skeleton className="my-0.5 h-4 w-40" />
+            <TextSkeleton className="w-40" />
           </Row>
         ) : bucket.data === null ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-empty>

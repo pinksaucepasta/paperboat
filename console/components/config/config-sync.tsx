@@ -43,7 +43,7 @@ import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
-import { EmptySkeleton } from "@/components/skeletons"
+import { EmptySkeleton, TextSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
@@ -479,7 +479,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
 function MachineSyncSkeleton() {
   return (
     <div className="flex flex-col gap-10">
-      <Skeleton className="my-0.5 h-4 w-48" />
+      <TextSkeleton className="w-48" />
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">

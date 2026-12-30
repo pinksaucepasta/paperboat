@@ -21,8 +21,8 @@ import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { PageMain, PageTitle } from "@/components/page-main"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
 export function RegionPage({ id }: { id?: string }) {
@@ -59,7 +59,7 @@ export function RegionPage({ id }: { id?: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/network/regions">Regions</CrumbLink>
-        {region ? <Crumb>{region.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {region ? <Crumb>{region.name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <PageMain className="flex flex-col gap-10">
         {regions.isError && <LoadError what="this region" error={regions.error} retry={() => regions.refetch()} />}
@@ -82,7 +82,7 @@ export function RegionPage({ id }: { id?: string }) {
                   )
                 }
               >
-                {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
+                {region ? region.name : <TextSkeleton line="text-2xl" className="w-40" />}
               </PageTitle>
               {region && manage && (
                 <Button
@@ -97,7 +97,7 @@ export function RegionPage({ id }: { id?: string }) {
               )}
             </div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {state ? <span className="font-mono text-xs">{id}</span> : <Skeleton className="my-0.5 h-4 w-32" />}
+              {state ? <span className="font-mono text-xs">{id}</span> : <TextSkeleton className="w-32" />}
             </div>
           </div>
         )}

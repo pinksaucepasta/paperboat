@@ -104,8 +104,7 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   loading state: labels, section titles, card titles, column headers, button labels, tab names,
   radio choices, footnotes. Only values get placeholders, each sized like its value (width and
   line height), so the loaded value lands where its placeholder was. A placeholder for a line of
-  text is its line height: a `Skeleton` of the text's cap height with `my-*` making up the rest
-  (`my-0.5 h-4` for `text-sm`). Text that depends on data ("No tags" against a list of tags) is a
+  text is a `TextSkeleton`, which is as high as that line in its own font (`line="text-xs"`). Text that depends on data ("No tags" against a list of tags) is a
   value.
 - Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`),
   a `Table` without `items` (one placeholder per column with the header cell's responsive classes) or render

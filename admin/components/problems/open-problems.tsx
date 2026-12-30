@@ -18,8 +18,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { post, useFeature } from "@/lib/api"
 import { lasted, PROBLEMS_STALE, useProblems, type Problem, type Watched } from "@/lib/problems"
+import { useCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { TextSkeleton } from "@/components/skeletons"
 
 const iso = (ms: number) => new Date(ms).toISOString()
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
@@ -29,6 +31,10 @@ export function OpenProblems() {
   const query = useProblems()
   const now = useNow()
   const [telling, setTelling] = useState<Problem>()
+  const known = query.data?.configured ? query.data : undefined
+  const openCount = useCount("open", known?.open.length, 1)
+  const watchedCount = useCount("watched", known?.watched.length, 6)
+  const fixedCount = useCount("fixed", known?.fixed.length)
   if (!useFeature("status_page"))
     return (
       <>
@@ -57,12 +63,7 @@ export function OpenProblems() {
       <InstallationProblems />
       <Panel title="Open now">
         <ul className="border-t border-divider" data-problems={data?.open.length}>
-          {!data &&
-            [0, 1, 2].map((n) => (
-              <li key={n} className={row}>
-                <Skeleton className="h-8 w-72 max-w-full" />
-              </li>
-            ))}
+          {!data && Array.from({ length: openCount || 1 }, (_, n) => <LoadingRow key={n} />)}
           {data?.open.map((p) => (
             <Open key={p.seq} p={p} tell={() => setTelling(p)} />
           ))}
@@ -76,19 +77,21 @@ export function OpenProblems() {
         </ul>
       </Panel>
       <StuckWork />
-      {data && (
+      {watchedCount > 0 && (
         <Panel title="What is watched">
           <div className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-            {data.watched.map((w) => (
+            {!data && Array.from({ length: watchedCount }, (_, n) => <LoadingRow key={n} as="div" />)}
+            {data?.watched.map((w) => (
               <Watch key={w.id} w={w} now={now} />
             ))}
           </div>
         </Panel>
       )}
-      {data && data.fixed.length > 0 && (
+      {fixedCount > 0 && (
         <Panel title="Fixed today">
           <ul className="border-t border-divider">
-            {data.fixed.map((p) => (
+            {!data && Array.from({ length: fixedCount }, (_, n) => <LoadingRow key={n} />)}
+            {data?.fixed.map((p) => (
               <li key={p.seq} className={row}>
                 <LevelDot tone="ok" />
                 <What p={p} />
@@ -104,6 +107,17 @@ export function OpenProblems() {
     </>
   )
 }
+
+/** A row of any of these lists while they load: a dot, a title and its line. */
+const LoadingRow = ({ as: Row = "li" }: { as?: "li" | "div" }) => (
+  <Row className={row}>
+    <Skeleton className="size-2 shrink-0 rounded-full" />
+    <div className="min-w-0 flex-1">
+      <TextSkeleton className="w-48" />
+      <TextSkeleton line="text-xs" className="w-72" />
+    </div>
+  </Row>
+)
 
 function What({ p }: { p: Problem }) {
   return (

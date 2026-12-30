@@ -11,6 +11,7 @@ import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { firstFrames } from "@/lib/tracker"
+import { TextSkeleton } from "@/components/skeletons"
 
 /* One failure, the same on a reference's page and on an error tracker issue's: the facts that place it, the error's own
  * words, the stack, what happened before it, and the rest folded away. What is not known has no row and no heading. */
@@ -73,7 +74,7 @@ export function ErrorView({
             {pending &&
               Array.from({ length: Math.max(held - first.length, 0) }, (_, i) => (
                 <li key={`held-${i}`}>
-                  <Skeleton className="my-0.5 h-4 w-60" />
+                  <TextSkeleton className="w-60" />
                 </li>
               ))}
           </Lines>

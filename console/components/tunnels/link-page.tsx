@@ -10,6 +10,7 @@ import { Detail } from "@/components/detail"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /*
  * The page of a tunnel, temporary or lasting: the link and its state, what people come to do with it, then who can open
@@ -131,9 +132,9 @@ export function LinkPageSkeleton({ titled, details }: { titled?: boolean; detail
   return (
     <>
       <LinkHeader
-        title={titled && <Skeleton className="my-1 h-6 w-48" />}
+        title={titled && <TextSkeleton line="text-2xl" className="w-48" />}
         link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
-        state={<Skeleton className="my-0.5 h-4 w-56" />}
+        state={<TextSkeleton className="w-56" />}
       >
         <Skeleton className="h-9 w-20" />
         <Skeleton className="h-9 w-32" />
