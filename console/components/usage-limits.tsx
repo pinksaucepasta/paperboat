@@ -10,7 +10,7 @@ import {
   type IconProps,
 } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useFeatures } from "@/lib/features"
+import { useFeature } from "@/lib/features"
 import {
   useApiQuery,
   machineSummaryQuery,
@@ -53,8 +53,7 @@ export function UsageLimits() {
   const workspace = useWorkspace()
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const billing = useBilling(workspace)
-  const features = useFeatures()
-  const sells = features?.includes("billing") ?? false
+  const sells = useFeature("billing")
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
 
@@ -76,11 +75,9 @@ export function UsageLimits() {
         >
           {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
         </Card>
-      ) : // A server without billing has no included traffic. Until its list is read, the card is only its place.
-      features ? (
-        <PaperboatCard />
       ) : (
-        <StripedPanel className="min-h-37.5" />
+        // A server without billing has no included traffic.
+        <PaperboatCard />
       )}
       <Card
         label="Bandwidth"

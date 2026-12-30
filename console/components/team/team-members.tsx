@@ -52,7 +52,7 @@ import { setWorkspace } from "@/lib/workspace"
 import { copyText } from "@/lib/clipboard"
 import { CopyButton } from "@/components/copy-button"
 import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
-import { TeamSecurity } from "@/components/team/team-security"
+import { SecuritySkeleton, TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
@@ -66,7 +66,7 @@ import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
-import { ListSkeleton, TextSkeleton } from "@/components/skeletons"
+import { TextSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -344,16 +344,20 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
         <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
-          <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             {roleLabels[role]} · <TextSkeleton line="text-xs" className="w-20" />
-          </p>
+            <TeamIdLine id={workspace.id} />
+          </div>
         </div>
-        {admin && (
-          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-            <PlusIcon data-icon="inline-start" />
-            Invite members
-          </Button>
-        )}
+        <div className="flex items-center gap-3">
+          {admin && (
+            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+              <PlusIcon data-icon="inline-start" />
+              Invite members
+            </Button>
+          )}
+          <TeamIdMenu id={workspace.id} />
+        </div>
       </header>
       <TeamTabs team={workspace.id} role={role} tab={tab} />
       {tab === "members" ? (
@@ -371,8 +375,10 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
             <Table items={undefined} columns={memberColumns} rowKey={memberKey} menu={memberMenu} placeholders={4} />
           </div>
         </section>
+      ) : tab === "storage" ? (
+        <TeamStorage team={workspace.id} admin={admin} canManageBilling={admin} />
       ) : (
-        <ListSkeleton rows={4} />
+        <SecuritySkeleton />
       )}
     </div>
   )

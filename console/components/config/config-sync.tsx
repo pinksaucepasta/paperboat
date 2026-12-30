@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -27,7 +28,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { ApplyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { ApplyCommand, LoadingStartSync, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
@@ -41,9 +42,8 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
-import { EmptySkeleton, TextSkeleton } from "@/components/skeletons"
+import { TextSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
@@ -109,23 +109,31 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     status.data ? environments.length : undefined,
   )
 
-  // Remembered, so the notice above the list and the line below it are there before the answer is.
-  const lastConflicts = useLastCount(`config-conflicts:${workspaceId}`, conflicts.data?.total)
+  // Remembered, so the line below the list is there before the answer is.
   const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? idle.data.total : undefined)
 
-  if (status.isPending && scope) return lastRows ? <MachineSyncSkeleton /> : <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
-    return environments[0] ? (
-      <MachineSync environment={environments[0]} machine={machine} />
-    ) : (
-      <NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />
+    return (
+      <ListOrEmpty
+        isEmpty={status.data && !environments[0]}
+        empty={<NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />}
+      >
+        {environments[0] ? (
+          <MachineSync environment={environments[0]} machine={machine} />
+        ) : (
+          <MachineSyncSkeleton machine={machine} />
+        )}
+      </ListOrEmpty>
     )
   }
   return (
     <div className="flex flex-col gap-10">
-      {status.isPending || status.data.total || q || idle.data?.total ? (
+      <ListOrEmpty
+        isEmpty={q ? false : status.data && (status.data.total ? false : idle.data && !idle.data.total)}
+        empty={<NotSetUp />}
+      >
         <AllMachines
           loading={status.isPending}
           lastRows={lastRows}
@@ -133,7 +141,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           total={status.data?.total ?? 0}
           page={pages.page}
           go={pages.go}
-          conflicted={conflicts.data?.total ?? lastConflicts ?? 0}
+          conflicted={conflicts.data?.total}
           search={search}
           setSearch={setSearch}
           idle={{
@@ -143,9 +151,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
             go: (page) => setIdleAt({ q, page }),
           }}
         />
-      ) : (
-        <NotSetUp />
-      )}
+      </ListOrEmpty>
       {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
       {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
@@ -182,7 +188,8 @@ function AllMachines(props: {
   total: number
   page: number
   go: (page: number) => void
-  conflicted: number
+  /** Undefined while loading. */
+  conflicted: number | undefined
   search: string
   setSearch: (value: string) => void
   /** Machines that don't sync config, folded below the rest. */
@@ -192,21 +199,28 @@ function AllMachines(props: {
   const [showIdle, setShowIdle] = useShellState("config/config-sync.tsx:showIdle", false)
   return (
     <section className="flex flex-col gap-4">
-      {conflicted > 0 && (
-        <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
-          <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="font-medium">
-              {conflicted === 1
-                ? "Files on a machine changed in two places"
-                : `Files on ${conflicted} machines changed in two places`}
-            </p>
-            <p className="text-muted-foreground">
-              These files changed on the machine and in the repository. Open the machine to choose which to keep.
-            </p>
+      {/* The notice, at once where there was one the last time. */}
+      <ListOrEmpty
+        name="config-conflicts:{workspace}"
+        isEmpty={conflicted === undefined ? undefined : conflicted > 0}
+        empty={
+          <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
+            <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="font-medium">
+                {conflicted === undefined || conflicted === 1
+                  ? "Files on a machine changed in two places"
+                  : `Files on ${conflicted} machines changed in two places`}
+              </p>
+              <p className="text-muted-foreground">
+                These files changed on the machine and in the repository. Open the machine to choose which to keep.
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        }
+      >
+        {null}
+      </ListOrEmpty>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
         <SchemaHelp file="config-sync" />
       </ListToolbar>
@@ -365,6 +379,9 @@ function MachineTable(props: {
   )
 }
 
+/** Whether a machine that was set up synced nothing. */
+const offKey = "config-off:{machine}"
+
 function MachineSync({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const workspace = useWorkspace()?.id ?? "personal"
   const source = environment.source
@@ -385,6 +402,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const mine = useOwnMachine(machine)
   // Nothing syncs on this machine ("Off"): the Start syncing form below needs no gray dot telling it so.
   const nothingSyncs = state.label === "Off"
+  useLastCount(offKey, Number(nothingSyncs))
   return (
     <div className="flex flex-col gap-10">
       {(!nothingSyncs || detail || actions.length > 0) && (
@@ -475,23 +493,30 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   )
 }
 
-/** The loaded page's status line and details, for a machine that synced when it was last opened. */
-function MachineSyncSkeleton() {
+/** The page of a machine that syncs, or of one that was set up and syncs nothing yet, as it was the last time. */
+function MachineSyncSkeleton({ machine }: { machine?: Machine }) {
+  const off = useLastCount(offKey, undefined) === 1
   return (
     <div className="flex flex-col gap-10">
-      <TextSkeleton className="w-48" />
+      {!off && <TextSkeleton className="w-48" />}
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {["Repository", "Chosen by", "Direction", "Files synced", "Updates", "Last synced", "Last attempt"].map(
             (label) => (
               <Detail key={label} label={label}>
-                <Skeleton className="h-4 w-24" />
+                <TextSkeleton className="w-24" />
               </Detail>
             ),
           )}
         </dl>
       </section>
+      {off && machine && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Start syncing" />
+          <LoadingStartSync />
+        </section>
+      )}
     </div>
   )
 }

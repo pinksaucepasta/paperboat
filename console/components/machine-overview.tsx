@@ -1,5 +1,7 @@
 "use client"
 
+import { TextSkeleton } from "@/components/skeletons"
+import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
 import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
@@ -31,7 +33,31 @@ export function MachineOverview() {
   const machine = useCurrentMachine()
   const owner = useOwnerName(machine)
   const version = machineVersion(machine)
-  if (useMachineLoading()) return <OverviewSkeleton />
+  const loading = useMachineLoading()
+  // Which of the rows this machine has (it need not have an owner, an address or tags), a bit each, for the next time.
+  const has: Record<string, unknown> = {
+    Owner: owner,
+    "Computer IP": machine.assigned_ip,
+    "App IP": phoneAddress(machine.assigned_ip),
+    OS: machine.platform,
+    Version: version,
+    "Keep awake": machine.availability,
+    "Home folder": machine.workspace_root,
+    Added: machine.enrolled_at,
+    "Last seen": machine.online || machine.last_seen_at,
+    Tags: machine.tags?.length,
+  }
+  const bits = Object.values(has).reduce<number>((sum, value, bit) => sum + (value ? 1 << bit : 0), 0)
+  const last = useLastCount(`details:${machine.id}`, loading ? undefined : bits)
+  if (loading)
+    return (
+      <OverviewSkeleton
+        labels={detailLabels.filter((label) => {
+          const bit = Object.keys(has).indexOf(label)
+          return bit < 0 || (last === undefined ? label !== "Tags" : last & (1 << bit))
+        })}
+      />
+    )
 
   return (
     <div className="flex flex-col gap-10">
@@ -92,14 +118,14 @@ export function MachineOverview() {
 }
 
 /** The loaded Overview's grid, edge cards and danger zone, with placeholders for the values. */
-function OverviewSkeleton() {
+function OverviewSkeleton({ labels }: { labels: string[] }) {
   return (
     <div className="flex flex-col gap-10">
       <Section title="Details">
         <dl className={detailsGrid}>
-          {detailLabels.map((label) => (
+          {labels.map((label) => (
             <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
-              <Skeleton className="h-4 w-32 max-w-full" />
+              <TextSkeleton className="w-32" />
             </Detail>
           ))}
         </dl>
@@ -135,6 +161,7 @@ const detailLabels = [
   "Home folder",
   "Added",
   "Last seen",
+  "Tags",
   "Machine ID",
 ]
 
@@ -193,8 +220,8 @@ function Network() {
     .filter((item) => item.role === "relay")
     .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
   // As many placeholders as this machine had regions the last time, so what is below stays where it is.
-  const lastTiles = useLastCount(`edges:${machine.id}`, isPending || isError ? undefined : shown.length) || 2
-  const lastRelays = useLastCount(`relays:${machine.id}`, measured && relays.length) || 1
+  const lastTiles = useLastCount(`edges:${machine.id}`, isPending || isError ? undefined : shown.length) ?? 2
+  const lastRelays = useLastCount(`relays:${machine.id}`, measured && relays.length) ?? 1
   const tilesLoading = Array.from({ length: lastTiles }, (_, index) => <EdgeTileSkeleton key={index} />)
 
   return (
@@ -208,10 +235,16 @@ function Network() {
               {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
-          {!isPending && shown.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {isError ? "Couldn’t load regions" : "No regions available"}
-            </p>
+          {(isPending ? lastTiles : shown.length) === 0 && (
+            <div className="text-sm text-muted-foreground">
+              {isPending ? (
+                <TextSkeleton className="w-36" />
+              ) : isError ? (
+                "Couldn’t load regions"
+              ) : (
+                "No regions available"
+              )}
+            </div>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
             {isPending
@@ -234,6 +267,8 @@ function Network() {
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />
+          ) : measuring && lastRelays === 0 ? (
+            <TextSkeleton className="w-64" />
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
           ) : silentSince ? (
@@ -305,9 +340,9 @@ function EdgeTileSkeleton() {
       <div className="flex h-[1lh] items-center">
         <Skeleton className="h-4 w-20" />
       </div>
-      <div className="flex items-center justify-between text-sm">
-        <Skeleton className="h-4 w-20" />
-        <Skeleton className="my-1.5 h-4 w-28" />
+      <div className="flex items-baseline justify-between text-sm">
+        <TextSkeleton className="w-20" />
+        <TextSkeleton line="font-mono text-code text-lg" className="w-14" />
       </div>
     </div>
   )
@@ -347,9 +382,9 @@ function RelayListSkeleton({ rows }: { rows: number }) {
     <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="flex flex-col gap-2 py-3">
-          <div className="flex h-[1lh] items-center justify-between text-sm">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-4 w-12" />
+          <div className="flex items-baseline justify-between text-sm">
+            <TextSkeleton className="w-20" />
+            <TextSkeleton line="font-mono text-code" className="w-12" />
           </div>
           <div className="h-0.5 rounded-full bg-foreground/8" />
         </div>

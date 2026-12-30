@@ -6,11 +6,8 @@ import type { ReactNode } from "react"
 import { ApiError, useMachine } from "@/lib/api"
 import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
-import { Detail } from "@/components/detail"
-import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { TextSkeleton } from "@/components/skeletons"
 
 /*
  * The page of a tunnel, temporary or lasting: the link and its state, what people come to do with it, then who can open
@@ -124,39 +121,5 @@ export function AudienceRow({ label, detail, choice }: { label: string; detail?:
       {choice ?? <span className="font-medium">{label}</span>}
       <span className="text-muted-foreground">{detail}</span>
     </div>
-  )
-}
-
-/** The loaded page with placeholders for its values. */
-export function LinkPageSkeleton({ titled, details }: { titled?: boolean; details: string[] }) {
-  return (
-    <>
-      <LinkHeader
-        title={titled && <TextSkeleton line="text-2xl" className="w-48" />}
-        link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
-        state={<TextSkeleton className="w-56" />}
-      >
-        <Skeleton className="h-9 w-20" />
-        <Skeleton className="h-9 w-32" />
-        <Skeleton className="h-9 w-28" />
-        <Skeleton className="h-9 w-20" />
-      </LinkHeader>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Who can open it" />
-        <div className="flex h-12 items-center border-y border-divider">
-          <Skeleton className="h-4 w-40" />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Details" />
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          {details.map((label) => (
-            <Detail key={label} label={label}>
-              <Skeleton className="h-4 w-32 max-w-full" />
-            </Detail>
-          ))}
-        </dl>
-      </section>
-    </>
   )
 }

@@ -40,7 +40,13 @@ const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
 /** Requests: what reached a tunnel, live (PLAN F17). */
-export function InspectorPage({ id }: { id: string }) {
+export function InspectorPage({ id }: { /** Undefined in the static shell. */ id?: string }) {
+  if (!id)
+    return (
+      <Frame id="">
+        <State {...connecting} />
+      </Frame>
+    )
   return (
     <UrlScope>
       <TunnelInspector id={id} />

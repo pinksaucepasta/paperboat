@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
@@ -34,7 +35,8 @@ export function Account() {
   const ownBucket = useFeature("personal_bucket")
   // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
   const server = useApiQuery(clientConfigQuery).data
-  const statistics = server && (!server.features.includes("own_accounts") || Boolean(server.usage_statistics))
+  const connected = useCount("statistics", server && Number(Boolean(server.usage_statistics)))
+  const statistics = !ownAccounts || connected === 1
   return (
     <>
       <Section title="Profile">

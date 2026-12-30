@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { HoverTip } from "@/components/hover-tip"
 import { HardDrivesIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
@@ -47,6 +48,7 @@ export function RegionPage({ id }: { id?: string }) {
     regions.data?.find((item) => item.id === id) ??
     (id && servers.length ? { id, name: id, node_prefix: id, machines: servers.length, ready: 0 } : undefined)
   const loading = regions.isPending || all.isPending
+  const none = useCount("none", loading ? undefined : Number(servers.length === 0)) === 1
   const state = region && regionState(region)
   const add = manage && (
     <Button size="lg" onClick={() => setDialog("add")}>
@@ -84,11 +86,12 @@ export function RegionPage({ id }: { id?: string }) {
               >
                 {region ? region.name : <TextSkeleton line="text-2xl" className="w-40" />}
               </PageTitle>
-              {region && manage && (
+              {manage && (
                 <Button
                   variant="ghost"
                   size="icon-lg"
                   aria-label="Rename region"
+                  disabled={!region}
                   className="text-muted-foreground hover:text-foreground"
                   onClick={() => setDialog("rename")}
                 >
@@ -97,13 +100,17 @@ export function RegionPage({ id }: { id?: string }) {
               )}
             </div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {state ? <span className="font-mono text-xs">{id}</span> : <TextSkeleton className="w-32" />}
+              {state ? (
+                <span className="font-mono text-xs">{id}</span>
+              ) : (
+                <TextSkeleton line="text-xs" className="w-32" />
+              )}
             </div>
           </div>
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Nodes" action={(loading || servers.length > 0) && add} />
+            <SectionHeading title="Nodes" action={!none && add} />
             {all.isError && !all.data ? (
               <LoadError
                 what="your nodes"
@@ -111,7 +118,7 @@ export function RegionPage({ id }: { id?: string }) {
                 retry={() => all.refetch()}
                 instead={<ServerTable servers={[]} loading />}
               />
-            ) : loading || servers.length > 0 ? (
+            ) : !none ? (
               <ServerTable servers={servers} loading={loading} onOpen={(server) => setOpen(server.server_id)} />
             ) : (
               <Empty className="rounded-none border-y border-solid border-divider py-12">

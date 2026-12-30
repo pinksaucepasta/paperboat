@@ -1,5 +1,7 @@
 "use client"
 
+import { useLastCount } from "@/lib/last-count"
+import { TextSkeleton } from "@/components/skeletons"
 import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -49,13 +51,17 @@ export function TagChips({ tags, className }: { tags?: string[]; className?: str
   )
 }
 
-/** Whether the signed-in person may change this machine's tags (owners/admins any; members their own). */
+/** The key of whether a machine's page has a line for its tags. */
+export const tagsLine = "machine-tags:{machine}"
+
+/** Whether the signed-in person may change this machine's tags (owners/admins any; members their own); undefined while not known. */
 function useCanEdit(machine: Machine) {
   const workspace = useWorkspace()
   const tags = useApiQuery(tagsQuery(workspace?.id ?? ""))
   const me = useApiQuery(meQuery).data
   const rights = tags.data?.can_edit
-  return rights === "all" || (rights === "own_machines" && Boolean(me) && machine.owner_account === me?.id)
+  if (tags.isPending || !me) return undefined
+  return rights === "all" || (rights === "own_machines" && machine.owner_account === me.id)
 }
 
 /** The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there are none (nothing at all for someone who cannot edit). */
@@ -63,7 +69,9 @@ export function MachineTags({ machine }: { machine: Machine }) {
   const [editing, setEditing] = useShellState(`machine-tags.tsx:editing:${machine.id}`, false)
   const canEdit = useCanEdit(machine)
   const has = Boolean(machine.tags?.length)
-  if (!tagsLive || (!has && !canEdit)) return null
+  const last = useLastCount(tagsLine, has ? 1 : canEdit === undefined ? undefined : Number(canEdit))
+  if (!tagsLive || (!has && (canEdit === undefined ? last === 0 : !canEdit))) return null
+  if (!has && !canEdit) return <TextSkeleton className="w-16" />
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
       <TagChips tags={machine.tags} />

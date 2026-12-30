@@ -35,8 +35,7 @@ import {
   type Service,
 } from "@/lib/services"
 import { usePageParam } from "@/lib/use-page-param"
-import { useShellHtml, useShellState } from "@/lib/use-shell-state"
-import { useWorkspaceId } from "@/lib/workspace"
+import { useShellState } from "@/lib/use-shell-state"
 import { CopyText } from "@/components/copy-button"
 import { computerTitle } from "@/lib/machine-addresses"
 import { HoverTip } from "@/components/hover-tip"
@@ -52,7 +51,7 @@ import { PublishDialog, type PublishDraft } from "@/components/services/publish-
 import { ChangePortDialog, OpenPortDialog, RenameDialog } from "@/components/services/service-dialogs"
 import { ServicePanel, useWake } from "@/components/services/service-panel"
 import { serviceType, serviceTypes, typeLabels, type ServiceType } from "@/components/services/service-types"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
@@ -110,12 +109,6 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
   const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
-  const shellHtml = useShellHtml()
-  // Whether there were none last time: they load as the empty state then, not as a table.
-  const lastEmpty = useLastCount(
-    `services-empty:${useWorkspaceId()}:${machine?.id ?? ""}`,
-    q || type || none === undefined ? undefined : Number(none),
-  )
 
   const published = (service: Service) => {
     setPublishing(null)
@@ -295,13 +288,9 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   return (
     <>
       <section id="services" className="scroll-mt-20">
-        {shellHtml ? (
-          <RememberedEmpty name="services-empty" empty={form(true)}>
-            {form(false)}
-          </RememberedEmpty>
-        ) : (
-          form(!q && !type && (none ?? (list.isPending && lastEmpty === 1)))
-        )}
+        <ListOrEmpty isEmpty={q || type ? false : (none ?? (list.isError ? false : undefined))} empty={form(true)}>
+          {form(false)}
+        </ListOrEmpty>
       </section>
       {publishing && (
         <PublishDialog

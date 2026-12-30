@@ -30,7 +30,7 @@ import { RowMenus, type Entry } from "@/components/row-menus"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Head, Rows, type Column } from "@/components/data-table"
 import { ListTable } from "@/components/list-table"
@@ -154,16 +154,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   // room otherwise. The first page is read on the server (terminals/page.tsx); before any data (the static shell) the
   // last visit's answer decides.
   const running = view === "open" && shown.some(({ session }) => session.state === "running")
-  const lastQuiet = useLastCount(
-    `terminals-quiet:${workspaceId}:${scope ?? ""}`,
-    query.data && view === "open" ? Number(!running) : undefined,
-  )
+  const quietKey = "terminals-quiet:{workspace}:{machine}"
+  useLastCount(quietKey, query.data && view === "open" ? Number(!running) : undefined)
 
-  // Whether there were no terminals last time: then the page loads as its empty state, not as a table.
-  const lastEmpty = useLastCount(
-    `terminals-empty:${workspaceId}:${scope ?? ""}`,
-    everything === undefined ? undefined : Number(everything === 0),
-  )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
     { id: "open" as const, title: "Open", count: counted(openTotal) },
@@ -192,8 +185,6 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       </Empty>
     </section>
   )
-  if (view !== "recordings" && !q && (everything === undefined ? lastEmpty === 1 : everything === 0)) return empty
-
   if (view === "recordings")
     return (
       <section className="flex flex-col gap-6">
@@ -319,12 +310,12 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         </ListToolbar>
         <div>
           {query.isPending &&
-            (view === "open" && lastQuiet === undefined ? (
-              <RememberedEmpty name="terminals-quiet" empty={loading(true)}>
+            (view === "open" ? (
+              <ListOrEmpty name={quietKey} isEmpty={undefined} empty={loading(true)}>
                 {loading(false)}
-              </RememberedEmpty>
+              </ListOrEmpty>
             ) : (
-              loading(lastQuiet === 1)
+              loading(false)
             ))}
           {query.data && (
             <ListTable>
@@ -356,12 +347,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       </div>
     </section>
   )
-  return everything === undefined && lastEmpty === undefined && query.isPending && !q ? (
-    <RememberedEmpty name="terminals-empty" empty={empty}>
+  return (
+    <ListOrEmpty
+      isEmpty={q || query.isError ? false : everything === undefined ? undefined : everything === 0}
+      empty={empty}
+    >
       {list}
-    </RememberedEmpty>
-  ) : (
-    list
+    </ListOrEmpty>
   )
 }
 

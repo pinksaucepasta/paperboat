@@ -40,9 +40,8 @@ import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-t
 import { YearlyLabel } from "@/components/billing/yearly-label"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { useLastCount } from "@/lib/last-count"
-import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
 
 const intervals: Record<BillingInterval, string> = { month: "Monthly", year: "Yearly" }
@@ -67,10 +66,8 @@ export function BillingPage() {
   const checkout = useConfirmingCheckout(workspace, billing.data, since, late, setLate)
   const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
   // Whether there was a plan last time: a paid workspace loads as its plan, any other as Free and what it can buy.
-  const lastPaid = useLastCount(
-    `billing-paid:${useWorkspaceId()}:`,
-    billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined,
-  )
+  const paidKey = "billing-paid:{workspace}"
+  useLastCount(paidKey, billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined)
   const offered =
     Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !checkout.confirming && !checkout.late
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
@@ -84,14 +81,10 @@ export function BillingPage() {
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
   if (!workspace || billing.isPending || !time.now)
-    return lastPaid === undefined ? (
-      <RememberedEmpty name="billing-paid" empty={<BillingSkeleton />}>
-        <FreeSkeleton />
-      </RememberedEmpty>
-    ) : lastPaid ? (
-      <BillingSkeleton />
-    ) : (
-      <FreeSkeleton team={workspace?.kind === "team"} />
+    return (
+      <ListOrEmpty name={paidKey} isEmpty={undefined} empty={<BillingSkeleton />}>
+        <FreeSkeleton team={workspace?.kind === "team"} />
+      </ListOrEmpty>
     )
   if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
   return (

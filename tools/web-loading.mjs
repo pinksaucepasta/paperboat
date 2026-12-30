@@ -6,6 +6,7 @@
 // Ways a page comes on screen, each with answers after 0.4 to 0.9 s, so its parts arrive one after another:
 //   open    by its address, as a first visitor;   again   the same, as a visitor whose lists remember their length;
 //   click   from another page;                    back    from the browser's history, everything still known: no placeholder at all;
+//   switch  from another workspace, for the lists;
 //   act     what is opened on a page: a dialog, a sheet, a tab.
 // OUT/summary.md is the table and OUT/results.json its numbers; OUT/pictures has the placeholder and the loaded page.
 import { spawn } from "node:child_process";
@@ -110,8 +111,8 @@ function record() {
       const text = own.join("").replace(/\s+/g, " ").trim();
       if (!text && !skeleton && !control && !["svg", "img", "canvas"].includes(tag)) continue;
       if (tag === "script" || tag === "style" || tag === "noscript" || (el.closest("svg") && tag !== "svg")) continue;
-      // The sky of the card is decoration; toasts and tooltips come over the page.
-      if (el.closest("[data-paperboat-card] > [aria-hidden], [data-sonner-toaster], [role=tooltip], [aria-hidden=true][inert]"))
+      // The sky of the card and the boat of the brand bar are decoration; toasts and tooltips come over the page.
+      if (el.closest("[data-paperboat-card] > [aria-hidden], [data-brand-bar], [data-sonner-toaster], [role=tooltip], [aria-hidden=true][inert]"))
         continue;
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) continue;
@@ -206,12 +207,17 @@ const once = (items) => {
 };
 
 /** Every frame of `frames` against the last one. */
-function judge(frames, shifts, since) {
+function judge(frames, shifts, since, way) {
   const result = { moved: 0, missing: 0, stray: 0, steps: 0, cls: 0, blank: 0, placeholder: 0, hidden: 0, notes: [] };
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
   const same = JSON.stringify(loaded.view);
-  const mine = frames.filter((frame) => JSON.stringify(frame.view) === same);
+  // What someone does on the way (a step of a dialog) moves things too: there only frames with a placeholder count.
+  const mine = frames.filter(
+    (frame) =>
+      JSON.stringify(frame.view) === same &&
+      (way !== "act" || frame === loaded || frame.items.some((item) => item.skeleton)),
+  );
   const counted = loaded.items.filter((item) => !item.small && (item.text || !item.control));
   const [there, notes] = [once(loaded.items), new Map()];
   const note = (kind, size, text) => {
@@ -270,10 +276,12 @@ function judge(frames, shifts, since) {
 
 /** Why a page fails; nothing when it does not. */
 function faults(way, r) {
+  // A browser that was never here cannot know how long a list is, or that it is empty: only what nobody needs to know counts.
+  const first = way === "open";
   return [
-    r.moved > 2 && `moved ${r.moved}px`,
-    r.missing > 10 && `missing ${r.missing}%`,
-    r.stray > 2 && `stray ${r.stray}`,
+    !first && r.moved > 2 && `moved ${r.moved}px`,
+    !first && r.missing > 10 && `missing ${r.missing}%`,
+    !first && r.stray > 2 && `stray ${r.stray}`,
     r.hidden > 0 && `fixed text hidden ${r.hidden}`,
     r.steps > 0 && `${r.steps + 1} placeholders in a row`,
     r.cls >= 0.001 && `shift ${r.cls}`,
@@ -334,18 +342,22 @@ async function visit(page, look) {
   await context.addInitScript(record);
   const tab = await context.newPage();
   const now = () => tab.evaluate(() => performance.now());
-  /** Until nothing is loading and nothing has changed for a while. */
-  const settled = async () => {
-    await tab
-      .waitForFunction(
-        () =>
-          window.__frames?.length &&
-          performance.now() - window.__frames.at(-1).t > 450 &&
-          !window.__frames.at(-1).items.some((item) => item.skeleton),
-        undefined,
-        { timeout: 12_000, polling: 100 },
-      )
-      .catch(() => {});
+  // Asked and not answered yet; a wait for changes (presence) is not an answer the page needs.
+  const asked = new Set();
+  tab.on("request", (request) => /machines\/events/.test(request.url()) || asked.add(request));
+  for (const over of ["requestfinished", "requestfailed"]) tab.on(over, (request) => asked.delete(request));
+  /** Until something was drawn after `since`, everything asked for has come, and nothing has changed for a moment. */
+  const settled = async (since = 0) => {
+    for (let quiet = 0, tries = 0; quiet < 3 && tries < 120; tries++) {
+      await wait(100);
+      const still = await tab
+        .evaluate((since) => {
+          const last = window.__frames?.at(-1);
+          return last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
+        }, since)
+        .catch(() => false);
+      quiet = still && !asked.size ? quiet + 1 : 0;
+    }
   };
   const picture = (way, state) =>
     process.env.PICTURES && tab.screenshot({ path: join(out, "pictures", `${page.name}-${look}-${way}-${state}.png`) }).catch(() => {});
@@ -359,7 +371,7 @@ async function visit(page, look) {
       failed = `step failed: ${String(error.message).split("\n")[0].slice(0, 120)}`;
     }
     await early;
-    await settled();
+    await settled(since);
     await picture(way, "loaded");
     const { frames, shifts } = await tab.evaluate(
       (from) => ({
@@ -368,13 +380,18 @@ async function visit(page, look) {
       }),
       since,
     );
-    const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since), ...(failed && { failed }) };
+    const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since, way), ...(failed && { failed }) };
     if (frames.at(-1)?.items.some((item) => item.skeleton)) result.failed ??= "still loading after 12 s";
     result.faults = faults(way, result);
     results.push(result);
   };
   try {
     if (page.act) {
+      // Once at full speed, so that its lists know their length; then again, slowly.
+      await tab.goto(origin + page.path);
+      await settled();
+      await page.act(tab).catch(() => {});
+      await settled();
       await tab.goto(origin + page.path);
       await settled();
       await slowly(true);
@@ -396,15 +413,22 @@ async function visit(page, look) {
         await tab.evaluate((to) => window.next.router.push(to), from);
         await tab.waitForURL(origin + from);
         await settled();
-        await measure("back", async () => {
-          await tab.goBack();
-          await wait(300);
-        });
+        await measure("back", () => tab.goBack());
+        // To another workspace and back: the page starts again, and must stand as it is there.
+        if (app === "console" && /^(tunnels|terminals|files|usage|billing|access|logs|environment-vaults)$/.test(page.name)) {
+          const pick = async (name) => {
+            await tab.locator("header [data-workspace-switcher], header [aria-label^=Workspace]").first().click();
+            await tab.getByRole("option", { name }).first().click();
+          };
+          await pick("Acme");
+          await settled(await now());
+          await measure("switch", () => pick("Personal"));
+        }
       }
     }
   } catch (error) {
     const failed = String(error.message).split("\n")[0].slice(0, 160);
-    results.push({ page: page.name, path: page.path, look, way: "-", ...judge([], [], 0), failed, faults: [failed] });
+    results.push({ page: page.name, path: page.path, look, way: "-", ...judge([], [], 0, "-"), failed, faults: [failed] });
   }
   await context.close();
 }

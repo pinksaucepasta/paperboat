@@ -17,6 +17,7 @@ import { SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table } from "@/components/data-table"
 import { useNow } from "@/lib/use-now"
@@ -36,73 +37,74 @@ export function Recipes() {
     </Button>
   )
   if (list.isError) return <LoadError what="recipes" error={list.error} retry={() => list.refetch()} />
-  if (list.data?.total === 0) return <NoRecipes action={create} />
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading title="Recipes" action={create} />
-      <Table
-        items={workspace && list.data?.items}
-        rowKey={(recipe) => recipe.id}
-        rowProps={(recipe) => ({ "data-recipe": recipe.name })}
-        menu={(recipe, draw) =>
-          workspace && managesWorkspace(workspace) ? (
-            <RecipeMenu workspace={workspace.id} recipe={recipe} row={draw} />
-          ) : (
-            draw()
-          )
-        }
-        placeholders={3}
-        columns={[
-          {
-            header: "Name",
-            bar: "w-28",
-            cell: (recipe) => (
-              <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                <Link
-                  href={`${base}/${encodeURIComponent(recipe.name)}`}
-                  className="min-w-0 font-medium after:absolute after:inset-0"
-                >
-                  <span className="block truncate-x trim-cap">{recipe.name}</span>
-                </Link>
-                {now > 0 && Date.parse(recipe.expires_at) < now && (
-                  <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                    Expired
-                  </Badge>
-                )}
-              </div>
-            ),
-          },
-          {
-            header: "Tags",
-            className: "hidden w-[20%] md:table-cell",
-            bar: "w-20",
-            cell: (recipe) => recipe.recipe.tags?.join(", ") || "-",
-          },
-          {
-            header: "Machines",
-            className: "w-[24%] sm:w-[18%]",
-            cellClassName: "whitespace-nowrap text-foreground tabular-nums",
-            bar: "w-12",
-            cell: (recipe) => `${recipe.machines}${recipe.max_machines ? ` / ${recipe.max_machines}` : ""}`,
-          },
-          {
-            header: "Expires",
-            className: "hidden w-[16%] lg:table-cell",
-            cellClassName: "whitespace-nowrap",
-            bar: "w-24",
-            cell: (recipe) => <Time iso={recipe.expires_at} relative />,
-          },
-          {
-            header: "Last used",
-            className: "hidden w-[16%] lg:table-cell",
-            cellClassName: "whitespace-nowrap",
-            bar: "w-20",
-            cell: (recipe) => (recipe.last_used_at ? <Time iso={recipe.last_used_at} relative /> : "Never"),
-          },
-        ]}
-      />
-      {list.data && <ListPager page={list.data.page} size={listPageSize} total={list.data.total} go={pages.go} />}
-    </section>
+    <ListOrEmpty isEmpty={list.data && list.data.total === 0} empty={<NoRecipes action={create} />}>
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Recipes" action={create} />
+        <Table
+          items={workspace && list.data?.items}
+          rowKey={(recipe) => recipe.id}
+          rowProps={(recipe) => ({ "data-recipe": recipe.name })}
+          menu={(recipe, draw) =>
+            workspace && managesWorkspace(workspace) ? (
+              <RecipeMenu workspace={workspace.id} recipe={recipe} row={draw} />
+            ) : (
+              draw()
+            )
+          }
+          placeholders={3}
+          columns={[
+            {
+              header: "Name",
+              bar: "w-28",
+              cell: (recipe) => (
+                <div className="flex h-[1lh] min-w-0 items-center gap-2">
+                  <Link
+                    href={`${base}/${encodeURIComponent(recipe.name)}`}
+                    className="min-w-0 font-medium after:absolute after:inset-0"
+                  >
+                    <span className="block truncate-x trim-cap">{recipe.name}</span>
+                  </Link>
+                  {now > 0 && Date.parse(recipe.expires_at) < now && (
+                    <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
+                      Expired
+                    </Badge>
+                  )}
+                </div>
+              ),
+            },
+            {
+              header: "Tags",
+              className: "hidden w-[20%] md:table-cell",
+              bar: "w-20",
+              cell: (recipe) => recipe.recipe.tags?.join(", ") || "-",
+            },
+            {
+              header: "Machines",
+              className: "w-[24%] sm:w-[18%]",
+              cellClassName: "whitespace-nowrap text-foreground tabular-nums",
+              bar: "w-12",
+              cell: (recipe) => `${recipe.machines}${recipe.max_machines ? ` / ${recipe.max_machines}` : ""}`,
+            },
+            {
+              header: "Expires",
+              className: "hidden w-[16%] lg:table-cell",
+              cellClassName: "whitespace-nowrap",
+              bar: "w-24",
+              cell: (recipe) => <Time iso={recipe.expires_at} relative />,
+            },
+            {
+              header: "Last used",
+              className: "hidden w-[16%] lg:table-cell",
+              cellClassName: "whitespace-nowrap",
+              bar: "w-20",
+              cell: (recipe) => (recipe.last_used_at ? <Time iso={recipe.last_used_at} relative /> : "Never"),
+            },
+          ]}
+        />
+        {list.data && <ListPager page={list.data.page} size={listPageSize} total={list.data.total} go={pages.go} />}
+      </section>
+    </ListOrEmpty>
   )
 }
 

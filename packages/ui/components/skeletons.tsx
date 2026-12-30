@@ -1,5 +1,3 @@
-import { Section } from "@/components/section"
-import { Empty, EmptyHeader, EmptyMedia } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
@@ -23,20 +21,6 @@ export function InPlaceOf({ placeholder, children }: { placeholder: React.ReactN
       </div>
       {children}
     </div>
-  )
-}
-
-/** A Section while its data loads: its title over `rows` label–value rows the size of `Row`. */
-export function SectionSkeleton({ title, rows }: { title: string; rows: number }) {
-  return (
-    <Section title={title}>
-      {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-4 w-36" />
-        </div>
-      ))}
-    </Section>
   )
 }
 
@@ -67,20 +51,5 @@ export function ListSkeleton({
         </div>
       ))}
     </div>
-  )
-}
-
-/** A centered `Empty` (icon, title, line) while it is not yet known which one shows. */
-export function EmptySkeleton() {
-  return (
-    <Empty className="py-16">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Skeleton className="size-full" />
-        </EmptyMedia>
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-4 w-72 max-w-full" />
-      </EmptyHeader>
-    </Empty>
   )
 }

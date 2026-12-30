@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { DotsThreeVerticalIcon, KeyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -26,7 +27,6 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
-import { Skeleton } from "@/components/ui/skeleton"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** The GitHub repositories a team's machines read through the team's own connection (owners and admins). */
@@ -44,6 +44,7 @@ export function TeamRepositories({ team }: { team: string }) {
   const [connecting, setConnecting] = useState<true | TeamRepository>()
   const again = connecting === true ? undefined : connecting
   const items = query.data?.items ?? []
+  const last = useCount("team-repositories", query.data?.items.length, 1)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   return (
     <section className="flex flex-col gap-3">
@@ -70,9 +71,11 @@ export function TeamRepositories({ team }: { team: string }) {
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
         ) : !query.data ? (
-          <div className="flex min-h-14 items-center border-b border-divider">
-            <Skeleton className="h-4 w-48" />
-          </div>
+          Array.from({ length: Math.max(1, last) }, (_, index) => (
+            <div key={index} className="flex min-h-14 items-center border-b border-divider">
+              <TextSkeleton className="w-48" />
+            </div>
+          ))
         ) : items.length === 0 ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground">
             Machines read a team repository without their owner needing GitHub. Which machines use it is in the access

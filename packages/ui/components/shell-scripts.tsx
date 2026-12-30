@@ -1,19 +1,24 @@
 "use client"
 
+import { fillKey } from "@/lib/last-count"
 import { useShellHtml } from "@/lib/use-shell-state"
+
+/** An inline script that calls `then(n, s)` with the count kept under `key` (null when there is none) and its own element. */
+export const withCount = (key: string, then: string) =>
+  `try{(function(n,s){${then}})(localStorage.getItem("pb-rows:"+(${fillKey})(${JSON.stringify(key)})),document.currentScript)}catch(e){}`
 
 /**
  * Inside the static shell's `<tbody>`, after its placeholder rows: draws as many as the list had last time
- * (`useLastCount`), before anything is painted; a group drawn without rows copies its table's first one. In `list`, that hook's key, the script fills in `{workspace}`,
- * `{machine}`, `{q}`, `{page}` and `{path}` (last-count.ts), which the prerendered shell doesn't know.
+ * (`useLastCount`; `list` is that hook's key), before anything is painted. A group drawn without rows copies its table's
+ * first one.
  */
 export function ShellRowCount({ list }: { list: string }) {
   if (!useShellHtml()) return null
-  const script =
-    `try{var p=new URLSearchParams(location.search),v={path:(document.cookie.match(/(?:^|; )pb-workspace=([a-z0-9-]+)/)||[,""])[1]+location.pathname,workspace:(document.cookie.match(/(?:^|; )pb-workspace=([a-z0-9-]+)/)||[,"personal"])[1],machine:p.get("machine")||(location.pathname.match(/^\\/machines\\/([^/]+)/)||[])[1]||"",q:p.get("q")||"",page:p.get("page")||1};` +
-    `var n=localStorage.getItem(${JSON.stringify(`pb-rows:${list}`)}.replace(/\\{(\\w+)\\}/g,function(_,k){return v[k]}));` +
-    `var s=document.currentScript,b=s.parentNode,r=b.rows;if(n!==null){n=Math.min(n,50);` +
-    `var f=r[0]||b.parentNode.querySelector("tbody tr");while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)}}catch(e){}`
+  const script = withCount(
+    list,
+    `if(n===null)return;var b=s.parentNode,r=b.rows,f=r[0]||b.parentNode.querySelector("tbody tr");n=Math.min(n,50);` +
+      `while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)`,
+  )
   return <script dangerouslySetInnerHTML={{ __html: script }} />
 }
 

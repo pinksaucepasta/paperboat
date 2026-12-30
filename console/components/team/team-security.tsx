@@ -184,7 +184,7 @@ const requireSsoAbout = "Members sign in only through your identity provider, ex
 const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
 
 /** The sections, their titles and settings as they load, with placeholders for the values. */
-function SecuritySkeleton() {
+export function SecuritySkeleton() {
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (

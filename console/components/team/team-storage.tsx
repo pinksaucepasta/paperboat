@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -59,6 +60,8 @@ function Bucket({
   const [editing, setEditing] = useShellState("team/team-storage.tsx:editing", false)
   const [removing, setRemoving] = useState(false)
   const queryClient = useQueryClient()
+  // Whether one was connected the last time: its four rows, or the one line.
+  const has = useCount("bucket", bucket.data === undefined ? undefined : Number(bucket.data !== null)) === 1
   if (bucket.error instanceof ApiError && bucket.error.code === "team_plan_required")
     return (
       <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground" data-storage-upgrade>
@@ -82,20 +85,28 @@ function Bucket({
           body: "Recordings, and files for machines that are offline (up to 30 days).",
         }}
         action={
-          admin && bucket.data !== undefined ? (
-            <span className="flex gap-2">
-              {bucket.data && <DangerButton onClick={() => setRemoving(true)}>Disconnect bucket</DangerButton>}
+          admin && (
+            <span className="flex gap-2" inert={bucket.data === undefined}>
+              {has && <DangerButton onClick={() => setRemoving(true)}>Disconnect bucket</DangerButton>}
               <Button variant="outline" onClick={() => setEditing(true)}>
-                {bucket.data ? "Edit" : "Connect"}
+                {has ? "Edit" : "Connect"}
               </Button>
             </span>
-          ) : undefined
+          )
         }
       >
         {bucket.data === undefined ? (
-          <Row label="Bucket">
-            <TextSkeleton className="w-40" />
-          </Row>
+          has ? (
+            ["Bucket", "Endpoint", "Access key ID", "Checked"].map((label) => (
+              <Row key={label} label={label}>
+                <TextSkeleton className="w-40" />
+              </Row>
+            ))
+          ) : (
+            <div className="border-b border-divider py-3">
+              <TextSkeleton className="w-40" />
+            </div>
+          )
         ) : bucket.data === null ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-empty>
             No bucket connected.{serverStorage && " Files go to the server’s storage."}

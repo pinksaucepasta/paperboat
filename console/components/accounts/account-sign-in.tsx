@@ -1,5 +1,7 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
+import { TextSkeleton } from "@/components/skeletons"
 import { usePageParam } from "@/lib/use-page-param"
 import { signInSessionRow } from "@/lib/session-rows"
 import { StatusDot, WithDot } from "@/components/status-dot"
@@ -50,18 +52,29 @@ export function SignInMethodsSection() {
   const providers = new Map(
     [...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]),
   )
+  const rows = useCount("methods", data && options.data && 2 + Number(data.second_factor.on) + providers.size, 2)
   return (
     <Section title="Sign-in">
       {!data && methods.isError ? (
         <LoadError what="how you sign in" error={methods.error} retry={() => methods.refetch()} />
       ) : !data ? (
         <>
+          {/* Password first, then the second factor, then what this account has. */}
           <SettingRow label="Password">
-            <Skeleton className="h-7 w-20" />
+            <Skeleton className="h-7 w-16" />
           </SettingRow>
-          <SettingRow label="Second factor">
-            <Skeleton className="h-7 w-20" />
+          <SettingRow label="Second factor" description={<TextSkeleton className="w-8" />}>
+            <Skeleton className="h-7 w-16" />
           </SettingRow>
+          {Array.from({ length: Math.max(0, rows - 2) }, (_, index) => (
+            <SettingRow
+              key={index}
+              label={<TextSkeleton className="w-24" />}
+              description={<TextSkeleton className="w-32" />}
+            >
+              <Skeleton className="h-7 w-20" />
+            </SettingRow>
+          ))}
         </>
       ) : (
         <>

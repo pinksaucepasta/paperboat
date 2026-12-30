@@ -25,15 +25,42 @@ function keep(counts: Map<string, number>, key: string, count: number) {
   document.cookie = `pb-rows=${value}; path=/; max-age=31536000; samesite=strict`
 }
 
-/** What `{path}` in a key stands for in the browser: this page, in the selected workspace. */
-const here = () => (/(?:^|; )pb-workspace=([a-z0-9-]+)/.exec(document.cookie)?.[1] ?? "") + window.location.pathname
+/**
+ * Fills in what a key leaves to the browser: `{path}` is the page with what picks its list, then `{workspace}`, `{machine}`,
+ * `{q}` and `{page}`. Its source is also put in the static shell's inline scripts (shell-scripts.tsx), as next-themes does,
+ * so it uses nothing from outside itself.
+ */
+export function fillKey(key: string): string {
+  const params = new URLSearchParams(location.search)
+  const workspace = (/(?:^|; )pb-workspace=([a-z0-9-]+)/.exec(document.cookie) || ["", "personal"])[1]
+  const values: { [name: string]: string } = {
+    workspace,
+    path:
+      workspace +
+      location.pathname +
+      ["machine", "tab", "view", "state", "status"].map((name) => params.get(name) || "").join("&"),
+    machine: params.get("machine") || (/^\/machines\/([^/]+)/.exec(location.pathname) || ["", ""])[1],
+    q: params.get("q") || "",
+    page: params.get("page") || "1",
+  }
+  return key.replace(/\{(\w+)\}/g, (_, name: string) => values[name])
+}
 
 function read(key: string): number | undefined {
   try {
-    const value = localStorage.getItem(prefix + key)
+    const value = localStorage.getItem(prefix + fillKey(key))
     return value === null ? undefined : Number(value)
   } catch {
     return undefined
+  }
+}
+
+/** Keeps one count, in the browser. */
+export function keepCount(key: string, count: number) {
+  try {
+    localStorage.setItem(prefix + fillKey(key), String(count))
+  } catch {
+    // Storage unavailable (private mode): the next load falls back to the default.
   }
 }
 
@@ -45,17 +72,13 @@ export function useLastCount(key: string, current: number | undefined): number |
   // Without the cookie the server can't know it, so hydration renders without it and the stored count follows.
   const stored = useSyncExternalStore(
     subscribeNothing,
-    () => (counts ? counts.get(inCookie) : read(key.replace("{path}", here()))),
+    () => (counts ? counts.get(inCookie) : read(key)),
     () => counts?.get(inCookie),
   )
   useEffect(() => {
     if (current === undefined) return
-    if (counts) return keep(counts, inCookie, current)
-    try {
-      localStorage.setItem(prefix + key.replace("{path}", here()), String(current))
-    } catch {
-      // Storage unavailable (private mode): the next load falls back to the default.
-    }
+    if (counts) keep(counts, inCookie, current)
+    else keepCount(key, current)
   }, [counts, inCookie, key, current])
   return stored
 }

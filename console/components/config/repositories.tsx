@@ -28,7 +28,6 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -43,11 +42,18 @@ export function ConfigRepositories() {
   const [removing, setRemoving] = useState<ConfigRepository | null>(null)
   const items = query.data?.items ?? []
   const lastRows = useLastCount("config-repositories", query.data?.items.length)
-  const loading = Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
-    <div key={row} className="flex min-h-12 items-center border-b border-divider">
-      <Skeleton className="h-4 w-48" />
-    </div>
-  ))
+  const loading =
+    lastRows === 0 ? (
+      <div className="border-b border-divider py-3">
+        <TextSkeleton className="w-48" />
+      </div>
+    ) : (
+      Array.from({ length: lastRows ?? 1 }, (_, row) => (
+        <div key={row} className="flex min-h-12 items-center border-b border-divider">
+          <TextSkeleton className="w-48" />
+        </div>
+      ))
+    )
   return (
     <Section
       title="Repositories"

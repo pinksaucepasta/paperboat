@@ -36,7 +36,6 @@ export function SearchPicker({
   serverSearch?: boolean
   children: React.ReactNode
 }) {
-  const Trigger = field ? FieldPickerTrigger : CrumbPickerTrigger
   return (
     <Popover
       open={open}
@@ -45,7 +44,11 @@ export function SearchPicker({
         if (!next) onSearch("")
       }}
     >
-      <Trigger>{trigger}</Trigger>
+      {field ? (
+        <FieldPickerTrigger>{trigger}</FieldPickerTrigger>
+      ) : (
+        <CrumbPickerTrigger name="machine:{machine}">{trigger}</CrumbPickerTrigger>
+      )}
       <PopoverContent
         align="start"
         className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}

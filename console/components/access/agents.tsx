@@ -26,6 +26,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Time } from "@/components/time"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
 /** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
@@ -48,80 +49,87 @@ export function Agents() {
     <>
       {clients.isError ? (
         <LoadError what="your agents" error={clients.error} retry={() => clients.refetch()} />
-      ) : agents?.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <RobotIcon />
-            </EmptyMedia>
-            <EmptyTitle>No agents connected</EmptyTitle>
-            <EmptyDescription>An agent sees your account and changes only what you allow.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>{connect}</EmptyContent>
-        </Empty>
       ) : (
-        <div className="flex flex-col gap-3">
-          <ListToolbar>{connect}</ListToolbar>
-          <Table
-            lastLine
-            items={agents}
-            rowKey={(agent) => agent.id}
-            rowProps={(agent) => ({ "data-agent": agent.id })}
-            placeholders={3}
-            columns={[
-              {
-                header: "Agent",
-                cellClassName: "py-2",
-                bar: "w-28",
-                cell: (agent) => (
-                  <>
-                    <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />
-                    {/* On a phone the other columns are under the name. */}
-                    <span className="block truncate text-xs text-muted-foreground sm:hidden">{accessText(agent)}</span>
-                    <span className="block text-xs text-muted-foreground sm:hidden">{lastUsed(agent)}</span>
-                  </>
-                ),
-              },
-              {
-                header: "Permissions",
-                className: "hidden w-[45%] sm:table-cell",
-                bar: "w-40",
-                cell: accessText,
-              },
-              { header: "Last used", className: "hidden w-36 sm:table-cell xl:w-[15%]", bar: "w-20", cell: lastUsed },
-            ]}
-            actions={(agent) => [
-              {
-                key: "permissions",
-                label: "Permissions",
-                icon: SlidersHorizontalIcon,
-                onSelect: () => setEditing(agent),
-              },
-              {
-                key: "disconnect",
-                label: "Disconnect",
-                icon: XIcon,
-                destructive: true,
-                dialog: (control) => (
-                  <ConfirmAction
-                    {...control}
-                    title={`Disconnect ${agentName(agent)}?`}
-                    description="It loses access right away."
-                    action="Disconnect"
-                    pending="Disconnecting…"
-                    mutation={{
-                      mutationFn: () => disconnectMcpClient(agent.id),
-                      onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients }),
-                    }}
-                  />
-                ),
-              },
-            ]}
-          />
-          {clients.data && (
-            <ListPager page={clients.data.page} size={listPageSize} total={clients.data.total} go={pages.go} />
-          )}
-        </div>
+        <ListOrEmpty
+          isEmpty={agents && agents.length === 0}
+          empty={
+            <Empty className="py-16">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <RobotIcon />
+                </EmptyMedia>
+                <EmptyTitle>No agents connected</EmptyTitle>
+                <EmptyDescription>An agent sees your account and changes only what you allow.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>{connect}</EmptyContent>
+            </Empty>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <ListToolbar>{connect}</ListToolbar>
+            <Table
+              lastLine
+              items={agents}
+              rowKey={(agent) => agent.id}
+              rowProps={(agent) => ({ "data-agent": agent.id })}
+              placeholders={3}
+              columns={[
+                {
+                  header: "Agent",
+                  cellClassName: "py-2",
+                  bar: "w-28",
+                  cell: (agent) => (
+                    <>
+                      <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />
+                      {/* On a phone the other columns are under the name. */}
+                      <span className="block truncate text-xs text-muted-foreground sm:hidden">
+                        {accessText(agent)}
+                      </span>
+                      <span className="block text-xs text-muted-foreground sm:hidden">{lastUsed(agent)}</span>
+                    </>
+                  ),
+                },
+                {
+                  header: "Permissions",
+                  className: "hidden w-[45%] sm:table-cell",
+                  bar: "w-40",
+                  cell: accessText,
+                },
+                { header: "Last used", className: "hidden w-36 sm:table-cell xl:w-[15%]", bar: "w-20", cell: lastUsed },
+              ]}
+              actions={(agent) => [
+                {
+                  key: "permissions",
+                  label: "Permissions",
+                  icon: SlidersHorizontalIcon,
+                  onSelect: () => setEditing(agent),
+                },
+                {
+                  key: "disconnect",
+                  label: "Disconnect",
+                  icon: XIcon,
+                  destructive: true,
+                  dialog: (control) => (
+                    <ConfirmAction
+                      {...control}
+                      title={`Disconnect ${agentName(agent)}?`}
+                      description="It loses access right away."
+                      action="Disconnect"
+                      pending="Disconnecting…"
+                      mutation={{
+                        mutationFn: () => disconnectMcpClient(agent.id),
+                        onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients }),
+                      }}
+                    />
+                  ),
+                },
+              ]}
+            />
+            {clients.data && (
+              <ListPager page={clients.data.page} size={listPageSize} total={clients.data.total} go={pages.go} />
+            )}
+          </div>
+        </ListOrEmpty>
       )}
       {connecting && (
         <ConnectAgent

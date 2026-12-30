@@ -1,5 +1,8 @@
 "use client"
 
+import { Skeleton } from "@/components/ui/skeleton"
+import { MachineTags, tagsLine } from "@/components/machine-tags"
+import { useLastCount } from "@/lib/last-count"
 import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
@@ -14,7 +17,6 @@ import { LoadError } from "@/components/load-error"
 import { MachineAddressStack } from "@/components/machine-address"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
-import { MachineTags } from "@/components/machine-tags"
 import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { PhonePage } from "@/components/phone-page"
@@ -218,6 +220,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   const id = machineId ?? routeId
   const known = useMachine(id).data
   const alias = known?.alias
+  const tagged = useLastCount(tagsLine, undefined) !== 0
   // One the list already has opens as its own page: these two have none of the buttons and tabs below.
   if (known && isPhone(known)) return <PhonePage phone={known} />
   if (known?.reach) return <ReachPage machine={known} reach={known.reach} />
@@ -226,7 +229,11 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-            {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
+            <div className="flex min-w-0 items-center gap-1">
+              <Skeleton className="mr-1 size-6 shrink-0" />
+              {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
+            </div>
+            {tagged && <TextSkeleton className="w-16" />}
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}

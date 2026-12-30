@@ -12,6 +12,7 @@ import {
   StopIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
@@ -34,7 +35,7 @@ import { BindingDns } from "@/components/domains/binding-dns"
 import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
-import { AccessKeys } from "@/components/tunnels/access-keys"
+import { AccessKeys, createKey } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { isPort } from "@/components/tunnels/free-browser-gate"
 import { isPortRoute } from "@/components/tunnels/port-service"
@@ -43,22 +44,33 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addHostname, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TrustCertificate } from "@/components/tunnels/trust-certificate"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, Section, SectionHeading, SettingRow } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
-import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
+import { useCount } from "@/lib/last-count"
+import { LinkActions, LinkAddress, LinkHeader, OnMachine } from "@/components/tunnels/link-page"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
-export function TunnelPage({ id }: { id: string }) {
-  const query = useApiQuery(tunnelQuery(id))
+export function TunnelPage({ id }: { /** Undefined in the static shell. */ id?: string }) {
+  const client = useQueryClient()
+  const query = useApiQuery({
+    ...tunnelQuery(id ?? ""),
+    enabled: Boolean(id),
+    // Opened from a list, it is known already.
+    placeholderData: () =>
+      client
+        .getQueriesData<{ items: Tunnel[] }>({ queryKey: ["tunnels"] })
+        .flatMap(([, page]) => page?.items ?? [])
+        .find((each) => each.id === id),
+  })
   const tunnel = query.data
   useRemember(tunnel && { type: "tunnel", id: tunnel.id, name: tunnel.name, href: `/tunnels/${tunnel.id}` })
 
@@ -77,12 +89,75 @@ export function TunnelPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !tunnel ? (
-          <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
+          <LoadingTunnel />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
       </main>
     </>
+  )
+}
+
+/** A lasting website tunnel, the usual one, with the sections this one had the last time. */
+function LoadingTunnel() {
+  const hostnames = useCount("hostnames", undefined, 1)
+  const keys = useCount("keys", undefined)
+  const teams = useCount("teams", undefined)
+  const line = (key: number) => (
+    <div key={key} className="flex h-12 items-center border-b border-divider">
+      <TextSkeleton className="w-48" />
+    </div>
+  )
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => line(index))
+  return (
+    // The real buttons and headings, which answer once the tunnel is here.
+    <div inert className="contents">
+      <LinkHeader
+        title={<TextSkeleton line="text-2xl" className="w-48" />}
+        link={<TextSkeleton line="h-8 text-base" className="w-72" />}
+        state={<TextSkeleton className="w-28" />}
+      >
+        <Button variant="outline" size="lg">
+          <PauseIcon data-icon="inline-start" />
+          Pause
+        </Button>
+        <Button variant="outline" size="lg">
+          <MagnifyingGlassIcon data-icon="inline-start" />
+          See requests
+        </Button>
+        <LinkActions href="https://" />
+      </LinkHeader>
+      <Section title="Public hostnames" action={addHostname()}>
+        {lines(Math.max(1, hostnames))}
+      </Section>
+      <Section title="Who can open it">{line(0)}</Section>
+      {keys > 0 && (
+        <Section title="Access keys" action={createKey()}>
+          <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+            For scripts and webhooks that can’t sign in.
+          </p>
+          {lines(keys - 1)}
+        </Section>
+      )}
+      <IpRules />
+      {teams > 0 && (
+        <Section title="Team">
+          <SettingRow label={<TextSkeleton className="w-40" />} description={<TextSkeleton className="w-64" />}>
+            <Skeleton className="h-8 w-16" />
+          </SettingRow>
+        </Section>
+      )}
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Details" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          {["Forwards to", "Region", "Created", "Ends", "ID"].map((label) => (
+            <Detail key={label} label={label}>
+              <TextSkeleton className="w-32" />
+            </Detail>
+          ))}
+        </dl>
+      </section>
+    </div>
   )
 }
 
