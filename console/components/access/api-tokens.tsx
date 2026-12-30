@@ -206,7 +206,7 @@ function TokenTable({
           },
           {
             header: "Access",
-            className: "hidden w-[34%] md:table-cell",
+            className: approving ? "hidden w-[22%] md:table-cell" : "hidden w-[34%] md:table-cell",
             cellClassName: "text-foreground",
             bar: "w-48",
             cell: accessSummary,
@@ -241,11 +241,11 @@ function TokenTable({
           active && {
             header: "Actions",
             head: null,
-            className: approving ? "w-44 text-right" : "w-22 text-right sm:w-24",
+            className: approving ? "w-24 text-right xl:w-44" : "w-22 text-right sm:w-24",
             cellClassName: "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
-              <span className="relative z-10 inline-flex gap-2">
+              <span className="relative z-10 inline-flex gap-2 max-xl:flex-col">
                 {waits(token) && token.mine && (
                   <Button
                     variant="outline"
