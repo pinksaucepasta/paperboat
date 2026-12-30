@@ -161,7 +161,11 @@ func configRepositoryConnect(service *controlplane.ConfigAssignmentService) http
 			if writeConfigAssignmentFailure(w, r, err, "Repository is temporarily unavailable.") {
 				return
 			}
-			writeError(w, r, 400, "validation_failed", configRepositoryAddressMessage)
+			message := configRepositoryAddressMessage
+			if errors.Is(err, controlplane.ErrAssignmentConflict) {
+				message = "This repository is connected with another branch. Disconnect it first, then connect it with the new one."
+			}
+			writeError(w, r, 400, "validation_failed", message)
 			return
 		}
 		writeJSON(w, 201, SuccessResponse{Data: repositoryResponse(item)})

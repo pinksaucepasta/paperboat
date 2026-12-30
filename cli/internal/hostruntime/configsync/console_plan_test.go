@@ -52,7 +52,7 @@ func TestPlanForConsoleMatchesWhatTheWorkerReads(t *testing.T) {
 		"no file, a direction": {"", ModePullOnly, ModePullOnly, ""},
 		"only comments":        {"// mine\n", ModePushOnly, ModePushOnly, "// mine"},
 		"the files decide":     {`{"mode": "pull_only"}`, "", ModePullOnly, ""},
-		"named in the file":    {`{"pull": {"repository": "dotfiles"}}`, "", ModeBidirectional, ""},
+		"named in the file":    {`{"pull": {"repository": "me/dotfiles"}}`, "", ModeBidirectional, ""},
 		"another direction":    {"{\n  // why\n  \"mode\": \"pull_only\", // here\n  \"automatic_updates\": true,\n}\n", ModeBidirectional, ModeBidirectional, "// why"},
 	} {
 		path := machineSource(t, tc.file)
@@ -80,12 +80,13 @@ func TestPlanForConsoleMatchesWhatTheWorkerReads(t *testing.T) {
 
 func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 	for name, tc := range map[string]struct{ file, shared, says string }{
-		"another repository in the file": {`{"pull": {"repository": "other"}}`, `{}`, "name another repository"},
-		"turned off":                     {`{"enabled": false}`, `{}`, "turned off"},
-		"the direction twice":            {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "twice"},
-		"a path too long":                {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
-		"a broken file":                  {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
-		"a broken shared file":           {`{}`, `{"nope": 1}`, "The repository's"},
+		"another repository in the file":   {`{"pull": {"repository": "other"}}`, `{}`, "name another repository"},
+		"a short name others may have too": {`{"pull": {"repository": "dotfiles"}}`, `{}`, `the whole name "me/dotfiles"`},
+		"turned off":                       {`{"enabled": false}`, `{}`, "turned off"},
+		"the direction twice":              {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "twice"},
+		"a path too long":                  {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
+		"a broken file":                    {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
+		"a broken shared file":             {`{}`, `{"nope": 1}`, "The repository's"},
 	} {
 		path := machineSource(t, tc.file)
 		_, err := consolePlan(t, path, tc.shared, ModePushOnly)

@@ -79,8 +79,8 @@ export function TeamRepositories({ team }: { team: string }) {
           </div>
         ) : items.length === 0 ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-            Machines read a team’s GitHub repository without their owner needing GitHub. Which machines use it is in the
-            access policy, under <code className="font-mono text-code">config_sync</code>.
+            Connect the repositories the team’s machines take their files from. Which machines use one is in the access
+            policy, under <code className="font-mono text-code">config_sync</code>.
           </p>
         ) : (
           items.map((repository) => (
@@ -183,7 +183,9 @@ function Repository({
             <Time iso={repository.connected_at} relative />
           </span>
         )}
-        <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
+        {repository.provider === "github" && (
+          <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
+        )}
         {ended ? (
           <Button
             variant="outline"

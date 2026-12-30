@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
@@ -100,7 +101,11 @@ func checkRepositories(c *collector, d Document, x *index) {
 			continue // Compile says so
 		}
 		if strings.HasPrefix(rule.Repository, "#") {
-			_, name := RepositoryRef(rule.Repository)
+			id, name := RepositoryRef(rule.Repository)
+			if !slices.ContainsFunc(x.inv.Repositories, func(r Repository) bool { return r.Gone && r.ID == id }) {
+				c.add(path, "unknown_repository", "repository is the name of a connected repository, like \"repository\": \"acme/config\", not an ID")
+				continue
+			}
 			c.add(path, "unknown_repository", "the repository %q this rule named was disconnected, and another one has its name now; write \"repository\": %q to use that one", name, name)
 			continue
 		}

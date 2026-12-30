@@ -16785,7 +16785,7 @@ export interface components {
             /** @description The owner's entry of that repository; absent until it is connected. */
             repository_id?: string;
             /**
-             * @description connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, has that repository connected no more.
+             * @description connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, does not have that repository connected, with that branch in a personal policy.
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply" | "not_connected";
@@ -18426,6 +18426,7 @@ export interface components {
             state: "connected" | "ended" | "sign_in_changed";
             /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
             access_token: boolean;
+            /** @description Machines that sync from it; 0 for git, which each machine reads as its owner's repository. */
             machine_count: number;
         };
         SelfhostServerRole: {

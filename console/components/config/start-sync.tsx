@@ -110,7 +110,7 @@ export function StartSync({
     : unconnected
       ? "Connect the policy rule’s repository first."
       : !selected && rule.data.state === "not_connected"
-        ? "The policy rule’s repository is connected no more."
+        ? "The policy rule’s repository isn’t connected."
         : undefined
   return (
     <div className="flex w-full flex-col gap-3 text-left">

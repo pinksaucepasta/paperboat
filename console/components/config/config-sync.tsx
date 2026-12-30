@@ -613,7 +613,7 @@ function PolicyRule(props: {
         <p className="text-sm text-muted-foreground">
           {rule.team_id
             ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
-            : "This repository is connected no more. Connect it again, or change your policy."}
+            : "This repository isn’t connected with this branch. Connect it, or change your policy."}
         </p>
       )}
       {rule.state === "connect_on_apply" && !mine && (

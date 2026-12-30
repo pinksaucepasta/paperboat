@@ -102,8 +102,7 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 		rows, err := tx.Query(ctx, `SELECT CASE WHEN num_nonnulls(c.installation_id,c.token_ciphertext)=0 THEN 'git' ELSE 'github' END,c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
  CASE WHEN c.app_removed THEN 'sign_in_changed' WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,c.token_ciphertext IS NOT NULL,
  (SELECT count(*) FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id JOIN live_user_machines m ON m.id=a.machine_id
-  WHERE a.revoked_at IS NULL AND CASE WHEN num_nonnulls(c.installation_id,c.token_ciphertext)>0 THEN a.adopted_team_id=c.team_id AND r.external_repository_id=c.external_repository_id
-   ELSE a.source='tag_rule' AND r.provider='git' AND r.external_ref=c.clone_url AND EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=c.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END)::int
+  WHERE a.adopted_team_id=c.team_id AND a.revoked_at IS NULL AND r.external_repository_id=c.external_repository_id)::int
  FROM team_config_repositories c LEFT JOIN users u ON u.id=c.connected_by WHERE c.team_id=$1 ORDER BY lower(c.display_name),c.external_repository_id`, teamID)
 		if err != nil {
 			return err

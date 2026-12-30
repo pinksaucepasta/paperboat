@@ -47,12 +47,6 @@ type RuleConfig struct {
 }
 type SourceConfigLimits struct{ MaxBytes, MaxPaths, MaxPatterns, MaxPatternBytes int }
 
-// Names reports whether the target is the repository called name.
-func (t RepositoryTarget) Names(name string) bool {
-	at, _ := wire.Named(t.Repository, []string{name})
-	return at == 0
-}
-
 func DefaultSourceConfigLimits() SourceConfigLimits {
 	return SourceConfigLimits{MaxBytes: 256 << 10, MaxPaths: 256, MaxPatterns: 64, MaxPatternBytes: 1024}
 }

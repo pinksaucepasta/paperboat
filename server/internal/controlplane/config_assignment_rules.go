@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -127,7 +128,7 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 			refusing = len(rules)
 		}
 		branch := rule.Branch
-		if branch == "" {
+		if branch == "" && teamID != "" {
 			branch = "main"
 		}
 		named, name := policy.RepositoryRef(rule.Repository)
@@ -159,22 +160,16 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 
 // connectRule finds the repository a rule means by the ID the policy holds. Another one with the same name never counts.
 func connectRule(ctx context.Context, store *db.DB, userID string, view *ConfigMachineRuleView) (err error) {
-	if view.named == "" {
-		return nil
+	if view.TeamID == "" {
+		return connectPersonalRule(ctx, store, userID, view)
 	}
-	if view.TeamID != "" {
+	if view.named != "" {
 		if err = teamRepositoryForRule(ctx, store, userID, view); err != nil {
 			return err
 		}
 		if view.ReadOnly && view.signInDue {
 			view.RepositoryID = ""
 			return nil
-		}
-	} else {
-		err = store.SQL().QueryRowContext(ctx, `SELECT display_name,coalesce(clone_url,'') FROM control_config_repositories
-WHERE id=$1 AND owner_user_id=$2 AND state='active' AND credential_capability IS DISTINCT FROM $3`, view.named, userID, teamRepositoryCapability).Scan(&view.Repository, &view.RepositoryURL)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
 		}
 	}
 	if view.RepositoryURL != "" {
@@ -189,5 +184,24 @@ ORDER BY created_at, id LIMIT 1`, userID, view.RepositoryURL, view.Branch, teamR
 	if view.RepositoryID != "" {
 		view.State = "connected"
 	}
+	return nil
+}
+
+// connectPersonalRule finds the owner's repository a rule of their own policy means. It is connected with one branch: a rule
+// that names none means that one, and a rule that names another finds nothing.
+func connectPersonalRule(ctx context.Context, store *db.DB, userID string, view *ConfigMachineRuleView) error {
+	var name, branch string
+	err := store.SQL().QueryRowContext(ctx, `SELECT display_name,coalesce(default_branch,'main') FROM control_config_repositories
+WHERE id=$1 AND owner_user_id=$2 AND state='active' AND credential_capability IS DISTINCT FROM $3`, view.named, userID, teamRepositoryCapability).Scan(&name, &branch)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		view.Repository, view.Branch = name, cmp.Or(view.Branch, branch)
+		if view.Branch == branch {
+			view.RepositoryID, view.State = view.named, "connected"
+		}
+	}
+	view.Branch = cmp.Or(view.Branch, "main")
 	return nil
 }

@@ -218,6 +218,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	version := int64(0)
 	var submitted map[string]any
 	syncsFrom := "" // the repository that runs already
+	team := ""      // the team whose GitHub connection reads the repository, and whose policy gives it to the machine
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer token" {
 			t.Error("account read missing authentication")
@@ -226,10 +227,14 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/config-repositories":
-			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "repo", "display_name": "Source", "provider": "git", "external_ref": bare}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "repo", "display_name": "Source", "provider": "git", "external_ref": bare, "team_id": team}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 		case "POST /v1/config-repositories/repo/read-access":
 			writeAPIData(t, w, configsync.RepositoryReadAccess{RepositoryID: "repo", CloneURL: bare, Branch: "main", Transport: "local", Capability: "repository_contents_read", ExpiresAt: time.Now().Add(5 * time.Minute)})
 		case "GET /v1/machines/machine/config-rule":
+			if team != "" {
+				writeAPIData(t, w, map[string]any{"matched": true, "team_id": team, "target": "machine:*", "repository": "Source", "repository_id": "repo", "branch": "main", "state": "connected", "allow_other_repository": true, "read_only": true})
+				return
+			}
 			writeAPIData(t, w, map[string]any{"matched": false, "state": "none", "allow_other_repository": true})
 		case "GET /v1/machines/machine/config-assignment":
 			if syncsFrom != "" {
@@ -285,7 +290,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	execute := func(operation string, extra ...string) (string, error) {
+	run := func(operation string, extra ...string) (string, error) {
 		command := newRootCommand()
 		command.SetContext(context.Background())
 		leaf, _, err := command.Find([]string{"config", "sync", operation})
@@ -306,10 +311,13 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		var output bytes.Buffer
 		command.SetOut(&output)
 		command.SetErr(&output)
-		args := append([]string{"--config", configPath, "config", "sync", operation, "--repository", "repo"}, extra...)
+		args := append([]string{"--config", configPath, "config", "sync", operation}, extra...)
 		command.SetArgs(args)
 		err = command.Execute()
 		return output.String(), err
+	}
+	execute := func(operation string, extra ...string) (string, error) {
+		return run(operation, append([]string{"--repository", "repo"}, extra...)...)
 	}
 	output, err := execute("apply", "--json")
 	if err == nil || mutations != 0 {
@@ -348,6 +356,31 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	output, err = execute("validate", "--json")
 	if err != nil || !strings.Contains(output, `"schema_version":"1.0"`) || strings.Contains(output, `"password"`) {
 		t.Fatalf("unsafe JSON validation: %v %s", err, output)
+	}
+
+	// A repository the team's connection reads is only pulled, by the rule or by name and whatever the machine's file says,
+	// and the worker reads the same revision from the same files; otherwise it pauses at once.
+	team = "acme"
+	for _, file := range []string{"{}", `{"mode": "bidirectional"}`} {
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		machine, err := configsync.LoadSourceConfig(path, configsync.DefaultSourceConfigLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker, err := configsync.MergeAssignedConfigs(shared, machine, "", root, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, extra := range [][]string{{"--yes", "--json"}, {"--yes", "--json", "--repository", "repo"}} {
+			if output, err := run("apply", extra...); err != nil {
+				t.Errorf("%s %v: %v %s", file, extra, err, output)
+			}
+			if submitted["mode"] != "pull_only" || submitted["configuration_revision"] != worker.Revision {
+				t.Errorf("%s %v: applied mode %v revision %v, the worker reads %s", file, extra, submitted["mode"], submitted["configuration_revision"], worker.Revision)
+			}
+		}
 	}
 }
 

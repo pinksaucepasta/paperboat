@@ -632,9 +632,9 @@ func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID str
 	}
 	if rule.RepositoryID == "" && rule.RepositoryURL == "" {
 		if rule.TeamID != "" {
-			return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("The policy of team %s chooses the config repository %s, which the team has not connected. An owner or admin connects it on Config sync in the console, or with `pb config repository connect --workspace %s`.", rule.TeamID, rule.Repository, rule.TeamID))
+			return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("The policy of team %s chooses the config repository %s, which the team no longer has connected. An owner or admin connects it on Config sync in the console, or with `pb config repository connect --workspace %s`.", rule.TeamID, rule.Repository, rule.TeamID))
 		}
-		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("Your policy chooses the config repository %s, which is not connected. Connect it with `pb config repository connect`, or choose another with --repository.", rule.Repository))
+		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("Your policy chooses the config repository %s with the branch %s, which is not connected. Connect it with `pb config repository connect --branch %s`, or choose another with --repository.", rule.Repository, rule.Branch, rule.Branch))
 	}
 	if rule.RepositoryID == "" {
 		repository, err := client.ConnectCustomConfigRepository(ctx, rule.RepositoryURL, "", rule.Branch)

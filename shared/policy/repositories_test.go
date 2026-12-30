@@ -31,7 +31,7 @@ func TestSavingNamesAConnectedRepository(t *testing.T) {
 		{"git@git.example.test:acme/prod.git", "", team(), "not its address"},
 		{"/srv/config.git", "", team(), "not its address"},
 		{"prod", "", twice, "more than one connected repository"},
-		{"#41 acme/prod", "", team(), "was disconnected"},
+		{"#41 acme/prod", "", team(), "not an ID"},
 		{"on-site", `, "sync": "pull_only"`, team(), "sync starts only from a GitHub repository"},
 	} {
 		if _, _, errs := Validate(configSyncFile(c.name, c.more), c.inv, Limits{}); len(errs) != 1 || !strings.Contains(errs[0].Message, c.want) {

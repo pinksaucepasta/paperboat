@@ -192,7 +192,7 @@ func (d Document) ConfigSyncFor(machineTags []string) (ConfigSyncRule, string, b
 type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:*, a tag:<name> defined in tags, added-by:user:<email> or added-by:group:<name>." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Repository string   `json:"repository" required:"true" minLength:"1" maxLength:"512" doc:"The name of a config sync repository this workspace connected: a team's own, or yours in a personal workspace." examples:"[\"acme/config\", \"dotfiles\"]"`
-	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
+	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync; in a personal policy, left out, the one the repository is connected with." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
 	// AllowOtherRepository nil is the default, true.
 	AllowOtherRepository *bool `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
 	// Sync empty: a machine's owner starts config sync.

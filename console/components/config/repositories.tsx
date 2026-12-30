@@ -327,9 +327,10 @@ export function GitUrlForm(props: {
   onCancel: () => void
 }) {
   const { onDone, onCancel, connect: add = connectRepository } = props
-  const [url, setUrl] = useShellState(`config/repositories.tsx:url:${props.url ?? ""}`, props.url ?? "")
-  const [name, setName] = useShellState("config/repositories.tsx:name", "")
-  const [branch, setBranch] = useShellState(`config/repositories.tsx:branch:${props.url ?? ""}`, props.branch || "main")
+  const draft = `config/repositories.tsx:${props.connect ? "team:" : ""}`
+  const [url, setUrl] = useShellState(`${draft}url:${props.url ?? ""}`, props.url ?? "")
+  const [name, setName] = useShellState(`${draft}name`, "")
+  const [branch, setBranch] = useShellState(`${draft}branch:${props.url ?? ""}`, props.branch || "main")
   const connect = useMutation({
     mutationFn: (): Promise<unknown> =>
       add({

@@ -84,7 +84,7 @@
         },
         "branch": {
           "default": "main",
-          "description": "The Git branch to sync.",
+          "description": "The Git branch to sync; in a personal policy, left out, the one the repository is connected with.",
           "examples": [
             "main",
             "machines"

@@ -63,6 +63,19 @@ func TestConfigMachineRulePersonalBeforeTeamAndOwnerRepository(t *testing.T) {
 		t.Fatalf("personal rule: %+v %v", rule, err)
 	}
 
+	// The rule means the branch the repository is connected with; another one is not connected.
+	master, err := service.ConnectRepository(ctx, user, "git", "https://git.example.test/me/old.git", "old", "master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for branch, want := range map[string]string{"": "connected", `,"branch":"master"`: "connected", `,"branch":"live"`: "not_connected"} {
+		exec(`UPDATE paperboat.workspace_policies SET source=$2 WHERE id=$1`, personal, `{"config_sync":[{"dst":["machine:*"],"repository":"#`+master.ID+` old"`+branch+`}]}`)
+		if rule, err = service.MachineRule(ctx, user, machine); err != nil || rule.State != want || (rule.RepositoryID == master.ID) != (want == "connected") || want == "connected" && rule.Branch != "master" {
+			t.Fatalf("personal rule with %q: %+v %v", branch, rule, err)
+		}
+	}
+	exec(`UPDATE paperboat.workspace_policies SET source=$2 WHERE id=$1`, personal, personalRule(dotfiles.ID))
+
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, user)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, user)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
