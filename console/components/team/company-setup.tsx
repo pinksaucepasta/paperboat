@@ -39,12 +39,12 @@ import {
 } from "@/components/team/team-security"
 
 type Choice = OidcKind | "saml"
-const choices: { kind: Choice; title: string; about: string }[] = [
-  { kind: "okta", title: "Okta", about: "OpenID Connect" },
-  { kind: "microsoft", title: "Microsoft Entra ID", about: "OpenID Connect" },
-  { kind: "google", title: "Google Workspace", about: "OpenID Connect" },
-  { kind: "other", title: "Another provider", about: "OpenID Connect" },
-  { kind: "saml", title: "SAML", about: "Paid add-on" },
+const choices: { kind: Choice; title: string }[] = [
+  { kind: "okta", title: "Okta" },
+  { kind: "microsoft", title: "Microsoft Entra ID" },
+  { kind: "google", title: "Google Workspace" },
+  { kind: "other", title: "Another provider (OpenID Connect)" },
+  { kind: "saml", title: "SAML (paid add-on)" },
 ]
 
 const steps = ["provider", "domain", "settings", "test"] as const
@@ -160,7 +160,7 @@ function ProviderStep({ identity, go, chosen }: Shared & { chosen?: Choice }) {
   return (
     <Section title="Where do your people sign in?">
       {choices.map((choice) => (
-        <SettingRow key={choice.kind} label={choice.title} description={choice.about}>
+        <SettingRow key={choice.kind} label={choice.title}>
           <Button
             variant="outline"
             aria-label={`Choose ${choice.title}`}

@@ -138,7 +138,7 @@ export function ApiTokens() {
 
 const soon = 7 * 86_400_000
 /** Its team requires the company sign-in, and its person has not approved it after one. */
-export const needsApproval = "Needs its owner’s approval"
+export const needsApproval = (mine: boolean) => (mine ? "Needs your approval" : "Needs its owner’s approval")
 
 function TokenTable({
   tokens,
@@ -193,7 +193,9 @@ function TokenTable({
                 >
                   {token.name}
                 </button>
-                {waits(token) && <span className="block truncate text-xs text-warning">{needsApproval}</span>}
+                {waits(token) && (
+                  <span className="block truncate text-xs text-warning">{needsApproval(token.mine)}</span>
+                )}
                 {/* On a narrow screen one line under the name says what the hidden columns would. */}
                 <span className="block truncate text-xs text-muted-foreground lg:hidden">
                   <span className="md:hidden">{accessSummary(token)}</span>

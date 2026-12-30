@@ -60,7 +60,9 @@ export function TeamAgents({ team }: { team: string }) {
                 <span className="block truncate font-medium" title={name(agent)}>
                   {name(agent)}
                 </span>
-                {agent.needs_approval && <span className="block truncate text-xs text-warning">{needsApproval}</span>}
+                {agent.needs_approval && (
+                  <span className="block truncate text-xs text-warning">{needsApproval(agent.mine)}</span>
+                )}
                 <span className="block truncate text-xs text-muted-foreground sm:hidden">{owner(agent)}</span>
               </>
             ),

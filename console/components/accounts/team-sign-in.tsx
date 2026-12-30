@@ -94,7 +94,6 @@ function Steps({ entrance, after, invitation }: { entrance: Entrance; after?: st
       <AccountCard title={`${name} is adding you`}>
         <Account email={email} page={page} />
         <p className="text-sm text-muted-foreground">This takes a moment. The page goes on by itself.</p>
-        <Skeleton className="h-8 w-full" />
       </AccountCard>
     )
   return (
