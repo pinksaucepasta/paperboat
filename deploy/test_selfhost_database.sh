@@ -11,6 +11,7 @@ cleanup() {
   trap - EXIT
   [ "$rc" = 0 ] || docker exec "$id-a" sh -c 'tail -n 20 /var/log/postgresql/*.log /var/log/pgbackrest/*.log' >&2 || true
   docker rm -f "$id-a" "$id-b" "$id-c" "$id-sftp" "$id-tls" "$id-plain" >/dev/null 2>&1 || true
+  [ ! -s "$work/tracker-name" ] || docker rm -f "$(cat "$work/tracker-name")" >/dev/null 2>&1 || true
   [ ! -s "$work/garage-name" ] || docker rm -f "$(cat "$work/garage-name")" >/dev/null 2>&1 || true
   docker network rm "$id" >/dev/null 2>&1 || true
   sudo rm -rf "$work"
@@ -240,6 +241,29 @@ for c in b c; do docker cp "$work/db-ca.crt" "$id-$c:/root/ca.crt"; done
 it b check-existing "IT_DSN=$(echo "$remote" | sed s/verify-full/disable/)" | grep -q refused || fail "connected without TLS"
 it b check-existing "IT_DSN=$remote" | grep -q refused || fail "connected without checking the certificate"
 it c check-existing "IT_DSN=$remote&sslrootcert=/root/ca.crt" | grep -q refused || fail "another address connected"
+
+step "GlitchTip as pbh runs it, over TLS in the database of another machine"
+remote=$(it a install-for "IT_LISTEN=$(address a)" "IT_FROM=$gateway") # it runs on this machine's network
+glitchtip() { # [NAME=value]
+  # shellcheck disable=SC2024 # the output file is ours, only the test needs root
+  sudo env PB_IT_TRACKER="$work/state-dir" "IT_DSN=$(it a tracker "IT_DSN=$remote")&sslrootcert=$work/db-ca.crt" "$@" \
+    "$work/storageit" -test.run '^TestTrackerIntegration$' -test.v >"$work/tracker" 2>&1 || {
+    cat "$work/tracker" >&2
+    docker ps -aq --filter ancestor="$(sed -n 's/.*trackerImage *= "\(.*\)"/\1/p' helper/internal/containers/tracker.go)" | xargs -r -n1 docker logs --tail 60 >&2
+    fail "GlitchTip"
+  }
+}
+glitchtip
+sed -n 's/^IT:NAME=//p' "$work/tracker" >"$work/tracker-name"
+[ "$(q 'show max_locks_per_transaction')" = 512 ] || fail "not enough locks for the tracker"
+docker stats --no-stream --format 'measured: GlitchTip uses {{.MemUsage}}' "$(cat "$work/tracker-name")"
+echo "measured: database $(db=glitchtip q 'select pg_size_pretty(pg_database_size(current_database()))'), connections $(q "select count(*) from pg_stat_activity where usename = 'glitchtip'"), Paperboat's shared memory $(q 'show shared_memory_size')"
+q "select 1 from pg_stat_activity where usename = 'glitchtip' having count(*) > 8" | grep -q 1 && fail "too many connections"
+db=glitchtip q "insert into projects_issueeventprojecthourlystatistic (project_id, organization_id, date, count) select id, organization_id, date_trunc('hour', now()), 5000 from projects_project where id = 5
+  on conflict (project_id, organization_id, date) do update set count = 5000"
+sudo cat "$work/state-dir/limits.sql" | docker exec -i "$id-a" runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d glitchtip
+glitchtip IT_FULL=1
+docker rm -f "$(cat "$work/tracker-name")" >/dev/null
 
 step "a database of the owner without TLS"
 docker run -d --name "$id-plain" --network "$id" -e POSTGRES_PASSWORD=pw postgres:17 >/dev/null

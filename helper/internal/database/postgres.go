@@ -264,6 +264,10 @@ func pgHBA(from []netip.Addr) string {
 	return out.String()
 }
 
+// trackerLocks is what the error tracker's partitioned tables need (glitchtip.com/documentation/install#postgresql-tuning). Always set,
+// also without a tracker: it takes a restart, and adding the tracker later must not cost one.
+const trackerLocks = "max_locks_per_transaction = 512\n"
+
 // configureCluster writes what belongs to this machine into /etc, never with ALTER SYSTEM: that would be in the data
 // folder, travel with a backup and stop PostgreSQL on a smaller machine.
 func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, error) {
@@ -287,7 +291,7 @@ func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, 
 		tlsLines = fmt.Sprintf("ssl = on\nssl_cert_file = '%s/server.crt'\nssl_key_file = '%s/server.key'\n", dir, dir)
 	}
 	conf := "# Written by pbh.\nlisten_addresses = '" + addresses + "'\npassword_encryption = 'scram-sha-256'\n" +
-		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + memorySettings(memory, listen.IsValid()) + tlsLines
+		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + trackerLocks + memorySettings(memory, listen.IsValid()) + tlsLines
 	confChanged, err := writeFile(filepath.Join(etcDir, "conf.d", "paperboat.conf"), []byte(conf), 0o644, 0, 0)
 	if err != nil {
 		return false, err

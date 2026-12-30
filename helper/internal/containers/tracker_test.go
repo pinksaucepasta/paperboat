@@ -1,0 +1,137 @@
+package containers
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPrepareTracker(t *testing.T) {
+	dir := t.TempDir()
+	ca := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(ca, []byte("authority"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	connection := "postgres://glitchtip:pw@db.example.test:5432/glitchtip?sslmode=verify-full&sslrootcert=" + ca
+	keys, err := PrepareTracker(dir, "errors.example.test", connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := PrepareTracker(dir, "errors.example.test", connection)
+	if err != nil || again.Secret != keys.Secret || again.DSN("h", "app") != keys.DSN("h", "app") {
+		t.Fatal("the keys changed", err)
+	}
+	if got := keys.DSN("errors.example.test", "relay"); got != "https://"+keys.Projects["relay"]+"@errors.example.test/5" || len(keys.Projects["relay"]) != 32 {
+		t.Error(got)
+	}
+	for _, file := range []string{trackerKeysFile(dir), trackerEnvFile(dir)} {
+		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+			t.Error(file, info, err)
+		}
+	}
+	inside, _, err := trackerConnection(dir)
+	if copied, readErr := os.ReadFile(trackerCAFile(dir)); err != nil || readErr != nil || string(copied) != "authority" || strings.Contains(inside, ca) {
+		t.Fatal("the certificate authority is not the container's own", inside, err, readErr)
+	}
+	args := strings.Join(trackerArgs(dir, "owner", inside, true), " ")
+	for _, want := range []string{"--memory 512m --memory-swap 512m", "--read-only", "--cap-drop ALL", "src=" + trackerCAFile(dir) + ",dst=" + trackerCAInContainer + ",readonly", trackerImage} {
+		if !strings.Contains(args, want) {
+			t.Errorf("missing %q in %s", want, args)
+		}
+	}
+	for _, secret := range []string{"pw", keys.Secret, keys.Token} {
+		if strings.Contains(args, secret) {
+			t.Error("a secret is on the command line")
+		}
+	}
+	for _, bad := range [][2]string{{"errors.example.test", ""}, {"errors.example.test", "a\nDEBUG=true"}, {"not a name", connection}, {"errors.example.test", connection + "&sslcert=/c&sslkey=/k"}} {
+		if _, err := PrepareTracker(dir, bad[0], bad[1]); err == nil {
+			t.Error("taken:", bad)
+		}
+	}
+}
+
+// TestTrackerIntegration runs the real GlitchTip: PB_IT_TRACKER is the state directory, IT_DSN the tracker's own database.
+func TestTrackerIntegration(t *testing.T) {
+	dir := os.Getenv("PB_IT_TRACKER")
+	if dir == "" {
+		t.Skip("deploy/test_selfhost_database.sh runs this")
+	}
+	keys, err := PrepareTracker(dir, "errors.example.test", os.Getenv("IT_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time changes nothing
+		if err := StartTracker(t.Context(), dir, "ops@example.test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	send := func(project, key, id string) int {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+trackerAddress+"/api/"+project+"/store/",
+			strings.NewReader(`{"event_id":"`+strings.Repeat("0", 32-len(id))+id+`","level":"error","platform":"other","message":"pbh test"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key="+key)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if os.Getenv("IT_FULL") != "" { // the limits said stop: the block reaches the running tracker within its cache time
+		for range 60 {
+			if send("5", keys.Projects["relay"], "ff") == http.StatusTooManyRequests {
+				if got := send("1", keys.Projects["server"], "fe"); got != http.StatusOK {
+					t.Fatal("another project is stopped too", got)
+				}
+				return
+			}
+			time.Sleep(time.Second)
+		}
+		t.Fatal("a project over its number is still taken")
+	}
+	if got := send("5", keys.Projects["relay"], "1"); got != http.StatusOK {
+		t.Fatal("an event was refused", got)
+	}
+	if got := send("5", strings.Repeat("0", 32), "2"); got < 400 {
+		t.Fatal("an unknown key was taken", got)
+	}
+	issues := func(token string) (found []map[string]any, status int) {
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+trackerAddress+"/api/0/organizations/paperboat/issues/", nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode == http.StatusOK {
+			if err := json.NewDecoder(response.Body).Decode(&found); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return found, response.StatusCode
+	}
+	if _, status := issues(strings.Repeat("0", 64)); status != http.StatusUnauthorized {
+		t.Fatal("a wrong token reads errors", status)
+	}
+	for start := time.Now(); ; time.Sleep(time.Second) {
+		found, status := issues(keys.Token)
+		if len(found) == 1 {
+			break
+		}
+		if time.Since(start) > time.Minute {
+			t.Fatal("the event does not show", status, len(found))
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "limits.sql"), []byte(TrackerLimits()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout.WriteString("IT:NAME=" + TrackerContainer(dir) + "\n")
+}
