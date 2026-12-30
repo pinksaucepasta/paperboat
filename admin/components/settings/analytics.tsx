@@ -16,7 +16,7 @@ type Saved = Schemas["Analytics"]
 const path = "/v1/admin/settings/analytics"
 const target = "analytics"
 
-/** The PostHog project usage statistics go to, and the one the Analytics page reads. */
+/** Where the numbers of the Analytics page come from: this server's own counters, or a PostHog project an admin connected. */
 export function Analytics() {
   const query = useApiQuery<Saved>(["analytics-project"], path)
   const [editing, setEditing] = useEditing(query)
@@ -70,7 +70,7 @@ export function Analytics() {
             single
             rows={[
               ["Events go to", saved.events_host || "Not set"],
-              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "Not set"],
+              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "This server"],
             ]}
           />
         </>
@@ -146,7 +146,7 @@ const RemoveDialog = (control: DialogControl) => (
   <ActionDialog
     {...control}
     title="Remove PostHog?"
-    description="No more events are sent, and the Analytics page shows no numbers."
+    description="No more events are sent, and the Analytics page shows this server’s own numbers."
     target={target}
     destructive
     submitLabel="Remove"

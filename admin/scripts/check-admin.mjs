@@ -410,12 +410,11 @@ try {
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
       await open("/analytics")
-      await has("Not available on this server")
-      await main()
-        .getByRole("button", { name: "Go to Overview" })
-        .or(main().getByRole("link", { name: "Go to Overview" }))
-        .waitFor()
-      await shot("not-on-this-server")
+      await has("From sign-up to first use")
+      await has("What they use")
+      expect((await p.getByRole("tab", { name: "Website" }).count()) === 0, "a Website tab")
+      expect((await main().getByText("PostHog").count()) === 0, "PostHog on a server without it")
+      await shot("analytics-own")
     } finally {
       await p.context().close()
       p = ours
@@ -434,6 +433,7 @@ try {
       ["/announcements", "Nothing announced yet."],
       ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
+      ["/analytics", "No numbers for this period yet."],
     ]
     try {
       for (const [path, said] of lists) {

@@ -18,6 +18,10 @@ test("the error tracker is only ever down: a server without one does not offer i
   expect(integrationState("operator_evidence_unavailable")).toEqual({ kind: "down", provider: "The error tracker" })
 })
 
+test("a refused key needs another key, not another try", () => {
+  expect(integrationState("analytics_key_refused")).toEqual({ kind: "key_refused" })
+})
+
 test("an ordinary failure is neither", () => {
   expect(integrationState("forbidden")).toEqual({ kind: "other" })
   expect(integrationState("timeout")).toEqual({ kind: "other" })
