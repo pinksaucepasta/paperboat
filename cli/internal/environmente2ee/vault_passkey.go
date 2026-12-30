@@ -7,6 +7,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
@@ -18,10 +19,24 @@ import (
 type VaultPasskey struct {
 	// ID is the WebAuthn credential ID, base64url as the browser writes it.
 	ID         string `json:"id"`
+	Name       string `json:"name"`
 	Salt       []byte `json:"salt"`
 	PublicKey  []byte `json:"public_key"`
 	Signature  []byte `json:"signature"`
 	WrappedKey []byte `json:"wrapped_key"`
+}
+
+// VaultPasskeyWrap is what the server keeps anew of a passkey when the password changes.
+type VaultPasskeyWrap struct {
+	ID         string `json:"id"`
+	WrappedKey []byte `json:"wrapped_key"`
+}
+
+// VaultPasskeyError names a passkey whose public key the vault's writer did not sign: nothing is wrapped for it.
+type VaultPasskeyError struct{ Name string }
+
+func (e *VaultPasskeyError) Error() string {
+	return "the vault passkey " + strconv.Quote(e.Name) + " failed verification"
 }
 
 const vaultPasskeyWrapInfo = "paperboat.environment.vault-passkey-key/v1"
@@ -98,10 +113,15 @@ func NewVaultPasskey(ctx context.Context, expected VaultHead, password, raw []by
 	return wrapped[0], err
 }
 
-// RewrapVaultPasskeys wraps the password protection names for each passkey, without asking for any of them. A passkey this
-// vault's writer did not sign is left out.
+// RewrapVaultPasskeys wraps the password protection names for each passkey, without asking for any of them: a new password,
+// set anywhere, keeps them. One this vault's writer did not sign ends it with a VaultPasskeyError.
 func RewrapVaultPasskeys(ctx context.Context, head VaultHead, protection VaultProtection, password []byte, passkeys []VaultPasskey) ([]VaultPasskey, error) {
-	out := []VaultPasskey{}
+	out := make([]VaultPasskey, 0, len(passkeys))
+	for _, p := range passkeys {
+		if !ed25519.Verify(protection.WriterPublic, passkeySignatureMessage(head, p), p.Signature) {
+			return nil, &VaultPasskeyError{Name: p.Name}
+		}
+	}
 	if len(passkeys) == 0 {
 		return out, nil
 	}
@@ -111,9 +131,6 @@ func RewrapVaultPasskeys(ctx context.Context, head VaultHead, protection VaultPr
 	}
 	defer clear(root)
 	for _, p := range passkeys {
-		if !ed25519.Verify(protection.WriterPublic, passkeySignatureMessage(head, p), p.Signature) {
-			continue
-		}
 		p.WrappedKey, err = hybridkem.Seal(p.PublicKey, []byte(vaultPasskeyWrapInfo), passkeyWrapContext(head, p, protection.Password), root)
 		if err != nil {
 			return nil, err

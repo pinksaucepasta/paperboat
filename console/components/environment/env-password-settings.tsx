@@ -269,6 +269,7 @@ function TurnOff({ open, onClose, onDone }: { open: boolean; onClose: () => void
 /** A new password when the old one is lost: every personal variable and team key goes. */
 function ResetDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient()
+  const passkeys = useVaultPasskeys()
   const [typed, setTyped] = useShellState("environment/env-password-settings.tsx:typed", "")
   const reset = useMutation({
     mutationFn: resetVault,
@@ -284,7 +285,12 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(open) => !open && !reset.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Start over</DialogTitle>
-        <p className="text-sm text-muted-foreground">Your variables and team keys are deleted. This can’t be undone.</p>
+        <p className="text-sm text-muted-foreground">
+          {passkeys.known
+            ? "Your variables, team keys and passkeys are deleted."
+            : "Your variables and team keys are deleted."}{" "}
+          This can’t be undone.
+        </p>
         <PasswordForm
           submitLabel="Delete and start over"
           pendingLabel="Deleting…"

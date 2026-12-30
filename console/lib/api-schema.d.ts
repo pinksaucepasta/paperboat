@@ -1832,6 +1832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment-vault/passkey-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed public keys of the vault's passkeys
+         * @description What a client needs to wrap a new vault password for every passkey. It checks each signature with the vault's writer key first. Wrapped keys are never here.
+         */
+        get: operations["get_v1_environment_vault_passkey_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/environment-vault/passkeys/{credential_id}": {
         parameters: {
             query?: never;
@@ -13613,7 +13633,7 @@ export interface components {
         };
         EnvironmentPasswordVaultPut: {
             envelope: string;
-            /** @description With a new password: the account's passkeys wrapped for it. A passkey left out is removed, since it opened the old password's vault. */
+            /** @description With a new password: every passkey of the account, wrapped for it. One left out refuses the change (vault_passkeys_changed). */
             passkeys?: {
                 /** @description The WebAuthn credential ID, base64url. */
                 id: string;
@@ -23270,6 +23290,42 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_environment_vault_passkey_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passkeys' public keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            passkeys: {
+                                /** @description The WebAuthn credential ID, base64url. */
+                                id: string;
+                                name: string;
+                                /** @description Standard base64. */
+                                salt: string;
+                                /** @description Standard base64. */
+                                public_key: string;
+                                /** @description Standard base64. */
+                                signature: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     delete_v1_environment_vault_passkey: {

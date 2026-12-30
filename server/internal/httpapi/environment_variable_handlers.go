@@ -149,6 +149,8 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, message = 409, "vault_conflict", "ENV password vault changed; fetch it and retry."
 	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeyLimit):
 		status, code, message = 409, "passkey_limit", "Your vault has five passkeys. Remove one first."
+	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeysChanged):
+		status, code, message = 409, "vault_passkeys_changed", "The vault's passkeys changed meanwhile; nothing was changed. Try again."
 	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeyKnown):
 		status, code, message = 409, "passkey_known", "This passkey already unlocks your vault."
 	case expectedHTTPErrorOnly(err, environment.ErrOperationConflict):

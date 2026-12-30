@@ -92,33 +92,31 @@ func TestPostgresVaultPasskeys(t *testing.T) {
 	if out := list(owner).Passkeys; len(out) != 4 {
 		t.Fatalf("a new recovery code left %d passkeys", len(out))
 	}
-	// A new password: the passkeys wrapped for it stay, with that wrap, and one that was not goes.
+	if err := errors.Join(service.RemoveVaultPasskey(ctx, owner, "passkey-2"), service.RemoveVaultPasskey(ctx, owner, "passkey-3")); err != nil {
+		t.Fatal(err)
+	}
+	// A new password comes with its wrap for every passkey, or changes nothing.
 	digest = sha256.Sum256(second)
 	third := passwordVaultFixtureWith(t, "https://control.example", owner, 3, digest[:], vaultFixtureOptions{recovery: true, recoveryEpoch: 2, passwordEpoch: 2, passwordSaltByte: 5})
 	wrap := bytes.Repeat([]byte{9}, vaultprotocol.WrappedKeyBytes)
+	_, err = service.PutPasswordVault(ctx, owner, third, VaultPasskeyWrap{ID: "passkey-0", WrappedKey: wrap})
+	want("a new password that leaves a passkey out", err, ErrVaultPasskeysChanged)
+	if out := list(owner).Passkeys; len(out) != 2 || bytes.Equal(out[0].WrappedKey, wrap) {
+		t.Fatalf("a refused password changed the passkeys: %+v", out)
+	}
 	if _, err := service.PutPasswordVault(ctx, owner, third, VaultPasskeyWrap{ID: "passkey-0", WrappedKey: wrap}, VaultPasskeyWrap{ID: "passkey-1", WrappedKey: wrap}); err != nil {
 		t.Fatal(err)
 	}
 	if out := list(owner).Passkeys; len(out) != 2 || !bytes.Equal(out[0].WrappedKey, wrap) || !bytes.Equal(out[1].WrappedKey, wrap) {
 		t.Fatalf("after a new password: %+v", out)
 	}
-	// pb changes the password and knows of no passkeys.
-	digest = sha256.Sum256(third)
-	fourth := passwordVaultFixtureWith(t, "https://control.example", owner, 4, digest[:], vaultFixtureOptions{recovery: true, recoveryEpoch: 2, passwordEpoch: 3, passwordSaltByte: 6})
-	if _, err := service.PutPasswordVault(ctx, owner, fourth); err != nil {
-		t.Fatal(err)
-	}
-	if out := list(owner); len(out.Passkeys) != 0 || !out.OfferAnswered {
-		t.Fatalf("after pb's new password: %+v", out)
-	}
-
 	var added, renamed, removed, leaking int
 	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE event_type='vault.passkey_added'),count(*) FILTER (WHERE event_type='vault.passkey_renamed'),
  count(*) FILTER (WHERE event_type='vault.passkey_removed'),count(*) FILTER (WHERE metadata::text LIKE '%wrapped%' OR changes::text LIKE '%wrapped%')
  FROM paperboat.audit_events WHERE actor_user_id=$1`, owner).Scan(&added, &renamed, &removed, &leaking); err != nil {
 		t.Fatal(err)
 	}
-	if added != 5 || renamed != 1 || removed != 5 || leaking != 0 {
+	if added != 5 || renamed != 1 || removed != 3 || leaking != 0 {
 		t.Fatalf("activity: %d added, %d renamed, %d removed, %d with key material", added, renamed, removed, leaking)
 	}
 }

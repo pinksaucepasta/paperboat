@@ -95,12 +95,17 @@ func TestNewPasswordIsWrappedOnlyForPasskeysTheVaultSigned(t *testing.T) {
 		t.Fatalf("the old wrap opened the vault of a new password: %v", err)
 	}
 	forged := p
+	forged.Name = "Mac"
 	_, forged.PublicKey, err = derivePasskey(v.Head, p, bytes.Repeat([]byte{9}, 32)) // a key the server's holder chose
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped, err := RewrapVaultPasskeys(ctx, head, protection, password, []VaultPasskey{forged, p})
-	if err != nil || len(wrapped) != 1 || !bytes.Equal(wrapped[0].PublicKey, p.PublicKey) {
+	var refused *VaultPasskeyError
+	if wrapped, err := RewrapVaultPasskeys(ctx, head, protection, password, []VaultPasskey{p, forged}); !errors.As(err, &refused) || refused.Name != "Mac" || wrapped != nil {
+		t.Fatalf("a swapped public key: wrapped for %d passkeys, %v", len(wrapped), err)
+	}
+	wrapped, err := RewrapVaultPasskeys(ctx, head, protection, password, []VaultPasskey{p})
+	if err != nil || len(wrapped) != 1 {
 		t.Fatalf("wrapped for %d passkeys: %v", len(wrapped), err)
 	}
 	if payload, err := OpenPasskeyVault(ctx, head, wrapped[0], prf, raw); err != nil || !bytes.Equal(payload, v.Payload) {

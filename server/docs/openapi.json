@@ -8178,7 +8178,7 @@
           "passkeys": {
             "type": "array",
             "maxItems": 5,
-            "description": "With a new password: the account's passkeys wrapped for it. A passkey left out is removed, since it opened the old password's vault.",
+            "description": "With a new password: every passkey of the account, wrapped for it. One left out refuses the change (vault_passkeys_changed).",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -34552,6 +34552,99 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/v1/environment-vault/passkey-keys": {
+      "get": {
+        "summary": "The signed public keys of the vault's passkeys",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "The passkeys' public keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "passkeys"
+                      ],
+                      "properties": {
+                        "passkeys": {
+                          "type": "array",
+                          "maxItems": 5,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "salt",
+                              "public_key",
+                              "signature"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,1364}$",
+                                "description": "The WebAuthn credential ID, base64url."
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "salt": {
+                                "type": "string",
+                                "maxLength": 44,
+                                "description": "Standard base64."
+                              },
+                              "public_key": {
+                                "type": "string",
+                                "maxLength": 1624,
+                                "description": "Standard base64."
+                              },
+                              "signature": {
+                                "type": "string",
+                                "maxLength": 88,
+                                "description": "Standard base64."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_environment_vault_passkey_keys",
+        "description": "What a client needs to wrap a new vault password for every passkey. It checks each signature with the vault's writer key first. Wrapped keys are never here."
       }
     },
     "/v1/environment-vault/passkeys/{credential_id}": {

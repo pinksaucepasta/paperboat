@@ -410,6 +410,9 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 			}
 			if err == nil {
 				passkeys, err = env.RewrapVaultPasskeys(ctx, e.head, protection, secret, r.Passkeys)
+				if refused := new(env.VaultPasskeyError); errors.As(err, &refused) {
+					err = errors.New("The passkey “" + refused.Name + "” couldn’t be verified, so nothing was changed. Remove it and try again.")
+				}
 			}
 		} else {
 			code := []byte(r.Code)

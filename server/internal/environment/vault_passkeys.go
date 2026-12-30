@@ -23,7 +23,9 @@ const MaximumVaultPasskeys = 5
 
 var (
 	ErrVaultPasskeyLimit = errors.New("the vault has five passkeys")
-	ErrVaultPasskeyKnown = errors.New("this passkey already opens the vault")
+	// ErrVaultPasskeysChanged: a new password came without its wrap for one of the account's passkeys.
+	ErrVaultPasskeysChanged = errors.New("the vault's passkeys changed")
+	ErrVaultPasskeyKnown    = errors.New("this passkey already opens the vault")
 
 	credentialIDExpression = regexp.MustCompile(`^[A-Za-z0-9_-]{1,1364}$`)
 	transportExpression    = regexp.MustCompile(`^[a-z-]{1,16}$`)
@@ -192,7 +194,10 @@ func (s *Service) RemoveVaultPasskey(ctx context.Context, account, id string) er
 		if err := lockAccountTx(ctx, tx, account); err != nil {
 			return err
 		}
-		removed, err := removePasskeysTx(ctx, tx, account, []string{id}, true)
+		if id == "" {
+			return ErrNotFound
+		}
+		removed, err := removePasskeysTx(ctx, tx, account, id)
 		if err == nil && removed == 0 {
 			return ErrNotFound
 		}
@@ -200,9 +205,9 @@ func (s *Service) RemoveVaultPasskey(ctx context.Context, account, id string) er
 	})
 }
 
-// removePasskeysTx takes away the account's passkeys that are named, or all but those.
-func removePasskeysTx(ctx context.Context, tx *db.Tx, account string, ids []string, named bool) (int, error) {
-	rows, err := tx.Query(ctx, `DELETE FROM environment_vault_passkeys WHERE account_id=$1 AND (credential_id=ANY($2::text[]))=$3 RETURNING name`, account, ids, named)
+// removePasskeysTx takes away one passkey of the account, or every one of them (id "").
+func removePasskeysTx(ctx context.Context, tx *db.Tx, account, id string) (int, error) {
+	rows, err := tx.Query(ctx, `DELETE FROM environment_vault_passkeys WHERE account_id=$1 AND ($2='' OR credential_id=$2) RETURNING name`, account, id)
 	if err != nil {
 		return 0, err
 	}
@@ -218,8 +223,8 @@ func removePasskeysTx(ctx context.Context, tx *db.Tx, account string, ids []stri
 	return len(names), nil
 }
 
-// rewrapPasskeysTx goes with a new password: what a passkey unwraps is that password's, so each gets its new wrap, and one
-// without (the password was changed by pb, which cannot make it) is taken away.
+// rewrapPasskeysTx goes with a new password: what a passkey unwraps is that password's, so each gets its new wrap. A
+// password without one for every passkey is refused, never a passkey dropped.
 func rewrapPasskeysTx(ctx context.Context, tx *db.Tx, account string, wraps []VaultPasskeyWrap) error {
 	ids := []string{}
 	for _, wrap := range wraps {
@@ -228,6 +233,10 @@ func rewrapPasskeysTx(ctx context.Context, tx *db.Tx, account string, wraps []Va
 		}
 		ids = append(ids, wrap.ID)
 	}
-	_, err := removePasskeysTx(ctx, tx, account, ids, false)
+	var missing bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM environment_vault_passkeys WHERE account_id=$1 AND credential_id<>ALL($2::text[]))`, account, ids).Scan(&missing)
+	if err == nil && missing {
+		return ErrVaultPasskeysChanged
+	}
 	return err
 }
