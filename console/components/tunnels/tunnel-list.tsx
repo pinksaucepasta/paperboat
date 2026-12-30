@@ -165,7 +165,8 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               {
                 header: "Tunnel",
                 cellClassName: "py-2",
-                bar: "w-36",
+                // The name and, until it has a column of its own, who can open it.
+                bar: "w-56 min-[1400px]:w-36",
                 cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
               },
               {

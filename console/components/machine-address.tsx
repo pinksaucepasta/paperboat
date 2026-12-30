@@ -83,7 +83,7 @@ export function IpDetails({ machine }: { machine: Machine }) {
   )
 }
 
-const IpTip = ({ name }: { name: "Computer IP" | "App IP" }) => (
+export const IpTip = ({ name }: { name: "Computer IP" | "App IP" }) => (
   <InfoTip label={`About ${name}`}>{name === "App IP" ? addressTips.phone : addressTips.computer}</InfoTip>
 )
 

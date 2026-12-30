@@ -19,7 +19,7 @@ import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
-import { PhonePage } from "@/components/phone-page"
+import { LoadingPhone, PhonePage, usePhoneBefore } from "@/components/phone-page"
 import { PageTabs } from "@/components/page-tabs"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/button"
@@ -221,9 +221,11 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   const known = useMachine(id).data
   const alias = known?.alias
   const tagged = useLastCount(tagsLine, undefined) !== 0
+  const phone = usePhoneBefore()
   // One the list already has opens as its own page: these two have none of the buttons and tabs below.
   if (known && isPhone(known)) return <PhonePage phone={known} />
   if (known?.reach) return <ReachPage machine={known} reach={known.reach} />
+  if (!known && phone) return <LoadingPhone />
   return (
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
