@@ -133,6 +133,20 @@ goes. A token reaches the people and groups of its own team only. Users and grou
 
 Every provisioning step is in the audit log with the actor `directory`.
 
+**Other providers.** Everything that speaks SCIM 2.0 works with the address and a token. A provider that asks for a password gets
+the token as the password, with any user name. A group may name people before the provider sends them, by its own id or the user
+name; they join the group when they arrive.
+
+**Google Workspace** speaks no SCIM to others, so Paperboat reads it: an admin pastes the JSON key of a service account of their own
+that has an admin role with Users Read and Groups Read, without delegation. The key is stored encrypted. People and groups of the
+team's verified domains are read every 15 minutes, the members only of mapped groups, through nested groups too. "Only people in
+mapped groups" is on at first. A failed, half or empty read changes nothing. One that would remove more than half of the people, and
+at least five, waits until an admin confirms it or a later read no longer says so.
+
+**From your provider** on the Security page lists the last 30 days (2,000 entries of each kind): what the provider sent, how it was
+answered, and sign-ins that failed. The owner and the admins get one notice, in the bell and by mail, when the company sign-in or
+the sync has failed for ten minutes, and when at least five people and a fifth of the team left within an hour.
+
 **Without SCIM: groups at sign-in.** A team with its own OpenID Connect provider can map the groups that the provider sends in
 the `groups` claim of the ID token (or of the user information) instead. Google sends none. The test sign-in shows which groups
 came.

@@ -1591,6 +1591,43 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return paged(empty ? [] : teamAgents, url)
     case "teams/acme/bucket":
       return null
+    case "teams/acme/identity/log":
+      return {
+        items: [
+          {
+            at: ago(hour),
+            source: "directory",
+            action: "user_created",
+            subject: "ana@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(2 * hour),
+            source: "directory",
+            action: "user_deactivated",
+            subject: "ben@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(3 * hour),
+            source: "directory",
+            action: "group_changed",
+            subject: "Engineering",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(26 * hour),
+            source: "sign_in",
+            action: "sign_in",
+            subject: "carol@other.test",
+            ok: false,
+            answer: "this address is not in one of the team's domains",
+          },
+        ],
+      }
     case "teams/acme/identity":
       return named("TeamIdentityStatus", {
         organization: true,
@@ -1620,6 +1657,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         directory: {
           enabled: true,
           source: "scim",
+          google: null,
           tested: null,
           base_url: "https://api.example.test/scim/v2",
           tokens: [{ id: "sct_1", created_at: ago(40 * 24 * hour), last_used_at: ago(hour) }],

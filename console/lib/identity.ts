@@ -1,6 +1,6 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 
 /*
@@ -26,6 +26,23 @@ export const identityQuery = (team: string) =>
   queryOptions({
     queryKey: ["team", team, "identity"],
     queryFn: ({ signal }) => api<TeamIdentity>(path(team), { signal }),
+    staleTime: 30_000,
+  })
+
+type CompanyLog = Data<"/v1/teams/{team_id}/identity/log">
+export type CompanyLogEntry = CompanyLog["items"][number]
+
+/** What the company's provider sent and how it was answered, newest first. */
+export const companyLogQuery = (team: string, limit: number) =>
+  infiniteQueryOptions({
+    queryKey: ["team", team, "identity-log"],
+    queryFn: ({ pageParam, signal }) =>
+      api<CompanyLog>(
+        `${path(team)}/log?${new URLSearchParams({ limit: String(limit), ...(pageParam && { cursor: pageParam }) })}`,
+        { signal },
+      ),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next_cursor || undefined,
     staleTime: 30_000,
   })
 
@@ -90,6 +107,10 @@ export const createScimToken = (team: string) =>
   change<Data<"/v1/teams/{team_id}/identity/scim/tokens", "post">>(team, "POST", "scim/tokens")
 export const removeScimToken = (team: string, id: string) =>
   change(team, "DELETE", `scim/tokens/${encodeURIComponent(id)}`)
+/** The JSON key file of the service account that reads the company's Google Workspace. */
+export const saveGoogle = (team: string, key: string) => change(team, "PUT", "google", { key })
+/** Reads it at once; confirm lets this read remove more than half of the people. */
+export const readGoogle = (team: string, confirm: boolean) => change(team, "POST", "google/read", { confirm })
 export const stopScim = (team: string) => change(team, "DELETE", "scim")
 
 export const updateDirectory = (team: string, groupRoles: Record<string, string>, mappedOnly: boolean) =>

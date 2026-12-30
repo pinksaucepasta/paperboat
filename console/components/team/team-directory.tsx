@@ -2,79 +2,121 @@
 
 import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
-import { createScimToken, removeScimToken, stopScim, updateDirectory, type TeamIdentity } from "@/lib/identity"
+import {
+  readGoogle,
+  removeScimToken,
+  stopScim,
+  updateDirectory,
+  type DirectoryGroup,
+  type TeamIdentity,
+} from "@/lib/identity"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/button"
+import { CommandGroup, CommandItem } from "@/components/command"
 import { copyShown, CopyText } from "@/components/copy-button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
+import { pickerOption } from "@/components/crumb-picker"
 import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { OneTimeSecret } from "@/components/one-time-secret"
+import { SearchPicker } from "@/components/search-picker"
 import { Row, Section, SettingRow } from "@/components/section"
 import { SimpleSelect } from "@/components/select"
 import { Switch } from "@/components/switch"
+import { DirectoryLog } from "@/components/team/directory-log"
+import { DirectorySetup } from "@/components/team/directory-setup"
 import { useSaveIdentity } from "@/components/team/team-security"
 
 type Props = { team: Team; identity: TeamIdentity }
-type NewToken = Awaited<ReturnType<typeof createScimToken>>
 
-/** People and groups from the company: sent by its provider all the time (SCIM), or the groups named at each sign-in. */
+/** People and groups from the company: sent or read all the time, or the groups named at each sign-in. */
 export function TeamDirectory({ team, identity }: Props) {
-  const save = useSaveIdentity(team.team_id)
-  const [made, setMade] = useState<NewToken>()
+  const [setup, setSetup] = useState(false)
   const { directory, sso, can_manage: canManage } = identity
-  const create = useMutation({
-    mutationFn: () => createScimToken(team.team_id),
-    onSuccess: (next) => {
-      save(next.status)
-      setMade(next)
-    },
-  })
-  const full = directory.tokens.length > 1
+  const google = directory.source === "google"
   return (
-    <Section
-      title="Directory sync"
-      info={{
-        title: "Directory sync",
-        body: "Your company’s provider adds and removes members, and its groups decide their roles.",
-      }}
-      action={
-        canManage && (
-          <Button variant="outline" disabled={create.isPending || full} onClick={() => create.mutate()}>
-            {directory.enabled ? "New token" : "Set up"}
+    <>
+      <Section
+        title="Directory sync"
+        info={{
+          title: "Directory sync",
+          body: "Your company’s provider adds and removes members, and its groups decide their roles.",
+        }}
+        action={
+          canManage && (
+            <Button variant="outline" disabled={directory.tokens.length > 1} onClick={() => setSetup(true)}>
+              {google ? "New key" : directory.enabled ? "New token" : "Set up"}
+            </Button>
+          )
+        }
+      >
+        {!directory.enabled && (
+          <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+            {sso.oidc?.kind === "google" ? "Off. Google sends no groups at sign-in." : "Off."}
+          </p>
+        )}
+        {directory.error && <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>}
+        {google ? (
+          <Google team={team} identity={identity} />
+        ) : (
+          directory.enabled && <Scim team={team} identity={identity} />
+        )}
+        {directory.source !== "" && <Groups team={team} identity={identity} />}
+        {directory.enabled && canManage && <TurnOff team={team} />}
+      </Section>
+      {(directory.enabled || sso.kind === "oidc") && <DirectoryLog team={team.team_id} />}
+      {setup && <DirectorySetup team={team.team_id} google={google} close={() => setSetup(false)} />}
+    </>
+  )
+}
+
+const lastSync = "Last sync"
+
+function Google({ team, identity }: Props) {
+  const save = useSaveIdentity(team.team_id)
+  const time = useTimeFormat()
+  const [confirming, setConfirming] = useState(false)
+  const { directory, can_manage: canManage } = identity
+  const read = useMutation({ mutationFn: () => readGoogle(team.team_id, false), onSuccess: save })
+  if (!directory.google) return null
+  const { client_email, read_at, held } = directory.google
+  const people = `${held} people`
+  return (
+    <>
+      <Row label="Service account">
+        <span title={client_email}>{client_email}</span>
+      </Row>
+      <Row label="People at Google">{directory.users}</Row>
+      <SettingRow label={lastSync} description={read_at ? time.dateTime(read_at) : "Not yet"}>
+        {canManage && (
+          <Button variant="outline" disabled={read.isPending} onClick={() => read.mutate()}>
+            Sync now
           </Button>
-        )
-      }
-    >
-      <Failed error={create.error} />
-      {directory.enabled ? (
-        <Scim team={team} identity={identity} />
-      ) : (
-        <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-          {sso.oidc?.kind === "google" ? "Off. Google sends no groups at sign-in." : "Off."}
-        </p>
+        )}
+      </SettingRow>
+      <Failed error={read.error} />
+      {held > 0 && (
+        <SettingRow
+          label={`Google’s answer would remove ${people}`}
+          description="That is more than half, so nobody is removed until you confirm it."
+        >
+          {canManage && (
+            <Button variant="destructive" onClick={() => setConfirming(true)}>
+              Remove {people}
+            </Button>
+          )}
+        </SettingRow>
       )}
-      {directory.error && <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>}
-      {directory.source !== "" && <Groups team={team} identity={identity} />}
-      {made && (
-        <Dialog open>
-          <DialogContent showCloseButton={false}>
-            <DialogHeader>
-              <DialogTitle>Enter these at your provider</DialogTitle>
-            </DialogHeader>
-            <OneTimeSecret
-              secrets={[
-                { label: "SCIM address", value: made.base_url, copyLabel: "Copy address" },
-                { label: "Token", value: made.token, copyLabel: "Copy token" },
-              ]}
-              onDone={() => setMade(undefined)}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-    </Section>
+      <ConfirmAction
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Remove ${people}?`}
+        description="They lose the team at the next sync. Their private accounts stay."
+        action="Remove"
+        pending="Removing…"
+        mutation={{ mutationFn: () => readGoogle(team.team_id, true), onSuccess: save }}
+      />
+    </>
   )
 }
 
@@ -82,7 +124,6 @@ function Scim({ team, identity }: Props) {
   const save = useSaveIdentity(team.team_id)
   const time = useTimeFormat()
   const [removing, setRemoving] = useState<string>()
-  const [stopping, setStopping] = useState(false)
   const { directory, can_manage: canManage } = identity
   return (
     <>
@@ -103,14 +144,7 @@ function Scim({ team, identity }: Props) {
         </SettingRow>
       ))}
       <Row label="People">{directory.users}</Row>
-      <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
-      {canManage && (
-        <SettingRow label="Turn off directory sync" description="Everyone stays and becomes an ordinary member.">
-          <Button variant="outline" onClick={() => setStopping(true)}>
-            Turn off
-          </Button>
-        </SettingRow>
-      )}
+      <Row label={lastSync}>{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
       <ConfirmAction
         open={Boolean(removing)}
         onOpenChange={() => setRemoving(undefined)}
@@ -120,6 +154,18 @@ function Scim({ team, identity }: Props) {
         pending="Removing…"
         mutation={{ mutationFn: () => removeScimToken(team.team_id, removing ?? ""), onSuccess: save }}
       />
+    </>
+  )
+}
+
+function TurnOff({ team }: { team: Team }) {
+  const save = useSaveIdentity(team.team_id)
+  const [stopping, setStopping] = useState(false)
+  return (
+    <SettingRow label="Turn off directory sync" description="Everyone stays and becomes an ordinary member.">
+      <Button variant="outline" onClick={() => setStopping(true)}>
+        Turn off
+      </Button>
       <ConfirmAction
         open={stopping}
         onOpenChange={setStopping}
@@ -129,7 +175,7 @@ function Scim({ team, identity }: Props) {
         pending="Turning off…"
         mutation={{ mutationFn: () => stopScim(team.team_id), onSuccess: save }}
       />
-    </>
+    </SettingRow>
   )
 }
 
@@ -156,6 +202,9 @@ function Groups({ team, identity }: Props) {
   })
   const off = !canManage || change.isPending
   const scim = directory.enabled
+  // A company has hundreds of groups; the ones that give a role are listed, the others are picked.
+  const mapped = directory.groups.filter((group) => group.role)
+  const others = directory.groups.filter((group) => !group.role)
   return (
     <>
       {scim && (
@@ -176,7 +225,7 @@ function Groups({ team, identity }: Props) {
           Your provider sent no groups in the last test sign-in.
         </p>
       )}
-      {directory.groups.map((group) => (
+      {mapped.map((group) => (
         <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
           <SimpleSelect
             id={`group-${group.id}`}
@@ -189,7 +238,20 @@ function Groups({ team, identity }: Props) {
         </Row>
       ))}
       {scim && !directory.groups.length && (
-        <p className="py-3 text-sm text-muted-foreground">Your provider has sent no groups yet.</p>
+        <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+          Your provider has sent no groups yet.
+        </p>
+      )}
+      {canManage && others.length > 0 && (
+        <Row label="Add a group">
+          <div className="w-60 max-w-full">
+            <GroupPicker
+              groups={others}
+              disabled={off}
+              onPick={(id) => change.mutate({ groups: { [id]: "member" } })}
+            />
+          </div>
+        </Row>
       )}
       {!scim && canManage && (
         <form
@@ -208,5 +270,49 @@ function Groups({ team, identity }: Props) {
       )}
       <Failed error={change.error} />
     </>
+  )
+}
+
+function GroupPicker({
+  groups,
+  disabled,
+  onPick,
+}: {
+  groups: DirectoryGroup[]
+  disabled: boolean
+  onPick: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState("")
+  return (
+    <SearchPicker
+      open={open}
+      onOpenChange={setOpen}
+      search={search}
+      onSearch={setSearch}
+      field
+      placeholder="Search groups"
+      empty="No groups found"
+      trigger={<span className="truncate text-muted-foreground">Choose a group</span>}
+    >
+      <CommandGroup>
+        {groups.map((group) => (
+          <CommandItem
+            key={group.id}
+            value={group.id}
+            keywords={[group.name]}
+            disabled={disabled}
+            className={pickerOption}
+            onSelect={() => {
+              onPick(group.id)
+              setOpen(false)
+              setSearch("")
+            }}
+          >
+            <span className="truncate">{group.name}</span>
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    </SearchPicker>
   )
 }
