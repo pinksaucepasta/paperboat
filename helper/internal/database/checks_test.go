@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,13 +188,23 @@ func TestMemorySettings(t *testing.T) {
 func TestPgHBA(t *testing.T) {
 	got := pgHBA([]netip.Addr{netip.MustParseAddr("192.0.2.7"), netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("::ffff:192.0.2.8")})
 	for _, line := range []string{"hostssl paperboat paperboat 192.0.2.7/32 scram-sha-256", "hostssl paperboat paperboat 2001:db8::1/128 scram-sha-256",
-		"hostssl paperboat paperboat 192.0.2.8/32 scram-sha-256"} {
+		"hostssl paperboat paperboat 192.0.2.8/32 scram-sha-256", "hostssl glitchtip glitchtip 192.0.2.7/32 scram-sha-256"} {
 		if !strings.Contains(got, line+"\n") {
 			t.Errorf("missing %q in\n%s", line, got)
 		}
 	}
 	if strings.Contains(got, "0.0.0.0") || strings.Contains(pgHBA(nil), "hostssl") {
 		t.Errorf("nothing wider than the machines:\n%s", got)
+	}
+}
+
+func TestTrackerDSN(t *testing.T) {
+	u, err := url.Parse(dsn("theirs", "2001:db8::1", 5433, "verify-full"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := trackerDSN(*u, "own"); got != "postgres://glitchtip:own@[2001:db8::1]:5433/glitchtip?sslmode=verify-full" {
+		t.Error(got)
 	}
 }
 

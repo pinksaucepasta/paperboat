@@ -80,6 +80,16 @@ before=$(started)
 on a pg_ctlcluster 17 paperboat stop
 [ "$(it a install)" = "$dsn" ] || fail "install over a stopped database"
 
+step "the error tracker's database"
+tracker=$(it a tracker "IT_DSN=$dsn")
+case $tracker in postgres://glitchtip:*@127.0.0.1:5432/glitchtip\?sslmode=disable) ;; *) fail "unexpected connection string of the tracker" ;; esac
+[ "$(it a tracker "IT_DSN=$dsn")" = "$tracker" ] || fail "the second time gave another connection string"
+[ "$(it a install)" = "$dsn" ] || fail "the tracker changed Paperboat's connection string"
+as() { on a psql -X -Atq "$1" -c "$2" 2>&1; }
+[ "$(as "$tracker" 'create table mine (id int); drop table mine; select 1')" = 1 ] || fail "the tracker cannot make tables"
+as "$(echo "$tracker" | sed 's,/glitchtip?,/paperboat?,')" 'select 1' | grep -q 'permission denied for database' || fail "the tracker opens Paperboat's database"
+as "$(echo "$dsn" | sed 's,/paperboat?,/glitchtip?,')" 'select 1' | grep -q 'permission denied for database' || fail "Paperboat opens the tracker's database"
+
 step "an existing database"
 db=postgres q 'create database empty owner paperboat'
 empty=$(echo "$dsn" | sed 's,/paperboat?,/empty?,')

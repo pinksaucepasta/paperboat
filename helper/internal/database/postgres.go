@@ -32,6 +32,8 @@ const (
 	pgVersion = "17"
 	pgCluster = "paperboat"
 	dbName    = "paperboat" // the database and its role
+	// trackerDB is the error tracker's database and its role, which cannot open Paperboat's.
+	trackerDB = "glitchtip"
 	etcDir    = "/etc/postgresql/" + pgVersion + "/" + pgCluster
 	pgBin     = "/usr/lib/postgresql/" + pgVersion + "/bin"
 	// LogFile is where the cluster writes its log (Debian's pg_ctlcluster).
@@ -52,6 +54,29 @@ func Install(ctx context.Context, out io.Writer) (string, error) {
 		return "", err
 	}
 	return dsn(password, "127.0.0.1", port, "disable"), nil
+}
+
+// Tracker makes the error tracker's own database beside Paperboat's and returns its connection string. connection is what
+// Install or InstallFor answered: the same server, reached the same way.
+func Tracker(ctx context.Context, connection string) (string, error) {
+	u, err := url.Parse(connection)
+	if err != nil {
+		return "", errors.New("the database's address is not a connection string") // the error would repeat the password
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return "", errors.New("the database's address has no port")
+	}
+	password, err := ensureRole(ctx, port, trackerDB)
+	if err != nil {
+		return "", fmt.Errorf("make the error tracker's database and its user: %w", err)
+	}
+	return trackerDSN(*u, password), nil
+}
+
+func trackerDSN(u url.URL, password string) string {
+	u.User, u.Path = url.UserPassword(trackerDB, password), "/"+trackerDB
+	return u.String()
 }
 
 // InstallFor is Install for "the database alone on this machine": it also listens on listen, with TLS only, for the
@@ -116,7 +141,7 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
 		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
 	}
-	password, err := ensureRole(ctx, port)
+	password, err := ensureRole(ctx, port, dbName)
 	if err != nil {
 		return "", 0, fmt.Errorf("make the database and its user: %w", err)
 	}
@@ -232,7 +257,9 @@ func pgHBA(from []netip.Addr) string {
 	out.WriteString("# Written by pbh.\nlocal all all peer\nhost all all 127.0.0.1/32 scram-sha-256\nhost all all ::1/128 scram-sha-256\n")
 	for _, a := range from {
 		a = a.Unmap()
-		fmt.Fprintf(&out, "hostssl %s %s %s scram-sha-256\n", dbName, dbName, netip.PrefixFrom(a, a.BitLen()))
+		for _, name := range []string{dbName, trackerDB} {
+			fmt.Fprintf(&out, "hostssl %s %s %s scram-sha-256\n", name, name, netip.PrefixFrom(a, a.BitLen()))
+		}
 	}
 	return out.String()
 }
@@ -386,12 +413,13 @@ func Running(ctx context.Context) bool {
 	return err == nil
 }
 
-var passwordFile = etcDir + "/paperboat-password"
+func passwordFile(name string) string { return etcDir + "/" + name + "-password" }
 
-// ensureRole makes the role and database "paperboat" once. The password is kept owner-only beside the cluster's config
-// and set again only when it does not log in (after a restore the role has the one of the machine that made the backup).
-func ensureRole(ctx context.Context, port int) (string, error) {
-	data, err := os.ReadFile(passwordFile)
+// ensureRole makes the role name and its database of the same name once, closed to every other role. The password is kept
+// owner-only beside the cluster's config and set again only when it does not log in (after a restore the role has the one of the machine that made the backup).
+func ensureRole(ctx context.Context, port int, name string) (string, error) {
+	path := passwordFile(name)
+	data, err := os.ReadFile(path)
 	password := strings.TrimSpace(string(data))
 	if errors.Is(err, os.ErrNotExist) {
 		random := make([]byte, 24)
@@ -399,48 +427,52 @@ func ensureRole(ctx context.Context, port int) (string, error) {
 			return "", err
 		}
 		password = hex.EncodeToString(random)
-		_, err = writeFile(passwordFile, []byte(password+"\n"), 0o600, 0, 0)
+		_, err = writeFile(path, []byte(password+"\n"), 0o600, 0, 0)
 	}
 	if err != nil {
 		return "", err
 	}
 	if _, err := hex.DecodeString(password); err != nil || len(password) != 48 {
-		return "", errors.New(passwordFile + " is damaged; delete it and run this again")
+		return "", errors.New(path + " is damaged; delete it and run this again")
 	}
-	role, err := psql(ctx, port, "postgres", "select count(*) from pg_roles where rolname = '"+dbName+"';")
+	role, err := psql(ctx, port, "postgres", "select count(*) from pg_roles where rolname = '"+name+"';")
 	if err != nil {
 		return "", err
 	}
 	verb := ""
 	if role == "0" {
 		verb = "CREATE"
-	} else if !logsIn(ctx, port, password) {
+	} else if !logsIn(ctx, port, name, password) {
 		verb = "ALTER"
 	}
 	if verb != "" {
 		// The statement holds the password: it must not reach the server's log when it fails.
 		if _, err := psql(ctx, port, "postgres", "SET log_min_error_statement = panic; SET log_statement = none;\n"+
-			verb+" ROLE "+dbName+" LOGIN PASSWORD '"+password+"';"); err != nil {
+			verb+" ROLE "+name+" LOGIN PASSWORD '"+password+"';"); err != nil {
 			return "", errors.New("could not set the database user's password")
 		}
 	}
-	database, err := psql(ctx, port, "postgres", "select count(*) from pg_database where datname = '"+dbName+"';")
+	database, err := psql(ctx, port, "postgres", "select count(*) from pg_database where datname = '"+name+"';")
 	if err != nil {
 		return "", err
 	}
 	if database == "0" {
-		if _, err := psql(ctx, port, "postgres", "CREATE DATABASE "+dbName+" OWNER "+dbName+";"); err != nil {
+		if _, err := psql(ctx, port, "postgres", "CREATE DATABASE "+name+" OWNER "+name+";"); err != nil {
 			return "", err
 		}
+	}
+	// PostgreSQL lets every role into a new database.
+	if _, err := psql(ctx, port, "postgres", "REVOKE ALL ON DATABASE "+name+" FROM PUBLIC;"); err != nil {
+		return "", err
 	}
 	return password, nil
 }
 
-func logsIn(ctx context.Context, port int, password string) bool {
+func logsIn(ctx context.Context, port int, name, password string) bool {
 	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, err := run(bounded, command{env: []string{"PGPASSWORD=" + password}}, pgBin+"/psql", "-X", "-Atq", "-w",
-		"-h", "127.0.0.1", "-p", strconv.Itoa(port), "-U", dbName, "-d", "postgres", "-c", "select 1")
+		"-h", "127.0.0.1", "-p", strconv.Itoa(port), "-U", name, "-d", "postgres", "-c", "select 1")
 	return err == nil
 }
 

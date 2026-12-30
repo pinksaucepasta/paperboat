@@ -60,6 +60,10 @@ func TestIntegration(t *testing.T) {
 		dsn, err := Install(ctx, out)
 		fail(err)
 		say(dsn)
+	case "tracker":
+		dsn, err := Tracker(ctx, os.Getenv("IT_DSN"))
+		fail(err)
+		say(dsn)
 	case "install-for":
 		from := []netip.Addr{netip.MustParseAddr(os.Getenv("IT_FROM"))}
 		dsn, ca, err := InstallFor(ctx, out, netip.MustParseAddr(os.Getenv("IT_LISTEN")), "", from)
