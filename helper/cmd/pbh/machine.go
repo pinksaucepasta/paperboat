@@ -129,7 +129,7 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 	if err != nil {
 		return err
 	}
-	texts, err := pageSettings(file)
+	texts, err := pageSettings(file, nil)
 	if err != nil {
 		return err
 	}

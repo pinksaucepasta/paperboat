@@ -82,7 +82,7 @@ func validParts(parts []string) bool {
 		}
 		seen[part] = true
 	}
-	return len(parts) > 0 && (!seen[string(installation.Storage)] || seen[string(installation.Server)])
+	return len(parts) > 0 && (!seen[string(installation.Storage)] && !seen[string(installation.Tracker)] || seen[string(installation.Server)])
 }
 
 // CommandLine made a code with `pbh admin machine` on the server’s machine, before anybody can sign in to the admin panel. The code is

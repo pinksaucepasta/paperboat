@@ -37,7 +37,11 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	if err != nil {
 		t.Fatal(err)
 	}
-	pages, err := pageSettings(file)
+	trackers, err := pageTrackers(file, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := pageSettings(file, trackers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +56,7 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 		t.Errorf("the console is %q", got)
 	}
 	handed := map[string]string{} // what the server gives a machine that runs a page without it
-	for _, s := range shownSettings(file, containers.ServerSettingNames{Secrets: []string{"PAPERBOAT_WORKOS_CLIENT_ID"}}) {
+	for _, s := range append(shownSettings(file, containers.ServerSettingNames{Secrets: []string{"PAPERBOAT_WORKOS_CLIENT_ID"}}), shownPageTrackers(trackers)...) {
 		if s.Value != "" && slices.Contains(installation.PageSettings, s.Name) {
 			handed[s.Name] = s.Value
 		}
@@ -68,7 +72,7 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	if err != nil {
 		t.Fatal(err)
 	}
-	there, err := pageSettings(away)
+	there, err := pageSettings(away, nil)
 	if err != nil || string(there["console"]) != string(pages["console"]) || string(there["admin"]) != string(pages["admin"]) || consoleHost(away) != "console.example.test" {
 		t.Errorf("on a machine of their own the pages read %s, the console is %q (%v)", there, consoleHost(away), err)
 	}
@@ -79,7 +83,7 @@ func TestPagesOfTheServerThatSellsAreNotSelfHosted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pages, err := pageSettings(file)
+	pages, err := pageSettings(file, nil)
 	if err != nil || strings.Contains(string(pages["console"])+string(pages["admin"]), "SELF_HOSTED") {
 		t.Fatalf("%s, %v", pages, err)
 	}

@@ -212,6 +212,10 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
+	c.Tracker = ""
+	if slices.Contains(here, installation.Tracker) {
+		c.Tracker = trackerHost(file)
+	}
 	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
 	c.Domain, c.Email, c.Console = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL"), consoleHost(file)
 	if existing && c.Domain != previous.Domain {
@@ -308,12 +312,20 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := addStorage(dir, c, check, extra); err != nil {
 		return err
 	}
+	trackers, err := addTracker(ctx, dir, c, file, !check && !noService, extra[databaseSetting], certificates, extra)
+	if err != nil {
+		return err
+	}
+	pages, err := pageTrackers(file, c.Tracker, trackers)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	maps.Copy(env.secrets, certificates)
-	if env.pages, err = pageSettings(file); err != nil {
+	if env.pages, err = pageSettings(file, pages); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if check {
@@ -341,7 +353,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 			upgrade: upgrade, restoring: restoring, databaseHere: databaseIn(file), schemaSkewOK: srcBool(src, "schema-skew-ok")}, noService, out); err != nil {
 			return err
 		}
-		if err := containers.WriteShownSettings(dir, shownSettings(file, known)); err != nil || noService || restoring {
+		if err := containers.WriteShownSettings(dir, append(shownSettings(file, known), shownPageTrackers(pages)...)); err != nil || noService || restoring {
 			return err
 		}
 		// The server serves: nothing after this may take it back.

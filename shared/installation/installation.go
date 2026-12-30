@@ -13,12 +13,13 @@ const (
 	Admin    Part = "admin"
 	Database Part = "database"
 	Storage  Part = "storage" // Garage; only beside the server
+	Tracker  Part = "tracker" // the error tracker, GlitchTip; only beside the server
 	Node     Part = "node"    // tunnels, relay or both; which of them is a switch in the admin panel
 	Watcher  Part = "watcher"
 )
 
 // Parts are all parts, in the order pbh starts them.
-var Parts = []Part{Database, Storage, Server, Console, Admin, Node, Watcher}
+var Parts = []Part{Database, Storage, Tracker, Server, Console, Admin, Node, Watcher}
 
 // AwayParts are the parts a machine without the server can run.
 var AwayParts = []Part{Database, Console, Admin, Node, Watcher}
@@ -35,6 +36,11 @@ const (
 	RegionName    = "PAPERBOAT_REGION_NAME" // display name of the first region (for example Mumbai)
 	RegionID      = "PAPERBOAT_REGION_ID"   // ID of the first region in addresses (for example mumbai), fixed once created
 	NodeID        = "PAPERBOAT_NODE_ID"     // full ID of this machine's node (for example mumbai-1), fixed once created
+
+	// TrackerHost is the public name of the error tracker pbh runs, errors.<domain> when missing. The server reads it too.
+	TrackerHost = "PAPERBOAT_ERROR_TRACKER_HOST"
+	// TrackerDatabase is the tracker's own database when the owner had to make it on their own database server.
+	TrackerDatabase = "PAPERBOAT_ERROR_TRACKER_DATABASE_DSN"
 
 	DNSProvider = "PAPERBOAT_DNS_PROVIDER" // the libdns module's name; its fields follow DNSPrefix
 
@@ -59,7 +65,10 @@ const (
 	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors
 
 	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
-	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN"   // reports from the browser; everybody can read it
+	PagesSentryDSN = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
+	// Where the pages report when each has a place of its own; pbh makes these two from the settings above, nobody writes them.
+	ConsoleSentryDSN = "PAPERBOAT_CONSOLE_SENTRY_DSN"
+	AdminSentryDSN   = "PAPERBOAT_ADMIN_SENTRY_DSN"
 	StatusAdminURL   = "PAPERBOAT_STATUS_ADMIN_URL"   // the status page the admin panel writes on
 	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // goes to that address only
 	StripeDashboard  = "PAPERBOAT_STRIPE_DASHBOARD_URL"
@@ -76,8 +85,8 @@ const (
 var settings = map[string]bool{
 	PartsHere: true, ServerAddress: true, Address: true, RegionName: true, RegionID: true, NodeID: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
-	DatabaseClients: true,
-	HTTPProxy:       true, HTTPSProxy: true, NoProxy: true,
+	DatabaseClients: true, TrackerDatabase: true,
+	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
 	PagesSentryDSN: true, StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
@@ -102,7 +111,7 @@ const ShownSettingsFile = "settings-file.json"
 // PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
 // that runs a page without it.
 var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL",
-	PagesSentryDSN, StatusAdminURL, StripeDashboard}
+	ConsoleSentryDSN, AdminSentryDSN, StatusAdminURL, StripeDashboard}
 
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
 type ShownSetting struct {

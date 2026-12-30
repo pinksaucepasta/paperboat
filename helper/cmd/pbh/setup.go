@@ -320,6 +320,8 @@ var questions = []question{
 	{"database", "Database", serverIn, func(f *settings.File) bool {
 		return databaseIn(f) || f.Get(databaseSetting)+f.Get(databaseSetting+"_FILE") != ""
 	}, shownDatabase, asker.database},
+	{"tracker", "Error tracker", serverIn, func(*settings.File) bool { return true }, shownTracker, asker.tracker}, // the summary says it; never asked by itself
+	{"tracker_host", "Error tracker address", trackerIn, func(*settings.File) bool { return true }, trackerHost, asker.trackerAddress},
 	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
 	{"backups", "Backups", databaseIn, has(installation.BackupToPrefix + "TYPE"), shownBackups, asker.backups},
@@ -666,7 +668,7 @@ func shownDNS(file *settings.File) string {
 
 // partRows are the parts "Let me choose" lists.
 var partRows = []selector.Item{{ID: string(installation.Console), Title: "Console"}, {ID: string(installation.Admin), Title: "Admin panel"}, {ID: string(installation.Database), Title: "Database"},
-	{ID: string(installation.Storage), Title: "File storage"}, {ID: string(installation.Node), Title: "Tunnels and relay"},
+	{ID: string(installation.Storage), Title: "File storage"}, {ID: string(installation.Tracker), Title: "Error tracker"}, {ID: string(installation.Node), Title: "Tunnels and relay"},
 	{ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
 
 func (a asker) parts(ctx context.Context, file *settings.File) error {
@@ -674,7 +676,7 @@ func (a asker) parts(ctx context.Context, file *settings.File) error {
 		return nil // it stays that
 	}
 	where, err := a.choose("What should run on this machine?", "", "", []selector.Item{
-		{ID: "all", Title: "Everything", Description: "Server, console, admin panel, database and files"}, {ID: "some", Title: "Let me choose"}})
+		{ID: "all", Title: "Everything", Description: "Server, console, admin panel, database, files and error tracker"}, {ID: "some", Title: "Let me choose"}})
 	if err != nil {
 		return err
 	}
@@ -706,6 +708,11 @@ func (a asker) parts(ctx context.Context, file *settings.File) error {
 		}
 	} else if err := dropBackups(file); err != nil {
 		return err
+	}
+	if slices.Contains(here, installation.Tracker) {
+		if err := dropOwnTracker(file); err != nil {
+			return err
+		}
 	}
 	return file.Set(installation.PartsHere, partNames(here))
 }

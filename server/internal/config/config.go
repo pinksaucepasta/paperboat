@@ -60,6 +60,10 @@ type Reporting struct {
 	TracesSampleRate   *float64      `json:"traces_sample_rate,omitempty"`
 	Release            string        `json:"release"`
 	IssueURL           string        `json:"issue_url"`
+	// TrackerHost is the public name of the error tracker pbh runs, and InternalAddress (host:port) where the server reaches it
+	// on its own machine, over plain HTTP.
+	TrackerHost     string `json:"tracker_host"`
+	InternalAddress string `json:"internal_address"`
 }
 
 type Config struct {
@@ -812,6 +816,12 @@ func (c Config) Validate() error {
 		u, err := url.Parse(c.Secrets.SentryDSN)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil || c.Reporting.Release == "" {
 			errs = append(errs, errors.New("enabled reporting requires an HTTPS Sentry DSN and release"))
+		}
+	}
+	if c.Reporting.InternalAddress != "" {
+		to, err := netip.ParseAddrPort(c.Reporting.InternalAddress)
+		if err != nil || !to.Addr().IsLoopback() || c.Reporting.TrackerHost == "" {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_INTERNAL_ADDRESS must be a loopback address of the tracker PAPERBOAT_ERROR_TRACKER_HOST names"))
 		}
 	}
 	if (c.Secrets.SentryDSN == "") != (c.Reporting.Release == "") {

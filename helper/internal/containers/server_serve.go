@@ -155,6 +155,11 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	if c.Storage {
 		go s.keepStorage(ctx)
 	}
+	if c.Tracker != "" {
+		go s.keepTracker(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // it was taken away; its data stays
+		fmt.Fprintln(out, "The error tracker was not stopped:", err)
+	}
 	if kept, err := s.takeBack(ctx); err != nil {
 		return err
 	} else if kept {
@@ -619,8 +624,10 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 		return err
 	}
 	// The files in StorageFolder stay or go with the state directory.
-	if err := stopOwned(ctx, serverContainer(owner, "storage"), owner, serverStopSeconds); err != nil {
-		return err
+	for _, role := range []string{"storage", "tracker"} {
+		if err := stopOwned(ctx, serverContainer(owner, role), owner, serverStopSeconds); err != nil {
+			return err
+		}
 	}
 	if removeData {
 		if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {

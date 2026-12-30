@@ -722,7 +722,8 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	supportService, err := supportreport.New(supportStore, supportreport.Config{Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
+	trackerTransport := operatorreporting.Inside(opts.Config.Reporting.TrackerHost, opts.Config.Reporting.InternalAddress)
+	supportService, err := supportreport.New(supportStore, supportreport.Config{Transport: trackerTransport, Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
 	if err != nil {
 		_ = store.Close()
 		return nil, err
@@ -917,7 +918,7 @@ func New(opts Options) (*App, error) {
 		accountPreferences.UseOwnRelays()
 		peerNetworkService.UseOwnRelays()
 	}
-	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	errorTracker := operatorreporting.New(operatorreporting.Config{Transport: trackerTransport, BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
 	if errorTracker != nil {
 		installationProblems.Tracker = errorTracker.Latest
 	}

@@ -28,7 +28,8 @@ var pageSettingNames = []struct{ page, name, setting string }{
 	{"admin", "STATUS_ADMIN_TOKEN", installation.StatusAdminToken},
 	{"admin", "PAPERBOAT_STRIPE_DASHBOARD_URL", installation.StripeDashboard},
 	{"", "PAPERBOAT_SITE_URL", "PAPERBOAT_MAIL_SITE_URL"},
-	{"", "PAPERBOAT_SENTRY_DSN", installation.PagesSentryDSN},
+	{"console", "PAPERBOAT_SENTRY_DSN", installation.ConsoleSentryDSN},
+	{"admin", "PAPERBOAT_SENTRY_DSN", installation.AdminSentryDSN},
 }
 
 // pagesFile is what the pages of a machine without the server read: the server's settings and, from this machine's own file, the one
@@ -49,7 +50,7 @@ func pagesFile(own *settings.File, server map[string]string) (*settings.File, er
 }
 
 // pageSettings are the settings of the console and the admin panel, as NAME=value lines.
-func pageSettings(file *settings.File) (map[string][]byte, error) {
+func pageSettings(file *settings.File, trackers map[string]string) (map[string][]byte, error) {
 	every := ""
 	if file.Get(installation.StripeDashboard) == "" { // only our own cloud sells; the pages of any other server look different
 		every = "PAPERBOAT_SELF_HOSTED=true\n"
@@ -64,6 +65,9 @@ func pageSettings(file *settings.File) (map[string][]byte, error) {
 			return nil, err
 		}
 		if value == "" {
+			value = trackers[s.setting]
+		}
+		if value == "" {
 			continue
 		}
 		if strings.ContainsAny(value, "\r\n\x00") {
@@ -76,4 +80,15 @@ func pageSettings(file *settings.File) (map[string][]byte, error) {
 		}
 	}
 	return pages, nil
+}
+
+// shownPageTrackers hands them to a page on another machine.
+func shownPageTrackers(trackers map[string]string) []installation.ShownSetting {
+	var shown []installation.ShownSetting
+	for _, name := range []string{installation.ConsoleSentryDSN, installation.AdminSentryDSN} {
+		if trackers[name] != "" {
+			shown = append(shown, installation.ShownSetting{Name: name, Value: trackers[name]})
+		}
+	}
+	return shown
 }

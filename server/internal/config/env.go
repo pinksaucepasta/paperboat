@@ -43,6 +43,8 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.Reporting.Enabled = parsed
 	}
 	setString("PAPERBOAT_SENTRY_API_BASE_URL", &c.Reporting.APIBaseURL)
+	setString("PAPERBOAT_ERROR_TRACKER_HOST", &c.Reporting.TrackerHost)
+	setString("PAPERBOAT_SENTRY_INTERNAL_ADDRESS", &c.Reporting.InternalAddress)
 	setString("PAPERBOAT_SENTRY_ORGANIZATION", &c.Reporting.Organization)
 	if v, ok := lookup("PAPERBOAT_SENTRY_PROJECTS"); ok {
 		c.Reporting.Projects = nil

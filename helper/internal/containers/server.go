@@ -69,6 +69,8 @@ type ServerConfig struct {
 	Console string `json:"console_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
+	// Tracker is the public name of the error tracker pbh runs here, "" without one.
+	Tracker string `json:"tracker_host,omitempty"`
 	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
 	PagesOnly bool `json:"pages_only,omitempty"`
 }
@@ -161,6 +163,9 @@ func (c ServerConfig) Hosts() []string {
 	if c.Storage {
 		hosts = append(hosts, c.FilesHost())
 	}
+	if c.Tracker != "" {
+		hosts = append(hosts, c.Tracker)
+	}
 	return hosts
 }
 
@@ -221,6 +226,9 @@ func (c ServerConfig) Validate() error {
 	}
 	if c.Console != "" && !ValidDomain(c.Console) {
 		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
+	}
+	if c.Tracker != "" && !ValidDomain(c.Tracker) {
+		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
 	}
 	for _, image := range []string{c.Images.Console, c.Images.Admin} {
 		if image != "" && !imagePattern.MatchString(image) {

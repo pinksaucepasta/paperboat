@@ -44,6 +44,7 @@ type Config struct {
 	LogsEnabled, MetricsEnabled *bool
 	TracesSampleRate            *float64
 	PlatformMetricNames         []string
+	Transport                   http.RoundTripper // nil: the usual one
 }
 type Record struct {
 	ID             string    `json:"id"`
@@ -206,6 +207,10 @@ func New(store Store, cfg Config) (*Service, error) {
 	if !tokenPattern.MatchString(release) {
 		return nil, ErrInvalid
 	}
+	if cfg.Transport == nil {
+		//paperboat:allow-source-policy default-http owner=supportreport reason=sdk_http_client_timeout_2s
+		cfg.Transport = http.DefaultTransport
+	}
 	s := &Service{flood: reporting.NewFloodGuard(""), store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
 	options := sentry.ClientOptions{}
 	if err := s.configureSignals(cfg, &options); err != nil {
@@ -220,8 +225,7 @@ func New(store Store, cfg Config) (*Service, error) {
 		transport.Timeout = 2 * time.Second
 		options.Dsn, options.Release, options.Environment = cfg.DSN, release, cfg.Environment
 		options.Transport, options.MaxBreadcrumbs = transport, -1
-		//paperboat:allow-source-policy default-http owner=supportreport reason=sdk_http_client_timeout_2s
-		options.HTTPTransport = sentryHTTPRoundTripper{service: s, base: http.DefaultTransport}
+		options.HTTPTransport = sentryHTTPRoundTripper{service: s, base: cfg.Transport}
 		options.Integrations = func([]sentry.Integration) []sentry.Integration { return nil }
 		options.BeforeSend = func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			out := sanitize(e)

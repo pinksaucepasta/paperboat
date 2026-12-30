@@ -29,6 +29,7 @@ const databaseCodePrefix = "pbd1."
 type databaseCode struct {
 	Connection string `json:"connection"`
 	CA         []byte `json:"ca"`
+	Tracker    string `json:"tracker"` // the connection string of the error tracker's database
 	// Keys lock the installation's keys and settings, so that one recovery key opens them and the backups made over there.
 	Keys database.MachineKeys `json:"keys"`
 }
@@ -174,6 +175,10 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return withMessage("the database could not be set up: "+err.Error(), err)
 	}
+	tracker, err := installTracker(ctx, connection)
+	if err != nil {
+		return withMessage("the error tracker's database could not be made: "+err.Error(), err)
+	}
 	keys, err := machineKeys(ctx, nil, unattended, out)
 	if err != nil {
 		return err
@@ -184,7 +189,7 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if unattended {
 		return nil
 	}
-	code, err := databaseCode{Connection: connection, CA: ca, Keys: keys}.text()
+	code, err := databaseCode{Connection: connection, CA: ca, Tracker: tracker, Keys: keys}.text()
 	if err != nil {
 		return err
 	}

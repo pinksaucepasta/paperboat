@@ -36,6 +36,27 @@ type Config struct {
 	Organization string
 	Projects     []string
 	Token        string
+	Transport    http.RoundTripper // nil: the usual one
+}
+
+// Inside has requests to host go to address on this machine, over plain HTTP. Any other request goes out as before.
+func Inside(host, address string) http.RoundTripper {
+	if host == "" || address == "" {
+		return http.DefaultTransport
+	}
+	return inside{host, address}
+}
+
+type inside struct{ host, address string }
+
+func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != i.host {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	r = r.Clone(r.Context())
+	r.Host, r.URL.Scheme, r.URL.Host = i.host, "http", i.address
+	r.Header.Set("X-Forwarded-Proto", "https")
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 type Service struct {
@@ -51,6 +72,7 @@ func New(cfg Config) *Service {
 	cfg.BaseURL = strings.TrimSuffix(cfg.BaseURL, "/")
 	return &Service{Config: cfg, client: &http.Client{
 		Timeout:       3 * time.Second,
+		Transport:     cfg.Transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }

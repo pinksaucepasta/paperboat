@@ -17,11 +17,17 @@ func TestPrepareTracker(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := "postgres://glitchtip:pw@db.example.test:5432/glitchtip?sslmode=verify-full&sslrootcert=" + ca
-	keys, err := PrepareTracker(dir, "errors.example.test", connection)
+	if _, err := LoadTrackerKeys(dir, false); err != nil || fileExists(trackerKeysFile(dir)) {
+		t.Fatal("a check wrote the keys", err)
+	}
+	keys, err := LoadTrackerKeys(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := PrepareTracker(dir, "errors.example.test", connection)
+	if err := PrepareTracker(dir, "errors.example.test", connection, keys); err != nil {
+		t.Fatal(err)
+	}
+	again, err := LoadTrackerKeys(dir, true)
 	if err != nil || again.Secret != keys.Secret || again.DSN("h", "app") != keys.DSN("h", "app") {
 		t.Fatal("the keys changed", err)
 	}
@@ -49,7 +55,7 @@ func TestPrepareTracker(t *testing.T) {
 		}
 	}
 	for _, bad := range [][2]string{{"errors.example.test", ""}, {"errors.example.test", "a\nDEBUG=true"}, {"not a name", connection}, {"errors.example.test", connection + "&sslcert=/c&sslkey=/k"}} {
-		if _, err := PrepareTracker(dir, bad[0], bad[1]); err == nil {
+		if err := PrepareTracker(dir, bad[0], bad[1], keys); err == nil {
 			t.Error("taken:", bad)
 		}
 	}
@@ -61,8 +67,11 @@ func TestTrackerIntegration(t *testing.T) {
 	if dir == "" {
 		t.Skip("deploy/test_selfhost_database.sh runs this")
 	}
-	keys, err := PrepareTracker(dir, "errors.example.test", os.Getenv("IT_DSN"))
+	keys, err := LoadTrackerKeys(dir, true)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareTracker(dir, "errors.example.test", os.Getenv("IT_DSN"), keys); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 { // the second time changes nothing
@@ -72,7 +81,7 @@ func TestTrackerIntegration(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	send := func(project, key, id string) int {
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+trackerAddress+"/api/"+project+"/store/",
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+TrackerAddress+"/api/"+project+"/store/",
 			strings.NewReader(`{"event_id":"`+strings.Repeat("0", 32-len(id))+id+`","level":"error","platform":"other","message":"pbh test"}`))
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +113,7 @@ func TestTrackerIntegration(t *testing.T) {
 		t.Fatal("an unknown key was taken", got)
 	}
 	issues := func(token string) (found []map[string]any, status int) {
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+trackerAddress+"/api/0/organizations/paperboat/issues/", nil)
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+TrackerAddress+"/api/0/organizations/paperboat/issues/", nil)
 		request.Header.Set("Authorization", "Bearer "+token)
 		response, err := client.Do(request)
 		if err != nil {

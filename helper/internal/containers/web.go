@@ -283,5 +283,8 @@ func webSites(c ServerConfig, dir string, web map[string]string, sites ...Site) 
 		// The name is part of what a request is signed with, and Caddy keeps it. /healthz is no file: a path starts with the bucket.
 		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), tls, storageS3)
 	}
+	if c.Tracker != "" {
+		fmt.Fprintf(&out, "%s {\n\t%s\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n\treverse_proxy %s\n}\n", c.Tracker, tls, TrackerAddress)
+	}
 	return out.String()
 }

@@ -26,7 +26,7 @@ import (
 // (database.Tracker). Paperboat never waits for it: it may be slow, full or away.
 const (
 	trackerImage   = "glitchtip/glitchtip:7.0.3@sha256:c25e1eb4cfdab78e58a9a32e6a91e2ba883151c3424ae82673b275318436150a"
-	trackerAddress = "127.0.0.1:3910"
+	TrackerAddress = "127.0.0.1:3910"
 	trackerMemory  = "512m"
 	trackerUser    = 5000 // the image's own
 	// trackerDays is how long events are kept.
@@ -54,6 +54,7 @@ var trackerSetup string
 type TrackerKeys struct {
 	Secret   string            `json:"secret"`   // signs its sessions
 	Token    string            `json:"token"`    // with which the server reads errors for the admin panel
+	Database string            `json:"database"` // of its user on a database server of the owner
 	Projects map[string]string `json:"projects"` // project -> the public key in its address
 }
 
@@ -71,35 +72,31 @@ func trackerUploads(dir string) string  { return filepath.Join(trackerFolder(dir
 // TrackerContainer is the Docker container of the installation's error tracker.
 func TrackerContainer(dir string) string { return serverContainer(installationOwner(dir), "tracker") }
 
-// PrepareTracker makes the folder, the keys once, and the settings the container starts with. host is its public name and
-// connection its own database's connection string.
-func PrepareTracker(dir, host, connection string) (TrackerKeys, error) {
+// PrepareTracker writes the settings the container starts with. host is its public name and connection its own database's
+// connection string.
+func PrepareTracker(dir, host, connection string, keys TrackerKeys) error {
 	if !filepath.IsAbs(dir) || !ValidDomain(host) {
-		return TrackerKeys{}, errors.New("the error tracker's folder or name is invalid")
+		return errors.New("the error tracker's folder or name is invalid")
 	}
 	if strings.ContainsAny(connection, "\r\n\x00") || connection == "" {
-		return TrackerKeys{}, errors.New("the error tracker's database has no usable connection string")
+		return errors.New("the error tracker's database has no usable connection string")
 	}
 	if err := os.MkdirAll(trackerUploads(dir), 0o700); err != nil {
-		return TrackerKeys{}, err
+		return err
 	}
 	if os.Geteuid() == 0 {
 		if err := os.Chown(trackerUploads(dir), trackerUser, trackerUser); err != nil {
-			return TrackerKeys{}, err
+			return err
 		}
 	}
 	connection, err := trackerCA(dir, connection)
 	if err != nil {
-		return TrackerKeys{}, err
-	}
-	keys, err := trackerKeys(dir)
-	if err != nil {
-		return TrackerKeys{}, fmt.Errorf("make the error tracker's keys: %w", err)
+		return err
 	}
 	if err := WritePrivateFile(trackerEnvFile(dir), []byte(trackerEnvironment(host, connection, keys))); err != nil {
-		return TrackerKeys{}, fmt.Errorf("write the error tracker's settings: %w", err)
+		return fmt.Errorf("write the error tracker's settings: %w", err)
 	}
-	return keys, nil
+	return nil
 }
 
 const trackerCAInContainer = "/database-ca.crt"
@@ -135,7 +132,8 @@ func trackerCA(dir, connection string) (string, error) {
 	return u.String(), nil
 }
 
-func trackerKeys(dir string) (TrackerKeys, error) {
+// LoadTrackerKeys reads the keys. With write the missing ones are made and kept; without, they are only made up, for a check.
+func LoadTrackerKeys(dir string, write bool) (TrackerKeys, error) {
 	var keys TrackerKeys
 	data, err := readPrivateFile(trackerKeysFile(dir), 16<<10)
 	if err == nil {
@@ -157,6 +155,7 @@ func trackerKeys(dir string) (TrackerKeys, error) {
 	}
 	fill(&keys.Secret, 32)
 	fill(&keys.Token, 32)
+	fill(&keys.Database, 24)
 	if keys.Projects == nil {
 		keys.Projects = map[string]string{}
 	}
@@ -165,7 +164,7 @@ func trackerKeys(dir string) (TrackerKeys, error) {
 		fill(&key, 16)
 		keys.Projects[project] = key
 	}
-	if !changed {
+	if !changed || !write {
 		return keys, nil
 	}
 	if data, err = json.Marshal(keys); err != nil {
@@ -175,7 +174,7 @@ func trackerKeys(dir string) (TrackerKeys, error) {
 }
 
 func trackerEnvironment(host, connection string, keys TrackerKeys) string {
-	address, port, _ := strings.Cut(trackerAddress, ":")
+	address, port, _ := strings.Cut(TrackerAddress, ":")
 	return strings.Join([]string{
 		"DATABASE_URL=" + connection,
 		"SECRET_KEY=" + keys.Secret,
@@ -231,7 +230,7 @@ func StartTracker(ctx context.Context, dir, email string) error {
 	if err != nil {
 		return err
 	}
-	keys, err := trackerKeys(dir)
+	keys, err := LoadTrackerKeys(dir, true)
 	if err != nil {
 		return fmt.Errorf("read the error tracker's keys: %w", err)
 	}
@@ -263,7 +262,7 @@ func waitTracker(ctx context.Context, name, owner string) error {
 	ready, cancel := context.WithTimeout(ctx, trackerStartup)
 	defer cancel()
 	for {
-		if serverAnswers(ready, trackerAddress, "/_health/") == nil {
+		if serverAnswers(ready, TrackerAddress, "/_health/") == nil {
 			return nil
 		}
 		if running, err := containerRunning(ready, name, owner); err == nil && !running {

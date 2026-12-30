@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,6 +85,9 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server’s machine.", err)
 			return
 		}
+		out.Settings = slices.DeleteFunc(out.Settings, func(s installation.ShownSetting) bool { // pbh's own, for the pages: nobody wrote them
+			return s.Name == installation.ConsoleSentryDSN || s.Name == installation.AdminSentryDSN
+		})
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
 }

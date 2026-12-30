@@ -586,23 +586,74 @@ func CheckExisting(ctx context.Context, connection string) error {
 	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "paperboat-psql-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	passfile := filepath.Join(dir, "pass")
-	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
-		return err
-	}
-	bounded, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
-		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
+	out, err := existing(ctx, given, existingQuery)
 	if err != nil {
 		return err
 	}
 	return judgeExisting(out)
+}
+
+// Query runs sql, one statement or several, in the database connection names, as its user.
+func Query(ctx context.Context, connection, sql string) (string, error) {
+	given, err := parseExisting(connection)
+	if err != nil {
+		return "", err
+	}
+	return existing(ctx, given, sql)
+}
+
+func existing(ctx context.Context, given existingDatabase, sql string) (string, error) {
+	dir, err := os.MkdirTemp("", "paperboat-psql-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	passfile := filepath.Join(dir, "pass")
+	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
+		return "", err
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	return run(bounded, command{stdin: sql, env: append(given.env, "PGPASSFILE="+passfile)},
+		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
+}
+
+// TrackerElsewhere makes the error tracker's database on the server of the database the owner brought, as the user of connection, and
+// returns its connection string. When that user may not, the error says what the owner has to make.
+func TrackerElsewhere(ctx context.Context, connection, password string) (string, error) {
+	u, err := url.Parse(connection)
+	if err != nil {
+		return "", errors.New("the database's address is not a connection string")
+	}
+	own := trackerDSN(*u, password)
+	if _, err := Query(ctx, own, "select 1;"); err == nil {
+		return own, nil
+	}
+	may, err := Query(ctx, connection, "select rolsuper or (rolcreaterole and rolcreatedb) from pg_roles where rolname = current_user;")
+	if err != nil {
+		return "", err
+	}
+	manual := fmt.Errorf("the user %s may not make it. Run there: CREATE ROLE %s LOGIN PASSWORD '<a password>'; CREATE DATABASE %s OWNER %s; and put its connection string into PAPERBOAT_ERROR_TRACKER_DATABASE_DSN",
+		u.User.Username(), trackerDB, trackerDB, trackerDB)
+	if strings.TrimSpace(may) != "t" {
+		return "", manual
+	}
+	// Each on its own: CREATE DATABASE runs in no transaction. What failed may quote the password, so it is not repeated.
+	for _, sql := range []string{
+		"do $$ begin if not exists (select from pg_roles where rolname = '" + trackerDB + "') then create role " + trackerDB + "; end if; end $$;",
+		"alter role " + trackerDB + " login password '" + password + "';",
+		"grant " + trackerDB + " to current_user;",
+		"select 'create database " + trackerDB + " owner " + trackerDB + "' where not exists (select from pg_database where datname = '" + trackerDB + "')\\gexec\n",
+		"revoke all on database " + trackerDB + " from public;",
+	} {
+		if _, err := Query(ctx, connection, sql); err != nil {
+			return "", manual
+		}
+	}
+	if _, err := Query(ctx, own, "select 1;"); err != nil {
+		return "", errors.New("the database " + trackerDB + " was made, but its user cannot sign in from this machine; let it in on your database server (pg_hba.conf)")
+	}
+	return own, nil
 }
 
 func judgeExisting(out string) error {
