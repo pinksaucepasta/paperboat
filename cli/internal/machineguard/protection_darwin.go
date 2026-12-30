@@ -4,11 +4,9 @@ package machineguard
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"net"
 	"os"
 	"os/exec"
@@ -21,13 +19,11 @@ import (
 
 var darwinPlatform struct {
 	sync.Mutex
-	cfg        Config
-	aliases    map[string]bool
-	retiring   bool            // darwinRetireLater is scheduled
-	active     map[string]bool // addresses the last applied policy serves
-	ssh        string          // the nat rules of the managed SSH connections (applySSHSources)
-	sshApplied string          // the same as pfctl printed them after they were loaded; "" when there are none
-	applied    string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
+	stateDir   string
+	aliased    bool   // the guard put redirectListenIP on lo0 (the journal)
+	ssh        string // the nat rules of the managed SSH connections (applySSHSources)
+	sshApplied string // the same as pfctl printed them after they were loaded; "" when there are none
+	applied    string // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
 	// pfGeneration as it was before the last whole check that found the policy intact; "" when none did since an apply.
 	verified   string
 	verifiedAt time.Time
@@ -38,36 +34,17 @@ var darwinPlatform struct {
 // removed and made again counts from the start).
 const darwinRecheck = time.Minute
 
-func darwinLoadAliases(cfg Config) error {
-	if darwinPlatform.aliases != nil && darwinPlatform.cfg.StateDir == cfg.StateDir {
-		return nil
-	}
-	darwinPlatform.cfg = cfg
-	darwinPlatform.aliases = map[string]bool{}
-	data, err := os.ReadFile(filepath.Join(cfg.StateDir, "aliases.json"))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+// darwinAliasJournal is there while redirectListenIP on lo0 is the guard's: a restart then takes it over or removes it, also
+// after a crash.
+func darwinAliasJournal(stateDir string) string { return filepath.Join(stateDir, "lo0-address") }
+
+func darwinLoadAlias(cfg Config) error {
+	_, err := os.Stat(darwinAliasJournal(cfg.StateDir))
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	// A literal null decodes without error into a nil map, which the first assignment would panic on.
-	if len(data) > 1<<20 || json.Unmarshal(data, &darwinPlatform.aliases) != nil || darwinPlatform.aliases == nil {
-		return errors.New("invalid Paperboat alias journal")
-	}
-	for address := range darwinPlatform.aliases {
-		if !validOwnedLoopbackAddress(address) && address != splitdns.BrowserGatewayIP && !sshSourceAddress(address) {
-			return errors.New("invalid protected alias journal address")
-		}
-	}
+	darwinPlatform.stateDir, darwinPlatform.aliased = cfg.StateDir, err == nil
 	return nil
-}
-func darwinSaveAliases() error {
-	data, err := json.Marshal(darwinPlatform.aliases)
-	if err != nil {
-		return err
-	}
-	return darwinWrite(filepath.Join(darwinPlatform.cfg.StateDir, "aliases.json"), data, 0600)
 }
 
 // darwinAliasExists reports whether address is configured: only then can a socket bind it. Listing lo0's addresses
@@ -82,36 +59,52 @@ func darwinAliasExists(address string) (bool, error) {
 	}
 	return true, probe.Close()
 }
-func darwinEnsureAlias(ctx context.Context, address string) error {
+func darwinEnsureAlias(ctx context.Context) error {
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
-	return darwinEnsureAliasLocked(ctx, address)
+	return darwinEnsureAliasLocked(ctx)
 }
-func darwinEnsureAliasLocked(ctx context.Context, address string) error {
-	// Canonical loopback already exists and is never task-owned.
-	if address == "127.0.0.1" {
-		return nil
-	}
-	exists, err := darwinAliasExists(address)
+
+// darwinEnsureAliasLocked puts redirectListenIP on lo0; another program can have removed it since.
+func darwinEnsureAliasLocked(ctx context.Context) error {
+	exists, err := darwinAliasPresent(redirectListenIP)
 	if err != nil {
 		return err
 	}
-	if exists && !darwinPlatform.aliases[address] {
+	if exists && !darwinPlatform.aliased {
 		return errors.New("protected address is configured by another owner")
-	}
-	if darwinPlatform.active != nil {
-		darwinPlatform.active[address] = true // being acquired: a background retire leaves it alone
 	}
 	if exists {
 		return nil
 	}
-	darwinPlatform.aliases[address] = true
 	// Journal before mutation: restart can clean up even after process death.
-	if err = darwinSaveAliases(); err != nil {
+	if err := darwinWrite(darwinAliasJournal(darwinPlatform.stateDir), []byte(redirectListenIP+"\n"), 0600); err != nil {
 		return err
 	}
-	_, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", address, "netmask", "255.255.255.255")
+	darwinPlatform.aliased = true
+	_, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", redirectListenIP, "netmask", "255.255.255.255")
 	return err
+}
+
+// darwinRemoveAliasLocked takes the guard's address off lo0.
+func darwinRemoveAliasLocked(ctx context.Context) error {
+	if !darwinPlatform.aliased {
+		return nil
+	}
+	exists, err := darwinAliasPresent(redirectListenIP)
+	if err != nil {
+		return err
+	}
+	if exists {
+		if _, err := darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "-alias", redirectListenIP); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(darwinAliasJournal(darwinPlatform.stateDir)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	darwinPlatform.aliased = false
+	return nil
 }
 
 func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) error {
@@ -204,8 +197,8 @@ func darwinAnchorRules(ctx context.Context) (string, error) {
 }
 
 func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) error {
-	if err := darwinLoadAliases(cfg); err != nil {
-		return darwinStep("read the alias journal", err)
+	if err := darwinLoadAlias(cfg); err != nil {
+		return darwinStep("read the lo0 address journal", err)
 	}
 	needHook, err := darwinValidate(ctx)
 	if err != nil {
@@ -255,114 +248,23 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 			return darwinStep("record the PF enable reference", errors.Join(err, releaseErr))
 		}
 	}
-	// Every other alias in the journal is retired: an older guard had one per machine and per managed SSH source.
-	active := map[string]bool{}
 	if len(leases) > 0 {
-		active[redirectListenIP] = true
-		if err = darwinEnsureAliasLocked(ctx, redirectListenIP); err != nil { // another program can have removed it
+		if err = darwinEnsureAliasLocked(ctx); err != nil {
 			return darwinStep("put the listen address "+redirectListenIP+" on lo0", err)
 		}
+		return nil
 	}
-	darwinPlatform.active = active
-	return darwinRetireLocked(ctx, len(leases) == 0)
-}
-
-const (
-	darwinRetireConcurrency = 16
-	// darwinRetireBatch bounds the addresses one apply retires: a daemon that stops retires all its machines at once,
-	// and 1000 of them outlasted the deadline and stopped the guard. The PF rules already deny the rest.
-	darwinRetireBatch = 64
-)
-
-// darwinRetireLocked ends the addresses without a listener, a batch now and the others in the background.
-func darwinRetireLocked(ctx context.Context, all bool) error {
-	retired := darwinInactiveAddresses()
-	if batch := darwinRetireBatch; len(retired) > batch {
-		if all { // no listener is left: end every machine connection's state at once, and remove the addresses later
-			if _, err := darwinRun(ctx, "", "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", machineloopback.DefaultCIDR); err != nil {
-				return err
-			}
-			batch = 0
-		}
-		retired = retired[:batch]
-		if !darwinPlatform.retiring {
-			darwinPlatform.retiring = true
-			time.AfterFunc(time.Second, darwinRetireLater)
-		}
+	if !darwinPlatform.aliased {
+		return nil
 	}
-	return darwinRetireAddresses(ctx, retired)
-}
-
-// darwinRetireAddresses requires darwinPlatform's lock.
-func darwinRetireAddresses(ctx context.Context, retired []string) error {
-	err := darwinForEachAddress(retired, func(address string) error { return darwinRetireAddress(ctx, address) })
-	return errors.Join(err, darwinSaveAliases())
-}
-
-// darwinForEachAddress ends the addresses and forgets those that ended; it requires darwinPlatform's lock.
-func darwinForEachAddress(addresses []string, end func(string) error) error {
-	results := make([]error, len(addresses))
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, darwinRetireConcurrency)
-	for i, address := range addresses {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			results[i] = end(address)
-		})
+	// No listener is left: end every machine connection's state, and nothing else's, before the address goes.
+	if _, err = darwinRun(ctx, "", "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", machineloopback.DefaultCIDR); err == nil {
+		err = darwinRemoveAliasLocked(ctx)
 	}
-	wg.Wait()
-	for i, address := range addresses {
-		if results[i] == nil {
-			delete(darwinPlatform.aliases, address)
-		}
+	if err != nil {
+		return darwinStep("take the listen address "+redirectListenIP+" off lo0", err)
 	}
-	return errors.Join(results...)
-}
-
-// darwinRetireLater retires one short batch, so a listener request never waits long for the lock, and continues until
-// none is left. A batch that removes nothing stops it: the addresses stay denied and journaled for the next apply.
-func darwinRetireLater() {
-	darwinPlatform.Lock()
-	defer darwinPlatform.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	retired := darwinInactiveAddresses()
-	_ = darwinRetireAddresses(ctx, retired[:min(len(retired), darwinRetireConcurrency)])
-	if left := len(darwinInactiveAddresses()); left == 0 || left == len(retired) {
-		darwinPlatform.retiring = false
-		return
-	}
-	time.AfterFunc(time.Second, darwinRetireLater)
-}
-
-// darwinInactiveAddresses requires darwinPlatform's lock.
-func darwinInactiveAddresses() []string {
-	var inactive []string
-	for address := range darwinPlatform.aliases {
-		if !darwinPlatform.active[address] {
-			inactive = append(inactive, address)
-		}
-	}
-	return inactive
-}
-
-// darwinRetireAddress ends an address with no listener left. It kills only that address's states; never flush other
-// Paperboat machines, normal loopback traffic, or system PF policy.
-func darwinRetireAddress(ctx context.Context, address string) error {
-	if _, err := darwinRun(ctx, "", "/sbin/pfctl", "-k", "0.0.0.0/0", "-k", address); err != nil {
-		return err
-	}
-	return darwinRemoveAlias(ctx, address)
-}
-
-func darwinRemoveAlias(ctx context.Context, address string) error {
-	exists, err := darwinAliasExists(address)
-	if err != nil || !exists {
-		return err
-	}
-	_, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "-alias", address)
-	return err
+	return nil
 }
 
 func darwinStep(step string, err error) error {
@@ -370,22 +272,15 @@ func darwinStep(step string, err error) error {
 }
 
 // retirePlatform is the guard's stop: launchd kills it 20 s after SIGTERM, closeOwned included.
-func retirePlatform(cfg Config) { retirePlatformWithin(cfg, 10*time.Second) }
-
-func retirePlatformWithin(cfg Config, limit time.Duration) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+func retirePlatform(cfg Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
-	if err := darwinLoadAliases(cfg); err != nil {
-		return
-	}
 	// All controller DNS and service sockets have stopped before this hook. macOS
-	// does not route unused127/8 aliases to loopback, so deleting owned aliases is
+	// does not route unused 127/8 addresses to loopback, so removing the address is
 	// an additional crash/reboot barrier independent of the retained PF denial.
-	darwinPlatform.active = nil
-	removed := darwinForEachAddress(darwinInactiveAddresses(), func(address string) error { return darwinRemoveAlias(ctx, address) })
-	if err := errors.Join(removed, darwinSaveAliases()); err != nil {
+	if err := errors.Join(darwinLoadAlias(cfg), darwinRemoveAliasLocked(ctx)); err != nil {
 		return
 	}
 	tokenPath := filepath.Join(cfg.StateDir, "pf-enable-token")

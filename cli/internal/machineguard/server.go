@@ -533,25 +533,6 @@ func validAddressInCIDR(ip, cidr string) bool {
 	return machineloopback.MachineHost(address)
 }
 
-// validOwnedLoopbackAddress is used only to retire addresses recorded in the guard's protected alias journal, so
-// cleanup can remove only recorded aliases inside the machine range.
-func validOwnedLoopbackAddress(ip string) bool {
-	address, err := netip.ParseAddr(ip)
-	if err != nil || !address.Is4() {
-		return false
-	}
-	octets := address.As4()
-	if octets[3] == 0 || octets[3] == 255 {
-		return false
-	}
-	for _, value := range protectedLoopbackCIDRs() {
-		prefix, err := machineloopback.Prefix(value)
-		if err == nil && prefix.Contains(address) {
-			return true
-		}
-	}
-	return false
-}
 func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
 	if in.Protocol != "" && in.Protocol != "udp" {
 		return nil, errors.New("invalid protected listener protocol")

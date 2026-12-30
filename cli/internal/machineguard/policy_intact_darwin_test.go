@@ -4,9 +4,7 @@ package machineguard
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +17,7 @@ import (
 func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 	t.Helper()
 	var calls []string
-	var mu sync.Mutex // addresses are retired several at a time
+	var mu sync.Mutex
 	previous := darwinRun
 	darwinRun = func(_ context.Context, _ string, program string, args ...string) ([]byte, error) {
 		call := filepath.Base(program) + " " + strings.Join(args, " ")
@@ -45,47 +43,62 @@ func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 	return &calls
 }
 
+// resetDarwinPlatform gives the test the package's platform state for a guard with stateDir, and puts it back after.
+func resetDarwinPlatform(t *testing.T, stateDir string) {
+	t.Helper()
+	darwinPlatform.Lock()
+	previousDir, previousAliased := darwinPlatform.stateDir, darwinPlatform.aliased
+	darwinPlatform.stateDir, darwinPlatform.aliased = stateDir, false
+	darwinPlatform.Unlock()
+	t.Cleanup(func() {
+		darwinPlatform.Lock()
+		defer darwinPlatform.Unlock()
+		darwinPlatform.stateDir, darwinPlatform.aliased = previousDir, previousAliased
+	})
+}
+
 // An apply with any number of machines has the one listen address on lo0, journaled first so a crash still cleans it up
-// (also after another program removed it: ifconfig lo0 -alias), and removes what an older guard left: an address per
-// machine and the managed SSH pool. Without a lease none stays.
+// (also after another program removed it: ifconfig lo0 -alias). Without a lease it goes, and an address that is there
+// without the guard's journal is another program's.
 func TestDarwinApplyKeepsOneAddress(t *testing.T) {
 	dir := t.TempDir()
-	covR3mac03ResetDarwinPlatform(t, dir, map[string]bool{"127.100.253.70": true, "127.0.61.200": true}, nil)
+	resetDarwinPlatform(t, dir)
 	leases := []*guardedLease{{ip: "127.100.253.70", port: 80, uid: "501"}, {ip: "127.100.253.71", port: 80, uid: "501"}, {ip: "127.100.130.7", port: 22, uid: "501"}}
-	pf := map[string]string{
+	calls := fakeDarwinRun(t, map[string]string{
 		"pfctl -sr":     "scrub-anchor \"com.apple/*\" all\nanchor \"com.apple/*\" all\n",
 		"pfctl -s info": "Status: Enabled\n",
-	}
-	calls := fakeDarwinRun(t, pf)
-	previousHooks := darwinTranslationHooks
+	})
+	previousHooks, previousPresent := darwinTranslationHooks, darwinAliasPresent
+	present := false
 	darwinTranslationHooks = func(context.Context) error { return nil }
-	t.Cleanup(func() { darwinTranslationHooks = previousHooks })
-	journal := func() []string {
-		data, err := os.ReadFile(filepath.Join(dir, "aliases.json"))
-		if err != nil {
-			t.Fatal(err)
+	darwinAliasPresent = func(string) (bool, error) { return present, nil }
+	t.Cleanup(func() { darwinTranslationHooks, darwinAliasPresent = previousHooks, previousPresent })
+	const add, remove = "ifconfig lo0 alias " + redirectListenIP + " netmask 255.255.255.255", "ifconfig lo0 -alias " + redirectListenIP
+	for _, step := range []struct {
+		name     string
+		present  bool
+		leases   []*guardedLease
+		want     []string
+		journal  bool
+		conflict bool
+	}{
+		{"three leases", false, leases, []string{add}, true, false},
+		{"the same again", true, leases, nil, true, false},
+		{"removed by another program", false, leases, []string{add}, true, false},
+		{"no lease", true, nil, []string{remove}, false, false},
+		{"still none", false, nil, nil, false, false},
+		{"another program's address", true, leases, nil, false, true},
+	} {
+		*calls, present = nil, step.present
+		if err := applyProtection(t.Context(), Config{StateDir: dir}, step.leases); (err != nil) != step.conflict {
+			t.Fatalf("%s: %v", step.name, err)
 		}
-		var addresses map[string]bool
-		if err := json.Unmarshal(data, &addresses); err != nil {
-			t.Fatal(err)
+		if got := slices.DeleteFunc(slices.Clone(*calls), func(call string) bool { return !strings.HasPrefix(call, "ifconfig") }); !slices.Equal(got, step.want) {
+			t.Fatalf("%s: %q, want %q", step.name, got, step.want)
 		}
-		return slices.Sorted(maps.Keys(addresses))
-	}
-	if err := applyProtection(t.Context(), Config{StateDir: dir}, leases); err != nil {
-		t.Fatal(err)
-	}
-	added := slices.DeleteFunc(slices.Clone(*calls), func(call string) bool { return !strings.HasPrefix(call, "ifconfig lo0 alias") })
-	if want := []string{"ifconfig lo0 alias " + redirectListenIP + " netmask 255.255.255.255"}; !slices.Equal(added, want) {
-		t.Fatalf("added %q, want %q", added, want)
-	}
-	if got := journal(); !slices.Equal(got, []string{redirectListenIP}) {
-		t.Fatalf("journal %q, want only the listen address", got)
-	}
-	if err := applyProtection(t.Context(), Config{StateDir: dir}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := journal(); len(got) != 0 {
-		t.Fatalf("journal without a lease: %q", got)
+		if _, err := os.Stat(darwinAliasJournal(dir)); (err == nil) != step.journal {
+			t.Fatalf("%s: journal: %v, want it there: %v", step.name, err, step.journal)
+		}
 	}
 }
 
@@ -93,7 +106,7 @@ func TestDarwinApplyKeepsOneAddress(t *testing.T) {
 // changed anchor, a root ruleset that no longer reaches it or skips lo0, translation rules that skip its rdr rules, PF
 // disabled, a missing alias) reports it missing. None of them loads, enables or flushes anything.
 func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
-	covR3mac03ResetDarwinPlatform(t, t.TempDir(), map[string]bool{}, nil)
+	resetDarwinPlatform(t, t.TempDir())
 	anchorFilter := "pfctl -a " + darwinAnchor + " -sr"
 	anchorNat := "pfctl -a " + darwinAnchor + " -s nat"
 	const lease = "127.100.253.71"
@@ -155,7 +168,7 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 // While PF's own counters stand still the check starts no process. A moved or unreadable counter, a minute gone by and a
 // policy found missing each make it read everything again.
 func TestDarwinProtectionIntactReadsPFOnlyAfterAChange(t *testing.T) {
-	covR3mac03ResetDarwinPlatform(t, t.TempDir(), map[string]bool{}, nil)
+	resetDarwinPlatform(t, t.TempDir())
 	filter := "pfctl -a " + darwinAnchor + " -sr"
 	pf := map[string]string{
 		filter:          "block drop quick on ! lo0 inet from any to 127.100.0.0/16\n",

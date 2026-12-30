@@ -36,7 +36,7 @@ type realGuard struct {
 	cfg    Config
 }
 
-func newRealGuard(t *testing.T, old ...string) *realGuard {
+func newRealGuard(t *testing.T) *realGuard {
 	t.Helper()
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for pfctl and ifconfig")
@@ -50,14 +50,14 @@ func newRealGuard(t *testing.T, old ...string) *realGuard {
 	previousAnchor := darwinAnchor
 	darwinAnchor = "com.apple/000.paperboat-one-address-test"
 	state := testStateDir(t)
-	journal := map[string]bool{}
-	for _, address := range old {
-		journal[address] = true
-		if output, err := exec.Command("/sbin/ifconfig", "lo0", "alias", address, "netmask", "255.255.255.255").CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, output)
-		}
+	// What a guard that crashed leaves, which the first apply takes away.
+	if output, err := exec.Command("/sbin/ifconfig", "lo0", "alias", redirectListenIP, "netmask", "255.255.255.255").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
 	}
-	covR3mac03ResetDarwinPlatform(t, state, journal, nil)
+	if err := os.WriteFile(darwinAliasJournal(state), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDarwinPlatform(t, state)
 	cfg := Config{StateDir: state, LoopbackCIDR: machineloopback.DefaultCIDR}
 	near, far := unixPair(t)
 	server := &unixControlConn{far}
@@ -71,7 +71,7 @@ func newRealGuard(t *testing.T, old ...string) *realGuard {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		retirePlatformWithin(cfg, 10*time.Second)
+		retirePlatform(cfg)
 		for _, anchor := range []string{darwinAnchor + darwinSSHAnchor, darwinAnchor} {
 			_ = exec.Command("/sbin/pfctl", "-a", anchor, "-F", "all").Run()
 		}
@@ -156,9 +156,9 @@ func flushAnchor(t *testing.T) {
 // user only, and nothing on 127.100.x.y reaches another program that listens on every address: not while PF is flushed, not
 // with the rules of a guard that crashed, not after a stop.
 func TestRealGuardServesEveryMachineFromOneAddress(t *testing.T) {
-	g := newRealGuard(t, "127.100.9.9", "127.0.61.200")
+	g := newRealGuard(t)
 	if got := lo0Addresses(t); !slices.Equal(got, []string{"127.0.0.1"}) {
-		t.Fatalf("lo0 after a start with an older guard's addresses: %q", got)
+		t.Fatalf("lo0 after a start that follows a crash: %q", got)
 	}
 	ports := freeTCPPorts(t, 2)
 	port, gatewayPort := ports[0], ports[1]

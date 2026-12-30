@@ -62,7 +62,7 @@ func listenDarwin(ctx context.Context, kind int, address, loopbackCIDR string) (
 	if !validProtectedBindAddress(address, loopbackCIDR) {
 		return nil, errors.New("invalid protected listener address")
 	}
-	if err := darwinEnsureAlias(ctx, redirectListenIP); err != nil {
+	if err := darwinEnsureAlias(ctx); err != nil {
 		return nil, err
 	}
 	// Close-on-exec under ForkLock (macOS has no SOCK_CLOEXEC): a guard socket is never inherited by the host or
@@ -254,15 +254,15 @@ func darwinWrite(path string, data []byte, mode os.FileMode) error {
 // closes (L9 D1): no rule ever names a port whose guard socket is gone.
 var closeAfterRules = true
 
-// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and retires the
-// aliases left with their PF states (darwinRetireLocked). RunInProcess calls it (as failClosed) before any
+// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and takes
+// redirectListenIP off lo0 with its PF states (darwinApplyLocked). RunInProcess calls it (as failClosed) before any
 // guard socket is bound and after every stop, and paperboatd right before it execs itself in place for an update or
-// rollback (L9 D1). An ordinary stop has already retired every alias and its states by then (closeOwned keeps no
+// rollback (L9 D1). An ordinary stop has already done so by then (closeOwned keeps no
 // lease on macOS). The anchor is never left empty: while a guard
 // that crashed has left redirectListenIP on lo0, an empty anchor would let it reach any user's wildcard listener.
 //
 // It makes the state directory first, as Serve does: at paperboatd's first start Serve has not run yet, and enabling
-// PF records its token (pf-enable-token) and the alias journal there.
+// PF records its token (pf-enable-token) there.
 func FailClosed(ctx context.Context) error {
 	if err := makeStateDir(DefaultStateDir, 0700); err != nil {
 		return darwinStep("create the machine guard state directory", err)
