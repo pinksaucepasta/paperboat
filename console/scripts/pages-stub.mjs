@@ -1645,7 +1645,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       text: "Anyone who can open this repository can read the synced files, old versions included.",
     }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
-    return m[1] === longMachine || m[1] === "m4"
+    return m[1] === longMachine || m[1] === "m2" || m[1] === "m4"
       ? {
           matched: true,
           team_id: "acme",
@@ -1831,8 +1831,8 @@ const state = {
   shares: ["m1", "m2", longMachine].map((machine) => ({ team: "acme", machine })),
   teamSyncRequests: [
     named("ConfigTeamSyncRequest", {
-      machine_id: "m4",
-      machine_name: "old-thinkpad",
+      machine_id: "m2",
+      machine_name: "macbook",
       team_id: "acme",
       team_name: "Acme",
       repository_id: "repo_team_1",
