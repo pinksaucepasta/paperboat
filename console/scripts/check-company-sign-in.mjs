@@ -436,6 +436,8 @@ await step(
   async (t) => {
     await visit(t.page, "/access?tab=tokens")
     await button(t.page, "Approve backup-job").waitFor()
+    const name = button(t.page, "backup-job")
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "the token's name is cut off beside Approve")
     await t.picture("tokens")
     await button(t.page, "Approve backup-job").click()
     await visit(t.page, "/access?tab=agents")

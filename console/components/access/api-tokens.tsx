@@ -138,7 +138,7 @@ export function ApiTokens() {
 
 const soon = 7 * 86_400_000
 /** Its team requires the company sign-in, and its person has not approved it after one. */
-export const needsApproval = "Needs its owner’s approval"
+export const needsApproval = (mine: boolean) => (mine ? "Needs your approval" : "Needs its owner’s approval")
 
 function TokenTable({
   tokens,
@@ -193,7 +193,9 @@ function TokenTable({
                 >
                   {token.name}
                 </button>
-                {waits(token) && <span className="block truncate text-xs text-warning">{needsApproval}</span>}
+                {waits(token) && (
+                  <span className="block truncate text-xs text-warning">{needsApproval(token.mine)}</span>
+                )}
                 {/* On a narrow screen one line under the name says what the hidden columns would. */}
                 <span className="block truncate text-xs text-muted-foreground lg:hidden">
                   <span className="md:hidden">{accessSummary(token)}</span>
@@ -204,7 +206,7 @@ function TokenTable({
           },
           {
             header: "Access",
-            className: "hidden w-[34%] md:table-cell",
+            className: approving ? "hidden w-[22%] md:table-cell" : "hidden w-[34%] md:table-cell",
             cellClassName: "text-foreground",
             bar: "w-48",
             cell: accessSummary,
@@ -239,11 +241,11 @@ function TokenTable({
           active && {
             header: "Actions",
             head: null,
-            className: approving ? "w-44 text-right" : "w-22 text-right sm:w-24",
+            className: approving ? "w-24 text-right xl:w-44" : "w-22 text-right sm:w-24",
             cellClassName: "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
-              <span className="relative z-10 inline-flex gap-2">
+              <span className="relative z-10 inline-flex gap-2 max-xl:flex-col">
                 {waits(token) && token.mine && (
                   <Button
                     variant="outline"
