@@ -40,7 +40,7 @@ func teamBucketCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printBucket(c.OutOrStdout(), config, jsonRequested(c))
+		return printBucket(c.OutOrStdout(), &config, jsonRequested(c))
 	}}
 	bucketFlags(set)
 	remove := &cobra.Command{Use: "remove <team>", Short: "Disconnect the team's bucket", Long: "Disconnect the team's bucket. Paperboat forgets the stored access key and stops giving machines and browsers links to it. What the bucket already holds stays there for the team to manage, and terminal recordings stay on their machines, where they can still be replayed while the machine is online.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
@@ -100,7 +100,7 @@ func accountBucketCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printBucket(c.OutOrStdout(), config, jsonRequested(c))
+		return printBucket(c.OutOrStdout(), &config, jsonRequested(c))
 	}}
 	bucketFlags(set)
 	remove := &cobra.Command{Use: "remove", Short: "Disconnect your bucket", Long: "Disconnect your own bucket. Paperboat forgets the stored access key; what the bucket already holds stays there. New recordings and waiting files then go to the server's storage, where the server has one.", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error {
@@ -144,9 +144,13 @@ func bucketInput(c *cobra.Command) (teambucket.Input, error) {
 	return in, nil
 }
 
-func printBucket(w io.Writer, config teambucket.Config, asJSON bool) error {
+func printBucket(w io.Writer, config *teambucket.Config, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(w).Encode(config)
+	}
+	if config == nil {
+		_, err := fmt.Fprintln(w, "No bucket is connected.")
+		return err
 	}
 	prefix := config.Prefix
 	if prefix == "" {
