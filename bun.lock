@@ -52,6 +52,7 @@
       "name": "paperboat-console",
       "version": "0.1.0",
       "dependencies": {
+        "@base-ui/react": "^1.10.0",
         "@codemirror/lang-json": "6.0.2",
         "@codemirror/language": "6.13.1",
         "@codemirror/state": "6.7.6",
