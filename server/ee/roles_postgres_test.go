@@ -164,7 +164,8 @@ func TestTeamRolesOverConsoleRoutes(t *testing.T) {
 			if answer.Error.Code != "" {
 				line += " " + answer.Error.Code
 			}
-			refused := recorder.Code == http.StatusForbidden || recorder.Code == http.StatusNotFound
+			// Whoever hears that SCIM is off was allowed to turn it off: the role before them did.
+			refused := recorder.Code == http.StatusForbidden || recorder.Code == http.StatusNotFound && answer.Error.Code != "scim_off"
 			if recorder.Code == http.StatusUnauthorized || refused == strings.Contains(c.allowed, role.letter) {
 				t.Errorf("%s %s as %s: %d %s, allowed roles are %s", c.method, c.path, role.account, recorder.Code, answer.Error.Code, c.allowed)
 			}
