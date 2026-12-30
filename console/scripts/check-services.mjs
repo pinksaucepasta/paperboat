@@ -769,6 +769,9 @@ try {
     await seen(loadMore)
     const input = checkPage.getByPlaceholder("Search machines or devices")
     await input.focus()
+    // The list grew under the pointer that pressed Retry, which highlights the row there: start from the first row.
+    await checkPage.mouse.move(0, 0)
+    await checkPage.keyboard.press("Home")
     const steps = []
     let reached = false
     for (let i = 0; i < 12; i++) {
