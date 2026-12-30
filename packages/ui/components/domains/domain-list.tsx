@@ -359,17 +359,20 @@ function DomainPanel({
             </div>
           }
         >
-          {(!verified || zone) && (
-            <p className="text-sm text-muted-foreground">
-              {verified ? "Records" : "Add these records"} at your DNS provider
-              {zone && (
-                <>
-                  , in <span className="font-mono text-code text-foreground">{zone}</span>
-                </>
-              )}
-              .
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            {(!verified || zone) && (
+              <>
+                {verified ? "Records" : "Add these records"} at your DNS provider
+                {zone && (
+                  <>
+                    , in <span className="font-mono text-code text-foreground">{zone}</span>
+                  </>
+                )}
+                .{" "}
+              </>
+            )}
+            On Cloudflare, set them to DNS only (gray cloud).
+          </p>
           <DnsRecords domain={domain} useZone={domains.useZone} />
           {domain.dns_failure && <p className="text-sm text-destructive">{domain.dns_failure.message}</p>}
           {domain.last_checked_at && (

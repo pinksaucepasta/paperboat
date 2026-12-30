@@ -601,6 +601,9 @@ func NewRouter(opts Options) http.Handler {
 					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
+				// The answer lets a team write files on the person's own machine: only a signed-in person or their app gives it.
+				mux.Handle("GET /v1/config-sync/team-requests", configAuth("machines:read", teamSyncRequests(opts.ConfigAssignments)))
+				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment/team-request", configAuth("machines:connect", requireCSRF(opts.Auth, teamSyncAnswer(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsentRemove(opts.ConfigAssignments))))

@@ -449,3 +449,72 @@ func TestReadinessWhileWarmingUpAnswers503WithoutAReport(t *testing.T) {
 		t.Fatalf("an expected not-ready answer was reported: %+v", store.records)
 	}
 }
+
+func TestSupportOperationClassifiesOperatorAsAdmin(t *testing.T) {
+	for path, want := range map[string]string{
+		"/v1/operator/me":     "http_admin",
+		"/v1/operator/login":  "http_admin",
+		"/v1/admin/overview":  "http_admin",
+		"/v1/operations/list": "http_admin",
+	} {
+		if got := supportOperation(path); got != want {
+			t.Errorf("supportOperation(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestNormalAnswersAreNotRecordedAsRefusals(t *testing.T) {
+	store := &supportTestStore{}
+	service, err := supportreport.New(store, supportreport.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = service.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cases := []struct {
+		status int
+		code   string
+		stored bool
+	}{
+		{http.StatusBadRequest, "authorization_pending", false},
+		{http.StatusNotFound, "not_on_this_server", false},
+		{http.StatusNotFound, "config_not_assigned", false},
+		{http.StatusUnauthorized, "unauthenticated", true},
+		{http.StatusForbidden, "forbidden", true},
+		{http.StatusConflict, "bucket_not_configured", true},
+	}
+	wanted := map[string]bool{}
+	for _, tc := range cases {
+		ref := supportreport.NewReference()
+		if tc.stored {
+			wanted[ref] = false
+		}
+		h := supportMiddleware(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, r, tc.status, tc.code, "msg")
+		}))
+		r := httptest.NewRequest(http.MethodGet, "/v1/auth/device/token", nil)
+		r.Header.Set("Support-Reference", ref)
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		store.mu.Lock()
+		records := append([]supportreport.Record(nil), store.records...)
+		store.mu.Unlock()
+		found := 0
+		for _, rec := range records {
+			if _, ok := wanted[rec.Reference]; !ok {
+				t.Fatalf("unexpected normal answer stored: %+v", rec)
+			}
+			found++
+		}
+		if found == len(wanted) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("stored %d of %d expected refusals", len(store.records), len(wanted))
+}

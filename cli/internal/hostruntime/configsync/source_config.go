@@ -231,6 +231,30 @@ func MergeSourceConfigs(shared, machine SourceConfig, machineName string) (Effec
 	return MergeSourceConfigsForOS(shared, machine, runtime.GOOS, machineName)
 }
 
+// MergeAssignedConfigs is MergeSourceConfigs for what the server assigned. What a team's policy started nobody looks at
+// before it is written, so it only pulls, updates by itself, and no destination may leave the home folder.
+func MergeAssignedConfigs(shared, machine SourceConfig, machineName, home string, teamPolicy bool) (EffectiveConfig, error) {
+	if !teamPolicy {
+		return MergeSourceConfigs(shared, machine, machineName)
+	}
+	mode, automatic := ModePullOnly, true
+	machine.Mode, machine.AutomaticUpdates = &mode, &automatic
+	effective, err := MergeSourceConfigs(shared, machine, machineName)
+	if err != nil {
+		return EffectiveConfig{}, err
+	}
+	for _, rule := range effective.PathRules {
+		local, err := expandExplicitLocalPath(home, rule.LocalPath)
+		if err != nil {
+			return EffectiveConfig{}, &PathRuleError{rule.ID, "unsupported_destination"}
+		}
+		if !sameOrInsidePath(local, home) {
+			return EffectiveConfig{}, &PathRuleError{rule.ID, "outside_home"}
+		}
+	}
+	return effective, nil
+}
+
 // MergeSourceConfigsForOS layers, lowest to highest: shared, [os.<goos>],
 // [machine.<machineName>], then the machine-local file.
 func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName string) (EffectiveConfig, error) {
