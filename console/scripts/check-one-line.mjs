@@ -653,8 +653,9 @@ async function accessDialog(context, page, view) {
       (await box("Files").getAttribute("aria-checked")) === "false",
   )
   pass(
-    `${view}: a line about one of the chosen people names them`,
-    (await dialog.getByText("Port 25 blocked for Chloe Martin by the team’s policy").isVisible()) &&
+    `${view}: ports blocked for all of the chosen people are one line, ports blocked for one of them another that names them`,
+    (await dialog.getByText("Port 25 blocked by the team’s policy").isVisible()) &&
+      (await dialog.getByText("Ports 3306-3307 blocked for Ben Osei by the team’s policy").isVisible()) &&
       (await dialog.getByText("Given to Chloe Martin by the access policy").isVisible()),
   )
   await box("Files").click()

@@ -59,12 +59,21 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   expect(accessChange([ana], { terminal: true, files: false })).toEqual({ add: [], remove: [] })
 })
 
-test("ports the machine's owner blocks are one line, and one more where they differ", () => {
+test("blocked ports are one line for the people they are the same for, each port once", () => {
   const same = (ports: string) => ports
   expect(blockedPorts([""], same)).toEqual([])
-  expect(blockedPorts(["22,8000-8100", "22", "22,8000-8100"], same)).toEqual([
+  expect(blockedPorts(["22,8000-8100", "22,8000-8100"], same)).toEqual([
     { text: "Ports 22, 8000-8100", people: ["22,8000-8100", "22,8000-8100"] },
-    { text: "Port 22", people: ["22"] },
+  ])
+  expect(blockedPorts(["25,3306-3307", "25", ""], same)).toEqual([
+    { text: "Port 25", people: ["25,3306-3307", "25"] },
+    { text: "Ports 3306-3307", people: ["25,3306-3307"] },
+  ])
+  // Ranges that overlap: what both have is said once.
+  expect(blockedPorts(["20-30", "25,65535"], same)).toEqual([
+    { text: "Ports 20-24, 26-30", people: ["20-30"] },
+    { text: "Port 25", people: ["20-30", "25,65535"] },
+    { text: "Port 65535", people: ["25,65535"] },
   ])
 })
 

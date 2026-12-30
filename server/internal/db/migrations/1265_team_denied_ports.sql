@@ -55,5 +55,41 @@ END
 $function$;
 -- +goose StatementEnd
 
+-- The ports of a machine that a team's denies on its services close to actor ('' is everybody in the team): the port services
+-- of service_denies (1285), all of them at once, for Machine access to show. What enforces them stays service_denies.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.workspace_policy_service_denied_ports(actor text, team text, machine text)
+ RETURNS int4multirange
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+ SET plan_cache_mode TO 'force_generic_plan'
+AS $function$
+#variable_conflict use_column
+BEGIN
+ RETURN (WITH p AS (
+  SELECT w.id, CASE WHEN t.owner_account = actor THEN 'owner' ELSE member.role END AS role
+  FROM workspace_policies w JOIN teams t USING (team_id)
+  LEFT JOIN team_members member ON member.team_id = t.team_id AND member.account_id = actor AND member.active
+  WHERE w.team_id = team AND (actor = '' OR member.account_id IS NOT NULL)
+ ), r AS (
+  SELECT r.* FROM p JOIN workspace_policy_rules r ON r.policy_id = p.id
+  WHERE r.action = 'private_access' AND r.deny AND r.target_kind IN ('service', 'machine_services', 'all_services')
+   AND (r.subject_kind = 'all' OR (r.subject_kind = 'account' AND r.subject_id = actor)
+     OR (r.subject_kind = 'role' AND (r.subject_id = 'member' OR r.subject_id = p.role OR (r.subject_id = 'admin' AND p.role = 'owner')))
+     OR (r.subject_kind = 'group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id = r.policy_id AND g.group_name = r.subject_id AND g.account_id = actor)))
+ ), closed AS (
+  -- where the service is now, else what it was
+  SELECT coalesce(n.port, r.service_port) AS port, r.ports FROM r LEFT JOIN machine_port_names n ON n.id = r.target_id
+  WHERE r.target_kind = 'service' AND r.service_machine = machine AND r.service_range IS NULL AND coalesce(n.kind, r.service_kind) = 'port'
+  UNION ALL
+  SELECT n.port, r.ports FROM r JOIN machine_port_names n ON n.machine_id = machine AND n.owner_team_id = team AND n.scope = 'machine' AND n.kind = 'port'
+  WHERE r.target_kind = 'all_services' OR (r.target_kind = 'machine_services' AND r.target_id = machine)
+ )
+ SELECT coalesce(range_agg(int4range(port, port, '[]')), '{}') FROM closed WHERE ports @> port);
+END
+$function$;
+-- +goose StatementEnd
+
 -- +goose Down
 -- Forward only.

@@ -355,15 +355,31 @@ export function accessBox<Entry extends MachineAccessEntry>(
   }
 }
 
-/** Each list of blocked ports in words, once, with everybody chosen it is the same for. */
+/** The blocked ports in words: one line for the ports that are blocked for the same of the chosen people. */
 export function blockedPorts<Entry>(entries: Entry[], portsOf: (entry: Entry) => string) {
-  const byPorts = new Map<string, Entry[]>()
-  for (const entry of entries) {
-    const ports = portsOf(entry)
-    if (ports) byPorts.set(ports, [...(byPorts.get(ports) ?? []), entry])
+  const people = entries.map((entry) => ({
+    entry,
+    ranges: (portsOf(entry).match(/[^,]+/g) ?? []).map((range) => {
+      const [from, to = from] = range.split("-").map(Number)
+      return { from, to }
+    }),
+  }))
+  // Where somebody's range begins or has ended: between two of these, every port is blocked for the same people.
+  const edges = [...new Set(people.flatMap(({ ranges }) => ranges.flatMap(({ from, to }) => [from, to + 1])))].sort(
+    (a, b) => a - b,
+  )
+  const lines = new Map<string, { ports: string[]; people: Entry[] }>()
+  for (const [i, from] of edges.entries()) {
+    const to = edges[i + 1] - 1
+    const blocked = people.filter(({ ranges }) => ranges.some((range) => range.from <= from && to <= range.to))
+    if (!blocked.length) continue
+    const key = blocked.map((person) => people.indexOf(person)).join()
+    const line = lines.get(key) ?? { ports: [], people: blocked.map(({ entry }) => entry) }
+    line.ports.push(from === to ? `${from}` : `${from}-${to}`)
+    lines.set(key, line)
   }
-  return [...byPorts].map(([ports, people]) => ({
-    text: `${/[,-]/.test(ports) ? "Ports" : "Port"} ${ports.replaceAll(",", ", ")}`,
+  return [...lines.values()].map(({ ports, people }) => ({
+    text: `${ports.length > 1 || ports[0].includes("-") ? "Ports" : "Port"} ${ports.join(", ")}`,
     people,
   }))
 }

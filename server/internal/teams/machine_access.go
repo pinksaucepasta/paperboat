@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -38,7 +39,7 @@ type MachineAccessEntry struct {
 	// BlockedPorts are the ports of private_access that the owner of a personal machine denies there in Personal, like
 	// "22,8000-8100"; empty when Blocked has private_access.
 	BlockedPorts string `json:"blocked_ports"`
-	// TeamBlockedPorts are the ones the team's policy denies, likewise.
+	// TeamBlockedPorts are the ones the team's policy denies, on the machine or on a service that names the port, likewise.
 	TeamBlockedPorts string `json:"team_blocked_ports"`
 }
 
@@ -346,18 +347,44 @@ func (s *Service) MachineAccess(ctx context.Context, account, team, machine stri
 			}
 			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Policy: givenByPolicy(rest, inv, id, machine), Blocked: blockedActions(whole, inv, id, machine)})
 		}
-		const list = `(SELECT coalesce(string_agg(CASE WHEN upper(r)-lower(r)=1 THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY r),'') FROM unnest(`
-		for i := range out.Items {
-			if slices.Contains(out.Items[i].Blocked, policy.ActionPrivateAccess) {
-				continue
-			}
-			if err := tx.QueryRow(ctx, `SELECT CASE WHEN $4 THEN `+list+`machine_policy_denied_ports($1,$2,'private_access')) r) ELSE '' END,
-			 `+list+`(SELECT p.denied FROM workspace_policy_port_rules($1,$3,$2,'private_access') p)) r)`,
-				out.Items[i].AccountID, machine, team, inv.Machines[0].PersonalOwner != "").Scan(&out.Items[i].BlockedPorts, &out.Items[i].TeamBlockedPorts); err != nil {
-				return err
-			}
-		}
-		return nil
+		return blockedPortsTx(ctx, tx, team, machine, inv.Machines[0].PersonalOwner != "", out.Items)
 	})
 	return out, err
+}
+
+// blockedPortsTx fills in which ports of private_access are blocked for each of items, and blocks the action for whom the
+// team's policy leaves no port to open by hand: the policy says that of a deny only where a rule allows something.
+func blockedPortsTx(ctx context.Context, tx *db.Tx, team, machine string, personal bool, items []MachineAccessEntry) error {
+	accounts := []string{}
+	for _, item := range items {
+		accounts = append(accounts, item.AccountID)
+	}
+	byHand := []string{}
+	for _, p := range policy.DefaultPrivatePorts {
+		byHand = append(byHand, fmt.Sprintf("[%d,%d]", p.From, p.To))
+	}
+	const list = `(SELECT coalesce(string_agg(CASE WHEN upper(r)-lower(r)=1 THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY r),'') FROM unnest(`
+	rows, err := tx.Query(ctx, `SELECT CASE WHEN $4 THEN `+list+`machine_policy_denied_ports(a.id,$2,'private_access')) r) ELSE '' END,
+	 `+list+`p.denied+workspace_policy_service_denied_ports(a.id,$3,$2)) r), isempty($5::text::int4multirange+p.given-p.denied)
+	 FROM unnest($1::text[]) WITH ORDINALITY a(id,n) CROSS JOIN LATERAL workspace_policy_port_rules(a.id,$3,$2,'private_access') p ORDER BY a.n`,
+		accounts, machine, team, personal, "{"+strings.Join(byHand, ",")+"}")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for i := 0; rows.Next(); i++ {
+		var owner, ours string
+		var closed bool
+		if err := rows.Scan(&owner, &ours, &closed); err != nil {
+			return err
+		}
+		blocked := slices.Contains(items[i].Blocked, policy.ActionPrivateAccess)
+		if closed && !blocked {
+			items[i].Blocked = append(items[i].Blocked, policy.ActionPrivateAccess)
+		}
+		if !closed && !blocked {
+			items[i].BlockedPorts, items[i].TeamBlockedPorts = owner, ours
+		}
+	}
+	return rows.Err()
 }
