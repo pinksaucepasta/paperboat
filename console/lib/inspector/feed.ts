@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { idempotencyKey } from "@/lib/api"
 import type { ReplayEdit } from "@/lib/inspector/capture"
 import { InspectorError, type InspectorScope, type useInspectorChannel } from "@/lib/inspector/channel"
@@ -208,6 +208,6 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
     [merge, request, resource, route],
   )
 
-  const list = [...records.values()].reverse()
+  const list = useMemo(() => [...records.values()].reverse(), [records])
   return { records: list, open, missed, capture, bodies, load, setPolicy, clear, replay }
 }

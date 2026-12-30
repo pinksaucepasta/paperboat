@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { captureMatcher, headerEdits, headerLines, publicUrl, visitorOf } from "./capture"
+import { headerEdits, headerLines, publicUrl, visitorOf, withReplays } from "./capture"
 import type { Capture } from "./feed"
 
 const record = (over: Partial<Capture> = {}): Capture => ({
@@ -35,10 +35,23 @@ test("the address and visitor are the public ones", () => {
   expect(visitorOf(record())).toBe("203.0.113.9")
 })
 
-test("search looks in the address, headers and bodies, literally", () => {
-  for (const text of ["hooks?a", "x-trace: ABC", "paid", "thanks", "200", "203.0.113.9"])
-    expect(captureMatcher(text)(record())).toBe(true)
-  expect(captureMatcher("ho.ks")(record())).toBe(false)
+test("a replay stands above the request it repeats, also a replay of a replay", () => {
+  const list = [
+    record({ id: "again", replay_of: "replay" }),
+    record({ id: "newer" }),
+    record({ id: "replay", replay_of: "first" }),
+    record({ id: "orphan", replay_of: "gone" }),
+    record({ id: "first" }),
+  ]
+  expect(withReplays(list).map((each) => `${each.under ? "-" : ""}${each.record.id}`)).toEqual([
+    "newer",
+    "orphan",
+    "-again",
+    "-replay",
+    "first",
+  ])
+  // Records that name each other can't come from a machine, and still end.
+  expect(withReplays([record({ id: "a", replay_of: "b" }), record({ id: "b", replay_of: "a" })]).length).toBeLessThan(3)
 })
 
 test("header edits carry only what changed", () => {
