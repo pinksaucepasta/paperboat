@@ -150,7 +150,7 @@ func TestMachineBoundEventsNameTheirMachineOnPostgres(t *testing.T) {
 					ActorUserID: sql.NullString{String: f.user, Valid: true}, ActorType: string(audit.ActorUser),
 					EventType: tc.event.EventType, ChangeType: "update", Outcome: "changed",
 					ResourceType: tc.event.ResourceType, ResourceID: tc.event.ResourceID,
-					CorrelationID: "corr_" + id, Metadata: []byte(`{}`), CreatedAt: time.Now().UTC(),
+					CorrelationID: sql.NullString{String: "corr_" + id, Valid: true}, Metadata: []byte(`{}`), CreatedAt: time.Now().UTC(),
 				}); err != nil {
 					t.Fatalf("%s: %v", tc.name, err)
 				}
@@ -269,7 +269,7 @@ func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops')`, op)
 	exec(`INSERT INTO teams(team_id,owner_account,display_name,generation) VALUES($1,$3,'Team A',1),($2,$4,'Team B',1)`, teamA, teamB, teamAdmin, outsider)
 	// owner is a regular member of teamA (no audit.read) who shared personal machine M with teamA.
-	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'owner',true),($4,$5,1,'owner',true)`, teamA, owner, teamAdmin, teamB, outsider)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'admin',true),($4,$5,1,'admin',true)`, teamA, owner, teamAdmin, teamB, outsider)
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'shared-box','linux','amd64','/workspace','online','occupied',true,1)`, machine, owner)
 	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, teamA, machine, owner)
 	exec(`INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)

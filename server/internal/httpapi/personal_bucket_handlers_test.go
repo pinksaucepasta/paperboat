@@ -68,7 +68,7 @@ func TestBucketReadsReturnNullWhenUnconfigured(t *testing.T) {
 	if _, err := store.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.teams(team_id,owner_account,display_name,generation) VALUES($1,$2,'Bucket Team',1)`, team, owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'owner',true)`, team, owner); err != nil {
+	if _, err := store.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('bw-'||$1,$1,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, team); err != nil {

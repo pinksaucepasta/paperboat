@@ -124,7 +124,7 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 		if err = json.Unmarshal(raw, &metadata); err != nil {
 			t.Fatal(err)
 		}
-		if len(metadata) != 3 || metadata["request_id"] != request.RequestID || metadata["status"] == nil || metadata["target_account"] == nil {
+		if len(metadata) != 5 || metadata["request_id"] != request.RequestID || metadata["status"] == nil || metadata["target_account"] == nil || metadata["source_machine_id"] != source || metadata["destination_machine_id"] != destination {
 			t.Fatalf("unsafe lifecycle metadata for %s: %s", eventType, raw)
 		}
 		if strings.Contains(string(raw), base64.StdEncoding.EncodeToString(sealedList())) || strings.Contains(string(raw), request.ManifestDigest) {
