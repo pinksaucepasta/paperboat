@@ -525,12 +525,32 @@ const apiToken = (id, name, over) =>
     last_used_at: ago(2 * hour),
     ...over,
   })
+const teamAgents = [
+  {
+    id: "consent_1",
+    name: "claude-code",
+    account_id: "acc_1",
+    email: "ben@example.test",
+    display_name: "Ben Osei",
+    needs_approval: false,
+    mine: false,
+  },
+  {
+    id: "consent_2",
+    name: "cursor",
+    account_id: "me",
+    email: "ana@example.test",
+    display_name: "Ana Kovač",
+    needs_approval: true,
+    mine: true,
+  },
+].map((agent) => ({ ...agent, connected_at: ago(9 * day), last_used_at: ago(hour) }))
 const apiTokens = [
   apiToken("tok_1", "ci-runner", {
     scope: [{ dst: ["tag:prod"], allow: ["terminal", "exec"] }],
     permissions: { machines: "read", tunnels: "change", config_sync: "read", logs: "read" },
   }),
-  apiToken("tok_2", "backup-job", {}),
+  apiToken("tok_2", "backup-job", { needs_approval: true, mine: true }),
   // Every permission there is.
   apiToken("tok_3", "release-bot", {
     scope: [
@@ -765,9 +785,7 @@ const personalProducts = [
 const teamProducts = [
   product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
   product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
-  product("sso-month", "SSO", "team_addon", 10000, "month"),
-  product("scim-month", "SCIM", "team_addon", 10000, "month"),
-  product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
+  product("addon-saml-month", "SAML", "team_addon", 12500, "month"),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const billing = (over) =>
@@ -1558,14 +1576,16 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
               }),
             ),
       }
+    case "teams/acme/agents":
+      return paged(empty ? [] : teamAgents, url)
     case "teams/acme/bucket":
       return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
     case "teams/acme/identity":
       return named("TeamIdentityStatus", {
         organization: true,
         can_manage: true,
-        sso_addon: true,
-        scim_addon: true,
+        paid: true,
+        saml_addon: true,
         sso: {
           required: false,
           jit: true,
@@ -1574,6 +1594,12 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           session_max_seconds: 2592000,
           exempt: [me.id],
           exempt_max: 3,
+          kind: "saml",
+          allow_private_accounts: false,
+          oidc: null,
+          oidc_untested: null,
+          callback_url: "https://console.example.test/login/team/acme/callback",
+          sign_in_url: "https://console.example.test/login/team/acme",
           connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }],
           domains: [
             { domain: "example.test", state: "verified" },

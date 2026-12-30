@@ -34,29 +34,22 @@
       () =>
         /Security/.test(text()) &&
         !main().querySelector('[data-slot="skeleton"]') &&
-        (/Single sign-on|add-on/.test(text()) ? text() : null),
+        (/Company sign-in/.test(text()) ? text() : null),
     )
     pass("?team=…&tab=security opens the team's Security tab", Boolean(tab))
     pass("the workspace switched to the team", document.cookie.includes(`pb-workspace=${teamId}`))
-    if (!identity.sso_addon || !identity.scim_addon) {
-      const t = text()
-      // Each add-on opens its own part of the tab; the part without it says which add-on it needs, with a link to Billing.
+    if (!identity.paid) {
       pass(
-        "a part without its add-on names the add-on and links to Billing",
-        (identity.sso_addon || t.includes("Single sign-on needs the SSO add-on")) &&
-          (identity.scim_addon || t.includes("Directory sync needs the SCIM add-on")) &&
-          [...main().querySelectorAll("a")].some((a) => a.textContent.trim() === "Add it in Billing"),
-        `sso=${identity.sso_addon} scim=${identity.scim_addon}`,
+        "without a paid plan the tab says so and links to Billing",
+        text().includes("Company sign-in needs a paid plan") &&
+          [...main().querySelectorAll("a")].some((a) => a.textContent.trim() === "Open Billing"),
       )
     } else {
       const t = text()
-      pass(
-        "Domains, Single sign-on and Directory sync sections show",
-        /Domains/.test(t) && /Single sign-on/.test(t) && /Directory sync/.test(t),
-      )
+      pass("Company sign-in and Directory sync sections show", /Company sign-in/.test(t) && /Directory sync/.test(t))
       pass(
         "every verified domain is listed",
-        identity.sso.domains.every((domain) => t.includes(domain.domain)),
+        identity.sso.domains.every((domain) => domain.state !== "verified" || t.includes(domain.domain)),
         identity.sso.domains.map((d) => d.domain).join(", "),
       )
       const required = document.querySelector('[aria-label="Require SSO"]')
@@ -65,9 +58,9 @@
         required && (required.getAttribute("aria-checked") === "true") === identity.sso.required,
       )
       pass(
-        "the portal buttons are offered to whoever may manage",
+        "setting it up is offered to whoever may manage",
         identity.can_manage ===
-          [...main().querySelectorAll("button")].some((b) => /Set up SSO|Edit SSO/.test(b.textContent)),
+          [...main().querySelectorAll("a")].some((a) => a.getAttribute("href")?.startsWith("/team/sign-in")),
       )
       pass(
         "directory groups are listed with their roles",

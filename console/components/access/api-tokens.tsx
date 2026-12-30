@@ -5,7 +5,15 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
-import { apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
+import {
+  approveApiToken,
+  apiTokensQuery,
+  madeBy,
+  notOnServer,
+  PolicyError,
+  revokeApiToken,
+  type APIToken,
+} from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
 import { accessSummary, permissionLines } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
@@ -25,7 +33,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { LogDrawer } from "@/components/logs/log-table"
-import { ErrorMessage } from "@/components/error-reference"
+import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -129,6 +137,8 @@ export function ApiTokens() {
 }
 
 const soon = 7 * 86_400_000
+/** Its team requires the company sign-in, and its person has not approved it after one. */
+export const needsApproval = "Needs its owner’s approval"
 
 function TokenTable({
   tokens,
@@ -150,6 +160,15 @@ function TokenTable({
   const ownerOf = (token: APIToken) => madeBy(token.created_by, token.created_by_name, me?.email)
   const active = state === "active"
   const [open, setOpen] = useState<APIToken>()
+  const queryClient = useQueryClient()
+  const workspace = useWorkspace()?.id ?? ""
+  const approve = useMutation({
+    mutationFn: (token: APIToken) => approveApiToken(workspace, token.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens(workspace) }),
+    onError: (error) => errorToast("Couldn’t approve the token", error),
+  })
+  const waits = (token: APIToken) => active && token.needs_approval
+  const approving = tokens?.some((token) => waits(token) && token.mine)
   return (
     <>
       <Table
@@ -174,6 +193,7 @@ function TokenTable({
                 >
                   {token.name}
                 </button>
+                {waits(token) && <span className="block truncate text-xs text-warning">{needsApproval}</span>}
                 {/* On a narrow screen one line under the name says what the hidden columns would. */}
                 <span className="block truncate text-xs text-muted-foreground lg:hidden">
                   <span className="md:hidden">{accessSummary(token)}</span>
@@ -219,18 +239,25 @@ function TokenTable({
           active && {
             header: "Actions",
             head: null,
-            className: "w-22 text-right sm:w-24",
+            className: approving ? "w-44 text-right" : "w-22 text-right sm:w-24",
             cellClassName: "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
-              <Button
-                className="relative z-10"
-                variant="outline"
-                onClick={() => onRevoke(token)}
-                aria-label={`Revoke ${token.name}`}
-              >
-                Revoke
-              </Button>
+              <span className="relative z-10 inline-flex gap-2">
+                {waits(token) && token.mine && (
+                  <Button
+                    variant="outline"
+                    disabled={approve.isPending}
+                    onClick={() => approve.mutate(token)}
+                    aria-label={`Approve ${token.name}`}
+                  >
+                    Approve
+                  </Button>
+                )}
+                <Button variant="outline" onClick={() => onRevoke(token)} aria-label={`Revoke ${token.name}`}>
+                  Revoke
+                </Button>
+              </span>
             ),
           },
         ]}

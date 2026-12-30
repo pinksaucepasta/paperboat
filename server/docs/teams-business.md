@@ -50,47 +50,65 @@ The matrix is served by the API at `GET /v1/team-roles`. Change a role with
 In the workspace policy, `role:billing` and `role:auditor` name the people holding those roles;
 `role:member` is every active member, whatever their role.
 
-## Single sign-on (SAML and OIDC)
+## Company sign-in (OpenID Connect and SAML)
 
-Teams of any size with the **SSO add-on** (see Billing) can sign their members in through their
-company identity provider: Okta, Microsoft Entra ID, Google Workspace, OneLogin, JumpCloud or any
-SAML 2.0 or OpenID Connect provider. Paperboat uses WorkOS for this; the company's IT admin sets
-it up in the WorkOS Admin Portal, which has a step-by-step guide for every provider. Paperboat
-never sees SAML metadata or provider credentials.
+Members of a team can sign in at their company. With **OpenID Connect** (Okta, Microsoft Entra ID, Google Workspace or
+any other provider) Paperboat's own server talks to the provider; it is part of the Team plan. **SAML** is a paid
+add-on (see Billing) and is set up in the WorkOS Admin Portal. To members both look the same: one button,
+"Sign in with <team>".
 
-**Set up** (owners and admins, console team **Security**, or `pb team sso setup`):
+**Set up OpenID Connect** (owners and admins, console team **Security**, **Set up**):
 
-1. **Verify your domain.** Open the Admin Portal link for domain verification and add the DNS TXT
-   record it shows (e.g. for `example.com`). A domain belongs to one team.
-2. **Connect your identity provider.** Open the SSO link and follow the guide for your provider.
-3. **Sign in through SSO.** From then on, anyone signing in with an email in a verified domain is
-   sent to your provider, from the console and from `pb login` alike. Signing in from the
-   provider's app launcher (IdP-initiated) works too.
+1. **Choose the provider.**
+2. **Verify your email domain** with the DNS TXT record the page shows. A domain belongs to one team. The record stays:
+   it is checked again, and without it nobody signs in with that domain.
+3. **Copy the values.** The page names what to create at the provider and the callback address, and takes the client ID,
+   the client secret and the provider's address. The secret is stored encrypted and never shown again.
+4. **Test sign-in.** Members use new settings only after an admin signed in with them once.
 
-**Require SSO.** When turned on, members reach the team (console, API, CLI, API tokens, new
-connections) only after an SSO sign-in within the team's **SSO session length** (default 7 days,
-1–30). Without one, requests get `403 team_sso_required`; the member signs in again with their
-work email. Files a teammate sent wait in their Team Inbox until then; leaving the team is always possible. While Require SSO is on, invitations go only to addresses in verified domains. Before
-turning it on, Paperboat lists the members who would lose access until they sign in through SSO; you
-confirm that list.
+**Set up SAML:** with the add-on, the same page opens the Admin Portal to verify the domain and to connect the provider.
+
+**The team's link** (`<console>/login/team/<team>`) shows which Paperboat account is open and goes to the company. A new
+person gets an account with their work address, only for the team's verified domains and an address the provider
+confirms. The same address always finds the same account. Only members, invited people and, with **Join on first
+sign-in**, people of the verified domains come in; everybody else is told that they have no access.
+
+**Private accounts.** With **Allow private accounts** (off by default, OpenID Connect only) somebody with another
+Paperboat account may connect their company account to it for this team, once. One company account opens one Paperboat
+account per team. Turning it off lists who loses access first.
+
+**Require SSO.** When turned on, members reach the team (console, pb, app, new connections) only after a company
+sign-in within the team's **session length** (default 24 hours, 1 minute to 30 days). It counts on every device of the
+person. Without one, requests get `403 team_sso_required` with the team in `details.team_id`. Files a teammate sent wait
+in their Team Inbox until then; leaving the team is always possible. While Require SSO is on, invitations go only to
+addresses in verified domains. Before turning it on, Paperboat lists the members, API tokens and AI agents that lose
+access until their person signs in or approves them; you confirm that list.
+
+**API tokens and AI agents.** Making a token for the team, or connecting an agent, right after a company sign-in approves
+it: it keeps working when the person's sign-in runs out. One from before waits for its person, who approves it once after
+a company sign-in (Access, API tokens or AI agents); until then it gets `403 team_approval_required`. It stops at once
+when the person leaves, is removed or banned, or the token or agent is deleted, expires or is disconnected. Owners and
+admins see and delete every member's tokens and agents in the team. This holds only for the token's or agent's own
+requests, and neither can make or approve another. Machines set up with a recipe follow the person's sign-in.
 
 A member's open connections end at their next check once the sign-in runs out: browser terminals,
 recordings, the team's tunnels and their inspector, and private access to the team's machines within
 about 10 seconds; `pb` terminals, exec, SSH and file transfers when the machine next renews its list
-of who may connect, at most 25 minutes later while it reaches Paperboat. People a public link lets in
-by their email, whoever opens a shared recording by its link, and access keys are not asked for the
-team's SSO.
+of who may connect, at most 25 minutes later while it reaches Paperboat. The team's machines and tunnels
+themselves keep running. People a public link lets in
+by their email, whoever opens a shared recording by its link, and access keys of a tunnel are not asked for the
+team's company sign-in.
 
 **Break-glass.** The owner, and up to `business.sso_exempt_max` (5) members marked **SSO exempt**,
-keep access without SSO, so a broken provider never locks the team out; the owner can always turn
-Require SSO off. Each access without SSO is recorded (`sso.bypassed`, once a day per person).
+keep access without it, so a broken provider never locks the team out; the owner can always turn
+Require SSO off. Each access without it is recorded (`sso.bypassed`, once a day per person).
 
-**JIT provisioning** (off by default): people with an email in a verified domain who sign in
-through the team's SSO become members automatically (a seat is added).
+**Join on first sign-in** (off by default): people with an email in a verified domain who sign in
+at the company become members automatically (a seat is added).
 
 ## Directory sync (SCIM)
 
-Directory sync needs the **SCIM add-on** (see Billing). Connect your directory from the same
+Directory sync is part of the Team plan. Connect your directory from the same
 Security page (`pb team scim setup`). Paperboat then follows
 it within seconds:
 
@@ -295,16 +313,14 @@ open **Manage billing** in the console Billing page. It is the Stripe Customer P
 and receipts (view, download, pay), payment methods, and the billing email, company name, address
 and tax ID printed on every later invoice. Stripe stores all of it; Paperboat keeps no copy.
 
-- **SSO and SCIM add-ons:** paid monthly add-ons on the Team plan at any team size, set in the
-  console Billing page (`PUT /v1/billing/workspaces/teams/{team_id}/addon`, owner and billing
-  admins, refund-policy consent required): SSO $100, SCIM $100, both $150 a month; a year costs
-  10 months. Each is a second item on the team's Stripe subscription (item metadata
-  `paperboat_addon`). Adding or switching is charged now, prorated; removing gives no credit and the
-  add-on keeps working to the end of the paid period. The prices are `business.sso_addon_cents`,
-  `scim_addon_cents`, `sso_scim_addon_cents` and `addon_yearly_months`; the Stripe prices are products
-  `addon-{sso,scim,sso_scim}-{month,year}` (catalog type `team_addon`) and the operator product
-  editor refuses a price that differs. Operators can grant either add-on without a subscription
-  (entitlement kinds `sso`, `scim`).
+- **SAML add-on:** the one paid add-on of the Team plan, at any team size, set in the console Billing page
+  (`PUT /v1/billing/workspaces/teams/{team_id}/addon`, owner and billing admins, refund-policy consent required):
+  $125 a month; a year costs 10 months. Company sign-in with OpenID Connect and directory sync are included in the
+  plan. The add-on is a second item on the team's Stripe subscription (item metadata `paperboat_addon`). Adding it is
+  charged now, prorated; removing gives no credit and it keeps working to the end of the paid period. The prices are
+  `business.saml_addon_cents` and `addon_yearly_months`; the Stripe prices are products `addon-saml-{month,year}`
+  (catalog type `team_addon`) and the operator product editor refuses a price that differs. Operators can grant it
+  without a subscription (entitlement kind `saml`).
 - **Tax:** Checkout asks companies for their tax ID, name and address. Stripe Tax computes VAT and
   sales tax only when the server setting `business.stripe_tax` (environment
   `PAPERBOAT_BILLING_STRIPE_TAX=true`) is on; it is turned on once the business has tax

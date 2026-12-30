@@ -47,7 +47,7 @@ export const settingsIndex: SettingEntry[] = [
     title: "Security",
     page: "Team",
     href: "/team?tab=security",
-    words: "sso saml single sign-on scim directory sync email domains",
+    words: "company sign-in sso oidc saml single sign-on scim directory sync email domains",
     team: true,
   },
   { title: "Storage", page: "Team", href: "/team?tab=storage", words: "bucket s3", team: true },
