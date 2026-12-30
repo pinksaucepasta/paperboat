@@ -134,8 +134,8 @@ class Suite:
                 'credential removal did not remove the selected profile')
         self.rows['C179']['main'] = True
 
-    def approval(self, repository, bare, managed):
-        sync.write_machine_file(repository, managed, automatic='false')
+    def approval(self, name, bare, managed):
+        sync.write_machine_file(name, managed, automatic='false')
         confirmed_command(self.pb, 'config', 'sync', 'apply')
         def reviewed():
             state = self.state()
@@ -149,8 +149,8 @@ class Suite:
         sync.wait('approved status healthy', lambda: self.state()['state'] == 'healthy')
         self.rows['C169']['main'] = True
 
-    def populated_conflicts(self, repository, bare, managed):
-        sync.write_machine_file(repository, managed)
+    def populated_conflicts(self, name, bare, managed):
+        sync.write_machine_file(name, managed)
         confirmed_command(self.pb, 'config', 'sync', 'apply')
         require(sync.systemctl('stop', sync.UNIT).returncode == 0, 'could not stop fixture config worker')
         try:
@@ -198,8 +198,8 @@ class Suite:
                        / ('repository-' + hashlib.sha256(repository.encode()).hexdigest() + '.json'))
             self.credentials(repository, profile)
             applied = True
-            self.approval(repository, bare, machine_root / 'managed.txt')
-            self.populated_conflicts(repository, bare, machine_root / 'managed.txt')
+            self.approval(name, bare, machine_root / 'managed.txt')
+            self.populated_conflicts(name, bare, machine_root / 'managed.txt')
         finally:
             failure_command = self.last if sys.exc_info()[0] else None
             clean = True

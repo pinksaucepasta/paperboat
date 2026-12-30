@@ -20,10 +20,10 @@ class TeamRule(unittest.TestCase):
             git('fsck', '--strict')
 
     def test_the_rule_comes_first_and_the_rest_stays(self):
-        policy = '{\n  // who\n  "rules": [{"src": ["*"],},],\n  "config_sync": [{"dst": ["tag:a"], "repository": "https://git.example.test//x.git"},],\n}\n'
-        edited = json.loads(config_team_rule.with_rule(policy, '/tmp/r.git'))
-        self.assertEqual({'dst': ['machine:*'], 'repository': '/tmp/r.git', 'allow_other_repository': False}, edited['config_sync'][0])
-        self.assertEqual('https://git.example.test//x.git', edited['config_sync'][1]['repository'])
+        policy = '{\n  // who\n  "rules": [{"src": ["*"],},],\n  "config_sync": [{"dst": ["tag:a"], "repository": "ops // on-site"},],\n}\n'
+        edited = json.loads(config_team_rule.with_rule(policy, 'dotfiles'))
+        self.assertEqual({'dst': ['machine:*'], 'repository': 'dotfiles', 'allow_other_repository': False}, edited['config_sync'][0])
+        self.assertEqual('ops // on-site', edited['config_sync'][1]['repository'])
         self.assertEqual([{'src': ['*']}], edited['rules'])
 
 

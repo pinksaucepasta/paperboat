@@ -431,7 +431,8 @@ machine's form is disabled and says so; nothing is queued. The command stays as 
 
 Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
 linked) are their own list in Personal. A team's owners and admins see "Team repositories"
-(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only,
+and others by their address (`POST .../git`), which each machine reads with its own credentials.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's

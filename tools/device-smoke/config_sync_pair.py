@@ -242,8 +242,8 @@ def shared_file(a_alias, sections, platforms=('linux',)):
     return json.dumps(config)
 
 
-def machine_file(repository_id, paths=None, url=None):
-    target = {'repository_id': repository_id, **({'url': url} if url else {})}
+def machine_file(repository, paths=None, url=None):
+    target = {'repository': repository, **({'url': url} if url else {})}
     return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
                        'pull': target, 'push': target, **(paths or {})})
 
@@ -265,7 +265,7 @@ def run_checks(repo, a, b, url, profile, password, sections, repository):
 
     def assign():
         for machine, name in ((a, a_name), (b, b_name)):
-            machine.write_sync_file(machine_file(repository['id'], url=machine.own_url))
+            machine.write_sync_file(machine_file(NAME, url=machine.own_url))
             projection = machine.pb('config', 'sync', 'validate')
             paths = [r['local_path'] for r in projection['path_rules']]
             assert paths == ['~/%s/%s' % (DIR, name)], '%s resolved %s' % (machine.alias, paths)
@@ -288,7 +288,7 @@ def run_checks(repo, a, b, url, profile, password, sections, repository):
     if sections:
         def local_wins():
             own = value_path('~/%s/value-own.txt' % DIR)
-            a.write_sync_file(machine_file(repository['id'], own, a.own_url))
+            a.write_sync_file(machine_file(NAME, own, a.own_url))
             rules = [(r['local_path'], r['source']) for r in a.pb('config', 'sync', 'validate')['path_rules']]
             assert rules == [('~/%s/value-own.txt' % DIR, 'machine')], rules
             a.apply()

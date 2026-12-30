@@ -318,12 +318,12 @@ def api_token_request(path, method='GET'):
         return response.status
 
 
-def write_machine_file(repository_id, local, automatic='true'):
+def write_machine_file(repository, local, automatic='true'):
     MACHINE_FILE.parent.mkdir(parents=True, exist_ok=True)
     # json.dumps escapes a Windows path's backslashes
     MACHINE_FILE.write_text(json.dumps({
         'version': 1, 'enabled': True, 'automatic_updates': automatic == 'true', 'mode': 'bidirectional',
-        'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id},
+        'pull': {'repository': repository}, 'push': {'repository': repository},
         'paths': {'cfg/value.txt': {'local_path': str(local), 'kind': 'file'}}}))
     private(MACHINE_FILE)
 
@@ -404,6 +404,9 @@ def main():
             profiles = {'http': profile}
             if ssh_error is None:
                 profiles['ssh'] = json.dumps({'transport': 'ssh', 'auth': 'ssh', 'ssh_key_file': str(ssh_key), 'known_hosts_file': str(known_hosts), 'username': getpass.getuser()})
+            for stale in pb_json('config', 'repository', 'list')['repositories']:  # an ended run's still has the name
+                if stale['display_name'].startswith('lifecycle-'):
+                    api_token_request('/v1/config-repositories/' + stale['id'], 'DELETE')
             for name, url in (('local', local_url), ('http', http_url)) + ((('ssh', ssh_url),) if ssh_error is None else ()):
                 extra = ('--credentials-file', '-') if name in profiles else ()
                 data = pb_json('config', 'repository', 'connect', url, '--name', 'lifecycle-' + name, *extra, stdin=profiles.get(name))
@@ -423,7 +426,7 @@ def main():
             if ssh_error is None:
                 ssh_profile = json.dumps({'transport': 'ssh', 'auth': 'ssh', 'ssh_key_file': str(ssh_key), 'known_hosts_file': str(known_hosts), 'username': getpass.getuser()})
                 assert pb_json('config', 'repository', 'credentials', 'set', repositories['ssh'], '--file', '-', stdin=ssh_profile)['state'] == 'saved'
-            write_machine_file(repositories['http'], managed)
+            write_machine_file('lifecycle-http', managed)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
             removed = pb_json('config', 'repository', 'credentials', 'remove', repositories['http'])
             assert removed, removed
@@ -435,7 +438,7 @@ def main():
         check('F11-01 credentials set/remove (http)', credentials)
         if ssh_error is None:
             def ssh_validate():
-                write_machine_file(repositories['ssh'], managed)
+                write_machine_file('lifecycle-ssh', managed)
                 assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['ssh']
             check('F11-01 ssh repository validates with a key profile', ssh_validate)
         else:
@@ -445,7 +448,7 @@ def main():
         # ---- F11-02 and F11-03 on the local repository, then the http one ----
         def assign(name, bare):
             managed.unlink(missing_ok=True)
-            write_machine_file(repositories[name], managed)
+            write_machine_file('lifecycle-' + name, managed)
             projection = pb_json('config', 'sync', 'validate')
             assert projection['pull_repository_id'] == repositories[name] and projection['mode'] == 'bidirectional'
             apply_configuration()
@@ -465,7 +468,7 @@ def main():
         # approval flow: automatic updates off
         def approval():
             managed.unlink(missing_ok=True)
-            write_machine_file(repositories['local'], managed, automatic='false')
+            write_machine_file('lifecycle-local', managed, automatic='false')
             apply_configuration()
             wait('first review', lambda: my_status(alias).get('error_code') == 'review_required')
             assert not managed.exists(), 'applied before approval'
@@ -479,7 +482,7 @@ def main():
             wait('approved revision applied', lambda: read(managed) == 'needs approval\n')
             return 'review_required -> approve -> applied (initial and later revision)'
         check('F11-03 review required then approve', approval)
-        write_machine_file(repositories['local'], managed)
+        write_machine_file('lifecycle-local', managed)
         apply_configuration()
 
         def mine():
