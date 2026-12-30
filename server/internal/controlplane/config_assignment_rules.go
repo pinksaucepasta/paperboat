@@ -51,12 +51,12 @@ func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machi
 	if len(syncs.rules) > 0 {
 		rule = syncs.rules[0].rule
 	}
-	if main := syncs.main(); main.state != teamSyncNone && main.rule.Matched {
+	if main := syncs.main(); main.state != teamSyncNone && main.rule.Matched && !main.rule.blocked {
 		rule = main.rule
 		if waiting := syncs.waiting(); len(waiting) > 0 && main.state != teamSyncWaiting {
 			rule = waiting[0].rule
 		}
-	}
+	} // a blocked one runs: the team that refuses it is the first rule
 	if rule.signInDue {
 		return ConfigMachineRuleView{}, workspace.ErrSSORequired
 	}

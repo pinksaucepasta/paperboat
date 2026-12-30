@@ -608,8 +608,13 @@ func TestADeclinedTeamDoesNotHideAnother(t *testing.T) {
 	f := newTeamSyncFixture(t)
 	other := f.otherTeam()
 	f.policy(teamSyncURL, teamSyncOn)
-	f.answerFor(f.team, false)
 	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, teamSyncOn, f.shared)
+	// With two asking, the status names the one pb config sync apply and unassign answer.
+	status, err := NewConfigStatusService(f.store, nil, 10).AccountInventory(context.Background(), f.member, ConfigStatusInventoryOptions{Limit: 10, MachineID: f.shared})
+	if err != nil || len(f.requests()) != 2 || len(status.Items) != 1 || status.Items[0].TeamRequest == nil || status.Items[0].TeamRequest.TeamID != f.team {
+		t.Fatalf("two teams ask: %+v %v", status.Items, err)
+	}
+	f.answerFor(f.team, false)
 	f.answerFor(other, true)
 	f.run()
 	if got := f.syncsFrom(f.shared); got != other {
@@ -693,6 +698,33 @@ func TestRefusingOthersReplacesTheOwnersSyncOnlyAfterTheirYes(t *testing.T) {
 	f.answerFor(f.team, true)
 	f.run()
 	f.expect("accepted", f.shared, true)
+}
+
+// A team that refuses other repositories holds another team's sync, and takes its place only after the owner's yes.
+func TestRefusingOthersHoldsAnotherTeamsSync(t *testing.T) {
+	f := newTeamSyncFixture(t)
+	ctx, other := context.Background(), f.otherTeam()
+	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, teamSyncOn, f.shared)
+	f.answerFor(other, true)
+	f.run()
+	f.policy(teamSyncURL, teamSyncOn+`,"allow_other_repository":false`)
+	f.run()
+	if sync, err := teamSyncOf(ctx, f.store, f.shared); err != nil || sync.state != teamSyncHeld || sync.mayRead() || f.syncsFrom(f.shared) != other {
+		t.Fatalf("held: %+v %v", sync, err)
+	}
+	request := f.requests()[0]
+	f.answerFor(f.team, false)
+	if rule, err := f.service.MachineRule(ctx, f.member, f.shared); err != nil || rule.TeamID != f.team || rule.AllowOtherRepository {
+		t.Errorf("the rule that refuses is not the one shown: %+v %v", rule, err)
+	}
+	if err := f.service.AnswerTeamSync(ctx, f.member, f.shared, request.RepositoryID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.syncsFrom(f.shared); got != "" {
+		t.Errorf("the team that was left still syncs: %q", got)
+	}
+	f.run()
+	f.expect("switched", f.shared, true)
 }
 
 // On a machine a team owns only that team's policy counts.

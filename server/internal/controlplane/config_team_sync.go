@@ -132,6 +132,8 @@ func (t teamSync) judge(answer teamSyncAnswer, paused bool) (state teamSyncState
 	switch {
 	case t.rule.Sync == "":
 		return teamSyncNone, false
+	case !t.teamOwned && answer.Accepted != nil && !*answer.Accepted && (t.rule.blocked || t.rule.signInDue):
+		return teamSyncDeclined, false // nothing to hold: another team's yes ended it
 	case t.rule.blocked:
 		if t.live() && a.AdoptedTeamID.String == t.rule.TeamID {
 			return teamSyncHeld, false
@@ -325,14 +327,15 @@ func (s *ConfigAssignmentService) answerTeamSync(ctx context.Context, userID, ma
 		if err := recordTeamSyncAnswer(ctx, tx, userID, machineID, t.rule.TeamID, t.rule.RepositoryID, accept, s.clock().UTC()); err != nil {
 			return err
 		}
-		if !accept {
-			// Read here, behind the answer: a start that ran at the same time is stopped too.
-			current, err := tx.Queries().GetControlConfigAssignment(ctx, t.environmentID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// Read here, behind the answer: a start that ran at the same time is stopped too. A no ends this team's sync, a yes
+		// another team's.
+		current, err := tx.Queries().GetControlConfigAssignment(ctx, t.environmentID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if t.assignment = current; t.live() && (current.AdoptedTeamID.String == t.rule.TeamID) != accept {
+			if err := s.stopTeamSyncTx(ctx, tx, userID, current); err != nil || !accept {
 				return err
-			}
-			if t.assignment = current; t.live() && current.AdoptedTeamID.String == t.rule.TeamID {
-				return s.stopTeamSyncTx(ctx, tx, userID, current)
 			}
 		}
 		event := "config.sync_allowed"

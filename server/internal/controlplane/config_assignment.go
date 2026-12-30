@@ -369,6 +369,11 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	now := s.clock().UTC()
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
+		if source != ConfigSourceTeamPolicy { // the owner's own choice takes an earlier yes to a team back
+			if _, err := tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=NULL,answered_at=NULL WHERE machine_id=$1 AND accepted`, machineID); err != nil {
+				return err
+			}
+		}
 		primaryRepositoryID := pullRepositoryID
 		if primaryRepositoryID == "" {
 			primaryRepositoryID = pushRepositoryID
@@ -382,11 +387,6 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 		})
 		if err != nil {
 			return err
-		}
-		if source != ConfigSourceTeamPolicy { // the owner's own choice takes an earlier yes to a team back
-			if _, err := tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=NULL,answered_at=NULL WHERE machine_id=$1 AND accepted`, machineID); err != nil {
-				return err
-			}
 		}
 		if !accept {
 			return nil

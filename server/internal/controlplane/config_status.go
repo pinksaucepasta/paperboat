@@ -291,7 +291,7 @@ func (s *ConfigStatusService) addTeamSyncs(ctx context.Context, userID string, i
 		return err
 	}
 	for _, request := range requests {
-		if i, ok := at[request.MachineID]; ok {
+		if i, ok := at[request.MachineID]; ok && items[i].TeamRequest == nil { // the first is the one pb answers
 			items[i].TeamRequest, items[i].TeamFailure = &request, ""
 		}
 	}

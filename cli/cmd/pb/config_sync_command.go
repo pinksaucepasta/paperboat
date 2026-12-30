@@ -576,14 +576,19 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 
 // configSyncReplaces says what a change takes the place of; the console says it in the same words (replacesText).
 func configSyncReplaces(machine string, from api.ConfigSyncSource, to, branch string) string {
-	old := from.Name
-	if old == to { // another branch, or another team's connection
-		old += " (" + from.Branch + ")"
-		if branch != "" {
-			to += " (" + branch + ")"
-		}
-	}
+	old, to := configSyncNames(from, to, branch)
 	return fmt.Sprintf("%s now syncs from %s. It will sync from %s instead. Files already on it stay until the new repository changes them.", machine, old, to)
+}
+
+// configSyncNames adds the branches where the names are the same: another branch, or another team's connection.
+func configSyncNames(from api.ConfigSyncSource, to, branch string) (string, string) {
+	if from.Name != to {
+		return from.Name, to
+	}
+	if branch != "" {
+		to += " (" + branch + ")"
+	}
+	return from.Name + " (" + from.Branch + ")", to
 }
 
 // configSyncRuleChoice returns the repository a workspace policy config_sync rule picks when the
