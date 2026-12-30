@@ -136,13 +136,14 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		if err := manager(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := teamRepositoryNameTx(ctx, tx, teamID, grant.RepositoryID, grant.CloneURL, grant.DisplayName); err != nil {
+		name, err := teamRepositoryNameTx(ctx, tx, teamID, true, grant.RepositoryID, grant.CloneURL, grant.DisplayName)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext,token_expires_at)
  VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8,$9) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
  clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,token_expires_at=EXCLUDED.token_expires_at,connected_at=now(),ended_at=NULL,app_removed=false`,
-			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID, grant.SealedToken, sql.NullTime{Time: grant.TokenExpiresAt, Valid: !grant.TokenExpiresAt.IsZero()}); err != nil {
+			teamID, grant.RepositoryID, grant.InstallationID, name, grant.CloneURL, grant.Branch, userID, grant.SealedToken, sql.NullTime{Time: grant.TokenExpiresAt, Valid: !grant.TokenExpiresAt.IsZero()}); err != nil {
 			return err
 		}
 		// Machines that were told the repository is unreachable wait for this.
@@ -182,7 +183,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepositoryAddress(ctx context.Conte
 		if err := teamManagerTx(ctx, tx, userID, teamID); err != nil {
 			return err
 		}
-		if name, err = teamRepositoryNameTx(ctx, tx, teamID, id, address, name); err != nil {
+		if name, err = teamRepositoryNameTx(ctx, tx, teamID, false, id, address, name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,display_name,clone_url,default_branch,connected_by) VALUES($1,$2,$3,$4,$5,$6)
@@ -196,7 +197,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepositoryAddress(ctx context.Conte
 
 // teamRepositoryNameTx is repositoryName among the team's repositories, and holds the team to their number. The team's lock
 // must be held.
-func teamRepositoryNameTx(ctx context.Context, tx *db.Tx, teamID, repositoryID, address, asked string) (string, error) {
+func teamRepositoryNameTx(ctx context.Context, tx *db.Tx, teamID string, github bool, repositoryID, address, asked string) (string, error) {
 	rows, err := tx.Query(ctx, `SELECT external_repository_id,display_name,ended_at IS NULL FROM team_config_repositories WHERE team_id=$1`, teamID)
 	if err != nil {
 		return "", err
@@ -224,7 +225,7 @@ func teamRepositoryNameTx(ctx context.Context, tx *db.Tx, teamID, repositoryID, 
 	if others >= maxTeamConfigRepositories {
 		return "", ErrTeamRepositoryLimit
 	}
-	return repositoryName(address, asked, taken)
+	return repositoryName(github, address, asked, taken)
 }
 
 // DisconnectTeamRepository ends the team's connection; the machines that use it stop syncing now.

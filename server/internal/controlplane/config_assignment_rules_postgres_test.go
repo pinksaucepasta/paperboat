@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A machine's config repository rule comes from the owner's personal policy first, then its
@@ -16,7 +18,7 @@ func TestConfigMachineRulePersonalBeforeTeamAndOwnerRepository(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := uniqueScope(t)
-	user, env, machine, team := "cfgrule_user_"+suffix, "cfgrule_env_"+suffix, "cfgrule_machine_"+suffix, "cfgrule-team-"+strings.ToLower(suffix)
+	user, env, machine, team := "cfgrule_user_"+suffix, "cfgrule_env_"+suffix, "cfgrule_machine_"+suffix, "cfgrule-"+strconv.FormatInt(time.Now().UnixNano(), 36)
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, q, args...); err != nil {
@@ -185,6 +187,19 @@ func TestTeamRepositoryByAddress(t *testing.T) {
 	}
 	if got := list(); got["on-site"].Provider != "git" || got["on-site"].URL != address || got["on-site-2"].URL != "/srv/on-site.git" || got["acme/config"].Provider != "github" {
 		t.Fatalf("listed %+v", got)
+	}
+	// A GitHub repository has the name it has there, so it gets a number where another has that name.
+	if err := connect(f.owner, "/srv/site.git", "acme/site"); err != nil {
+		t.Fatal(err)
+	}
+	f.service.SetTeamRepositoryCheck(func(context.Context, string, string, string) (TeamRepositoryGrant, error) {
+		return TeamRepositoryGrant{InstallationID: 7, RepositoryID: "99", DisplayName: "acme/site", CloneURL: "https://git.example.test/acme/site.git", Branch: "main"}, nil
+	})
+	if err := f.service.ConnectTeamRepository(ctx, f.owner, f.team, "99", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); got["acme/site"].URL != "/srv/site.git" || got["acme/site-2"].RepositoryID != "99" {
+		t.Fatalf("a GitHub repository with the name of another: %+v", got)
 	}
 	f.exec(`UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.team, `{"config_sync":[{"dst":["machine:*"],"repository":"#`+ids["on-site"]+` on-site","allow_other_repository":false}]}`)
 	expect := func(when, state, name, url string) ConfigMachineRuleView {
