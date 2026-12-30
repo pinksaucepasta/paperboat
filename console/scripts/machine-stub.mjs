@@ -1,6 +1,8 @@
 // The machine's side of the encrypted channel (lib/terminal/machine-channel.ts) for browser checks on a stub control plane, which
 // never sees these answers in production either: the stub's API issues `machineTicket`, and `stubMachines` puts a stand-in for the
 // browser's encryption worker into the page that answers in the machine's place.
+import { createHmac } from "node:crypto"
+
 const root = { root_key_id: "key_stub", fingerprint: "0".repeat(64) }
 
 /** The API's answer to POST machines/{id}/browser-ticket. */
@@ -127,10 +129,22 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
   }
 }
 
+/** What signed the stub's failed webhook, the way Stripe signs. */
+export const stubWebhookSecret = "whsec_stub"
+
 /** The inspector's captures of a machine, in the terminal worker's place; `asked` collects the credentials asked for. */
-export async function stubInspector(context, { asked = [], owner = () => "m1" } = {}) {
+export async function stubInspector(context, { asked = [], owner = () => "m1", strange = false } = {}) {
+  const now = Date.now()
+  const event = JSON.stringify({
+    id: "evt_1042",
+    type: "invoice.paid",
+    data: { customer: "cus_81", amount: 4200, lines: [{ sku: "team", seats: 6 }] },
+  })
+  const signedAt = Math.floor(now / 1000) - 30
+  const signature = `t=${signedAt},v1=${createHmac("sha256", stubWebhookSecret).update(`${signedAt}.${event}`).digest("hex")}`
+  const body = `(${inspectorWorker})(${now}, ${JSON.stringify(event)}, ${JSON.stringify(signature)}, ${strange})`
   await context.route("**/terminal/browser-terminal-worker.js*", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: `(${inspectorWorker})(${Date.now()})` }),
+    route.fulfill({ contentType: "text/javascript", body }),
   )
   const expires_at = new Date(Date.now() + 3_600_000).toISOString()
   await context.route("**/api/v1/inspector/**", (route) => {
@@ -155,7 +169,7 @@ export async function stubInspector(context, { asked = [], owner = () => "m1" } 
 }
 
 /** Runs in the worker: the daemon's inspector API over fixed captures (inspectorapi/service.go). */
-function inspectorWorker(now) {
+function inspectorWorker(now, event, signature, strange) {
   let serial = 0
   const b64 = (text) => btoa(text)
   const record = (ago, ms, method, path, status, over = {}) => {
@@ -194,11 +208,6 @@ function inspectorWorker(now) {
       headers: undefined,
     }
   }
-  const event = JSON.stringify({
-    id: "evt_1042",
-    type: "invoice.paid",
-    data: { customer: "cus_81", amount: 4200, lines: [{ sku: "team", seats: 6 }] },
-  })
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
   const sets = {}
   const make = () => [
@@ -243,19 +252,35 @@ function inspectorWorker(now) {
     record(30, 512, "POST", "/hooks/billing", 500, {
       request: event,
       response: '{"error":"no such customer","trace":["billing.apply","store.find"]}',
-      headers: { "X-Signature": ["t=1766400000,v1=5f2b"] },
+      headers: { "Stripe-Signature": [signature] },
     }),
     record(5, 38, "POST", "/hooks/billing", 200, {
       request: event,
       response: '{"ok":true}',
-      headers: { "X-Signature": ["t=1766400060,v1=91ac"] },
+      headers: { "X-Signature": ["t=1766400060,v1=91ac"], Authorization: ["Bearer stub-token"] },
     }),
   ]
-  const setOf = (route) =>
-    (sets[route] ??= { records: route === "r2" ? [] : make(), enabled: route !== "r2", bodies: route !== "r2" })
+  // Bodies that would hold a page up or run in it, on the temporary tunnel only.
+  const oddities = () =>
+    [
+      ["long-line", "text/plain", "x".repeat(65_000)],
+      ["deep", "application/json", "[".repeat(30_000) + "]".repeat(30_000)],
+      ["wide", "application/json", `[${"1,".repeat(30_000)}1]`],
+      [
+        "html",
+        "text/html",
+        '<script>window.ran = 1</script><img src="https://example.test/x" onerror="window.ran = 1">',
+      ],
+    ].map(([name, type, response]) => record(2_000, 5, "GET", `/strange/${name}`, 200, { type, response }))
+  const setOf = (route, resource) =>
+    (sets[route] ??= {
+      records: route === "r2" ? [] : [...(strange && resource === "tunnel_p1" ? oddities() : []), ...make()],
+      enabled: route !== "r2",
+      bodies: route !== "r2",
+    })
   const reply = (status, body) => ({ result: { status, body } })
   const inspector = ({ method, path, query, body }) => {
-    const set = setOf(query?.route ?? body?.route_id)
+    const set = setOf(query?.route ?? body?.route_id, query?.resource ?? body?.resource_id)
     if (path.endsWith("/policy")) {
       Object.assign(set, { enabled: body.enabled, bodies: body.capture_request_body })
       return reply(200, {})
@@ -271,6 +296,7 @@ function inspectorWorker(now) {
         }),
         replay_of: from.id,
       }
+      Object.assign(next.request_headers, from.request_headers)
       for (const [name, values] of Object.entries(body.edit?.headers ?? {})) next.request_headers[name] = values
       next.started_at = new Date().toISOString()
       next.finished_at = new Date(Date.now() + 21).toISOString()
