@@ -387,6 +387,25 @@ func TestPostgresVaultLayersFanoutSignedPublicationAndWorkspaceIsolation(t *test
 	if resolved, err := service.VaultLayerContext(ctx, member, memberHost, member, ""); err != nil || resolved.WorkspaceID != team || len(resolved.Layers) != 3 {
 		t.Fatalf("team machine launch without a workspace: %+v %v", resolved, err)
 	}
+	// Who enrolled a team's machine may write its team ENV only as a writer of the team's ENV.
+	if len(list(member, sharedCoordinate, "", 20, 0, 0)) != 0 {
+		t.Error("a member who only reads the team's ENV is asked to deliver it to the machine they enrolled")
+	}
+	for _, r := range list(owner, sharedCoordinate, "", 20, 0, 4) {
+		if r.MachineID != memberHost {
+			continue
+		}
+		put := func(account string) error {
+			_, err := service.PutVaultLayer(ctx, account, team, memberHost, VaultLayerPut{OperationID: nextOperation(), Envelope: b64Vault(signedVaultLayerFixture(t, sharedSource, r, vaults[account]))})
+			return err
+		}
+		if err := put(member); !errors.Is(err, ErrKeyAuthorizationRequired) {
+			t.Errorf("a reader overwrote the team's ENV on the machine they enrolled: %v", err)
+		}
+		if err := put(owner); err != nil {
+			t.Errorf("a writer of the team: %v", err)
+		}
+	}
 	if _, err := service.VaultLayerContext(ctx, member, memberHost, outsider, ""); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("nonmember launch on a team machine: %v", err)
 	}
