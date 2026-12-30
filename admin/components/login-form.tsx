@@ -5,14 +5,15 @@ import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/button"
+import { ErrorBlock } from "@/components/error-block"
 import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { LoadError } from "@/components/load-error"
 import { NewPassword } from "@/components/new-password"
 import { ProviderButtons } from "@/components/provider-buttons"
 import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
-import { ForgotPassword, PasswordForm } from "@/components/sign-in-form"
-import { api, post, type Data, type MfaState, type Operator } from "@/lib/api"
+import { BackToSignIn, ForgotPassword, PasswordForm } from "@/components/sign-in-form"
+import { api, ApiError, post, type Data, type MfaState, type Operator } from "@/lib/api"
 import { orReload } from "@/lib/load-later"
 import { providerPage } from "@/lib/provider-page"
 import { publicConfig } from "@/lib/runtime-config"
@@ -63,6 +64,7 @@ export function LoginForm() {
   const [view, setView] = useState<View>("sign_in")
   const [email, setEmail] = useState("")
   const [invited, setInvited] = useState<Invitation>()
+  const [unanswered, setUnanswered] = useState<Error>()
 
   // An invitation comes first; else a reload mid-sign-in keeps its session and resumes at the step it still needs.
   useEffect(() => {
@@ -78,8 +80,13 @@ export function LoginForm() {
       setInvited(link)
       return setView("invited")
     }
-    const me = await api<Operator>("/v1/operator/me").catch(() => undefined)
-    if (me) accept(me)
+    try {
+      accept(await api<Operator>("/v1/operator/me"))
+      setUnanswered(undefined)
+    } catch (error) {
+      // Only a 401 says that nobody is signed in; anything else says that signing in would fail too.
+      setUnanswered(error instanceof ApiError && error.status === 401 ? undefined : (error as Error))
+    }
   }
 
   function accept({ mfa }: Session) {
@@ -87,18 +94,28 @@ export function LoginForm() {
     else setView(mfa)
   }
 
+  async function startAgain() {
+    await post("/v1/operator/logout")
+    window.location.reload()
+  }
+
   return (
     <SignInCard admin title={titles[view]}>
       {view === "invited" && invited ? (
-        <InvitedForm invitation={invited} onDone={accept} />
+        <InvitedForm
+          invitation={invited}
+          onDone={accept}
+          back={() => {
+            setEmail(invited.email)
+            setView("sign_in")
+            void arrive()
+          }}
+        />
       ) : view === "verify" ? (
         <SecondFactorForm
           verify={(code) => post("/v1/operator/mfa/verify", { code })}
           onVerified={() => router.replace(returnTo)}
-          startAgain={async () => {
-            await post("/v1/operator/logout").catch(() => {})
-            window.location.reload()
-          }}
+          startAgain={startAgain}
         />
       ) : view === "enroll" ? (
         <SecondFactorSetup
@@ -110,7 +127,10 @@ export function LoginForm() {
           }}
           confirm={(code) => post<{ recovery_codes: string[] }>("/v1/operator/mfa/enroll/confirm", { code })}
           onDone={() => router.replace(returnTo)}
+          startAgain={startAgain}
         />
+      ) : view === "sign_in" && unanswered ? (
+        <ErrorBlock what="the sign-in page" error={unanswered} retry={arrive} className="py-0" />
       ) : (
         <SignInForm
           email={email}
@@ -185,9 +205,11 @@ async function startProvider(id: string) {
 function InvitedForm({
   invitation: { token, email },
   onDone,
+  back,
 }: {
   invitation: Invitation
   onDone: (session: Session) => void
+  back: () => void
 }) {
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
@@ -219,6 +241,7 @@ function InvitedForm({
       <Button type="submit" size="lg" disabled={setUp.isPending}>
         {setUp.isPending ? "Setting password…" : "Set password and continue"}
       </Button>
+      {setUp.isError && <BackToSignIn onClick={back} />}
     </form>
   )
 }

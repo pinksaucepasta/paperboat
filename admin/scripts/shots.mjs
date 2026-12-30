@@ -51,6 +51,41 @@ const invited = (token) => async (p) => {
   await (token ? p.getByAltText("Code for your authenticator app") : p.getByRole("alert")).waitFor()
 }
 const invitation = (token) => `/login#invite=${token}&email=nadia%40example.test`
+/** The next request to `path` fails. */
+const failOnce = (p, path) =>
+  p.route(
+    `**/api/v1/operator/${path}`,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "operator_unavailable",
+            message: "Operator authentication is unavailable.",
+            support_reference: "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64",
+          },
+        },
+      }),
+    { times: 1 },
+  )
+const unanswered = async (p) => {
+  await failOnce(p, "me")
+  await p.reload()
+  await p.getByRole("button", { name: "Retry" }).waitFor()
+}
+const noKey = async (p) => {
+  await failOnce(p, "mfa/enroll")
+  await p.getByLabel("Your name").fill("Nadia Brandt")
+  await p.getByLabel("Choose a password").fill("a sufficiently long password")
+  await p.getByRole("button", { name: "Set password and continue" }).click()
+  await p.getByRole("button", { name: "Start again" }).waitFor()
+}
+const stuck = async (p) => {
+  await toCode(p)
+  await failOnce(p, "logout")
+  await p.getByRole("button", { name: "Start again" }).click()
+  await p.getByText("Couldn’t start again").waitFor()
+}
 const toForgot = async (p) => {
   await p.getByRole("button", { name: "Forgot password?" }).click()
   await p.getByRole("button", { name: "Send link" }).waitFor()
@@ -285,7 +320,16 @@ export const pages = [
     undefined,
     "nobody",
   ],
+  ["admin-login-unanswered", "/login", unanswered, undefined, "nobody"],
+  ["admin-login-no-key", invitation("invite-FIXTURE-token"), noKey, undefined, "nobody"],
+  ["admin-login-stuck", "/login", stuck, undefined, "nobody"],
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login-unanswered", "/login", unanswered, undefined, "nobody-selfhost"],
+  ["selfhost-login-invited", invitation("invite-FIXTURE-token"), undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login-invited-used", invitation("used"), invited(false), undefined, "nobody-selfhost"],
+  ["selfhost-login-enroll", invitation("invite-FIXTURE-token"), invited(true), undefined, "nobody-selfhost"],
+  ["selfhost-login-no-key", invitation("invite-FIXTURE-token"), noKey, undefined, "nobody-selfhost"],
+  ["selfhost-login-stuck", "/login", stuck, undefined, "nobody-selfhost"],
   ["selfhost-login-code", "/login", toCode, undefined, "nobody-selfhost"],
   ["selfhost-login-forgot", "/login", toForgot, undefined, "nobody-selfhost"],
   [

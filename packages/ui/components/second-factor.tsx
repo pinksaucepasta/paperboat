@@ -5,11 +5,27 @@ import { useState } from "react"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import { Button } from "@/components/button"
 import { CodeField } from "@/components/code-field"
-import { Failed } from "@/components/error-reference"
+import { errorToast, Failed } from "@/components/error-reference"
+import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Skeleton } from "@/components/ui/skeleton"
 
 // The authenticator's part of a sign-in, the same in the console and the admin panel. The app says how it asks its server.
+
+/** Leaves the half-done sign-in; rejects when that failed, and the person stays where they are. */
+type StartAgain = () => unknown
+
+function StartAgainButton({ startAgain }: { startAgain: StartAgain }) {
+  const leave = useMutation({
+    mutationFn: async () => startAgain(),
+    onError: (error) => errorToast("Couldn’t start again", error),
+  })
+  return (
+    <Button type="button" variant="outline" size="lg" disabled={leave.isPending} onClick={() => leave.mutate()}>
+      Start again
+    </Button>
+  )
+}
 
 /** The code of the authenticator, or a recovery code. */
 export function SecondFactorForm<T>({
@@ -19,7 +35,7 @@ export function SecondFactorForm<T>({
 }: {
   verify: (code: string) => Promise<T>
   onVerified: (result: T) => void
-  startAgain: () => void
+  startAgain: StartAgain
 }) {
   const [code, setCode] = useState("")
   const send = useMutation({ mutationFn: () => verify(code), onSuccess: onVerified })
@@ -36,9 +52,7 @@ export function SecondFactorForm<T>({
       <Button type="submit" size="lg" disabled={send.isPending}>
         {send.isPending ? "Signing in…" : "Sign in"}
       </Button>
-      <Button type="button" variant="outline" size="lg" onClick={startAgain}>
-        Start again
-      </Button>
+      <StartAgainButton startAgain={startAgain} />
     </form>
   )
 }
@@ -48,10 +62,13 @@ export function SecondFactorSetup({
   start,
   confirm,
   onDone,
+  startAgain,
 }: {
   start: () => Promise<{ secret: string; uri: string }>
   confirm: (code: string) => Promise<{ recovery_codes: string[] }>
   onDone: () => void
+  /** Missing where it is set up outside a sign-in. */
+  startAgain?: StartAgain
 }) {
   // Asked once per opening: a second request would replace the key on screen.
   const setup = useQuery({
@@ -74,6 +91,13 @@ export function SecondFactorSetup({
         </Button>
       </div>
     )
+  if (setup.isError)
+    return (
+      <div role="alert" className="flex flex-col gap-4">
+        <LoadError what="the key" error={setup.error} retry={() => setup.refetch()} className="py-0" />
+        {startAgain && <StartAgainButton startAgain={startAgain} />}
+      </div>
+    )
   return (
     <form
       className="flex flex-col gap-4"
@@ -83,13 +107,7 @@ export function SecondFactorSetup({
       }}
     >
       <p className="text-sm text-balance text-muted-foreground">Scan with an authenticator app, or type the key.</p>
-      {setup.data ? (
-        <AuthenticatorCode {...setup.data} />
-      ) : setup.isError ? (
-        <Failed error={setup.error} />
-      ) : (
-        <Skeleton className="size-48 self-center" />
-      )}
+      {setup.data ? <AuthenticatorCode {...setup.data} /> : <Skeleton className="size-48 self-center" />}
       <CodeField value={code} onChange={setCode} error={send.error} />
       <Failed error={send.error} />
       <Button type="submit" size="lg" disabled={!setup.data || send.isPending}>

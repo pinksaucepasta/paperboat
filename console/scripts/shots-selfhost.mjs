@@ -115,6 +115,21 @@ export const pages = [
     true,
   ],
   [
+    "login-no-key",
+    "/login",
+    all(
+      (p) =>
+        p.route(
+          "**/second-factor/setup",
+          (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Unavailable." } } }),
+          { times: 1 },
+        ),
+      signIn("setup@example.test"),
+      (p) => p.getByRole("button", { name: "Start again" }).waitFor(),
+    ),
+    true,
+  ],
+  [
     "login-recovery-codes",
     "/login",
     all(signIn("setup@example.test"), async (p) => {

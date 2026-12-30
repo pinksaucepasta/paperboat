@@ -2221,6 +2221,8 @@ export function startFixture(port: number) {
       }
       const recovery_codes = Array.from({ length: 10 }, (_, i) => `ab${i}d-efgh-ijkl-mnop`)
       const codeOk = body.code === "123456"
+      if ([...failing].some((path) => url.pathname.startsWith(path)))
+        return refused(503, "unavailable", "This part is unavailable.")
       switch (url.pathname) {
         case "/v1/operator/setup":
           return body.token === "invite-FIXTURE-token" && body.name
@@ -2283,8 +2285,6 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if ([...failing].some((path) => url.pathname.startsWith(path)))
-        return refused(503, "unavailable", "This part is unavailable.")
       if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))

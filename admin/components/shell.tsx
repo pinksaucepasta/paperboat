@@ -9,6 +9,7 @@ import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { loadActionDialog } from "@/components/action-dialog"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
+import { errorToast } from "@/components/error-reference"
 import { operatorName } from "@/components/links"
 import { MaintenanceBar } from "@/components/maintenance-bar"
 import { DropdownMenuItem } from "@/components/dropdown-menu"
@@ -86,7 +87,11 @@ function OperatorMenu({ operator }: { operator: Operator }) {
         </DropdownMenuItem>
       }
       onSignOut={async () => {
-        await post("/v1/operator/logout").catch(() => {})
+        try {
+          await post("/v1/operator/logout")
+        } catch (error) {
+          return errorToast("Couldn’t sign out", error)
+        }
         client.clear()
         router.replace("/login")
       }}

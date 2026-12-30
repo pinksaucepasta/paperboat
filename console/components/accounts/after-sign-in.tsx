@@ -31,20 +31,21 @@ export function AfterSignIn({
   accept: (result: SignInResult) => void
   returnTo: string
 }) {
+  const startAgain = () => window.location.assign("/login")
   if (result.state === "second_factor")
     return (
       <SignInCard title="Second factor">
         <SecondFactorForm
           verify={(code) => accountCall<SignInResult>("POST", "second-factor/verify", { code })}
           onVerified={accept}
-          startAgain={() => window.location.assign("/login")}
+          startAgain={startAgain}
         />
       </SignInCard>
     )
   if (result.state === "second_factor_setup")
     return (
       <SignInCard title="Set up a second factor">
-        <SecondFactorSetup onDone={() => enterConsole(returnTo, result)} />
+        <SecondFactorSetup onDone={() => enterConsole(returnTo, result)} startAgain={startAgain} />
       </SignInCard>
     )
   return (

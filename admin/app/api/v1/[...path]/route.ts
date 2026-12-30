@@ -105,7 +105,8 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   response.headers.set("cache-control", "no-store")
   for (const cookie of upstream.headers.getSetCookie()) response.headers.append("set-cookie", cookie)
   if (csrfToken) response.headers.append("set-cookie", csrfCookieHeader(csrfToken, sessionSeconds))
-  if (signOut) response.headers.append("set-cookie", csrfCookieHeader("", 0))
+  // Only once the session is over: without its CSRF token a living one can do nothing, not even end.
+  if (signOut && upstream.ok) response.headers.append("set-cookie", csrfCookieHeader("", 0))
   return response
 }
 

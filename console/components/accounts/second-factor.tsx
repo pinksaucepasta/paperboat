@@ -4,7 +4,7 @@ import { accountCall, type FactorSetup, type RecoveryCodes } from "@/lib/account
 import { SecondFactorSetup as Setup } from "@/components/second-factor"
 
 /** The set-up at the first sign-in and from the account page. */
-export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
+export function SecondFactorSetup({ onDone, startAgain }: { onDone: () => void; startAgain?: () => void }) {
   return (
     <Setup
       start={async () => {
@@ -13,6 +13,7 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
       }}
       confirm={(code) => accountCall<RecoveryCodes>("POST", "second-factor/setup/confirm", { code })}
       onDone={onDone}
+      startAgain={startAgain}
     />
   )
 }
