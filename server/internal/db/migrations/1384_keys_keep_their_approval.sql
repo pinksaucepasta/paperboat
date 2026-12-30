@@ -87,7 +87,7 @@ END $$;
 -- +goose StatementEnd
 ALTER FUNCTION paperboat.machine_service_session_allowed(text) RENAME TO machine_service_session_stands;
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.machine_service_session_allowed(session text) RETURNS boolean
+CREATE OR REPLACE FUNCTION paperboat.machine_service_session_allowed(session text) RETURNS boolean
  LANGUAGE plpgsql STABLE SET search_path TO 'paperboat', 'pg_catalog' SET plan_cache_mode TO 'force_generic_plan' AS $$
 DECLARE asked text := coalesce(current_setting('paperboat.credential', true), ''); allowed boolean;
  opened text := coalesce((SELECT login_credential(a.cli_client_session_id) FROM user_machine_access_sessions a WHERE a.id=session), '');

@@ -436,8 +436,8 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 
 func TestAddProviderAcceptsPreallocatedID(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
-	s.HTTP = f.Client()
+	f := oidclogintest.New(t)
+	s.OIDC.HTTP = f.Client()
 	list, err := s.Providers(ctx)
 	if err != nil {
 		t.Fatal(err)
