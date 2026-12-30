@@ -549,6 +549,19 @@ func TestPaperboatdTrustsTheAccountTheServerKeepsAPairedMachineUnder(t *testing.
 	signIn(t, d, "admin")
 	signIn(t, d, "member")
 	trustsOnlyThatMachine(t, d)
+	// Who may not see the machine changes nothing and is told; nor does a server that cannot say.
+	answer := paperboatdMachineOf
+	for _, status := range []int{401, 403, 404, 429, 503} {
+		paperboatdMachineOf = func(context.Context, string, string, string) (clientapi.UserMachine, error) {
+			return clientapi.UserMachine{}, &clientapi.APIError{Status: status}
+		}
+		serverSaysAccount(t, "member")
+		if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "member", Email: "member@example.test", AccessToken: "at", Issuer: testControlURL, MachineID: "m1"}); err == nil || !strings.Contains(err.Error(), "keeps the account it trusts") {
+			t.Errorf("the server answers %d: %v", status, err)
+		}
+	}
+	paperboatdMachineOf = answer
+	trustsOnlyThatMachine(t, d)
 	// Taken out of the team, the computer follows its next sign-in as any other.
 	team = ""
 	signIn(t, d, "member")
@@ -563,4 +576,47 @@ func TestPaperboatdTrustsTheAccountTheServerKeepsAPairedMachineUnder(t *testing.
 		t.Fatalf("a used token was offered again (%q) or stays on disk", d.enrollment)
 	}
 	trustsOnlyThatMachine(t, d)
+
+	// Who added the team's machine paired it, and managed SSH has sent nothing yet: a member's sign-in moves no trust.
+	d, _ = sshKeysTestPaperboatd(t)
+	bindTestOwner(t, d, "enroller")
+	signIn(t, d, "member")
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("enroller", "m1", 1, 1, []string{ca}, nil)); err != nil {
+		t.Errorf("the first set after a member signed in: %v", err)
+	}
+
+	// The server is away for longer than any fixed number of tries; the service goes on asking.
+	retry := paperboatdOwnerRetry
+	t.Cleanup(func() { paperboatdOwnerRetry = retry })
+	paperboatdOwnerRetry = time.Microsecond
+	reach, tries := paperboatdPairedMachine, 0
+	away := func(until int, then func()) {
+		tries = 0
+		paperboatdPairedMachine = func(ctx context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
+			if tries++; tries < until {
+				return wire.PairingOwnerClaims{}, errors.New("dial tcp: no route")
+			}
+			then()
+			return reach(ctx, controlURL, token)
+		}
+	}
+	used = false
+	d, confirmed = start(t)
+	away(3*ownerFetchAttempts, func() {})
+	d.enrolled(t.Context(), d.enrollment)
+	if tries != 3*ownerFetchAttempts || *confirmed != 1 {
+		t.Fatalf("%d tries, confirmed %d", tries, *confirmed)
+	}
+	trustsOnlyThatMachine(t, d)
+	// An administrator removed the trust meanwhile: the late answer brings nobody back.
+	d, _ = start(t)
+	away(2, func() {
+		if err := d.forgetOwner(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+	d.enrolled(t.Context(), d.enrollment)
+	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a late answer trusted somebody after set-user: %v", err)
+	}
 }

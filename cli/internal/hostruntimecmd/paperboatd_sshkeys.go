@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -126,11 +127,14 @@ var (
 	paperboatdPairedMachine = hostruntime.PairedMachine
 	paperboatdAccountOf     = hostruntime.AccountOf
 	paperboatdMachineOf     = hostruntime.MachineOf
-	// paperboatdOwnerRetry is the first wait between pairing-statement fetches (doubling, ownerFetchAttempts in all).
+	// paperboatdOwnerRetry is the first wait between pairing-statement fetches (doubling, to ownerRetryMost).
 	paperboatdOwnerRetry = 2 * time.Second
 )
 
-const ownerFetchAttempts = 5
+const (
+	ownerFetchAttempts = 5 // before the host child starts, which waits for the answer
+	ownerRetryMost     = 5 * time.Minute
+)
 
 // BindOwner is OpBindOwner (the recorded login user's own process: pb login on Windows): paperboatd asks its own
 // server which account the session's token is and pins it only when that is the id and email sent. A sign-in to
@@ -164,25 +168,30 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 		d.sshKeys.mu.Unlock()
 		return paperboatdRefusal(line)
 	}
-	return d.trustSignIn(ctx, me.ID, args.MachineID, args.AccessToken)
+	return d.trustSignIn(ctx, me.ID, args.MachineID, args.AccessToken, false)
 }
 
 // trustSignIn pins the account that signed in, unless this computer is a team's machine whose account is pinned already:
-// that one stays, whoever of the team signs in there, and from now on for this machine alone. machineID comes from the
-// login user's process and only ever keeps a pin, never names a new one.
-func (d *paperboatd) trustSignIn(ctx context.Context, accountID, machineID, accessToken string) error {
+// that one stays, whoever of the team signs in there, and from now on for this machine alone. Another account is pinned
+// only once the server says that no team owns the machine: one that may not see the machine changes nothing. machineID
+// comes from the login user's process and only ever keeps a pin, never names a new one. added says that accountID added
+// the machine just now, so a pin that names no machine is not this one's.
+func (d *paperboatd) trustSignIn(ctx context.Context, accountID, machineID, accessToken string, added bool) error {
 	d.sshKeys.owner.Lock()
 	defer d.sshKeys.owner.Unlock()
 	d.sshKeys.mu.Lock()
 	pin, err := readCASetPin()
 	d.sshKeys.mu.Unlock()
-	if err == nil && pin.OwnerAccountID != "" && pin.MachineID != "" && pin.MachineID == machineID {
+	another := err == nil && pin.OwnerAccountID != "" && (pin.OneMachine || pin.OwnerAccountID != accountID)
+	if another && machineID != "" && (pin.MachineID == machineID || pin.MachineID == "" && !added) {
 		machine, err := paperboatdMachineOf(ctx, d.current().ControlURL, accessToken, machineID)
-		var refusal *clientapi.APIError
-		if err != nil && (!errors.As(err, &refusal) || refusal.Status >= 500) {
-			return fmt.Errorf("ask the Paperboat server whose machine this is: %w", err)
+		if err != nil {
+			return fmt.Errorf("managed SSH here keeps the account it trusts, since the Paperboat server did not say whether a team owns this machine: %w", err)
 		}
-		if err == nil && machine.OwnerTeamID != "" {
+		if machine.OwnerTeamID != "" && pin.MachineID == "" {
+			return nil // the pairing's account stays; the first set the server signs for it names the machine
+		}
+		if machine.OwnerTeamID != "" {
 			return d.pinMachine(ctx, pin.OwnerAccountID, machineID)
 		}
 	}
@@ -199,17 +208,29 @@ func (d *paperboatd) trustPairedMachine(ctx context.Context, claims wire.Pairing
 	return d.pinMachine(ctx, claims.MachineAccountID, claims.MachineID)
 }
 
-// enrolled ends a pairing the host child completed. Until the server said whose machine it is the enrollment stays on
-// disk, and the next start of the service asks again.
-func (d *paperboatd) enrolled(ctx context.Context, handed []byte) {
+// trustEnrolled is trustPairedMachine once the machine enrolled, however long the server's answer took: a trust that was
+// moved or removed since the pairing (a sign-in, set-user) stays as it is.
+func (d *paperboatd) trustEnrolled(ctx context.Context, claims wire.PairingOwnerClaims) error {
 	d.sshKeys.owner.Lock()
 	defer d.sshKeys.owner.Unlock()
+	d.sshKeys.mu.Lock()
+	pin, err := readCASetPin()
+	d.sshKeys.mu.Unlock()
+	if err != nil || pin.OwnerAccountID != claims.AccountID {
+		return err
+	}
+	return d.trustPairedMachine(ctx, claims)
+}
+
+// enrolled ends a pairing the host child completed. It asks until the server says whose machine it is; the enrollment
+// stays on disk until then, and the next start of the service asks again.
+func (d *paperboatd) enrolled(ctx context.Context, handed []byte) {
 	var enrollment HostEnrollment
 	err := json.Unmarshal(handed, &enrollment)
 	if err == nil {
 		var claims wire.PairingOwnerClaims
-		if claims, err = d.askPairing(ctx, paperboatdPairedMachine, enrollment.Credential); err == nil {
-			err = d.trustPairedMachine(ctx, claims)
+		if claims, err = d.askPairing(ctx, paperboatdPairedMachine, enrollment.Credential, 0); err == nil {
+			err = d.trustEnrolled(ctx, claims)
 		}
 	}
 	if err != nil {
@@ -287,7 +308,7 @@ func (d *paperboatd) recipeOwner(ctx context.Context, accountID, machineID, acce
 	if !wire.ValidAccountID(accountID) {
 		return errors.New("the recipe session named no valid account")
 	}
-	return d.trustSignIn(ctx, accountID, machineID, accessToken)
+	return d.trustSignIn(ctx, accountID, machineID, accessToken, true)
 }
 
 // pairingEnrollment is a pairing's root\enrollment.json (hostinstall): the host child's enrollment and the account
@@ -327,13 +348,14 @@ func (d *paperboatd) acceptEnrollment(ctx context.Context) {
 	}
 }
 
-// askPairing asks the server about the pairing token, again after a failure that may pass.
-func (d *paperboatd) askPairing(ctx context.Context, ask func(context.Context, string, string) (wire.PairingOwnerClaims, error), token string) (claims wire.PairingOwnerClaims, err error) {
+// askPairing asks the server about the pairing token, again after a failure that may pass, up to attempts times; 0 is as
+// long as ctx lasts.
+func (d *paperboatd) askPairing(ctx context.Context, ask func(context.Context, string, string) (wire.PairingOwnerClaims, error), token string, attempts int) (claims wire.PairingOwnerClaims, err error) {
 	wait := paperboatdOwnerRetry
 	for attempt := 1; ; attempt++ {
 		claims, err = ask(ctx, d.current().ControlURL, token)
 		var refusal *clientapi.APIError
-		if err == nil || attempt == ownerFetchAttempts || errors.As(err, &refusal) && refusal.Status < 500 {
+		if err == nil || attempt == attempts || errors.As(err, &refusal) && refusal.Status < 500 && refusal.Status != http.StatusTooManyRequests {
 			return claims, err // a refusal (used, expired, invalid token) is final
 		}
 		select {
@@ -341,7 +363,7 @@ func (d *paperboatd) askPairing(ctx context.Context, ask func(context.Context, s
 			return claims, ctx.Err()
 		case <-time.After(wait):
 		}
-		wait *= 2
+		wait = min(wait*2, ownerRetryMost)
 	}
 }
 
@@ -351,10 +373,10 @@ func (d *paperboatd) checkedEnrollment(ctx context.Context, offered []byte) ([]b
 	if err := json.Unmarshal(offered, &pairing); err != nil {
 		return nil, fmt.Errorf("read the enrollment: %w", err)
 	}
-	claims, err := d.askPairing(ctx, paperboatdPairingOwner, pairing.Credential)
+	claims, err := d.askPairing(ctx, paperboatdPairingOwner, pairing.Credential, ownerFetchAttempts)
 	var refusal *clientapi.APIError
 	if errors.As(err, &refusal) && refusal.Code == "enrollment_token_used" {
-		if paired, pairedErr := d.askPairing(ctx, paperboatdPairedMachine, pairing.Credential); pairedErr == nil {
+		if paired, pairedErr := d.askPairing(ctx, paperboatdPairedMachine, pairing.Credential, ownerFetchAttempts); pairedErr == nil {
 			claims, err = paired, nil
 		}
 	}
@@ -406,6 +428,8 @@ func writeCASetPin(pin auth.CASetRecord) error {
 // account's CAs in between. Sets are refused until the (new) login user signs in with pb login; pb reset (the login
 // user's op) never comes here.
 func (d *paperboatd) forgetOwner(ctx context.Context) error {
+	d.sshKeys.owner.Lock()
+	defer d.sshKeys.owner.Unlock()
 	d.sshKeys.mu.Lock()
 	defer d.sshKeys.mu.Unlock()
 	if writer, ok := d.platform.(supervisor.SSHKeys); ok {
