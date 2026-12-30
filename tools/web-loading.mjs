@@ -1,14 +1,16 @@
 // What a page shows while it loads must be the loaded page: opens every page, tab and dialog of the console or the admin panel
 // with slow answers, looks at every frame on the way, and fails when a frame is laid out differently or something jumps.
 //   node tools/web-loading.mjs console|admin OUT     the app is built; PW_MODULE, PW_CHROMIUM; ONLY=<pattern of page names>;
-//                                                    LOOKS=light-1280,dark-360 (these two by default); PICTURES=1; REPORT=1: never fails
-// Ways a page comes on screen, each with answers after 0.5 to 1.3 s, so its parts arrive one after another:
+//                                                    LOOKS=light-1280,dark-360 (these two by default); PICTURES=1; REPORT=1: never fails;
+//                                                    SHARD and SHARDS: this machine's part of the pages (1-based)
+// Ways a page comes on screen, each with answers after 0.4 to 0.9 s, so its parts arrive one after another:
 //   open    by its address, as a first visitor;   again   the same, as a visitor whose lists remember their length;
 //   click   from another page;                    back    from the browser's history, everything still known: no placeholder at all;
 //   act     what is opened on a page: a dialog, a sheet, a tab.
 // OUT/summary.md is the table and OUT/results.json its numbers; OUT/pictures has the placeholder and the loaded page.
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 const [app, out] = process.argv.slice(2);
@@ -29,7 +31,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 let pages;
 let prepare = async () => {};
 /** The same for every try, and different between the reads of one page. */
-const delayOf = (path) => [500, 900, 1300][[...path.split("?")[0]].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 3];
+const delayOf = (path) => [400, 650, 900][[...path.split("?")[0]].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 3];
 
 if (app === "admin") {
   const { pages: all, fixture } = await import("../admin/scripts/shots.mjs");
@@ -88,7 +90,8 @@ if (app === "admin") {
     );
   };
 }
-pages = pages.filter(({ name }) => only.test(name));
+const [shard, shards] = [Number(process.env.SHARD || 1), Number(process.env.SHARDS || 1)];
+pages = pages.filter(({ name }) => only.test(name)).filter((_, index) => index % shards === shard - 1);
 
 // ---- what is on screen, frame by frame -------------------------------------------------------------------------------------------
 
@@ -337,20 +340,19 @@ async function visit(page, look) {
       .waitForFunction(
         () =>
           window.__frames?.length &&
-          performance.now() - window.__frames.at(-1).t > 700 &&
+          performance.now() - window.__frames.at(-1).t > 450 &&
           !window.__frames.at(-1).items.some((item) => item.skeleton),
         undefined,
         { timeout: 12_000, polling: 100 },
       )
       .catch(() => {});
-    await tab.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => {});
   };
   const picture = (way, state) =>
     process.env.PICTURES && tab.screenshot({ path: join(out, "pictures", `${page.name}-${look}-${way}-${state}.png`) }).catch(() => {});
   const measure = async (way, go) => {
     let failed;
     const since = way === "open" || way === "again" ? 0 : await now();
-    const early = process.env.PICTURES && wait(420).then(() => picture(way, "loading"));
+    const early = process.env.PICTURES && wait(350).then(() => picture(way, "loading"));
     try {
       await go();
     } catch (error) {
@@ -388,7 +390,7 @@ async function visit(page, look) {
         await tab.goto(origin + from);
         await settled();
         await tab.evaluate((to) => window.next.router.prefetch(to), page.path);
-        await wait(400);
+        await wait(250);
         await slowly(true);
         await measure("click", () => tab.evaluate((to) => window.next.router.push(to), page.path));
         await tab.evaluate((to) => window.next.router.push(to), from);
@@ -413,7 +415,7 @@ const alone = jobs.filter(({ page }) => page.before);
 const together = jobs.filter(({ page }) => !page.before);
 const started = Date.now();
 await Promise.all(
-  Array.from({ length: Number(process.env.WORKERS ?? 6) }, async () => {
+  Array.from({ length: Number(process.env.WORKERS ?? 2 * availableParallelism()) }, async () => {
     for (let job; (job = together.shift()); ) await visit(job.page, job.look);
   }),
 );
