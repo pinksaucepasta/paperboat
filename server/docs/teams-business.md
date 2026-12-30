@@ -78,7 +78,7 @@ Paperboat account may connect their company account to it for this team, once. O
 account per team. Turning it off lists who loses access first.
 
 **Require SSO.** When turned on, members reach the team (console, pb, app, new connections) only after a company
-sign-in within the team's **session length** (default 24 hours, 1 minute to 30 days). It counts on every device of the
+sign-in within the team's **session length** (default 1 day, up to 30). It counts on every device of the
 person. Without one, requests get `403 team_sso_required` with the team in `details.team_id`. Files a teammate sent wait
 in their Team Inbox until then; leaving the team is always possible. While Require SSO is on, invitations go only to
 addresses in verified domains. Before turning it on, Paperboat lists the members, API tokens and AI agents that lose

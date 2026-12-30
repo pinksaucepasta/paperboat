@@ -239,7 +239,7 @@ func TestAProviderNamesOnlySafeAddresses(t *testing.T) {
 		f := oidclogintest.New(t)
 		f.UserInfo = address
 		s.OIDC.HTTP = f.Client()
-		if _, err := s.issuer(ctx, f.URL); !errors.Is(err, ErrProviderUnreachable) {
+		if err := s.OIDC.Check(ctx, f.URL); !errors.Is(err, oidclogin.ErrUnreachable) {
 			t.Errorf("%s: %v", address, err)
 		}
 	}
