@@ -67,6 +67,7 @@ type Provider struct {
 	Issuer, ClientID string
 	Secret           []byte // encrypted; empty for a client without one
 	RedirectURL      string
+	Groups           bool // ask for the person's groups
 }
 
 // Validate refuses an issuer that is not a plain HTTPS address and a client id nobody has.
@@ -138,6 +139,9 @@ func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, er
 
 func (c *Client) exchange(p Provider, found *oidc.Provider) (oauth2.Config, error) {
 	config := oauth2.Config{ClientID: p.ClientID, Endpoint: found.Endpoint(), RedirectURL: p.RedirectURL, Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
+	if p.Groups && groupsScope(found) {
+		config.Scopes = append(config.Scopes, "groups")
+	}
 	if len(p.Secret) == 0 {
 		return config, nil
 	}
@@ -210,6 +214,7 @@ type Person struct {
 	// HostedDomain is Google's: the Workspace the account belongs to, "" for a private Google account.
 	HostedDomain string
 	Username     string
+	Groups       Groups // only when Provider.Groups
 }
 
 type claims struct {
@@ -218,6 +223,7 @@ type claims struct {
 	Name          string          `json:"name"`
 	Username      string          `json:"preferred_username"`
 	HostedDomain  string          `json:"hd"`
+	groupClaims
 }
 
 // verified reads true, false, and the same as text, which some providers send. said: the claim is there.
@@ -266,6 +272,7 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 	if err = signed.Claims(&said); err != nil {
 		return refuse(err)
 	}
+	groups := said.groupClaims
 	if said.Email == "" {
 		info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
 		if err != nil {
@@ -290,5 +297,8 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 	}
 	out := Person{Subject: signed.Subject, Email: strings.ToLower(strings.TrimSpace(said.Email)), Name: said.Name, Username: said.Username, HostedDomain: strings.ToLower(said.HostedDomain)}
 	out.EmailVerified, out.EmailVerifiedSaid = said.verified()
+	if p.Groups {
+		out.Groups = readGroups(ctx, found, token, signed.Subject, groups)
+	}
 	return out, nil
 }
