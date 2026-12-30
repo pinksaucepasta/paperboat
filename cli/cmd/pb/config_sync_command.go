@@ -64,7 +64,7 @@ release also publishes it as config-sync.schema.json, which a file's "$schema" k
 			short = "Apply the reviewed file configuration to this machine"
 		}
 		cmd := &cobra.Command{Use: operation, Short: short, Args: commandArgs(cobra.NoArgs)}
-		cmd.Flags().String("repository", "", "registered repository ID or name for initial bootstrap")
+		cmd.Flags().String("repository", "", "name of the connected repository to start with (pb config repository list)")
 		cmd.Flags().Bool("json", false, "print safe effective projection as JSON")
 		if operation == "apply" {
 			addYesFlag(cmd)
@@ -273,6 +273,9 @@ func configSyncRefusal(message string) error {
 
 // configSyncPathRuleRefusal turns a rejected path rule into a message that names the rule and what to change.
 func configSyncPathRuleRefusal(err error) error {
+	if errors.Is(err, configsync.ErrSourceConfigInvalid) {
+		return configSyncRefusal(fmt.Sprintf("The config sync files do not work together (%v). Fix them, then retry.", err))
+	}
 	var rule *configsync.PathRuleError
 	if !errors.As(err, &rule) {
 		return err
@@ -308,7 +311,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	primary := effectivePrimaryTarget(configsync.EffectiveConfig{Mode: mode, Pull: machine.Pull, Push: machine.Push})
 	bootstrap := assignmentBootstrapTarget(current)
 	if requested != "" {
-		repository, err := resolveConfigRepository(repos, requested)
+		repository, err := configRepositoryTarget(repos, requested)
 		if err != nil {
 			return configSyncProjection{}, err
 		}
@@ -345,19 +348,19 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	var effective configsync.EffectiveConfig
 	var sharedRevision string
 	for attempt := 0; attempt < 2; attempt++ {
-		readOnly := false
+		team, name := "", "" // of a repository a team's connection reads
 		if primary != nil {
 			repository, access, err := resolve(primary)
 			if err != nil {
 				return configSyncProjection{}, err
 			}
-			readOnly = repository.TeamID != ""
+			team, name = repository.TeamID, repository.DisplayName
 			shared, sharedRevision, err = configsync.ReadSharedRepositoryConfig(ctx, cacheRoot, credentialRoot, access, configsync.DefaultSourceConfigLimits())
 			if err != nil {
 				return configSyncProjection{}, configRepositoryReadFailure(err)
 			}
 		}
-		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy, readOnly)
+		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy, team != "")
 		if err != nil {
 			return configSyncProjection{}, configSyncPathRuleRefusal(err)
 		}
@@ -367,6 +370,9 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 		}
 		if sameSourceTarget(primary, selected) {
 			break
+		}
+		if team != "" && sameSourceTarget(primary, effective.Push) {
+			return configSyncProjection{}, configSyncRefusal(fmt.Sprintf("The repository %s can only be read here: it belongs to team %s. Name it under \"pull\" instead of \"push\" in the config sync file (`pb config sync path`).", name, team))
 		}
 		if attempt == 1 {
 			return configSyncProjection{}, configSyncRefusal("The shared configuration changes its primary repository repeatedly. Define a stable pull/push repository in the machine configuration (`pb config sync path`).")
@@ -461,6 +467,9 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		return err
 	}
 	machine, err := configsync.LoadSourceConfig(path, configsync.DefaultSourceConfigLimits())
+	if errors.Is(err, configsync.ErrSourceConfigInvalid) {
+		return configSyncRefusal(fmt.Sprintf("This machine's config-sync.jsonc is not a valid config sync file (%v). Fix it (`pb config sync path`), then retry.", err))
+	}
 	if err != nil {
 		return err
 	}
@@ -497,6 +506,9 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		return err
 	}
 	requested, _ := cmd.Flags().GetString("repository")
+	if strings.HasPrefix(requested, "#") { // pb's own mark for an ID, see configRepositoryTarget
+		return localArgumentError("--repository takes the name of a connected repository (see `pb config repository list`).")
+	}
 	requested, rule, err := configSyncRuleChoice(cmd.Context(), client, registration.MachineID, machine, requested, current)
 	if err != nil {
 		return err
@@ -504,6 +516,9 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home, rule.Sync != "")
 	if err != nil {
 		return err
+	}
+	if name := projection.repositoryName; rule.RepositoryURL != "" && name != "" && name != rule.Repository {
+		projection.Warnings = append(projection.Warnings, fmt.Sprintf("The repository team %s calls %q is connected as %q in your account. Write %q for it in your config sync files.", rule.TeamID, rule.Repository, name, name))
 	}
 	projection.Source = "machine"
 	if rule.Sync != "" {
@@ -609,7 +624,7 @@ func configSyncNames(from api.ConfigSyncSource, to, branch string) (string, stri
 // owner made no choice for this machine (--repository, pull/push in the machine file, or a
 // machine-chosen assignment): precedence is machine choice > rule > none, unless the rule allows no
 // other repository. A rule repository the owner has not connected yet is connected now
-// (registration only; files sync after consent).
+// (registration only; files sync after consent). It returns the name asked for, or "#" and the ID of the rule's.
 func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID string, machine configsync.SourceConfig, requested string, current api.ConfigAssignment) (string, api.ConfigMachineRule, error) {
 	rule, err := client.ConfigMachineRule(ctx, machineID)
 	if err != nil {
@@ -635,13 +650,25 @@ func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID str
 		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("Your policy chooses the config repository %s with the branch %s, which is not connected. Connect it with `pb config repository connect --branch %s`, or choose another with --repository.", rule.Repository, rule.Branch, rule.Branch))
 	}
 	if rule.RepositoryID == "" {
-		repository, err := client.ConnectCustomConfigRepository(ctx, rule.RepositoryURL, "", rule.Branch)
+		mine, err := client.ListConfigRepositories(ctx)
+		if err != nil {
+			return "", api.ConfigMachineRule{}, friendlyCommandError(err)
+		}
+		// By the team's name, unless the owner has this repository under another name or another one under this: then the
+		// server keeps or makes one.
+		name := rule.Repository
+		if slices.ContainsFunc(mine, func(r api.ConfigRepository) bool {
+			return r.TeamID == "" && (r.ExternalRef == rule.RepositoryURL || strings.EqualFold(r.DisplayName, name))
+		}) {
+			name = ""
+		}
+		repository, err := client.ConnectCustomConfigRepository(ctx, rule.RepositoryURL, name, rule.Branch)
 		if err != nil {
 			return "", api.ConfigMachineRule{}, friendlyCommandError(err)
 		}
 		rule.RepositoryID = repository.ID
 	}
-	return rule.RepositoryID, rule, nil
+	return "#" + rule.RepositoryID, rule, nil
 }
 
 func configSyncProjectionConfirmationScope(machineID string, version int64, projection configSyncProjection) string {

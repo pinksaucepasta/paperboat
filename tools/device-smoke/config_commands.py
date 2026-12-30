@@ -111,7 +111,7 @@ class Suite:
         return [item for item in self.call('conflict', 'list', self.machine)['conflicts']
                 if item['environment_id'] == self.machine]
 
-    def credentials(self, repository, path):
+    def credentials(self, name, repository, path):
         profile = json.dumps({'transport': 'local', 'auth': 'anonymous'})
         source = path.parent.parent.parent / ('config-commands-' + uuid.uuid4().hex + '.json')
         if winhost.device():
@@ -122,14 +122,14 @@ class Suite:
                 output.write(profile)
         try:
             for filename, stdin in [(str(source), ''), ('-', profile)]:
-                saved = self.call('repository', 'credentials', 'set', repository, '--file', filename, stdin=stdin)
+                saved = self.call('repository', 'credentials', 'set', name, '--file', filename, stdin=stdin)
                 require(saved['repository_id'] == repository and saved['state'] == 'saved', 'wrong saved credential receipt')
                 require(owner_only(path), 'credential profile is not owner-only')
                 require(json.loads(path.read_text()) == json.loads(profile), 'saved profile differs from input')
         finally:
             source.unlink()
         self.rows['C180']['main'] = True
-        removed = self.call('repository', 'credentials', 'remove', repository)
+        removed = self.call('repository', 'credentials', 'remove', name)
         require(removed['repository_id'] == repository and removed['state'] == 'removed' and not path.exists(),
                 'credential removal did not remove the selected profile')
         self.rows['C179']['main'] = True
@@ -196,7 +196,7 @@ class Suite:
             self.rows['C181']['main'] = True
             profile = (runtime_root() / 'config-sync/repository-credentials'
                        / ('repository-' + hashlib.sha256(repository.encode()).hexdigest() + '.json'))
-            self.credentials(repository, profile)
+            self.credentials(name, repository, profile)
             applied = True
             self.approval(name, bare, machine_root / 'managed.txt')
             self.populated_conflicts(name, bare, machine_root / 'managed.txt')
@@ -221,7 +221,7 @@ class Suite:
                     self.cleanup_errors.append('unassign: ' + str(error))
             if repository and clean:
                 try:
-                    self.call('repository', 'credentials', 'remove', repository)
+                    self.call('repository', 'credentials', 'remove', name)
                     require(sync.api_token_request('/v1/config-repositories/' + repository, 'DELETE') == 204,
                             'repository cleanup did not confirm deletion')
                 except Exception as error:

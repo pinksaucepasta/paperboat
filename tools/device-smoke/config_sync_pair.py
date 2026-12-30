@@ -257,7 +257,7 @@ def run_checks(repo, a, b, url, profile, password, sections, repository):
             a.delete_repository(stale['id'])
         repository['id'] = a.pb('config', 'repository', 'connect', url, '--name', NAME)['repository']['id']
         for machine in (a, b):
-            saved = machine.pb('config', 'repository', 'credentials', 'set', repository['id'], '--file', '-', stdin=profile)
+            saved = machine.pb('config', 'repository', 'credentials', 'set', NAME, '--file', '-', stdin=profile)
             assert saved['state'] == 'saved', saved
             assert password not in machine.outputs()
         return repository['id']
@@ -301,7 +301,7 @@ def cleanup(machine, repository):
     try:
         machine.pb('config', 'unassign', machine.alias, '--yes', ok=False)
         if repository.get('id'):
-            machine.pb('config', 'repository', 'credentials', 'remove', repository['id'], ok=False)
+            machine.pb('config', 'repository', 'credentials', 'remove', NAME, ok=False)
     except Exception as error:  # noqa: BLE001
         print('cleanup %s: %s' % (machine.alias, error), flush=True)
     machine.remove_files()

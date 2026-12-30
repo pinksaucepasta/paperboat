@@ -419,20 +419,20 @@ def main():
         check('F11-01 connect+list local/http/ssh', connect_all)
 
         def credentials():
-            saved = pb_json('config', 'repository', 'credentials', 'set', repositories['http'], '--file', '-', stdin=profile)
+            saved = pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
             assert saved['state'] == 'saved', saved
             assert credentials_private(), 'credential profile files are not owner-only'
             assert fixture.password not in json.dumps(saved) and fixture.password not in pb('config', 'repository', 'list').stdout
             if ssh_error is None:
                 ssh_profile = json.dumps({'transport': 'ssh', 'auth': 'ssh', 'ssh_key_file': str(ssh_key), 'known_hosts_file': str(known_hosts), 'username': getpass.getuser()})
-                assert pb_json('config', 'repository', 'credentials', 'set', repositories['ssh'], '--file', '-', stdin=ssh_profile)['state'] == 'saved'
+                assert pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-ssh', '--file', '-', stdin=ssh_profile)['state'] == 'saved'
             write_machine_file('lifecycle-http', managed)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
-            removed = pb_json('config', 'repository', 'credentials', 'remove', repositories['http'])
+            removed = pb_json('config', 'repository', 'credentials', 'remove', 'lifecycle-http')
             assert removed, removed
             refused = pb('config', 'sync', 'validate', '--json')
             assert 'credentials' in refused.stdout.lower(), 'validate without credentials did not name the credentials: ' + refused.stdout[:200]
-            pb_json('config', 'repository', 'credentials', 'set', repositories['http'], '--file', '-', stdin=profile)
+            pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
             return 'set, private, removed -> named, set again'
         check('F11-01 credentials set/remove (http)', credentials)

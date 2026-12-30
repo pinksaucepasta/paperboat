@@ -175,7 +175,7 @@ class Context:
         self.repository_id = pbj(first, 'config', 'repository', 'connect', self.urls[next(k for k, d in self.devices.items() if d is first)],
                                  '--name', NAME, '--credentials-file', '-', input=profile.encode())['repository']['id']
         for dev in self.devices.values():
-            saved = pbj(dev, 'config', 'repository', 'credentials', 'set', self.repository_id, '--file', '-', input=profile.encode())
+            saved = pbj(dev, 'config', 'repository', 'credentials', 'set', NAME, '--file', '-', input=profile.encode())
             assert saved['state'] == 'saved', saved
             assert self.password not in outputs(dev)
 
@@ -191,7 +191,7 @@ class Context:
             try:
                 pbj(dev, 'config', 'unassign', dev.name, '--yes', ok=False)
                 if self.repository_id:
-                    pbj(dev, 'config', 'repository', 'credentials', 'remove', self.repository_id, ok=False)
+                    pbj(dev, 'config', 'repository', 'credentials', 'remove', NAME, ok=False)
             except Exception as error:  # noqa: BLE001
                 print('cleanup %s: %s' % (dev.name, error), flush=True)
             dev.remove(self.sync_file(dev))

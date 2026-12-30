@@ -218,7 +218,8 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	version := int64(0)
 	var submitted map[string]any
 	syncsFrom := "" // the repository that runs already
-	team := ""      // the team whose GitHub connection reads the repository, and whose policy gives it to the machine
+	ruleName, ruleURL := "Source", ""
+	team := "" // the team whose GitHub connection reads the repository, and whose policy gives it to the machine
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer token" {
 			t.Error("account read missing authentication")
@@ -232,7 +233,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 			writeAPIData(t, w, configsync.RepositoryReadAccess{RepositoryID: "repo", CloneURL: bare, Branch: "main", Transport: "local", Capability: "repository_contents_read", ExpiresAt: time.Now().Add(5 * time.Minute)})
 		case "GET /v1/machines/machine/config-rule":
 			if team != "" {
-				writeAPIData(t, w, map[string]any{"matched": true, "team_id": team, "target": "machine:*", "repository": "Source", "repository_id": "repo", "branch": "main", "state": "connected", "allow_other_repository": true, "read_only": true})
+				writeAPIData(t, w, map[string]any{"matched": true, "team_id": team, "target": "machine:*", "repository": ruleName, "repository_url": ruleURL, "repository_id": "repo", "branch": "main", "state": "connected", "allow_other_repository": true, "read_only": true})
 				return
 			}
 			writeAPIData(t, w, map[string]any{"matched": false, "state": "none", "allow_other_repository": true})
@@ -317,7 +318,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		return output.String(), err
 	}
 	execute := func(operation string, extra ...string) (string, error) {
-		return run(operation, append([]string{"--repository", "repo"}, extra...)...)
+		return run(operation, append([]string{"--repository", "Source"}, extra...)...)
 	}
 	output, err := execute("apply", "--json")
 	if err == nil || mutations != 0 {
@@ -353,6 +354,12 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		}
 	}
 	syncsFrom = ""
+	// By its name only.
+	for _, other := range []string{"repo", "#repo", bare} {
+		if output, err := run("validate", "--json", "--repository", other); err == nil {
+			t.Errorf("--repository %s was taken: %s", other, output)
+		}
+	}
 	output, err = execute("validate", "--json")
 	if err != nil || !strings.Contains(output, `"schema_version":"1.0"`) || strings.Contains(output, `"password"`) {
 		t.Fatalf("unsafe JSON validation: %v %s", err, output)
@@ -373,13 +380,31 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, extra := range [][]string{{"--yes", "--json"}, {"--yes", "--json", "--repository", "repo"}} {
+		for _, extra := range [][]string{{"--yes", "--json"}, {"--yes", "--json", "--repository", "Source"}} {
 			if output, err := run("apply", extra...); err != nil {
 				t.Errorf("%s %v: %v %s", file, extra, err, output)
 			}
 			if submitted["mode"] != "pull_only" || submitted["configuration_revision"] != worker.Revision {
 				t.Errorf("%s %v: applied mode %v revision %v, the worker reads %s", file, extra, submitted["mode"], submitted["configuration_revision"], worker.Revision)
 			}
+		}
+	}
+
+	// What the team calls the repository and what it is called here are both said when they differ.
+	ruleName, ruleURL = "servers", bare
+	if output, err := run("validate"); err != nil || !strings.Contains(output, `The repository team acme calls "servers" is connected as "Source" in your account.`) {
+		t.Errorf("another name in the account: %v %s", err, output)
+	}
+	// It can only be read, so a file that pushes to it is refused with that reason.
+	for file, says := range map[string]string{
+		`{"mode": "push_only", "push": {"repository": "Source"}}`: "The repository Source can only be read here: it belongs to team acme.",
+		"{\n  \"mod\": \"pull_only\"\n}":                          `line 2, column 3: unknown key "mod". Did you mean "mode"?`,
+	} {
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if output, err := run("validate"); err == nil || !strings.Contains(output+commandFailureMessage(err, classifyCommandFailure(err)), says) {
+			t.Errorf("%s: %v %s", file, err, output)
 		}
 	}
 }

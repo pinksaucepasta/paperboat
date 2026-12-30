@@ -25,6 +25,9 @@ const directions = ["bidirectional", "pull_only", "push_only"]
 // Select items use a non-empty value for the default ("policy rule" / "From the config file") choice.
 const defaultChoice = "__default__"
 
+/** A repository's name as one word of a command. */
+const shellWord = (name: string) => (/^[\w./-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`)
+
 /** The command that applies config sync, run on the machine itself. */
 export function ApplyCommand({ machine, repository }: { machine: string; repository?: string }) {
   return (
@@ -32,7 +35,7 @@ export function ApplyCommand({ machine, repository }: { machine: string; reposit
       <p className="truncate text-sm font-medium" title={`Run this on ${machine}`}>
         Run this on {machine}
       </p>
-      <CommandBlock command={`pb config sync apply${repository ? ` --repository ${repository}` : ""}`} />
+      <CommandBlock command={`pb config sync apply${repository ? ` --repository ${shellWord(repository)}` : ""}`} />
     </div>
   )
 }
@@ -103,8 +106,7 @@ export function StartSync({
   const selected = items.find((item) => item.id === wanted) ?? (matched ? undefined : items[0])
   const readOnly = selected ? Boolean(selected.team_id) : rule.data.read_only
   const unconnected = !selected && rule.data.state === "connect_on_apply"
-  // By name where the shell takes it as it is, else by ID; pb resolves either.
-  const name = selected && (/^[\w./-]+$/.test(selected.display_name ?? "") ? selected.display_name : selected.id)
+  const name = selected?.display_name
   const problem = !machine.online
     ? `${machine.alias} is offline. Bring it online first: nothing is kept for later.`
     : unconnected

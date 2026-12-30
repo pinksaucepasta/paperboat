@@ -552,16 +552,6 @@ func findConfigConflict(item api.ConfigSyncEnvironmentState, requested string) (
 	return api.ConfigSyncPathSummary{}, configSyncRefusal(fmt.Sprintf("%s has no configuration conflict at %q, so there is nothing to compare or resolve. Run `pb config status` to see current conflicts.", item.Alias, requested))
 }
 
-// resolveConfigRepository finds the repository a flag names: by its ID, its address or its name.
-func resolveConfigRepository(items []api.ConfigRepository, requested string) (api.ConfigRepository, error) {
-	for _, item := range items {
-		if item.ID == requested || item.ExternalRef == requested {
-			return item, nil
-		}
-	}
-	return namedConfigRepository(items, requested)
-}
-
 // namedConfigRepository finds a repository by its name, "owner/name" or "name". One's own comes before one a team's policy
 // gave a machine: that one is chosen by the policy, never by a name.
 func namedConfigRepository(items []api.ConfigRepository, name string) (api.ConfigRepository, error) {

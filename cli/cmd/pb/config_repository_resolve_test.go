@@ -7,21 +7,26 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// A recipe's [config] repository may be the short name; `pb config sync apply --repository` must find it.
-func TestResolveConfigRepositoryAcceptsShortName(t *testing.T) {
+// A recipe's config repository may be the short name; `pb config sync apply --repository` must find it, and only by name.
+func TestNamedConfigRepositoryAcceptsShortName(t *testing.T) {
 	items := []api.ConfigRepository{
-		{ID: "cfg_1", DisplayName: "owner/paperboat-config"},
+		{ID: "cfg_1", DisplayName: "owner/paperboat-config", ExternalRef: "/srv/config.git"},
 		{ID: "cfg_2", DisplayName: "owner/other"},
 	}
-	got, err := resolveConfigRepository(items, "paperboat-config")
+	got, err := namedConfigRepository(items, "paperboat-config")
 	if err != nil || got.ID != "cfg_1" {
 		t.Fatalf("short name: %v %v", got.ID, err)
 	}
+	for _, other := range []string{"cfg_1", "/srv/config.git"} {
+		if got, err := namedConfigRepository(items, other); err == nil {
+			t.Errorf("%q, not a name, found %q", other, got.ID)
+		}
+	}
 	items = append(items, api.ConfigRepository{ID: "cfg_3", DisplayName: "elsewhere/paperboat-config"})
-	if _, err := resolveConfigRepository(items, "paperboat-config"); err == nil {
+	if _, err := namedConfigRepository(items, "paperboat-config"); err == nil {
 		t.Fatal("two repositories share the short name; want ambiguous")
 	}
-	if got, err := resolveConfigRepository(items, "owner/paperboat-config"); err != nil || got.ID != "cfg_1" {
+	if got, err := namedConfigRepository(items, "owner/paperboat-config"); err != nil || got.ID != "cfg_1" {
 		t.Fatalf("full name: %v %v", got.ID, err)
 	}
 }
@@ -42,7 +47,7 @@ func TestConfigRepositoryTargetIsAName(t *testing.T) {
 			t.Errorf("%s named %q", name, got.ID)
 		}
 	}
-	if _, err := resolveConfigRepository(append(items, api.ConfigRepository{ID: "cfg_2", DisplayName: "else/dotfiles"}), "dotfiles"); err == nil || !strings.Contains(err.Error(), "whole name") {
+	if _, err := namedConfigRepository(append(items, api.ConfigRepository{ID: "cfg_2", DisplayName: "else/dotfiles"}), "dotfiles"); err == nil || !strings.Contains(err.Error(), "whole name") {
 		t.Errorf("two repositories of that name: %v", err)
 	}
 }

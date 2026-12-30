@@ -222,9 +222,9 @@ func configRepositoryCobraCommand() *cobra.Command {
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			repository, err := resolveConfigRepository(items, args[0])
+			repository, err := namedConfigRepository(items, args[0])
 			if err != nil {
-				return usageError{err: err, publicMessage: "Select a connected repository with `pb config repository list`."}
+				return err
 			}
 			if repository.Provider != "git" {
 				return localArgumentError("Machine credential profiles require a custom Git repository.")

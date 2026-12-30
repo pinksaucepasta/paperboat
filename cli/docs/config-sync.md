@@ -90,7 +90,11 @@ never falls back to a broader rule. Ambiguous rules at the same priority are rej
 Empty effective rules synchronize no files.
 
 `pull` and `push` name a connected repository, as `pb config repository list` shows it: `me/dotfiles`, or
-`dotfiles` when only one has that name (starting config sync in the console takes the whole name). A machine override can select direction, repositories and only the files it needs:
+`dotfiles` when only one has that name (starting config sync in the console takes the whole name). A repository a team
+connected by its address gets the team's name in your account too. When you have that name already it gets another one,
+and `pb config sync apply` says which.
+
+A machine override can select direction, repositories and only the files it needs:
 
 ```jsonc
 {
