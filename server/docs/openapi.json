@@ -17744,6 +17744,10 @@
                 "apex_note": {
                   "type": "string",
                   "description": "ANAME records only: what to do, or how the root name stands, in one line."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address)."
                 }
               }
             }

@@ -43,7 +43,62 @@ const (
 	// Stored observation lines are "<record name> <TYPE> <value>"; these values mark a lookup without answers.
 	observedNone        = "(none)"
 	observedUnavailable = "(unavailable)"
+
+	cloudflareProxyNote = "This record is proxied by Cloudflare. Set it to DNS only (gray cloud)."
 )
+
+// cloudflareProxyRanges are Cloudflare's published proxy IP ranges.
+// Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 (checked 2026-12-31).
+var cloudflareProxyRanges = mustParsePrefixes(
+	// IPv4
+	"103.21.244.0/22",
+	"103.22.200.0/22",
+	"103.31.4.0/22",
+	"104.16.0.0/13",
+	"104.24.0.0/14",
+	"108.162.192.0/18",
+	"131.0.72.0/22",
+	"141.101.64.0/18",
+	"162.158.0.0/15",
+	"172.64.0.0/13",
+	"173.245.48.0/20",
+	"188.114.96.0/20",
+	"190.93.240.0/20",
+	"197.234.240.0/22",
+	"198.41.128.0/17",
+	// IPv6
+	"2400:cb00::/32",
+	"2405:8100::/32",
+	"2405:b500::/32",
+	"2606:4700::/32",
+	"2803:f800::/32",
+	"2a06:98c0::/29",
+	"2c0f:f248::/32",
+)
+
+func mustParsePrefixes(cidrs ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(cidrs))
+	for i, cidr := range cidrs {
+		out[i] = netip.MustParsePrefix(cidr)
+	}
+	return out
+}
+
+func isCloudflareProxy(values []string) bool {
+	for _, v := range values {
+		addr, err := netip.ParseAddr(v)
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		for _, prefix := range cloudflareProxyRanges {
+			if prefix.Contains(addr) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // observeRouting looks up the required routing records' names once per type, the wildcard through a fresh random label (so no
 // explicit record can stand in for it). A root name (ANAME) is asked at its own name servers (own), also while nothing uses
@@ -51,17 +106,18 @@ const (
 func observeRouting(ctx context.Context, lookup, own DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
-	observe := func(ask DNSLookup, name, typ, query string) []string {
+	observe := func(ask DNSLookup, name, typ, query string) ([]string, bool) {
 		key := name + " " + typ
 		qtype, ok := dns.StringToType[typ]
 		if seen[key] || !ok {
-			return nil
+			return nil, false
 		}
 		seen[key] = true
 		values, err := ask(ctx, query, qtype)
 		switch {
 		case err != nil:
 			out = append(out, key+" "+observedUnavailable)
+			return nil, false
 		case len(values) == 0:
 			out = append(out, key+" "+observedNone)
 		default:
@@ -69,7 +125,7 @@ func observeRouting(ctx context.Context, lookup, own DNSLookup, records []Record
 				out = append(out, key+" "+v)
 			}
 		}
-		return values
+		return values, true
 	}
 	for _, r := range records {
 		if r.Type == "ANAME" {
@@ -77,7 +133,7 @@ func observeRouting(ctx context.Context, lookup, own DNSLookup, records []Record
 			observe(lookup, r.Value, "AAAA", r.Value)
 			// A flattened name answers with addresses, only a literal CNAME with a CNAME: the resolvers follow that one.
 			ask := own
-			if len(observe(own, r.Name, "CNAME", r.Name)) > 0 {
+			if cnames, _ := observe(own, r.Name, "CNAME", r.Name); len(cnames) > 0 {
 				ask = lookup
 			}
 			observe(ask, r.Name, "A", r.Name)
@@ -91,7 +147,12 @@ func observeRouting(ctx context.Context, lookup, own DNSLookup, records []Record
 		if strings.HasPrefix(r.Name, "*.") {
 			query = "_pb-probe-" + strings.ToLower(rand.Text()[:12]) + r.Name[1:]
 		}
-		observe(lookup, r.Name, r.Type, query)
+		values, answered := observe(lookup, r.Name, r.Type, query)
+		if r.Type == "CNAME" && answered && len(values) == 0 {
+			// Cloudflare flattens a proxied CNAME into A/AAAA proxy addresses.
+			observe(lookup, r.Name, "A", query)
+			observe(lookup, r.Name, "AAAA", query)
+		}
 		if r.Purpose == privateRouting {
 			observe(lookup, r.Name, "AAAA", query)
 			observe(lookup, r.Name, "CNAME", query)
@@ -179,6 +240,7 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines, ed
 	for i := range records {
 		r := &records[i]
 		r.ObservedValues = []string{}
+		r.Note = ""
 		if r.Type == "ANAME" {
 			apexState(r, observed, edges)
 			continue
@@ -196,11 +258,33 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines, ed
 			r.Status = RecordPending
 		default:
 			r.Status = routingStatus(o.values, expected[r.Name], []string{normalizeValue(r.Value)})
+			if r.Type == "CNAME" && len(o.values) == 0 {
+				var addrs []string
+				for _, other := range []*observation{observed[r.Name+" A"], observed[r.Name+" AAAA"]} {
+					if other != nil {
+						addrs = append(addrs, other.values...)
+					}
+				}
+				if isCloudflareProxy(addrs) {
+					r.ObservedValues, r.Status, r.Note = append(r.ObservedValues, addrs...), RecordWrongAddress, cloudflareProxyNote
+				}
+			}
 			if r.Purpose == privateRouting { // as each computer checks it: that one address, by itself
 				for _, other := range []*observation{observed[r.Name+" AAAA"], observed[r.Name+" CNAME"]} {
 					if other != nil && len(other.values) > 0 {
 						r.ObservedValues, r.Status = append(r.ObservedValues, other.values...), RecordWrongAddress
 					}
+				}
+			}
+			if r.Status == RecordWrongAddress && r.Note == "" {
+				var stray []string
+				for _, v := range r.ObservedValues {
+					if !expected[r.Name][v] {
+						stray = append(stray, v)
+					}
+				}
+				if isCloudflareProxy(stray) {
+					r.Note = cloudflareProxyNote
 				}
 			}
 		}
@@ -275,6 +359,8 @@ func apexState(r *Record, observed map[string]*observation, edges []string) {
 		r.ApexNote = fmt.Sprintf("%s has a plain CNAME at its root. It opens, but this breaks the domain's e-mail and other records: use ALIAS, ANAME or flattened CNAME instead, or use www.%s and forward %s to it.", r.Name, r.Name, r.Name)
 	case r.Status == RecordWrongAddress && len(cname.values) > 0:
 		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs ALIAS, ANAME or flattened CNAME to %s: change it at your DNS provider.", strings.Join(cname.values, ", "), r.Value)
+	case r.Status == RecordWrongAddress && isCloudflareProxy(stray):
+		r.ApexNote = cloudflareProxyNote
 	case r.Status == RecordWrongAddress:
 		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs only the ALIAS, ANAME or flattened CNAME to %s: remove any A or AAAA record you added there.", strings.Join(stray, ", "), r.Value)
 	case unanswered:

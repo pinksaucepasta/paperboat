@@ -16168,6 +16168,8 @@ export interface components {
                 observed_values: string[];
                 /** @description ANAME records only: what to do, or how the root name stands, in one line. */
                 apex_note?: string;
+                /** @description Guidance for a wrong record (for example, when DNS returns a Cloudflare proxy address). */
+                note?: string;
             }[];
             observed_records: string[];
             /**

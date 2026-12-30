@@ -108,8 +108,8 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
 function Record({ record, useZone }: { record: DomainRecord } & Pick<Domains, "useZone">) {
-  // The root record's line is the server's, the same as pb prints.
-  const note = record.apex_note ?? problem(record)
+  // The root record's line and wrong-record notes (e.g. Cloudflare proxy) are the server's, the same as pb prints.
+  const note = record.apex_note ?? record.note ?? problem(record)
   return (
     <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
       <div className="flex min-h-5 items-center justify-between gap-3">
