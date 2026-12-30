@@ -19,7 +19,6 @@ package logging
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -194,7 +193,7 @@ func (b *Bridge) send(next item) {
 			return
 		}
 		if frame.File != "" {
-			event.SourceFile, event.SourceFunction, event.SourceLine = filepath.Base(frame.File), reporting.SafeSourceFunction(frame.Function), frame.Line
+			event.SourceFile, event.SourceFunction, event.SourceLine = reporting.SafeSourceFile(frame.File), reporting.SafeSourceFunction(frame.Function), frame.Line
 		}
 	}
 	// One limit per call site before the sink does any work for the record (the sink applies the same limit again,

@@ -98,3 +98,56 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 		t.Fatal("no cleanup note for the removed send", err)
 	}
 }
+
+// A phone session bound to a computer (user_machine_id set) is not an app source for stored personal sends.
+func TestPostgresStoredRejectsPhoneSessionBoundToMachine(t *testing.T) {
+	f := newStoredFixture(t)
+	mine := "own_" + f.destination
+	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
+ VALUES($1,$2,$3,'linux','amd64','/workspace','offline','occupied',false,ARRAY['file_receive'],ARRAY['file_receive'])`, mine, f.sender, "env_"+mine)
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, host.Public)
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
+		t.Fatal(err)
+	}
+	session, phone := "app_bound_"+f.sender, "machine_app_bound_"+f.sender
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at)
+ VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, session, f.sender)
+	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, phone, f.sender, session)
+	in := f.input()
+	in.DestinationMachineID = mine
+	r, err := f.s.Create(f.ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := f.metadata()
+	metadata.SealedKeys = map[string][]byte{mine: metadata.SealedKeys[f.destination]}
+	if err := f.s.PutStored(f.ctx, f.sender, r.RequestID, metadata); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.StoredUploaded(f.ctx, f.sender, r.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	// Point the stored send at an unbound phone session: storedParties authorizes it while user_machine_id IS NULL.
+	f.exec(`UPDATE paperboat.team_inbox_requests SET source_machine_id=$2 WHERE request_id=$1`, r.RequestID, phone)
+	page, err := f.s.StoredDeliverable(f.ctx, mine)
+	if err != nil || len(page.Transfers) != 1 {
+		t.Fatalf("stored send from unbound phone session should be deliverable: %+v, %v", page, err)
+	}
+	// Bind the session to a machine after upload; storedParties must no longer authorize it.
+	f.exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, f.source)
+	page, err = f.s.StoredDeliverable(f.ctx, mine)
+	if err != nil || len(page.Transfers) != 0 {
+		t.Fatalf("stored send from phone session bound to machine remained deliverable: %+v, %v", page, err)
+	}
+	if err := f.s.PruneStored(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT status FROM paperboat.team_inbox_requests WHERE request_id=$1`, r.RequestID).Scan(&status); err != nil || status != "revoked" {
+		t.Fatalf("status=%q err=%v, want revoked", status, err)
+	}
+}

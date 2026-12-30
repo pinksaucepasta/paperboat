@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -79,7 +80,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
@@ -103,6 +103,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
@@ -223,7 +224,8 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure tunnel service: %w", err)
 	}
 	tunnelResourceService, err := tunnelv1.NewResourceService(tunnelRepository, tunnelv1.ResourceConfig{
-		CursorKey: cursorKey[:],
+		CursorKey:          cursorKey[:],
+		ReservedSubdomains: opts.Config.Tunnel.ReservedSubdomains,
 	})
 	if err != nil {
 		_ = store.Close()
@@ -268,6 +270,9 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 		githubService.SetAppTokens(appTokens)
+	}
+	if ownAccounts {
+		githubService.UseStoredApp(ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
 	}
 	mintKeys, err := mintKeyProvider(opts.Config)
 	if err != nil {
@@ -342,7 +347,7 @@ func New(opts Options) (*App, error) {
 	phoneWaker, err := phonewake.New(opts.Config.Secrets.EncryptionKey, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	if err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("configure phone wake-ups: %w", err)
+		return nil, fmt.Errorf("configure app wake-ups: %w", err)
 	}
 	userMachineService.ConfigurePhoneWaker(phoneWaker.Wake)
 	if len(opts.Config.Secrets.SessionKeys) > 0 {
@@ -368,19 +373,6 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
-	var releaseAuthorityService *releaseauthority.Service
-	if len(opts.Config.ReleaseAuthority.PublicKeys) > 0 {
-		authorityKeys, authorityErr := releaseauthority.ParseKeys(opts.Config.ReleaseAuthority.PublicKeys)
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority keys: %w", authorityErr)
-		}
-		releaseAuthorityService, authorityErr = releaseauthority.New(store, auditWriter, releaseauthority.Config{Keys: authorityKeys, Threshold: opts.Config.ReleaseAuthority.Threshold})
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority: %w", authorityErr)
-		}
-	}
 	var releaseFileHandler http.Handler
 	if strings.TrimSpace(opts.Config.ReleaseDirectory) != "" {
 		releaseFileHandler, err = httpapi.NewReleaseFiles(opts.Config.ReleaseDirectory)
@@ -427,7 +419,12 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	configAssignmentService := controlplane.NewConfigAssignmentService(store, auditWriter, opts.Config.ConfigSync.WarningRevision)
-	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID string) (controlplane.TeamRepositoryGrant, error) {
+	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID, token string) (controlplane.TeamRepositoryGrant, error) {
+		if token != "" {
+			repository, err := githubService.TeamTokenRepository(ctx, repositoryID, token)
+			return controlplane.TeamRepositoryGrant{SealedToken: repository.Sealed, TokenExpiresAt: repository.ExpiresAt, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+				CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
+		}
 		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
 		return controlplane.TeamRepositoryGrant{InstallationID: repository.InstallationID, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
 			CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
@@ -463,10 +460,8 @@ func New(opts Options) (*App, error) {
 	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
-	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
 	configLeaseService := controlplane.NewConfigLeaseService(store, auditWriter)
 	configLeaseService.ConfigureAuthentication(enrollmentService, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.ConfigSync.WarningRevision)
-	configLeaseService.ConfigureMode(opts.Config.ConfigSync.Mode)
 	configStatusService := controlplane.NewConfigStatusService(store, enrollmentService, opts.Config.ConfigSync.SummaryLimit)
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,
@@ -477,6 +472,43 @@ func New(opts Options) (*App, error) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
 				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadShared: func(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, ok, readErr := githubService.ReadRepositoryFile(ctx, userID, providerAccountID, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if !ok || readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
+			ReadSharedWithToken: func(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadRepositoryFileWithToken(ctx, token, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
+			IssueTeamToken: func(ctx context.Context, sealedToken []byte, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueTeamTokenAccess(ctx, sealedToken, repositoryID)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
+				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadTeamShared: func(ctx context.Context, sealedToken []byte, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadTeamTokenFile(ctx, sealedToken, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
 			},
 			IssueTeam: func(ctx context.Context, installationID int64, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueTeamRepositoryAccess(ctx, installationID, repositoryID)
@@ -512,6 +544,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure native private target resolver: %w", err)
 	}
 	nativePrivateResolver.AdmissionLifetime = opts.Config.CLIAuth.MintProofLifetime
+	nativePrivateResolver.Flows = flowLog
 	nativePrivateService := &nativeprivateaccess.Service{Audit: auditWriter, Resolver: nativePrivateResolver, Signer: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}
 	managedSSHRepository, err := managedssh.NewSQLRepository(store, auditWriter)
 	if err != nil {
@@ -656,11 +689,7 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		edgeControlService.SetUpdateFloors(map[string]controlplane.NodeUpdateFloor{"edge": nodeFloors["edge"], "relay": nodeFloors["relay"]})
 		edgeControlService.SetRelayMetrics(telemetryMetrics)
-		limits := opts.Config.EdgeIngressLimits
-		if site := strings.TrimRight(opts.Config.Mail.SiteURL, "/"); site != "" && !opts.Config.Billing.Limits.NoPlans {
-			limits.FreeRequests.PricingURL = site + "/pricing"
-		}
-		edgeControlService.SetIngressLimits(limits)
+		edgeControlService.SetIngressLimits(opts.Config.EdgeIngressLimits)
 		edgeControlService.SetFairUse(opts.Config.Billing.FairUse)
 		edgeControlService.SetPlanSpeeds(parts.PlanSpeeds)
 	}
@@ -748,8 +777,11 @@ func New(opts Options) (*App, error) {
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
 	operatorActions := operatoractions.NewService(store)
 	operatorActions.ConfigureMail(opts.Config.Mail, mailEnabled)
-	abuseReports := abusereports.New(store)
-	abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
+	var abuseReports *abusereports.Service
+	if !ownAccounts {
+		abuseReports = abusereports.New(store)
+		abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
+	}
 	customerNotices := customernotices.New(store)
 	customerNotices.ConfigureMail(opts.Config.Mail, mailEnabled)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
@@ -804,6 +836,11 @@ func New(opts Options) (*App, error) {
 			}
 			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
+		RecordChannelFlow: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) {
+			flowLog.Later(ctx, "http_terminal", func(ctx context.Context) error {
+				return resourceUsageService.RecordBrowserFlow(ctx, attachment, machine, node, actor, expires)
+			})
+		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {
@@ -837,14 +874,32 @@ func New(opts Options) (*App, error) {
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
-		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
+		parts.Features = append(parts.Features, serverfeature.OwnAccounts, serverfeature.ClientReports)
+	}
+	restart := make(chan struct{})
+	var ownKeys *breakglass.OwnKeys
+	if opts.Config.ReplaceableKeys() {
+		var once sync.Once
+		alone := func(err error) error {
+			if errors.Is(err, config.ErrStateShared) {
+				return breakglass.ErrUpdating
+			}
+			return err
+		}
+		ownKeys = &breakglass.OwnKeys{Add: func() error { return alone(opts.Config.AddKeys(time.Now())) }, DropOld: func() error { return alone(opts.Config.DropOldKeys()) },
+			Restart: func() { once.Do(func() { close(restart) }) }}
+	}
+	var panelAppCredential []breakglass.Provider
+	if ownAccounts && opts.Config.GitHubTokens() {
+		panelAppCredential = []breakglass.Provider{{Name: "GitHub", What: "client secret and private key of the app made in this panel, if there is one", Where: "Settings, GitHub: remove the app, delete it on GitHub, then make a new one"}}
 	}
 	breakGlass, err := breakglass.New(breakglass.Config{
-		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
+		OwnKeys: ownKeys,
+		Store:   store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
-		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config)),
+		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config), panelAppCredential),
 	})
 	if err != nil {
 		_ = store.Close()
@@ -859,13 +914,11 @@ func New(opts Options) (*App, error) {
 		// This server gives out the tokens itself, so it is its own authorization server.
 		opts.Config.MCP.AuthorizationServer = config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)
 		agentTokens = &agenttokens.Service{DB: store, Issuer: opts.Config.MCP.AuthorizationServer, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, Resource: httpapi.MCPResource(opts.Config)}
-		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: agentTokens, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
-			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: agentTokens, MaxAge: opts.Config.MCP.MaxAuthorizationAge}
 		mcpVerifier, mcpAuthorizer, mcpAgents = agentTokens, authorizer, authorizer
 	} else if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
 		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), parts.SignInClient)
-		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: parts.SignIn, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
-			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: parts.SignIn, MaxAge: opts.Config.MCP.MaxAuthorizationAge}
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
@@ -876,7 +929,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
-		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN}
+		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version}
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
@@ -934,6 +987,7 @@ func New(opts Options) (*App, error) {
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
 		MachineTunnels:           tunnelDispatcher,
+		MachineConfig:            tunnelDispatcher,
 		Workspaces:               workspace.New(store, opts.Config.LocalAccessBaseDomain),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
@@ -976,7 +1030,6 @@ func New(opts Options) (*App, error) {
 		ManagedSSH:               managedSSHService,
 		DiagnosticUploads:        diagnosticUploadService,
 		ReleaseFiles:             releaseFileHandler,
-		ReleaseAuthority:         releaseAuthorityService,
 		TunnelAPI:                tunnelAPI,
 		LazyPolicies:             lazyPolicyService,
 		LazyActivation:           lazyActivator,
@@ -1047,6 +1100,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_github_token_notices", periodicTunnelWorker(time.Hour, githubService.NotifyTokenExpiry), progress))
 	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))
@@ -1230,6 +1284,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_platform_certificates", certificateRuntime.PlatformWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 3), progress))
 	}
 	application := &App{
+		restart:              restart,
 		draining:             draining,
 		maintenance:          maintenanceMode,
 		updatePolicy:         clientUpdatePolicy,
@@ -1241,6 +1296,7 @@ func New(opts Options) (*App, error) {
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,
+		flowLog:              flowLog,
 		server:               newHTTPServer(opts.Config.HTTP, router),
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,

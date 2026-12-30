@@ -5,15 +5,10 @@ paths, provider responses, or local conflict variants into tickets or logs.
 
 ## Emergency writer stop
 
-1. Set `PAPERBOAT_CONFIG_SYNC_MODE=disabled` and deploy the control plane.
-2. Confirm new runtime, repository access, and lease authentication is refused.
-3. Revoke active repository leases and scoped access operations through the approved
-   operator workflow. Do not re-enable the historical server writer.
-4. Preserve canonical statuses and permission-protected local baselines,
-   apply/resolution journals, and conflict variants. Do not reset repositories or delete
-   worker state.
-5. Restore as `read_only` first. Promote explicit environment cohorts to
-   `leased_writes` only after their remote heads and pending state are reviewed.
+1. Turn on maintenance in the admin panel (Settings, Emergency): no machine gets repository access or a new lease.
+2. Revoke active repository leases and scoped access operations through the approved operator workflow.
+3. Keep statuses, local baselines, journals and conflict variants. Do not reset repositories or delete worker state.
+4. Review remote heads and pending state, then turn maintenance off.
 
 ## Authorization loss or stuck lease
 

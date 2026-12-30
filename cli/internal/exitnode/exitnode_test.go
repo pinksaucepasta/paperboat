@@ -92,7 +92,7 @@ func TestSelectionPersistsPerStateFolder(t *testing.T) {
 	if _, ok, err := Load(path); ok || err != nil {
 		t.Fatalf("missing selection: ok=%v err=%v", ok, err)
 	}
-	want := Selection{MachineID: "mch_01HXYZ", Alias: "team/exit-box", SelectedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC), Direct: []string{"api.example.org"}}
+	want := Selection{MachineID: "mch_01HXYZ", Alias: "team/exit-box", Workspace: "personal", SelectedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC), Direct: []string{"api.example.org"}}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,14 @@ func TestSelectionPersistsPerStateFolder(t *testing.T) {
 func TestSelectionRefusesWhatPbNeverWrites(t *testing.T) {
 	now := time.Now()
 	for _, bad := range []Selection{
-		{Alias: "box", SelectedAt: now},
-		{MachineID: "mch_1", SelectedAt: now},
-		{MachineID: "mch_1", Alias: "box"},
-		{MachineID: "../mch", Alias: "box", SelectedAt: now},
+		{Alias: "box", Workspace: "personal", SelectedAt: now},
+		{MachineID: "mch_1", Workspace: "personal", SelectedAt: now},
+		{MachineID: "mch_1", Alias: "box", Workspace: "personal"},
+		{MachineID: "mch_1", Alias: "box", SelectedAt: now},
+		{MachineID: "mch_1", Alias: "box", Workspace: "../x", SelectedAt: now},
+		{MachineID: "../mch", Alias: "box", Workspace: "personal", SelectedAt: now},
 		{MachineID: strings.Repeat("a", 129), Alias: "box", SelectedAt: now},
-		{MachineID: "mch_1", Alias: "box\x1b[2J", SelectedAt: now},
+		{MachineID: "mch_1", Alias: "box\x1b[2J", Workspace: "personal", SelectedAt: now},
 	} {
 		if err := Save(filepath.Join(t.TempDir(), fileName), bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Save(%+v) = %v", bad, err)
@@ -130,10 +132,10 @@ func TestSelectionRefusesWhatPbNeverWrites(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"machine_id":"mch_1","alias":"box"}`,
-		`{"machine_id":"mch_1","alias":"box","selected_at":"2026-12-15T10:00:00Z","extra":1}`,
-		`{"machine_id":"mch_1","alias":"box","selected_at":"2026-12-15T10:00:00Z"} {}`,
-		`{"machine_id":"mch 1","alias":"box","selected_at":"2026-12-15T10:00:00Z"}`,
-		`{"machine_id":"mch_1","alias":"` + strings.Repeat("a", maximumFileBytes) + `","selected_at":"2026-12-15T10:00:00Z"}`,
+		`{"machine_id":"mch_1","alias":"box","workspace":"personal","selected_at":"2026-12-15T10:00:00Z","extra":1}`,
+		`{"machine_id":"mch_1","alias":"box","workspace":"personal","selected_at":"2026-12-15T10:00:00Z"} {}`,
+		`{"machine_id":"mch 1","alias":"box","workspace":"personal","selected_at":"2026-12-15T10:00:00Z"}`,
+		`{"machine_id":"mch_1","alias":"` + strings.Repeat("a", maximumFileBytes) + `","workspace":"personal","selected_at":"2026-12-15T10:00:00Z"}`,
 		`not json`,
 	} {
 		path := filepath.Join(t.TempDir(), fileName)

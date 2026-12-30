@@ -122,7 +122,6 @@ func New(config Config) (*Dispatcher, error) {
 	}
 	// A redirect would forward a one-shot credential to another host.
 	copied := *client
-	copied.Timeout = 0
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("inbox dispatch redirect rejected") }
 	d.client = &copied
 	d.resolve, d.eligible = d.resolveRoute, d.eligibleMachine
@@ -238,17 +237,13 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 	httpRequest.Header.Set("Authorization", "Bearer "+token)
 	httpRequest.Header.Set("X-Paperboat-Operation-Id", request.OperationID)
 	httpRequest.Header.Set("Cache-Control", "no-store")
+	// The client's own transport dials the edge that serves the machine now. Answers are a few bytes, so one limit covers
+	// the whole exchange.
 	client := *d.client
-	//paperboat:allow-source-policy default-http owner=inboxdispatch reason=owned-clone-header-timeout-no-redirect
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if base, ok := d.client.Transport.(*http.Transport); ok && base != nil {
-		transport = base.Clone()
-	}
-	transport.ResponseHeaderTimeout = d.headerTimeout
+	client.Timeout = d.headerTimeout
 	if class == "inbox_hold" {
-		transport.ResponseHeaderTimeout = holdHeaderTimeout
+		client.Timeout = holdHeaderTimeout
 	}
-	client.Transport = transport
 	response, err := client.Do(httpRequest)
 	if err != nil {
 		slog.WarnContext(ctx, "inbox request did not reach the machine", "class", class, "machine_id", request.MachineID, "error", err.Error())

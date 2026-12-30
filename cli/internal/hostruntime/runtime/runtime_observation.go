@@ -54,7 +54,10 @@ type runtimeObservationService struct {
 	// servicesWake: the ports of some machine of the account changed. It matters only to a machine whose own ports the
 	// server refused at the sharing limit, since another machine may have freed a place; every other machine ignores it.
 	servicesWake <-chan struct{}
-	timeout      time.Duration
+	// attached: somebody may have joined or left a terminal. The observation says which terminals are in use, and is
+	// sent once attachmentSettle later if that changed, so that a reconnect in between sends nothing.
+	attached <-chan struct{}
+	timeout  time.Duration
 	// servicesWatch is how often local listening ports are compared with the last announcement;
 	// zero uses machineServicesWatchInterval.
 	servicesWatch time.Duration
@@ -136,6 +139,9 @@ const servicePlaceCheck = time.Minute
 // runtimeObservationStatePoll is how often the local state an observation carries is compared with the last one sent.
 // The comparison is local; only a difference makes a request.
 const runtimeObservationStatePoll = 10 * time.Second
+
+// attachmentSettle is how long after an attach or detach the observation is compared and sent.
+const attachmentSettle = time.Second
 
 // runtimeObservationMaxRetry caps the wait between observations while the server keeps failing them.
 const runtimeObservationMaxRetry = time.Minute
@@ -231,6 +237,7 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 		}
 	}
 	var placeChecked time.Time
+	var settled <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -240,6 +247,15 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 			next.Reset(s.runtimeObservationWait(err, failures))
 		case <-watch.C:
 			if s.sender.machineServicesChanged(ctx) {
+				next.Reset(s.runtimeObservationWait(send(), failures))
+			}
+		case <-s.attached:
+			if settled == nil {
+				settled = time.After(attachmentSettle)
+			}
+		case <-settled:
+			settled = nil
+			if failures == 0 && s.sender.observationChanged(ctx) {
 				next.Reset(s.runtimeObservationWait(send(), failures))
 			}
 		case <-statePoll.C:
@@ -750,6 +766,7 @@ type terminalStateObservation struct {
 	ID         string        `json:"id"`
 	State      session.State `json:"state"`
 	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
+	InUse      bool          `json:"in_use"`     // somebody is attached; lists put those first
 }
 
 const (
@@ -759,8 +776,9 @@ const (
 	maxParallelTerminalOrders = 8
 )
 
-// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart) is
-// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
+// terminalStates is each session's lifecycle state, process generation and whether anybody is attached; a change (create,
+// exit, close, restart) is sent at the next state poll, the first attach and the last detach within attachmentSettle.
+// Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
 // states by ID, and the terminals deleted by order since the last report, which out names as deleted.
 func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, listed map[string]session.State, deleted []string) {
 	if s.terminals == nil {
@@ -778,7 +796,7 @@ func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservat
 		if snapshot.State == session.Deleted {
 			continue // still being deleted: the server reads "deleted" as done
 		}
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, InUse: len(snapshot.Participants) > 0})
 		listed[snapshot.ID] = snapshot.State
 	}
 	for _, id := range deleted {

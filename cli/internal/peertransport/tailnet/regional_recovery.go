@@ -227,6 +227,8 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 			// Magicsock owns reconnects afterwards; this is not an idle probe loop.
 			a.recoveryWorkers.Add(1)
 			go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.prepareListener(lifetime) }()
+			a.recoveryWorkers.Add(1)
+			go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.keepRelays(lifetime) }()
 		}
 	}
 	if peerID != "" {

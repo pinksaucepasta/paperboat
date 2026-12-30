@@ -76,7 +76,7 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 		"an out-of-range time":      {{NodeID: relayNode, RTTMillis: 10001}},
 		"a negative time":           {{NodeID: relayNode, RTTMillis: -1}},
 		"a duplicated node":         {{NodeID: relayNode, RTTMillis: 5}, {NodeID: relayNode, RTTMillis: 6}},
-		"nothing":                   {},
+		"no list":                   nil,
 		"a good and a rejected one": {{NodeID: relayNode, RTTMillis: 5}, {NodeID: edgeNode, RTTMillis: 5}},
 	} {
 		if err := service.SaveRelays(ctx, owner, machine, samples); !errors.Is(err, machinelatency.ErrInvalid) {
@@ -137,6 +137,38 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	later := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return now.Add(machinelatency.Fresh + time.Minute) }}
 	if items, err = later.List(ctx, machine); err != nil || len(items) != 0 {
 		t.Fatalf("stale measurements are still listed: %v %v", items, err)
+	}
+	// No relay answers: the relay times go, and the first such report of the streak says since when. The next answer ends it.
+	clock := now
+	silent := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return clock }}
+	for _, at := range []time.Duration{0, 15 * time.Minute} {
+		clock = now.Add(at)
+		if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since, err := silent.RelaysSilentSince(ctx, machine)
+	if err != nil || since.Sub(now).Abs() > time.Millisecond {
+		t.Fatalf("silent since %v (%v), want %v", since, err, now)
+	}
+	if items, err = silent.List(ctx, machine); err != nil || len(items) != 1 || items[0].Role != "edge" {
+		t.Fatalf("relay times outlived the silence: %+v %v", items, err)
+	}
+	if since, err = later.RelaysSilentSince(ctx, otherMachine); err != nil || !since.IsZero() {
+		t.Fatalf("a machine that said nothing is silent since %v (%v)", since, err)
+	}
+	clock = now.Add(3 * time.Hour) // off for hours: a new streak
+	if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{}); err != nil {
+		t.Fatal(err)
+	}
+	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || since.Sub(clock).Abs() > time.Millisecond {
+		t.Fatalf("silent since %v (%v), want %v", since, err, clock)
+	}
+	if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{{NodeID: relayNode, RTTMillis: 17}}); err != nil {
+		t.Fatal(err)
+	}
+	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || !since.IsZero() {
+		t.Fatalf("still silent after an answer: %v %v", since, err)
 	}
 	// Deleting the machine removes its measurements.
 	exec(`DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{machine, otherMachine})

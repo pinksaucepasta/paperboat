@@ -57,17 +57,84 @@ type claimBook struct {
 	Claims map[string]claim `json:"claims"`
 	// bound reports whether a listener is bound at an address (registry lock held); nil: assume it is.
 	bound func(ip string) bool `json:"-"`
+
+	// Indexes derived from Claims, built lazily by ensureIndex and maintained by put/remove.
+	byIP       map[string]string
+	byUID      map[string]int
+	held       map[string]time.Time
+	nextExpiry time.Time
+}
+
+func (b *claimBook) ensureIndex() {
+	if b.byIP != nil {
+		return
+	}
+	b.byIP = make(map[string]string, len(b.Claims))
+	b.byUID = map[string]int{}
+	b.held = map[string]time.Time{}
+	b.nextExpiry = time.Time{}
+	for name, value := range b.Claims {
+		b.byIP[value.IP] = name
+		if key, ok := parseClaimKey(name); ok {
+			b.byUID[key.UID]++
+		}
+		if !value.HeldUntil.IsZero() {
+			b.held[name] = value.HeldUntil
+			if b.nextExpiry.IsZero() || value.HeldUntil.Before(b.nextExpiry) {
+				b.nextExpiry = value.HeldUntil
+			}
+		}
+	}
+}
+
+func (b *claimBook) put(name string, value claim) {
+	b.ensureIndex()
+	if prev, existed := b.Claims[name]; existed {
+		if prev.IP != value.IP && b.byIP[prev.IP] == name {
+			delete(b.byIP, prev.IP)
+		}
+		if value.HeldUntil.IsZero() {
+			delete(b.held, name)
+		}
+	} else if key, ok := parseClaimKey(name); ok {
+		b.byUID[key.UID]++
+	}
+	b.Claims[name] = value
+	b.byIP[value.IP] = name
+	if !value.HeldUntil.IsZero() {
+		b.held[name] = value.HeldUntil
+		if b.nextExpiry.IsZero() || value.HeldUntil.Before(b.nextExpiry) {
+			b.nextExpiry = value.HeldUntil
+		}
+	}
+}
+
+func (b *claimBook) remove(name string) {
+	b.ensureIndex()
+	prev, ok := b.Claims[name]
+	if !ok {
+		return
+	}
+	delete(b.Claims, name)
+	if b.byIP[prev.IP] == name {
+		delete(b.byIP, prev.IP)
+	}
+	delete(b.held, name)
+	if key, ok := parseClaimKey(name); ok {
+		if b.byUID[key.UID] <= 1 {
+			delete(b.byUID, key.UID)
+		} else {
+			b.byUID[key.UID]--
+		}
+	}
 }
 
 func (b *claimBook) isBound(ip string) bool { return b.bound == nil || b.bound(ip) }
 
 func (b *claimBook) holder(ip string) (string, bool) {
-	for key, value := range b.Claims {
-		if value.IP == ip {
-			return key, true
-		}
-	}
-	return "", false
+	b.ensureIndex()
+	name, ok := b.byIP[ip]
+	return name, ok
 }
 
 // assign returns the address of key: its existing claim (reactivated if held), else the preferred address if
@@ -82,7 +149,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	if name, held := b.holder(want); held && name != key.String() {
 		if other, ok := parseClaimKey(name); ok && other.UID == key.UID && other.Account == key.Account &&
 			(b.Claims[name].HeldUntil.After(now) || !b.isBound(want)) {
-			delete(b.Claims, name)
+			b.remove(name)
 		}
 	}
 	if existing, ok := b.Claims[key.String()]; ok {
@@ -92,20 +159,14 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 			existing.IP = want
 		}
 		existing.HeldUntil = time.Time{}
-		b.Claims[key.String()] = existing
+		b.put(key.String(), existing)
 		return existing.IP, nil
 	}
-	owned := 0
-	for name := range b.Claims {
-		if other, ok := parseClaimKey(name); ok && other.UID == key.UID {
-			owned++
-		}
-	}
-	if owned >= maxUserClaims || len(b.Claims) >= maxHostClaims {
+	if b.byUID[key.UID] >= maxUserClaims || len(b.Claims) >= maxHostClaims {
 		return "", errClaimsExhausted
 	}
 	if _, held := b.holder(want); !held && key.admits(preferred) {
-		b.Claims[key.String()] = claim{IP: want}
+		b.put(key.String(), claim{IP: want})
 		return want, nil
 	}
 	used := make(map[string]bool, len(b.Claims))
@@ -116,7 +177,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 		for y := 1; y < 255; y++ {
 			candidate := netip.AddrFrom4([4]byte{127, 100, byte(x), byte(y)})
 			if key.admits(candidate) && !used[candidate.String()] {
-				b.Claims[key.String()] = claim{IP: candidate.String()}
+				b.put(key.String(), claim{IP: candidate.String()})
 				return candidate.String(), nil
 			}
 		}
@@ -143,18 +204,28 @@ func (b *claimBook) releaseAbsent(uid, account string, present map[string]bool, 
 			continue
 		}
 		value.HeldUntil = now.Add(claimHold)
-		b.Claims[name] = value
+		b.put(name, value)
 	}
 	return nil
 }
 
 // expire drops claims whose hold has ended.
 func (b *claimBook) expire(now time.Time) {
-	for name, value := range b.Claims {
-		if !value.HeldUntil.IsZero() && !now.Before(value.HeldUntil) {
-			delete(b.Claims, name)
+	b.ensureIndex()
+	if len(b.held) == 0 || (!b.nextExpiry.IsZero() && now.Before(b.nextExpiry)) {
+		return
+	}
+	var next time.Time
+	for name, until := range b.held {
+		if !now.Before(until) {
+			b.remove(name)
+			continue
+		}
+		if next.IsZero() || until.Before(next) {
+			next = until
 		}
 	}
+	b.nextExpiry = next
 }
 
 func validClaimAddress(address netip.Addr) bool {

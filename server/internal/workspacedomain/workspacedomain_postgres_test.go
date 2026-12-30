@@ -170,10 +170,14 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	challenge, _ := tunnelcert.WorkspaceChallengeTarget("account:"+owner, hostname, cfg.ChallengeZone)
+	var name string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
 	if view.Hostname != hostname || view.State != "pending_dns" || len(view.Records) != 3 ||
 		!reflect.DeepEqual(view.Records[0], Record{Name: "_acme-challenge." + hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true,
 			Status: RecordPending, ObservedValues: []string{}}) || view.DNSHealth != HealthChecking || view.Records[2].Status != RecordNotChecked ||
-		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingTarget(cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
+		view.Records[1].Name != "*."+hostname || view.Records[1].Value != name+"."+cfg.RoutingBase || view.Records[1].Type != "CNAME" {
 		t.Fatalf("added view = %+v", view)
 	}
 	if again, err := service.Add(personal, owner, owner, hostname, PurposeTunnels); err != nil || again.ID != view.ID {
@@ -328,15 +332,33 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.workspace_domains SET certificate_failure_code=NULL, certificate_attempts=0, certificate_retry_at=NULL WHERE id=$1`, view.ID)
 	worker.now = func() time.Time { return time.Now().UTC() }
 
-	// Covering: the domain, one label under it and its wildcard; nothing deeper, nothing of another workspace.
+	// Covering: the domain, one label under it and its wildcard; nothing deeper but a wildcard, nothing of another workspace.
 	err = database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		for host, want := range map[string]error{hostname: nil, "app." + hostname: nil, "*." + hostname: nil, "a.b." + hostname: ErrNotCovered, "*.a." + hostname: ErrNotCovered} {
+		for host, want := range map[string]error{hostname: nil, "app." + hostname: nil, "*." + hostname: nil, "a.b." + hostname: ErrNotCovered} {
 			if _, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), host); !errors.Is(err, want) {
 				return fmt.Errorf("Covering(%q) = %v, want %v", host, err, want)
 			}
 		}
 		if _, err := Covering(ctx, tx, stranger, teamArg(workspace.Scope{}), "app."+hostname); !errors.Is(err, ErrNotCovered) {
 			return fmt.Errorf("another account covered = %v", err)
+		}
+		// A deeper wildcard makes its base a domain of the same workspace, which waits for its own records; the verified domain
+		// still answers for that name itself, and nobody else gets a deeper wildcard here.
+		deep, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), "*.b.a."+hostname)
+		if err != nil || deep.Hostname != "b.a."+hostname || deep.OwnershipState == "verified" {
+			return fmt.Errorf("a deeper wildcard is covered by %q (%s), %w", deep.Hostname, deep.OwnershipState, err)
+		}
+		if again, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), "app.b.a."+hostname); err != nil || again.ID != deep.ID {
+			return fmt.Errorf("a name under the deeper domain is covered by %q, %w", again.Hostname, err)
+		}
+		if first, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), "*.a."+hostname); err != nil || first.Hostname != "a."+hostname {
+			return fmt.Errorf("the wildcard between is covered by %q, %w", first.Hostname, err)
+		}
+		if itself, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), "a."+hostname); err != nil || itself.Hostname != hostname {
+			return fmt.Errorf("the name itself is covered by %q, %w", itself.Hostname, err)
+		}
+		if _, err := Covering(ctx, tx, stranger, teamArg(workspace.Scope{}), "*.a."+hostname); !errors.Is(err, ErrNotCovered) {
+			return fmt.Errorf("another account's deeper wildcard = %v", err)
 		}
 		// One label under it that another workspace verified as its own domain is that workspace's.
 		child := "app." + hostname
@@ -357,6 +379,30 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A deeper wildcard is refused in a domain of the installation's, as Add refuses it.
+	exec(`INSERT INTO paperboat.workspace_domains(id,hostname,purpose,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,'private','installation','pending',$3)`, "wsd_inst"+suffix, "inst."+hostname, owner)
+	cover := func(host string, then func()) error {
+		return database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			_, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), host)
+			then()
+			return err
+		})
+	}
+	if err := cover("*.x.inst."+hostname, func() {}); !errors.Is(err, ErrNotCovered) {
+		t.Fatalf("a deeper wildcard in the installation's domain = %v", err)
+	}
+	// Two at once: the second waits for the first and uses the domain it added.
+	second := make(chan error, 1)
+	if err := cover("*.c.d."+hostname, func() {
+		go func() { second <- cover("*.c.d."+hostname, func() {}) }()
+		time.Sleep(300 * time.Millisecond)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatalf("the same deeper wildcard at the same moment = %v", err)
+	}
+	exec(`DELETE FROM paperboat.workspace_domains WHERE hostname LIKE '%.'||$1`, hostname)
 
 	// In use: removal is refused and names the use.
 	tunnel := "tun_wsd_" + suffix
@@ -370,7 +416,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(personal, owner, view.ID); !errors.As(err, &inUse) || len(inUse.Uses) != 1 || inUse.Uses[0].Name != "web" || inUse.Uses[0].Hostname != "app."+hostname {
 		t.Fatalf("removing a used domain = %v %+v", err, inUse)
 	}
-	if listed, err := service.List(personal, owner); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
+	if listed, _, err := service.List(personal, owner, 200, 0); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
 		t.Fatalf("list = %+v %v", listed, err)
 	}
 
@@ -438,10 +484,10 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err != nil || added.Workspace != team {
 		t.Fatalf("owner add = %+v %v", added, err)
 	}
-	if listed, err := service.List(teamCtx, member); err != nil || len(listed) != 1 {
+	if listed, _, err := service.List(teamCtx, member, 200, 0); err != nil || len(listed) != 1 {
 		t.Fatalf("member list = %+v %v", listed, err)
 	}
-	if listed, err := service.List(personal, member); err != nil || len(listed) != 0 {
+	if listed, _, err := service.List(personal, member, 200, 0); err != nil || len(listed) != 0 {
 		t.Fatalf("member personal list shows team domains = %+v %v", listed, err)
 	}
 	if err := service.Remove(teamCtx, member, added.ID); !errors.Is(err, ErrForbidden) {
@@ -451,7 +497,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(teamCtx, member, added.ID); err != nil {
 		t.Fatalf("admin remove = %v", err)
 	}
-	if _, err := service.List(teamCtx, stranger); err == nil {
+	if _, _, err := service.List(teamCtx, stranger, 200, 0); err == nil {
 		t.Fatal("a non-member listed team domains")
 	}
 }
@@ -624,7 +670,7 @@ func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T
 		var views []View
 		var err error
 		for range 2 {
-			if views, err = service.List(personal, owner); err != nil || len(views) != 1 {
+			if views, _, err = service.List(personal, owner, 200, 0); err != nil || len(views) != 1 {
 				t.Fatalf("list = %+v, %v", views, err)
 			}
 		}

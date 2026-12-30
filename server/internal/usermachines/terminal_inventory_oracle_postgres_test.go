@@ -232,7 +232,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
-							row = append(row[:18:18], row[20:]...) // host_confirmed and runtime_generation (18-19) are newer than the oracle
+							row = append(row[:18:18], row[21:]...) // host_confirmed, runtime_generation and in_use (18-20) are newer than the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)
@@ -252,6 +252,27 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 				}
 			}
 		}
+	}
+	// Who may not know who is attached does not learn whether anybody is: with every terminal in use, a viewer with a
+	// browser link alone is told of none.
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET in_use=true,runtime_state='running',last_runtime_sync_at=now(),desired_state='open',closed_at=NULL,closed_reason=NULL WHERE id LIKE $1`, "ti%"+s)
+	told := map[bool]int{}
+	for _, viewer := range people {
+		items, _, err := f.service.TerminalSessionInventory(t.Context(), viewer, InventoryOptions{Limit: maximumTerminalCatalog, Closed: &no})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.BrowserOnly && item.InUse || !item.BrowserOnly && item.InUse != (item.State == "running") {
+				t.Fatalf("%s: browser only %t, state %s, in use %t", viewer, item.BrowserOnly, item.State, item.InUse)
+			}
+			if item.State == "running" {
+				told[item.BrowserOnly]++
+			}
+		}
+	}
+	if told[true] == 0 || told[false] == 0 {
+		t.Errorf("the fixtures must show running terminals to both kinds of viewer: %v", told)
 	}
 	// The fixtures reach every outcome: a comparison of empty lists would prove nothing.
 	for _, want := range []string{"tiowner:owner", "tiall:viewer", "tiall:interactive", "tiselected:interactive", "tiselected:viewer", "tiall:", "timail:"} {

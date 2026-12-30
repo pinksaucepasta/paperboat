@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
@@ -21,6 +22,6 @@ func NewRowSet(from string) *RowSet { return &RowSet{rowSet{from: from}} }
 func (r *RowSet) And(condition string, value any) { r.rows.and(condition, value) }
 
 // Newest reads one page of a list, newest first (see newest).
-func Newest[T any](ctx context.Context, tx *db.Tx, r *RowSet, at, id, columns, after string, limit int, fields func(*T) []any) (Counted, []T, string, error) {
-	return newest(ctx, tx, r.rows, at, id, columns, after, limit, fields)
+func Newest[T any](ctx context.Context, tx *db.Tx, r *RowSet, list paging.List, at, id, columns, after string, limit int, fields func(*T) []any) (paging.Page[T], error) {
+	return newest(ctx, tx, r.rows, list, at, id, columns, after, limit, fields)
 }

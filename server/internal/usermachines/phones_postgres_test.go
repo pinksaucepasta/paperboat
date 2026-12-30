@@ -33,6 +33,9 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		label, seen, _ := strings.Cut(set, "|")
 		exec(`UPDATE paperboat.phones SET name=`+label+` WHERE id=$1`, id(name))
 		exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=`+seen+` WHERE id=$1`, "app_pg_"+name+"_"+f.suffix)
+		if name == "open" { // it holds the account wait; the others were last used and then closed
+			exec(`UPDATE paperboat.phones SET seen_at=now() WHERE id=$1`, id(name))
+		}
 	}
 	walk := func(opts InventoryOptions) (ids []string, total int) {
 		t.Helper()
@@ -71,6 +74,7 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		"online":          {InventoryOptions{State: "online"}, all[:2]},
 		"offline":         {InventoryOptions{State: "offline"}, all[2:]},
 		"platform":        {InventoryOptions{Platform: "android"}, []string{id("open"), id("closed"), id("never")}},
+		"app kind":        {InventoryOptions{Platform: "app"}, []string{id("open"), id("closed"), id("never")}},
 		"other platform":  {InventoryOptions{Platform: "linux"}, []string{f.machine, source}},
 		"mine":            {InventoryOptions{Owner: "mine"}, all},
 		"shared with me":  {InventoryOptions{Owner: "shared"}, nil},
@@ -86,7 +90,7 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		t.Errorf("past the end = %v total %d, %v", past, total, err)
 	}
 	summary, err := f.service.Summary(personal, f.account)
-	if err != nil || summary.Total != 5 || summary.ByState["online"] != 2 || summary.ByPlatform["android"] != 3 {
+	if err != nil || summary.Total != 5 || summary.ByState["online"] != 2 || summary.ByPlatform["android"] != 3 || summary.ByPlatform["app"] != 3 {
 		t.Errorf("summary = %+v, %v", summary, err)
 	}
 	for _, account := range []string{f.account, mate} {
@@ -117,16 +121,16 @@ func TestPhoneReadRenameAndNoMorePostgres(t *testing.T) {
 	if err != nil || got.ID != phone || got.Alias != "Pixel" || got.Platform != "android" {
 		t.Fatalf("get = %+v, %v", got, err)
 	}
-	renamed, err := f.service.RenamePhone(ctx, f.account, phone, "  Anvit's Pixel 6a ", 120)
+	renamed, err := f.service.UpdatePhone(ctx, f.account, phone, new("  Anvit's Pixel 6a "), nil, 120)
 	if err != nil || renamed.Alias != "Anvit's Pixel 6a" {
 		t.Fatalf("rename = %+v, %v; want the trimmed name kept as typed", renamed, err)
 	}
 	for _, name := range []string{"", "   ", "two\nlines", strings.Repeat("x", 121)} {
-		if _, err := f.service.RenamePhone(ctx, f.account, phone, name, 120); !errors.Is(err, ErrInvalidPhoneName) {
+		if _, err := f.service.UpdatePhone(ctx, f.account, phone, &name, nil, 120); !errors.Is(err, ErrInvalidPhoneName) {
 			t.Fatalf("rename to %q = %v, want ErrInvalidPhoneName", name, err)
 		}
 	}
-	if _, err := f.service.RenamePhone(ctx, f.account, other, "mine now", 120); !errors.Is(err, ErrNotFound) {
+	if _, err := f.service.UpdatePhone(ctx, f.account, other, new("mine now"), nil, 120); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("renaming another account's phone = %v, want ErrNotFound", err)
 	}
 	if _, err := f.service.Phone(ctx, f.account, other); !errors.Is(err, ErrNotFound) {

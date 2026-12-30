@@ -8,7 +8,6 @@ import {
   apiTokensQuery,
   explainPolicy,
   guardrailLabels,
-  machineActions,
   personName,
   reasonLabels,
   validatePolicy,
@@ -16,7 +15,8 @@ import {
 } from "@/lib/policy"
 import { recipesQuery } from "@/lib/recipes"
 import { FieldName } from "@/components/fields"
-import { NativeSelect } from "@/components/native-select"
+import { MemberPicker } from "@/components/member-picker"
+import { SimpleSelect } from "@/components/select"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -32,12 +32,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const me = useApiQuery(meQuery).data
   const tokens = useInfiniteQuery(apiTokensQuery(workspace, "active"))
   const recipes = useQuery(recipesQuery(workspace)).data ?? []
-  const live = tokens.data?.pages.flatMap((page) => page.api_tokens) ?? []
+  const live = tokens.data?.pages.flatMap((page) => page.items) ?? []
   const admin = role === "owner" || role === "admin"
   const users = admin ? policy.names.users : me ? [me.email] : []
   const team = workspace !== "personal"
   const targets = [
     ...policy.names.machines.map((name) => `machine:${name}`),
+    ...policy.names.services.map((name) => `service:${name}`),
     ...policy.names.tunnels.map((name) => `tunnel:${name}`),
     ...(team ? ["env:team"] : []),
   ]
@@ -52,11 +53,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const where = dst || targets[0] || ""
   const actions =
     where === "env:team"
-      ? ["env_read", "env_write"]
+      ? policy.actions.env
       : where.startsWith("machine:")
-        ? machineActions
-        : ["inspect", "replay"]
-  const chosen = (actions as readonly string[]).includes(action) ? action : actions[0]
+        ? policy.actions.machine
+        : where.startsWith("service:")
+          ? policy.actions.service
+          : policy.actions.tunnel
+  const chosen = actions.includes(action) ? action : (actions[0] ?? "")
   const portNumber = Number(port)
   const portValid =
     chosen !== "private_access" ||
@@ -95,34 +98,48 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
       >
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-who">Who</FieldLabel>
-          <NativeSelect id="test-who" value={who} onChange={(event) => setSrc(event.target.value)}>
-            {users.map((user) => (
-              <option key={user} value={user}>
-                {personName(policy.names, user)}
-              </option>
-            ))}
-          </NativeSelect>
+          {admin && team ? (
+            <MemberPicker
+              team={workspace}
+              value={who && personName(policy.names, who)}
+              placeholder="Choose a member"
+              name={({ email }) => personName(policy.names, email ?? "")}
+              chosen={({ email }) => email?.toLowerCase() === who.toLowerCase()}
+              onPick={({ email }) => email && setSrc(email)}
+            />
+          ) : (
+            <SimpleSelect
+              id="test-who"
+              name="who"
+              value={who || null}
+              disabled={users.length === 0}
+              onValueChange={setSrc}
+              options={users.map((user) => ({ value: user, label: personName(policy.names, user) }))}
+            />
+          )}
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-target">Where</FieldLabel>
-          <NativeSelect id="test-target" value={where} onChange={(event) => setDst(event.target.value)}>
-            {targets.length === 0 && <option value="">Nothing to test yet</option>}
-            {targets.map((target) => (
-              <option key={target} value={target}>
-                {target.replace(/^machine:/, "")}
-              </option>
-            ))}
-          </NativeSelect>
+          <SimpleSelect
+            id="test-target"
+            name="target"
+            value={where || null}
+            placeholder="Nothing to test yet"
+            disabled={targets.length === 0}
+            onValueChange={setDst}
+            options={targets.map((target) => ({ value: target, label: target.replace(/^machine:/, "") }))}
+          />
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-action">Action</FieldLabel>
-          <NativeSelect id="test-action" value={chosen} onChange={(event) => setAction(event.target.value)}>
-            {actions.map((id) => (
-              <option key={id} value={id}>
-                {actionLabels[id] ?? id}
-              </option>
-            ))}
-          </NativeSelect>
+          <SimpleSelect
+            id="test-action"
+            name="action"
+            value={chosen || null}
+            disabled={actions.length === 0}
+            onValueChange={setAction}
+            options={actions.map((id) => ({ value: id, label: actionLabels[id] ?? id }))}
+          />
         </Field>
         {chosen === "private_access" && (
           <Field className="gap-1.5">
@@ -144,14 +161,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldName htmlFor="test-token" optional>
               API token
             </FieldName>
-            <NativeSelect id="test-token" value={token} onChange={(event) => setToken(event.target.value)}>
-              <option value="">None</option>
-              {live.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <SimpleSelect
+              id="test-token"
+              name="token"
+              value={token || "none"}
+              onValueChange={(next) => setToken(next === "none" ? "" : next)}
+              options={[{ value: "none", label: "None" }, ...live.map((t) => ({ value: t.id, label: t.name }))]}
+            />
             {tokens.hasNextPage && (
               <Button
                 type="button"
@@ -170,14 +186,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldName htmlFor="test-recipe" optional>
               Recipe
             </FieldName>
-            <NativeSelect id="test-recipe" value={recipe} onChange={(event) => setRecipe(event.target.value)}>
-              <option value="">None</option>
-              {recipes.map((r) => (
-                <option key={r.id} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <SimpleSelect
+              id="test-recipe"
+              name="recipe"
+              value={recipe || "none"}
+              onValueChange={(next) => setRecipe(next === "none" ? "" : next)}
+              options={[{ value: "none", label: "None" }, ...recipes.map((r) => ({ value: r.name, label: r.name }))]}
+            />
           </Field>
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
@@ -191,7 +206,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             type="submit"
             size="lg"
             className="ml-auto lg:ml-0"
-            disabled={!who || !where || !portValid || explain.isPending}
+            disabled={!who || !where || !chosen || !portValid || explain.isPending}
           >
             {explain.isPending ? "Testing…" : "Test"}
           </Button>

@@ -247,10 +247,13 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 		for query, want := range map[string][]string{
 			"&action=member.left,machine,team.renamed,member.joined": {did, onMine},
 			"&actor=" + f.other + "&action=member.left":              {did},
-			"&actor=" + f.owner:                            {onMine},
+			"&actor=" + f.owner:                            {}, // connections are listed only when asked for
+			"&actor=" + f.owner + "&action=machine":        {onMine},
+			"&actor=" + f.owner + "&q=opened+access":       {onMine},
 			"&actor=" + f.owner + "&action=team":           {},
 			"&actor=" + f.owner + "@example.test&q=rename": {},
-			"&machine_id=" + f.machine:                     {onMine},
+			"&machine_id=" + f.machine:                     {},
+			"&machine_id=" + f.machine + "&action=machine": {onMine},
 			"&machine_id=nothing":                          {},
 			"&target=" + f.team + "&action=team.renamed":   {},
 			"&result=denied":                               {},

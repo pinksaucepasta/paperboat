@@ -5,10 +5,10 @@
    Sessions on this machine   [2mReattach, rename or close[m
    Send files                 [2mSearch, drop or paste files to send[m
    Environment variables      [2mVariables for new processes on this machine[m
+   Name a port                [2mAn app on it gets its own address[m
    Stay awake: off            [2mSelect to keep it reachable when idle[m
+   Front desk                 [2mWhere addresses go that match no service[m
    Rename                     [2mChange the name shown everywhere[m
-
-
 
 
 

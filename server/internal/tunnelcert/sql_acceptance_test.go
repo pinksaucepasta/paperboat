@@ -25,6 +25,12 @@ import (
 // exercises the durable certificate records, lease lock, edge generation
 // fence, replacement uniqueness, revocation, and domain.create completion.
 func TestSQLCertificateLifecycleOnPostgres(t *testing.T) {
+	for name, wildcard := range map[string]string{"exact": "", "wildcard": "*."} {
+		t.Run(name, func(t *testing.T) { certificateLifecycle(t, wildcard) })
+	}
+}
+
+func certificateLifecycle(t *testing.T, wildcard string) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run TLS PostgreSQL acceptance")
@@ -45,7 +51,7 @@ func TestSQLCertificateLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	fixture := sqlCertificateFixture{suffix: suffix}
+	fixture := sqlCertificateFixture{suffix: suffix, wildcard: wildcard}
 	fixture.insert(t, database)
 	t.Cleanup(func() {
 		removeCertificateFixture(database, fixture)
@@ -178,6 +184,7 @@ func TestSQLCertificateLifecycleOnPostgres(t *testing.T) {
 }
 
 type sqlCertificateFixture struct {
+	wildcard  string // "*." for a wildcard's domain
 	suffix    string
 	accountID string
 	tunnelID  string
@@ -222,7 +229,7 @@ func (f *sqlCertificateFixture) insert(t *testing.T, database *db.DB) {
 		{`INSERT INTO paperboat.tunnels (id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,summary_transitioned_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$2,$7,$7,$7)`, []any{f.tunnelID, f.accountID, "tls-" + f.suffix, endpointID, endpoint, "host_" + f.suffix, now}},
 		{`INSERT INTO paperboat.tunnel_routes (id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES ($1,$2,'default','http','exact',$3,'http','127.0.0.1:3000',$4,$4,$5,$5)`, []any{f.routeID, f.tunnelID, "tls-" + f.suffix + ".example.test", f.accountID, now}},
 		{`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, []any{"wsd_" + ws, f.accountID, ws + ".example.test"}},
-		{`INSERT INTO paperboat.tunnel_domains (id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,generation,created_at,updated_at,workspace_domain_id) VALUES ($1,$2,$3,$4,$5,'exact','dns://tls','target.example.test','managed','issuing','ready','clear',1,$6,$6,$7)`, []any{f.domainID, f.accountID, f.tunnelID, f.routeID, "tls-" + f.suffix + ".example.test", now, "wsd_" + ws}},
+		{`INSERT INTO paperboat.tunnel_domains (id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,generation,created_at,updated_at,workspace_domain_id) VALUES ($1,$2,$3,$4,$5,CASE WHEN starts_with($5,'*.') THEN 'one_label_wildcard' ELSE 'exact' END,'dns://tls','target.example.test','managed','issuing','ready','clear',1,$6,$6,$7)`, []any{f.domainID, f.accountID, f.tunnelID, f.routeID, f.wildcard + "tls-" + f.suffix + ".example.test", now, "wsd_" + ws}},
 		{`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES ($1,'default','v1',$2,'ready',true,$3)`, []any{f.edgeID, f.epoch, now}},
 		{`INSERT INTO paperboat.operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at) VALUES ($1,$2,$3,decode(repeat('44',32),'hex'),'domain.create','domain_binding',$4,'issuing_certificate','running',70,'changed',$5,$6,$6)`, []any{f.opID, f.accountID, "idem_" + f.suffix, f.domainID, "corr_" + f.suffix, now}},
 	} {
@@ -238,7 +245,7 @@ func (f sqlCertificateFixture) certificate(generation uint64, now time.Time) Sto
 		fingerprint[i] = byte(generation)
 	}
 	ciphertext := bytes.Repeat([]byte{byte(generation)}, 64)
-	return StoredCertificate{ID: "tcert_" + f.suffix + fmt.Sprintf("_%d", generation), DomainID: f.domainID, AccountID: f.accountID, TunnelID: f.tunnelID, Hostname: "tls-" + f.suffix + ".example.test", DomainGeneration: 1, CertificateGeneration: generation, Strategy: StrategyDelegatedDNS01, State: StateStaged, CertificateReference: "ref_" + f.suffix + fmt.Sprintf("_%d", generation), MasterKeyReference: "master/current", Envelope: ciphertext, CertificateCiphertext: ciphertext, PrivateKeyCiphertext: ciphertext, Fingerprint: fingerprint, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour), RenewalAt: now.Add(12 * time.Hour), UpdatedAt: now}
+	return StoredCertificate{ID: "tcert_" + f.suffix + fmt.Sprintf("_%d", generation), DomainID: f.domainID, AccountID: f.accountID, TunnelID: f.tunnelID, Hostname: f.wildcard + "tls-" + f.suffix + ".example.test", DomainGeneration: 1, CertificateGeneration: generation, Strategy: StrategyDelegatedDNS01, State: StateStaged, CertificateReference: "ref_" + f.suffix + fmt.Sprintf("_%d", generation), MasterKeyReference: "master/current", Envelope: ciphertext, CertificateCiphertext: ciphertext, PrivateKeyCiphertext: ciphertext, Fingerprint: fingerprint, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour), RenewalAt: now.Add(12 * time.Hour), UpdatedAt: now}
 }
 
 func stageParams(certificate StoredCertificate, fixture sqlCertificateFixture, now time.Time) dbsqlc.StageTunnelCertificateEdgeV1Params {

@@ -44,6 +44,20 @@ func TestServingNeedsTheWorkOSCredentialsAndNotStripe(t *testing.T) {
 	if verifier := newSignIn(cfg); verifier.ClientID != "client_test" || verifier.APIKey != "sk_test_configured" {
 		t.Fatal("WorkOS code exchange is not configured with the client ID and API key")
 	}
+	cfg.Environment = config.EnvironmentProduction
+	if err := checkServe(cfg); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_PRIVACY_URL") {
+		t.Fatalf("production billing server without PAPERBOAT_PRIVACY_URL = %v", err)
+	}
+	cfg.Mail.PrivacyURL = "https://site.example.test/legal/privacy/"
+	if err := checkServe(cfg); err != nil {
+		t.Fatalf("production billing server with PAPERBOAT_PRIVACY_URL = %v", err)
+	}
+	// A self-hosted server (no plans) has no CheckServe and starts in production without PAPERBOAT_PRIVACY_URL.
+	noPlans := cfg.WithoutPlans()
+	noPlans.Mail.PrivacyURL = ""
+	if err := checkServe(noPlans); err != nil {
+		t.Fatalf("server without plans required PAPERBOAT_PRIVACY_URL = %v", err)
+	}
 }
 
 // The image with server/ee names its own settings; the core image does not, so pbh refuses them there.

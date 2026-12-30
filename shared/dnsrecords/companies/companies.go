@@ -19,6 +19,7 @@ var (
 type Field struct {
 	Name, Label      string
 	Secret, Required bool
+	File             bool // a key file of the company: people name the file, the setting is its content
 }
 
 // Company is a DNS company, or a kind of name server, that Paperboat can use.
@@ -29,6 +30,7 @@ type Company struct {
 	MinTTL      int      // seconds
 	ExactDelete bool     // its module deletes only the record it is given, read in its code
 	WholeZone   bool     // every change writes the whole zone back
+	Note        string   // a lasting condition on its key, from its own documentation; one short sentence
 }
 
 // All are all companies, by name.

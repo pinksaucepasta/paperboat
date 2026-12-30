@@ -16,7 +16,7 @@ type Item struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Role string `json:"role"`
-	// ApproveNewMachines is set for a team that asks an owner or admin to accept machines members add.
+	// ApproveNewMachines is set for a team where an owner or admin accepts the machines this member adds.
 	ApproveNewMachines bool `json:"approve_new_machines,omitempty"`
 	// SSORequired is set for a team whose members need a recent SSO sign-in; SSOSignedIn tells the viewer whether
 	// theirs counts (the console labels the team "Needs SSO sign-in" while it does not).
@@ -61,7 +61,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 		if !active {
 			return ErrForbidden
 		}
-		rows, err := tx.Query(ctx, `SELECT t.team_id,coalesce(t.display_name,t.team_id),CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,t.approve_new_machines,
+		rows, err := tx.Query(ctx, `SELECT t.team_id,coalesce(t.display_name,t.team_id),CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,`+teams.WaitsForApprovalSQL+`,
 			t.sso_required,CASE WHEN t.sso_required THEN team_member_sso_ok(t.team_id,$1) END
 			FROM teams t JOIN team_members m USING(team_id)
 			WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL AND NOT t.suspended

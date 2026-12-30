@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"sort"
 	"sync"
@@ -175,7 +176,7 @@ func countRunning(ctx context.Context, machines runningTerminals, tunnels tunnel
 	if tunnels != nil {
 		cursor, rows := "", 0
 		for {
-			page, err := tunnels.ListTunnels(active, request, cursor, tunnelapi.MaximumPageLimit)
+			page, err := tunnels.ListTunnels(active, request, cursor, paging.MaximumLimit)
 			if err != nil {
 				return runningCounts{}, err
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -62,6 +63,7 @@ func TestMachineServiceErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		{name: "invalid", err: wire.ErrInvalid, wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
 		{name: "conflict", err: machineservices.ErrConflict, wantStatus: http.StatusConflict, wantCode: "generation_conflict"},
 		{name: "service denied", err: machineservices.ErrDenied, wantStatus: http.StatusForbidden, wantCode: "forbidden"},
+		{name: "a team's machine", err: machineservices.ErrTeamOwned, wantStatus: http.StatusConflict, wantCode: "machine_team_owned"},
 		{name: "native access denied", err: nativeprivateaccess.ErrDenied, wantStatus: http.StatusForbidden, wantCode: "forbidden"},
 		{name: "invalid with I/O failure", err: errors.Join(wire.ErrInvalid, syscall.EIO), wantStatus: http.StatusServiceUnavailable, wantCode: "machine_services_unavailable"},
 		{name: "conflict with I/O failure", err: errors.Join(machineservices.ErrConflict, syscall.EIO), wantStatus: http.StatusServiceUnavailable, wantCode: "machine_services_unavailable"},
@@ -422,4 +424,22 @@ type machineServiceWrongIdentity struct {
 
 func (v machineServiceWrongIdentity) VerifyMachineRequest(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error) {
 	return v.identity, nil
+}
+
+// A machine that reports past its limit is told to wait; another machine is not held back by it.
+func TestRuntimeDiscoveriesAreLimitedPerMachine(t *testing.T) {
+	handler := runtimeDiscoveries(&machineServiceProof{fakeRuntimeIdentity: &fakeRuntimeIdentity{}}, nil, ratelimit.New(1, 1, 10))
+	for _, step := range []struct {
+		machine string
+		want    int
+	}{{"machine", http.StatusBadRequest}, {"machine", http.StatusTooManyRequests}, {"other", http.StatusBadRequest}} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/runtime-discoveries", strings.NewReader(`{"environment_id":"environment","resource_id":"`+step.machine+`"}`))
+		r.Header.Set("Authorization", "Bearer runtime")
+		r.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != step.want || w.Code == http.StatusTooManyRequests && w.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s: %d %s", step.machine, w.Code, w.Body)
+		}
+	}
 }

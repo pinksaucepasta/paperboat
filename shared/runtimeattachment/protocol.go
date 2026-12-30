@@ -28,16 +28,21 @@ const (
 const DrainLimit = 6 * time.Hour
 const MaximumEdgeCandidates = 32
 
-// MaximumRegionCarriers is how many edge nodes of a workspace's two regions one machine holds a carrier to.
-const MaximumRegionCarriers = 8
+// MaximumRegionCarriers is how many edge nodes of a workspace's two regions one machine holds a carrier to: at most 2 of each region.
+const MaximumRegionCarriers = 4
 
-// MaximumManagedTerminalCarriers is how many of Paperboat's managed edges, in different managed regions, a self-hosted-only
-// workspace's machine holds for browser terminals next to its own regions: the first is the active terminal edge, the
-// second its failover, so one managed region going down does not take terminals down.
+// MaximumManagedTerminalCarriers is how many of Paperboat's managed edges a self-hosted-only workspace's machine holds for browser
+// terminals next to its own regions, in different managed regions when there are two: the first is the active terminal edge, the
+// second its failover, so one of them going down does not take terminals down.
 const MaximumManagedTerminalCarriers = 2
 
 // MaximumCarriers adds the managed terminal edges a self-hosted-only workspace holds next to its own regions.
-const MaximumCarriers = MaximumRegionCarriers + MaximumManagedTerminalCarriers
+const MaximumCarriers = MaximumRegionCarriers + MaximumManagedTerminalCarriers + MaximumTunnelTeams*MaximumRegionCarriers
+
+// MaximumTunnelTeams is how many teams, besides the workspace it is in, one machine runs tunnels for: each adds up to
+// MaximumRegionCarriers carriers to the team's nodes. Six teams are 30 carriers at most, about 3 MB of memory and one keepalive a second.
+// The same number is in migration 1239 (machine_tunnel_teams_v1).
+const MaximumTunnelTeams = 6
 
 const HostPath = "/v1/runtime/carrier-attachment"
 const EdgePullPath = "/v1/edge/runtime/carrier-admissions"
@@ -59,13 +64,15 @@ const HostTunnelOriginHealthPath = HostTunnelsPath + "/origin-health"
 const MaximumOriginHealthRoutes = 256
 
 // OriginHealthRoute is one route's origin state. State is "reachable" or "unreachable"; Code names
-// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop or certificate_changed;
+// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked;
 // a reachable one has none, or udp_over_tcp.
 type OriginHealthRoute struct {
 	TunnelID string `json:"tunnel_id"`
 	RouteID  string `json:"route_id"`
 	State    string `json:"state"`
 	Code     string `json:"code,omitempty"`
+	// CertificatePin ("sha256:<hex>") is the certificate behind code tls, when the app showed one nobody vouches for.
+	CertificatePin string `json:"certificate_pin,omitempty"`
 }
 
 type OriginHealthRequest struct {
@@ -88,6 +95,11 @@ type EngineTunnel struct {
 	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// ClosedRoutes are routes of the snapshot the machine must not serve now: their published service is gone, or closed to the owner.
+	ClosedRoutes []string `json:"closed_routes,omitempty"`
+	// EdgeNodeIDs are the edges the tunnel is assigned to: those of its own workspace. The machine serves it on no other carrier, so an edge
+	// of another workspace cannot open it.
+	EdgeNodeIDs []string `json:"edge_node_ids"`
 	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
 	Lease *TunnelLease `json:"lease,omitempty"`
 }
@@ -118,6 +130,11 @@ type EdgeCandidate struct {
 	Region        string `json:"region"`
 	FailureDomain string `json:"failure_domain"`
 	ProbeAddress  string `json:"probe_address"`
+	// MeasureOnly: an edge of a region outside the workspace's pair. The machine reports its connect time, which may bring the region
+	// into the pair, and never prefers it.
+	MeasureOnly bool `json:"measure_only,omitempty"`
+	// RelayNodeID is the relay on the same machine, if it has one: ProbeAddress is then the relay's port, and the one time counts for both.
+	RelayNodeID string `json:"relay_node_id,omitempty"`
 }
 
 type EdgePreference struct {
@@ -191,8 +208,8 @@ type HostAdmission struct {
 	EdgeCandidates []EdgeCandidate `json:"edge_candidates"`
 	Backup         *Admission      `json:"backup,omitempty"`
 	// More are the carriers after the primary and the backup: up to MaximumRegionCarriers nodes of the workspace's
-	// regions in all, and for a self-hosted-only workspace up to MaximumManagedTerminalCarriers managed edges (in
-	// different regions) for terminals in front of its own servers.
+	// regions in all, and for a self-hosted-only workspace up to MaximumManagedTerminalCarriers managed edges
+	// for terminals in front of its own servers. The last ones are those to the nodes of the teams it runs tunnels for (MaximumTunnelTeams).
 	More []Admission `json:"more,omitempty"`
 	// TerminalEdgeNodeIDs are the edges whose carriers may carry browser terminals (the runtime route's streams):
 	// Paperboat's managed edges, never a customer-run one. The machine serves terminals on no other carrier. Always present, empty when no managed edge is available.
@@ -202,6 +219,9 @@ type HostAdmission struct {
 	// TunnelEndpointsServed: every edge of this attachment also serves tunnel routes on these
 	// carriers, so the agent serves its tunnels here instead of running their connectors.
 	TunnelEndpointsServed bool `json:"tunnel_endpoints_served,omitempty"`
+	// TunnelEdges changes when the tunnels of one of the machine's workspaces are on other edges: the agent then asks for its tunnels
+	// (EngineTunnel.EdgeNodeIDs) again.
+	TunnelEdges string `json:"tunnel_edges,omitempty"`
 }
 
 // Place sets the i-th carrier of the answer: the primary, the backup, then More.

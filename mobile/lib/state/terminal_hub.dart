@@ -14,13 +14,17 @@ class TerminalTab {
     required this.sessionId,
     required this.name,
     this.named = false,
+    this.machine = '',
   });
 
   final String handle;
   final String machineId;
+
+  /// The machine's name when this was opened, for when it is no longer listed.
+  final String machine;
   final String sessionId;
 
-  /// Empty until known: a resumed session is opened without its name, which the hub reads afterwards.
+  /// Empty until known: a new or unnamed session is opened without its name, which the hub reads afterwards.
   String name;
 
   /// A person chose [name].
@@ -63,6 +67,10 @@ class TerminalHub extends ChangeNotifier {
       if (t.machineId == machineId) t,
   ];
 
+  /// The tabs of [machineId] whose terminal has not ended: what its row counts as open.
+  int openOn(String machineId) =>
+      tabsFor(machineId).where((t) => t.phase != TerminalPhase.ended).length;
+
   TerminalTab? selectedFor(String machineId) {
     final tabs = tabsFor(machineId);
     for (final t in tabs) {
@@ -77,24 +85,6 @@ class TerminalHub extends ChangeNotifier {
   void select(String machineId, String handle) {
     _selected[machineId] = handle;
     notifyListeners();
-  }
-
-  /// The session to resume when a machine is opened without choosing one: the newest running there, or null when
-  /// none runs (or the list cannot be read), which starts a new one.
-  Future<TerminalSession?> resumable(String machineId) async {
-    try {
-      final sessions = await _core.terminalSessions(machineId);
-      if (sessions.isEmpty) return null;
-      var newest = sessions.last;
-      for (final s in sessions) {
-        final at = s.createdAt;
-        final best = newest.createdAt;
-        if (at != null && (best == null || at.isAfter(best))) newest = s;
-      }
-      return newest;
-    } catch (_) {
-      return null;
-    }
   }
 
   /// Opens a session, or selects it when it is already open on this device.
@@ -120,6 +110,7 @@ class TerminalHub extends ChangeNotifier {
       sessionId: opened.sessionId,
       name: opened.sessionName.isEmpty ? name : opened.sessionName,
       named: opened.sessionName.isEmpty ? named : opened.named,
+      machine: machine.alias,
     );
     _tabs.add(tab);
     select(machine.id, tab.handle);

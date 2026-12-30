@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strings"
 	"time"
@@ -195,7 +196,11 @@ func recipeList(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		list, err := service.List(r.Context(), account, ws)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return
+		}
+		list, total, err := service.List(r.Context(), account, ws, limit, offset)
 		if err != nil {
 			writeRecipeError(w, r, err)
 			return
@@ -204,7 +209,7 @@ func recipeList(service *recipes.Service) http.HandlerFunc {
 		for _, x := range list {
 			out = append(out, recipeView(x))
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"recipes": out}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(out, limit, offset, total)})
 	}
 }
 
@@ -328,7 +333,7 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are unavailable right now. Try again in a moment.", err)
 	}
 }
 

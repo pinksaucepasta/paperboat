@@ -11,7 +11,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DeviceIcon } from "@/components/device-icon"
 import { tagLabel } from "@/components/machine-tags"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
@@ -57,8 +57,8 @@ export const awayText = (entry: Destination) =>
   entry.online ? `Paperboat is starting on ${entry.label}` : `${entry.label} is offline`
 export const backText = (entry: Destination) => `${entry.label} is ${entry.online ? "ready" : "back"}`
 
-/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that are the
- * person's own: only these send in the person's name. */
+/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that can
+ * send it on in the person's name: their own first, then the team's they manage. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
@@ -69,7 +69,10 @@ export function useDestinations() {
   return {
     all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
     holders,
-    carriers: holders.filter((machine) => machine.owner_account === me?.id),
+    carriers: [
+      ...holders.filter((machine) => !machine.owner_team_id && machine.owner_account === me?.id),
+      ...holders.filter((machine) => machine.owner_team_id && machine.can_manage),
+    ],
     pending: machines.isPending,
   }
 }
@@ -159,10 +162,14 @@ function DestinationPicker({
                 onSelect={() => onAdd([entry.id])}
               >
                 <DeviceIcon type={entry.machine.device_type} className="size-4" />
-                <span className="min-w-0 truncate" title={entry.label}>
-                  {entry.label}
-                </span>
-                <StatusDot online={entry.online} letters="mixed" />
+                <WithDot
+                  capitals={shown.some((each) => each.kind === "phone")}
+                  dot={<StatusDot online={entry.online} />}
+                >
+                  <span className="min-w-0 truncate" title={entry.label}>
+                    {entry.label}
+                  </span>
+                </WithDot>
                 {(reason || !entry.online || takesLater(entry)) && (
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                     {reason ??

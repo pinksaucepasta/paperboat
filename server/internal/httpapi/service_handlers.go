@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -20,17 +22,24 @@ import (
 
 func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	var taken *machineservices.NameTakenError
+	var held *machineservices.TargetTakenError
 	switch {
+	case expectedHTTPErrorOnly(e, machineservices.ErrCheckQueueFull):
+		writeError(w, r, 409, "check_queue_full", fmt.Sprintf("This machine already has %d devices waiting for a port check. Open this one again in a moment.", machineservices.MaxWaitingChecks))
+	case errors.As(e, &held):
+		writeError(w, r, 409, "target_taken", fmt.Sprintf("%s is already published at %s. Change or unpublish that service first.", held.Name, held.Target))
 	case errors.As(e, &taken):
-		writeError(w, r, 409, "name_taken", fmt.Sprintf("The name %s is already used by the %s service. Choose another name, or unpublish that service first.", taken.Name, taken.Holder()))
-	case expectedHTTPErrorOnly(e, machineservices.ErrNameIsMachine):
-		writeError(w, r, 409, "name_is_machine", "A machine already has this name, so the address opens that machine. Choose another name.")
+		code := "name_taken"
+		if errors.Is(e, machineservices.ErrNameIsMachine) {
+			code = "name_is_machine"
+		}
+		writeError(w, r, 409, code, taken.Error())
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceNotFound):
 		writeError(w, r, 404, "not_found", "No such service in this workspace.")
 	case expectedHTTPErrorOnly(e, wire.ErrTargetRefused):
 		writeError(w, r, 422, "target_refused", "That target is never a service: loopback, link-local, cloud metadata, unspecified, multicast and broadcast addresses, and .local, .lan, localhost and single-label names are refused. Use the host's LAN address or full DNS name.")
 	case expectedHTTPErrorOnly(e, wire.ErrInvalid):
-		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 32 ranges and 1024 ports); there is no \"all\".")
+		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128), or host_port (on: the published host or subnet service of the machine it stands on, port, and in a subnet the target); a host or host_port is machine or top_level scope and a subnet machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 128 ranges and 1024 ports); there is no \"all\".")
 	case errors.Is(e, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(e, workspace.ErrForbidden):
@@ -38,7 +47,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, machineservices.ErrPublishDenied):
 		writeError(w, r, 403, "publish_denied", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied):
-		writeError(w, r, 403, "forbidden", "Machine services need machine management; all-machines and top-level names need a workspace owner or admin.")
+		writeError(w, r, 403, "forbidden", "Machine services need machine management; all-machines and top-level names need a workspace owner or admin, and a top-level host also management of its machine.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceLimit):
 		writeError(w, r, 409, "limit_reached", fmt.Sprintf("This workspace has %d services, the most it can have. Unpublish one first.", machineservices.MaxWorkspaceServices()))
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotInSubnet):
@@ -50,6 +59,10 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 429, "rate_limited", "This machine was scanned less than 30 seconds ago. Wait a moment and scan again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrMachineOffline):
 		writeError(w, r, 409, "machine_offline", "The machine is offline. Start it, then try again.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrElsewhere):
+		writeError(w, r, 409, "other_network", "The machine is not in this service's network now. It works again once the machine is back there.")
+	case expectedHTTPErrorOnly(e, machineservices.ErrDenyAdmin):
+		writeError(w, r, 403, "forbidden", "An access rule blocks this service, so only an owner or admin of the workspace with that rule can change its address.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotRequested):
 		writeError(w, r, 409, "not_requested", "This result answers no pending request.")
 	default:
@@ -81,7 +94,7 @@ func servicePrincipal(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return p.User.ID, true
 }
 
-// services serves GET (a page of the selected workspace's services; machine_id, q, limit, offset or cursor) and
+// services serves GET (a page of the selected workspace's services; machine_id, kind, q, limit, offset or cursor) and
 // POST (publish) /v1/services.
 func services(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +118,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 			return
 		}
-		query, after, ok := readKeysetInventoryQuery(w, r, nil, "machine_id")
+		query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "services", actor), nil, "machine_id", "kind")
 		if !ok {
 			return
 		}
@@ -113,7 +126,12 @@ func services(s *machineservices.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		q := machineservices.ServiceQuery{MachineID: machine, Q: query.Q, Limit: query.Limit, Offset: query.Offset}
+		kind := r.URL.Query().Get("kind")
+		if kind != "" && kind != wire.KindPort && kind != wire.KindHost && kind != wire.KindSubnet && kind != wire.KindHostPort {
+			writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
+			return
+		}
+		q := machineservices.ServiceQuery{MachineID: machine, Kind: kind, Q: query.Q, Limit: query.Limit, Offset: query.Offset}
 		if after != nil {
 			q.AfterKey, q.After = after[0], after[1]
 		}
@@ -122,9 +140,9 @@ func services(s *machineservices.Service) http.HandlerFunc {
 			serviceError(w, r, e)
 			return
 		}
-		data := map[string]any{"items": page.Items, "total": page.Total, "pagination": inventoryPagination(query.Limit, query.Offset, page.Total, len(page.Items))}
+		data := paging.ByOffset(page.Items, query.Limit, query.Offset, page.Total)
 		if page.More {
-			data["next_cursor"] = encodeKeyCursor(page.NextKey, page.NextID)
+			data.NextCursor = cursorList(r, "services", actor).Cursor(page.NextKey, page.NextID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
@@ -196,7 +214,7 @@ func serviceHosts(s *machineservices.Service) http.HandlerFunc {
 			serviceError(w, r, e)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": page.Items, "total": page.Total, "pagination": inventoryPagination(query.Limit, query.Offset, page.Total, len(page.Items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(page.Items, query.Limit, query.Offset, page.Total)})
 	}
 }
 
@@ -208,6 +226,27 @@ func serviceWake(s *machineservices.Service) http.HandlerFunc {
 			return
 		}
 		if e := s.WakeService(r.Context(), actor, serviceWorkspace(r), r.PathValue("service_id")); e != nil {
+			serviceError(w, r, e)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, SuccessResponse{Data: map[string]string{"state": wire.DiscoveryPending}})
+	}
+}
+
+// servicePortCheck serves POST /v1/services/{service_id}/check {ip?}: somebody opened the device, so the publishing
+// machine checks all its ports next, one device at a time (not again within a minute; a bounded number wait).
+func servicePortCheck(s *machineservices.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := servicePrincipal(w, r)
+		if !ok {
+			return
+		}
+		var in wire.PortCheck
+		if !decodeServiceBody(r, &in) {
+			serviceError(w, r, wire.ErrInvalid)
+			return
+		}
+		if e := s.RequestPortCheck(r.Context(), actor, serviceWorkspace(r), r.PathValue("service_id"), in.IP); e != nil {
 			serviceError(w, r, e)
 			return
 		}
@@ -244,7 +283,7 @@ func machineDiscovered(s *machineservices.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		out, e := s.Discovered(r.Context(), actor, r.PathValue("machine_id"))
+		out, e := s.Discovered(r.Context(), actor, serviceWorkspace(r), r.PathValue("machine_id"))
 		if e != nil {
 			serviceError(w, r, e)
 			return
@@ -253,7 +292,8 @@ func machineDiscovered(s *machineservices.Service) http.HandlerFunc {
 	}
 }
 
-// machineExitNode serves GET and PUT /v1/machines/{machine_id}/exit-node (machine managers).
+// machineExitNode serves GET and PUT /v1/machines/{machine_id}/exit-node (machine managers) for the selected workspace; with
+// none selected, for the one the machine lives in.
 func machineExitNode(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := servicePrincipal(w, r)
@@ -261,18 +301,19 @@ func machineExitNode(s *machineservices.Service) http.HandlerFunc {
 			return
 		}
 		machine := r.PathValue("machine_id")
+		scope, _ := workspace.FromContext(r.Context())
 		if r.Method == http.MethodPut {
 			var in wire.ExitNode
 			if !decodeServiceBody(r, &in) {
 				serviceError(w, r, wire.ErrInvalid)
 				return
 			}
-			if e := s.SetExitNode(r.Context(), actor, machine, in.Offered); e != nil {
+			if e := s.SetExitNode(r.Context(), actor, scope, machine, in.Offered); e != nil {
 				serviceError(w, r, e)
 				return
 			}
 		}
-		offered, e := s.ExitNodeOffered(r.Context(), actor, machine)
+		offered, e := s.ExitNodeOffered(r.Context(), actor, scope, machine)
 		if e != nil {
 			serviceError(w, r, e)
 			return
@@ -321,13 +362,13 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 }
 
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
-// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC, or
-// with woke set what became of a wake request.
-func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
+// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC,
+// with woke set what became of a wake request, or with seen set what its own scan sees (answered: what moved).
+func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		machine, body, ok := verifyRuntimeMachine(w, r, identities, wire.MaxDiscoveryBody)
-		if !ok {
+		if !ok || machineLimited(w, r, limiter, machine, "This machine reports too often. Retry after the delay.") {
 			return
 		}
 		var in wire.DiscoveryReport
@@ -337,10 +378,23 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 			return
 		}
 		in, e := wire.ValidateDiscoveryReport(in)
+		if e == nil && in.Seen != nil {
+			out, e := s.RecordSighting(r.Context(), machine, *in.Seen)
+			if e != nil {
+				serviceError(w, r, e)
+				return
+			}
+			writeJSON(w, 200, SuccessResponse{Data: out})
+			return
+		}
 		if e == nil && in.Probe != nil {
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
 		} else if e == nil && in.Learned != nil {
 			e = s.RecordMAC(r.Context(), machine, *in.Learned)
+		} else if e == nil && len(in.Networks) > 0 {
+			e = s.RecordNetworks(r.Context(), machine, in.Networks)
+		} else if e == nil && in.Used != nil {
+			e = s.RecordUsed(r.Context(), machine, *in.Used)
 		} else if e == nil && in.Woke != nil {
 			e = s.RecordWake(r.Context(), machine, *in.Woke)
 		} else if e == nil {
@@ -368,12 +422,12 @@ func machineFrontDesk(s *machineservices.Service) http.HandlerFunc {
 				writeError(w, r, 400, "invalid", "A front desk is a port (1-65535) and a scheme, http or https.")
 				return
 			}
-			if e := s.SetFrontDesk(r.Context(), actor, machine, in); e != nil {
+			if e := s.SetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine, in); e != nil {
 				serviceError(w, r, e)
 				return
 			}
 		}
-		desk, e := s.GetFrontDesk(r.Context(), actor, machine)
+		desk, e := s.GetFrontDesk(r.Context(), actor, serviceWorkspace(r), machine)
 		if e != nil {
 			serviceError(w, r, e)
 			return

@@ -34,6 +34,7 @@ WITH private_routes AS (
   JOIN control_tunnel_nodes AS n ON n.id = x.edge_node_id AND n.process_epoch = x.edge_process_epoch
   WHERE t.account_id = sqlc.arg(account_id)
     AND x.desired = 'active' AND x.observed_ready AND v.effective_access_mode = 'private'
+    AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
     AND t.desired_state = 'active' AND t.deleted_at IS NULL AND r.desired_state = 'active' AND r.deleted_at IS NULL
     AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
     AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline > sqlc.arg(now)))
@@ -90,6 +91,7 @@ WITH private_routes AS (
   JOIN control_tunnel_nodes AS n ON n.id = x.edge_node_id AND n.process_epoch = x.edge_process_epoch
   WHERE x.edge_node_id = sqlc.arg(edge_node_id) AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
     AND x.desired = 'active' AND x.observed_ready AND v.effective_access_mode = 'private'
+    AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
     AND t.desired_state = 'active' AND t.deleted_at IS NULL AND r.desired_state = 'active' AND r.deleted_at IS NULL
     AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
     AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline > sqlc.arg(now)))

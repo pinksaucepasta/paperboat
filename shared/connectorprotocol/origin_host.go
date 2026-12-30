@@ -3,8 +3,11 @@ package connectorprotocol
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // OriginHost returns the host part of a route origin address ("host:port", unbracketed IPv6 host).
@@ -23,6 +26,19 @@ func OriginHostIsLoopback(address string) bool {
 	host := OriginHost(address)
 	ip := net.ParseIP(host)
 	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
+}
+
+// ServiceOriginAllowed reports whether a route may open address on another device: only as a published service, whose
+// address the server filled in, and never one no tunnel opens. A name is checked again by the machine, at every dial.
+func ServiceOriginAllowed(serviceID, address string) bool {
+	host := OriginHost(address)
+	if ValidateIdentifier(serviceID) != nil || host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == "" && !lanaddr.TunnelBlocked(ip)
+	}
+	return strings.Contains(host, ".") && ValidOriginHostName(host)
 }
 
 // OriginHostIsLocalhostOrIP reports whether the origin host is "localhost" or an IP literal. Neither
@@ -55,14 +71,17 @@ func ValidOriginHostName(value string) bool {
 	return true
 }
 
-// RestorePublicHost undoes a route's Host rewrite in the origin's answer, as ngrok does: an app that
-// was told it is originHost (localhost:3000) redirects there and scopes cookies to it, which the
-// visitor's browser cannot reach or keep. A Location on originHost moves to https://publicHost and a
-// cookie Domain naming originHost is dropped, so the cookie binds to the public host.
+// RestorePublicHost moves what the origin's answer says about originHost ("host:port", or a bare Host header) to the
+// public host: an app that was told it is originHost (localhost:3000), or that knows only its own address, redirects
+// there and scopes cookies to it, which the visitor's browser cannot reach or keep. A Location or Content-Location on
+// originHost moves to https://publicHost and a cookie Domain naming originHost is dropped, so the cookie binds to the
+// public host. Prior art: netbird proxy/internal/proxy/reverseproxy.go rewriteLocationFunc.
 func RestorePublicHost(header http.Header, originHost, publicHost string) {
-	if location, err := url.Parse(header.Get("Location")); err == nil && location.Host != "" && strings.EqualFold(location.Host, originHost) {
-		location.Scheme, location.Host = "https", publicHost
-		header.Set("Location", location.String())
+	for _, name := range []string{"Location", "Content-Location"} {
+		if location, err := url.Parse(header.Get(name)); err == nil && location.Host != "" && onAuthority(location, originHost) {
+			location.Scheme, location.Host = "https", publicHost
+			header.Set(name, location.String())
+		}
 	}
 	originName := originHost
 	if name, _, err := net.SplitHostPort(originHost); err == nil {
@@ -81,4 +100,14 @@ func RestorePublicHost(header http.Header, originHost, publicHost string) {
 		}
 		cookies[index] = strings.Join(kept, ";")
 	}
+}
+
+// onAuthority reports whether location is on authority; a location without a port is on its scheme's own (80 or 443).
+func onAuthority(location *url.URL, authority string) bool {
+	if strings.EqualFold(location.Host, authority) {
+		return true
+	}
+	host, port, err := net.SplitHostPort(authority)
+	return err == nil && location.Port() == "" && strings.EqualFold(location.Hostname(), host) &&
+		(location.Scheme == "http" && port == "80" || location.Scheme == "https" && port == "443")
 }

@@ -89,7 +89,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
               <EmptyTitle>
                 {gone && error.status === 410
                   ? "This machine was removed"
-                  : "This machine doesn’t exist or isn’t shared with you"}
+                  : "We couldn’t find that machine. Check the name or ask its owner to share it with you."}
               </EmptyTitle>
             </EmptyHeader>
             <EmptyContent>
@@ -145,7 +145,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
                 Share
               </Button>
             )}
-            <NewTerminalButton machine={machine} variant="secondary" />
+            <NewTerminalButton machine={machine} />
           </div>
         </div>
         <MachineTabs base={base} tab={tab} />
@@ -236,7 +236,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
                 Share
               </Button>
             )}
-            <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
               <PlusIcon data-icon="inline-start" />
               New terminal
             </Button>

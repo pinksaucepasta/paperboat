@@ -43,7 +43,7 @@ func TestEngineTunnelFailuresAreReportedOncePerStreak(t *testing.T) {
 		if broken.Load() {
 			hash = "sha256:not-this-configuration"
 		}
-		list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, ConfigGeneration: 1, ConfigContentHash: hash, Snapshot: json.RawMessage(snapshot.Payload)}}
+		list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: hash, Snapshot: json.RawMessage(snapshot.Payload)}}
 		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	}))

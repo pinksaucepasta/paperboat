@@ -17,6 +17,7 @@ const (
 	streamWatch   byte = 'W' // the opener streams what it holds (nodemesh.Watch frames)
 	streamForward byte = 'F' // one forwarded visitor: Open, OpenAck, then raw bytes both ways
 	streamUDP     byte = 'U' // the clients of one public UDP port: OpenUDP, OpenAck, then a udpflow channel
+	streamQUIC    byte = 'Q' // the HTTP/3 visitors of one name: OpenQUIC, OpenAck, then a udpflow channel
 )
 
 // halfCloseGrace is how long the second direction of a forwarded connection may stay open once the first ended.
