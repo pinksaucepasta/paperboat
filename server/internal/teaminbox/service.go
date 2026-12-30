@@ -410,10 +410,18 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 		"target_account": target,
 		"status":         status,
 	}
-	if request.SourceMachineID != "" {
+	// The team's log names only the team's machines: a member's own computer is nobody else's business.
+	var source, destination bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(m.id=$2),false),coalesce(bool_or(m.id=$3),false) FROM paperboat.user_machines m
+ WHERE m.id IN ($2,$3) AND (m.owner_team_id=$1 OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
+  WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))`,
+		request.TeamID, request.SourceMachineID, request.DestinationMachineID).Scan(&source, &destination); err != nil {
+		return err
+	}
+	if source {
 		metadata["source_machine_id"] = request.SourceMachineID
 	}
-	if request.DestinationMachineID != "" {
+	if destination {
 		metadata["destination_machine_id"] = request.DestinationMachineID
 	}
 	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, metadata)
