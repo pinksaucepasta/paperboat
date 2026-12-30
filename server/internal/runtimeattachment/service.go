@@ -126,7 +126,7 @@ func (s *Service) Attach(ctx context.Context, proof carrierauth.MachineProof, re
 FROM user_machines m JOIN users u ON u.id=m.user_id JOIN control_environments e ON e.id=m.environment_id
 JOIN control_routes r ON r.environment_id=e.id AND r.connector_id='runtime' AND r.kind='runtime_https_wss'
 WHERE m.id=$1 AND m.user_id=$2 AND m.installation_generation=$3 AND m.worker_generation=$4
-AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.seat_state='occupied' AND u.status='active'
+AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.seat_state='occupied' AND (u.status='active' OR m.owner_team_id IS NOT NULL)
 AND e.desired_state='active' AND r.desired_state IN ('attached','replacing')
 ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proof.UserID, proof.InstallationGeneration, request.WorkerGeneration).Scan(&route, &environment, &host, &revision, &publicKey, &teamID, &managedHost, &mode)
 		if errors.Is(err, pgx.ErrNoRows) {

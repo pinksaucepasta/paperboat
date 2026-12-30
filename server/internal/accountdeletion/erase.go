@@ -32,6 +32,9 @@ const (
 // ErrLastAdmin says nobody could open the admin panel any more.
 var ErrLastAdmin = errors.New("the last admin of the server cannot delete their account")
 
+// teamsMachines are the machines the account added to a team: they, their identity and their ENV key go on for the team.
+const teamsMachines = `SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL`
+
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
 var eraseSteps = []struct{ name, query string }{
@@ -47,19 +50,19 @@ var eraseSteps = []struct{ name, query string }{
 	{"recording shares", `DELETE FROM recording_shares WHERE created_by=$1`},
 	{"browser terminal tickets", `DELETE FROM browser_terminal_tickets WHERE user_id=$1`},
 
-	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1`},
-	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1`},
-	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1`},
-	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1`},
+	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	// Identities reference their certificate (ON DELETE RESTRICT), so they go first.
-	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1`},
-	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1`},
+	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	{"account E2EE keys", `DELETE FROM account_e2ee_keys WHERE user_id=$1`},
 	{"account E2EE roots", `DELETE FROM account_e2ee_roots WHERE user_id=$1`},
 
 	// Every workspace: a personal layer exists in each team workspace the account joined (vault_layers.go).
 	{"personal ENV scopes", `DELETE FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`},
-	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1`},
+	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1 AND machine_id NOT IN (` + teamsMachines + `)`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotation_scopes WHERE account_id=$1`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotations WHERE account_id=$1`},
 	{"personal ENV epochs", `DELETE FROM environment_vault_personal_epochs WHERE account_id=$1`},
@@ -86,7 +89,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"personal config credentials", `DELETE FROM control_config_credentials WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
 	{"personal config assignments", `DELETE FROM control_config_assignments WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
 	{"config repositories", `DELETE FROM control_config_repositories WHERE owner_user_id=$1`},
-	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1`},
+	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1 AND NOT EXISTS (SELECT 1 FROM live_user_machines m WHERE m.environment_id=control_environments.id AND m.owner_team_id IS NOT NULL)`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
 	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},

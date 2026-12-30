@@ -33,6 +33,7 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 		{"drained node", []string{"UPDATE control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()" + node}, false},
 		{"node for other accounts", []string{"UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY['someone']" + node}, false},
 		{"team machine", []string{teamMachine}, true},
+		{"team machine whose enroller's account ended", []string{teamMachine, "UPDATE users SET status='deleted' WHERE id='" + f.account + "'"}, true},
 		{"suspended team", []string{teamMachine, "UPDATE teams SET suspended=true,suspended_at=now(),suspended_by='" + f.account + "' WHERE team_id='" + team + "'"}, false},
 		{"self-hosted node of a managed-only workspace", []string{"UPDATE selfhost_installations SET scope_kind='account',scope_id='" + f.account + "' WHERE node_id='" + f.node + "'"}, false},
 	} {
