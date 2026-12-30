@@ -8,6 +8,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,7 +50,7 @@ func TestSourceConfigPresenceInheritanceAndOSPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := inherited.PathRules[0]
-	if inherited.Mode != ModePullOnly || !inherited.AutomaticUpdates || rule.Source != "os" || rule.LocalPath != "%APPDATA%/editor" || len(rule.Exclude) != 1 || inherited.Pull.RepositoryID != "shared" {
+	if inherited.Mode != ModePullOnly || !inherited.AutomaticUpdates || rule.Source != "os" || rule.LocalPath != "%APPDATA%/editor" || len(rule.Exclude) != 1 || inherited.Pull.Repository != "shared" {
 		t.Fatalf("shared/OS inheritance %#v", inherited)
 	}
 	machine := SourceConfig{AutomaticUpdates: boolPointer(false), Pull: &RepositoryTarget{Repository: "machine"}, Paths: map[string]RuleConfig{"editor": {Exclude: patternsPointer(), Include: patternsPointer(), LocalPath: stringPointer("~/custom")}}}
@@ -58,7 +59,7 @@ func TestSourceConfigPresenceInheritanceAndOSPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule = effective.PathRules[0]
-	if effective.AutomaticUpdates || effective.Mode != ModePullOnly || rule.Source != "machine" || rule.Kind != "directory" || len(rule.Include)+len(rule.Exclude) != 0 || effective.Pull.RepositoryID != "machine" {
+	if effective.AutomaticUpdates || effective.Mode != ModePullOnly || rule.Source != "machine" || rule.Kind != "directory" || len(rule.Include)+len(rule.Exclude) != 0 || effective.Pull.Repository != "machine" {
 		t.Fatalf("presence override %#v", effective)
 	}
 	defaults, err := MergeSourceConfigsForOS(SourceConfig{}, SourceConfig{}, "linux", "")
@@ -558,6 +559,27 @@ func TestSourceConfigNamesARepository(t *testing.T) {
 	} {
 		if _, err := ParseSourceConfig([]byte(source), DefaultSourceConfigLimits()); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
+
+// What is wrong in a file is said with its line and column and the closest right key.
+func TestSourceConfigErrorsSayWhereAndWhatWasMeant(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"{\n  \"mod\": \"pull_only\"\n}", `line 2, column 3: unknown key "mod". Did you mean "mode"?`},
+		{"{\"paths\": {\n  \"a\": {\"localpath\": \"~/a\", \"kind\": \"file\"}}}", `line 2, column 9: unknown key "localpath". Did you mean "local_path"?`},
+		{"// mine\n{\"colour\": 1}", `line 2, column 2: unknown key "colour". Keys: $schema, os,`},
+		{"{\"mode\":\n  \"sideways\"}", `line 1, column 2: "sideways" is not a mode; use pull_only, push_only or bidirectional`},
+		{"{\"enabled\": true, \"automatic_updates\": \"yes\"}", `line 1, column 40: "automatic_updates" must be true or false`},
+		{"{\"version\": 1.5}", `line 1, column 13: "version" must be a whole number`},
+		{"{\"pull\": {}}", `line 1, column 10: "pull" needs the name of a connected repository, like "repository": "dotfiles"`},
+		{"{\"pull\": {\"repository\": \"#cfgrepo_1\"}}", `line 1, column 25: a repository is named by its name, not by an ID`},
+		{"{\"os\": {\n  \"macos\": {}}}", `line 2, column 3: "macos" is not an operating system; use linux, darwin (macOS) or windows`},
+		{"{\"paths\": {\"a\": {\"kind\": \"directory\",\n  \"include\": [\"*.json\", \"../b\"]}}}", `line 2, column 25: "../b" is not a pattern`},
+		{"{\"paths\": {\"a\": {},\n  \"a/b\": {}}}", `line 2, column 3: "a" and "a/b" contain one another`},
+	} {
+		if _, err := ParseSourceConfig([]byte(c.src), DefaultSourceConfigLimits()); !errors.Is(err, ErrSourceConfigInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s\n got %v\nwant %s", c.src, err, c.want)
 		}
 	}
 }

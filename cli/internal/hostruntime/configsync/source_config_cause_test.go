@@ -22,7 +22,7 @@ func TestParseSourceConfigKeepsParseCause(t *testing.T) {
 	if !errors.Is(err, ErrSourceConfigInvalid) || !errors.As(err, &mismatch) {
 		t.Fatalf("wrong type: error = %v, want invalid with *json.UnmarshalTypeError", err)
 	}
-	if err.Error() != ErrSourceConfigInvalid.Error()+": "+mismatch.Error() {
-		t.Fatalf("message changed: %q", err)
+	if want := ErrSourceConfigInvalid.Error() + `: line 1, column 12: "enabled" must be true or false`; err.Error() != want {
+		t.Fatalf("message = %q, want %q", err, want)
 	}
 }

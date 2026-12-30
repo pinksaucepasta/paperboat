@@ -7,12 +7,17 @@ import (
 	"fmt"
 	"github.com/bmatcuk/doublestar/v4"
 	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/tailscale/hujson"
+	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -69,147 +74,279 @@ func LoadSourceConfig(path string, limits SourceConfigLimits) (SourceConfig, err
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return SourceConfig{}, nil
 	} else if err != nil {
-		return SourceConfig{}, errors.Join(ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	if err := checkSafeAbsolutePath(path); err != nil {
-		return SourceConfig{}, errors.Join(ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	data, _, err := secureReadFile(path, int64(limits.MaxBytes))
 	if err != nil {
-		return SourceConfig{}, errors.Join(ErrSourceConfigInvalid, err)
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	return ParseSourceConfig(data, limits)
 }
 func ParseSourceConfig(data []byte, limits SourceConfigLimits) (SourceConfig, error) {
-	if limits.MaxBytes < 1 || limits.MaxPaths < 1 || limits.MaxPatterns < 1 || limits.MaxPatternBytes < 1 || len(data) > limits.MaxBytes {
+	if limits.MaxBytes < 1 || limits.MaxPaths < 1 || limits.MaxPatterns < 1 || limits.MaxPatternBytes < 1 {
 		return SourceConfig{}, ErrSourceConfigInvalid
 	}
-	standard, err := hujson.Standardize(bytes.Clone(data)) // Standardize blanks comments in the buffer it is given
+	if len(data) > limits.MaxBytes {
+		return SourceConfig{}, fmt.Errorf("%w: it is %d bytes; at most %d", ErrSourceConfigInvalid, len(data), limits.MaxBytes)
+	}
+	value, err := hujson.Parse(bytes.Clone(data)) // Standardize blanks comments in the buffer it is given
 	if err != nil {
-		if _, emptyErr := hujson.Standardize(append(data[:len(data):len(data)], "\n{}"...)); emptyErr == nil {
+		if _, emptyErr := hujson.Parse(append(data[:len(data):len(data)], "\n{}"...)); emptyErr == nil {
 			return SourceConfig{}, nil // only comments: nothing is configured
 		}
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
+	loc := jsonfile.Locate(data, value)
+	value.Standardize() // the offsets stay
+	standard := value.Pack()
 	var raw any
 	if err := json.Unmarshal(standard, &raw); err != nil {
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	var config SourceConfig
 	// encoding/json matches keys without regard to case; the file's keys are exact.
-	if err := exactKeys(raw, reflect.TypeOf(config), ""); err != nil {
-		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
+	err = checkShape(raw, reflect.TypeOf(config), nil)
+	decodeErr := json.Unmarshal(standard, &config)
+	if err == nil {
+		err = decodeErr
 	}
-	if err := json.Unmarshal(standard, &config); err != nil {
-		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
+	if err == nil {
+		err = validateSourceConfig(config, limits, nil)
 	}
-	if err := validateSourceConfig(config, limits); err != nil {
-		return SourceConfig{}, err
+	var wrong *sourceProblem
+	if errors.As(err, &wrong) {
+		wrong.cause = decodeErr
+		line, col, valueCol := loc.Key(wrong.path)
+		if !wrong.onKey && valueCol > 0 {
+			col = valueCol
+		}
+		return SourceConfig{}, fmt.Errorf("%w: line %d, column %d: %w", ErrSourceConfigInvalid, line, col, wrong)
+	}
+	if err != nil {
+		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	return config, nil
 }
 
-// exactKeys rejects an object key that is not a field of t, spelled exactly as its json tag.
-func exactKeys(value any, t reflect.Type, path string) error {
+// sourceProblem is what is wrong at a path of the file, with the key itself (onKey) or its value.
+type sourceProblem struct {
+	path    []string
+	onKey   bool
+	message string
+	cause   error // what the decoder says of it, for telemetry
+}
+
+func (p *sourceProblem) Error() string { return p.message }
+
+func (p *sourceProblem) Unwrap() error {
+	if p.cause != nil {
+		return p.cause
+	}
+	return ErrSourceConfigInvalid
+}
+
+func child(path []string, keys ...string) []string { return append(slices.Clone(path), keys...) }
+
+func badKey(path []string, format string, args ...any) error {
+	return &sourceProblem{path: path, onKey: true, message: fmt.Sprintf(format, args...)}
+}
+
+func badValue(path []string, format string, args ...any) error {
+	return &sourceProblem{path: path, message: fmt.Sprintf(format, args...)}
+}
+
+// checkShape refuses a value of another type than t, and an object key that is not a field of t, spelled exactly as its
+// json tag.
+func checkShape(value any, t reflect.Type, path []string) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	if value == nil {
-		return fmt.Errorf("%s is null; leave the key out instead", path)
+	what := "the file"
+	if len(path) > 0 {
+		what = strconv.Quote(path[len(path)-1])
+	}
+	if value == nil && len(path) > 0 {
+		return badValue(path, "%s is null; leave the key out instead", what)
 	}
 	object, isObject := value.(map[string]any)
-	if !isObject {
-		return nil // the decoder reports a value of the wrong type
+	number, isNumber := value.(float64)
+	items, isList := value.([]any)
+	_, isText := value.(string)
+	_, isSwitch := value.(bool)
+	switch kind := t.Kind(); {
+	case kind == reflect.Bool && !isSwitch:
+		return badValue(path, "%s must be true or false", what)
+	case kind == reflect.Int && (!isNumber || number != math.Trunc(number)):
+		return badValue(path, "%s must be a whole number", what)
+	case kind == reflect.String && !isText:
+		return badValue(path, "%s must be a string in quotes", what)
+	case kind == reflect.Slice && !isList:
+		return badValue(path, "%s must be a list: [ ... ]", what)
+	case (kind == reflect.Struct || kind == reflect.Map) && !isObject:
+		return badValue(path, "%s must be an object: { ... }", what)
 	}
 	switch t.Kind() {
+	case reflect.Slice:
+		for i, item := range items {
+			if _, ok := item.(string); !ok {
+				return badValue(child(path, strconv.Itoa(i)), "every item of %s must be a string in quotes", what)
+			}
+		}
 	case reflect.Map:
-		for key, child := range object {
-			if err := exactKeys(child, t.Elem(), path+"/"+key); err != nil {
+		for _, key := range slices.Sorted(maps.Keys(object)) {
+			if err := checkShape(object[key], t.Elem(), child(path, key)); err != nil {
 				return err
 			}
 		}
 	case reflect.Struct:
-		fields := map[string]reflect.Type{}
+		fields, names := map[string]reflect.Type{}, []string{}
 		for i := 0; i < t.NumField(); i++ {
 			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
-			fields[name] = t.Field(i).Type
+			fields[name], names = t.Field(i).Type, append(names, name)
 		}
-		for key, child := range object {
+		for _, key := range slices.Sorted(maps.Keys(object)) {
 			field, known := fields[key]
 			if !known && key == "repository_id" {
-				return fmt.Errorf("unknown key %q at %s; name the repository: \"repository\": \"dotfiles\"", key, path+"/"+key)
+				return badKey(child(path, key), "unknown key %q. Write the repository's name: \"repository\": \"dotfiles\"", key)
 			}
 			if !known {
-				return fmt.Errorf("unknown key %q at %s", key, path+"/"+key)
+				hint := ". Keys: " + strings.Join(names, ", ")
+				if s := jsonfile.Suggest(key, names); s != "" {
+					hint = fmt.Sprintf(". Did you mean %q?", s)
+				}
+				return badKey(child(path, key), "unknown key %q%s", key, hint)
 			}
-			if err := exactKeys(child, field, path+"/"+key); err != nil {
+			if err := checkShape(object[key], field, child(path, key)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
 }
-func validateSourceConfig(config SourceConfig, limits SourceConfigLimits) error {
-	if config.Version != nil && *config.Version != 1 || config.Mode != nil && !config.Mode.Valid() || len(config.Paths) > limits.MaxPaths {
-		return ErrSourceConfigInvalid
+
+// validateSourceConfig checks the values of the file, or of its section at path.
+func validateSourceConfig(config SourceConfig, limits SourceConfigLimits, path []string) error {
+	if config.Version != nil && *config.Version != 1 {
+		return badValue(child(path, "version"), "\"version\" is 1; no other exists")
 	}
-	for _, target := range []*RepositoryTarget{config.Pull, config.Push} {
-		if target != nil && strings.HasPrefix(target.Repository, "#") {
-			return fmt.Errorf("%w: a repository is named by its name, not by an ID", ErrSourceConfigInvalid)
-		}
-		if target != nil && (strings.TrimSpace(target.Repository) == "" || len(target.Repository) > 253 || len(target.URL) > 4096 || len(target.Branch) > 1024 || strings.ContainsAny(target.Repository+target.URL+target.Branch, "\x00\r\n")) {
-			return ErrSourceConfigInvalid
-		}
+	if config.Mode != nil && !config.Mode.Valid() {
+		return badValue(child(path, "mode"), "%q is not a mode; use pull_only, push_only or bidirectional", *config.Mode)
 	}
-	for platform, section := range config.OS {
-		if platform != "linux" && platform != "darwin" && platform != "windows" || section.OS != nil || section.Machine != nil {
-			return ErrSourceConfigInvalid
+	for _, target := range []struct {
+		key string
+		*RepositoryTarget
+	}{{"pull", config.Pull}, {"push", config.Push}} {
+		if target.RepositoryTarget == nil {
+			continue
 		}
-		if err := validateSourceConfig(section, limits); err != nil {
+		if err := validateTarget(*target.RepositoryTarget, child(path, target.key)); err != nil {
 			return err
 		}
 	}
-	for name, section := range config.Machine {
-		if !validMachineName(name) || section.OS != nil || section.Machine != nil {
-			return ErrSourceConfigInvalid
+	if len(path) > 0 && (config.OS != nil || config.Machine != nil) {
+		key := "os"
+		if config.OS == nil {
+			key = "machine"
 		}
-		if err := validateSourceConfig(section, limits); err != nil {
+		return badKey(child(path, key), "%q stands only at the top of the file, not inside %q", key, path[0])
+	}
+	for _, platform := range slices.Sorted(maps.Keys(config.OS)) {
+		at := child(path, "os", platform)
+		if platform != "linux" && platform != "darwin" && platform != "windows" {
+			return badKey(at, "%q is not an operating system; use linux, darwin (macOS) or windows", platform)
+		}
+		if err := validateSourceConfig(config.OS[platform], limits, at); err != nil {
 			return err
 		}
 	}
-	keys := make([]string, 0, len(config.Paths))
-	for name, rule := range config.Paths {
-		if !safePortableRepositoryPath(name) || manifestHardExcluded(name) {
-			return ErrSourceConfigInvalid
+	for _, name := range slices.Sorted(maps.Keys(config.Machine)) {
+		at := child(path, "machine", name)
+		if !validMachineName(name) {
+			return badKey(at, "%q is not a machine's name: lowercase letters, digits and -, up to 63 characters", name)
 		}
-		if rule.Kind != nil && *rule.Kind != "file" && *rule.Kind != "directory" {
-			return ErrSourceConfigInvalid
+		if err := validateSourceConfig(config.Machine[name], limits, at); err != nil {
+			return err
 		}
-		if rule.LocalPath != nil && (*rule.LocalPath == "" || len(*rule.LocalPath) > 4096 || strings.ContainsAny(*rule.LocalPath, "\x00\r\n")) {
-			return ErrSourceConfigInvalid
-		}
-		count := 0
-		for _, patterns := range []*[]string{rule.Include, rule.Exclude} {
-			if patterns == nil {
-				continue
-			}
-			count += len(*patterns)
-			for _, pattern := range *patterns {
-				if !doublestar.ValidatePattern(pattern) || len(pattern) > limits.MaxPatternBytes || pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "..") {
-					return ErrSourceConfigInvalid
-				}
-			}
-		}
-		if count > limits.MaxPatterns {
-			return ErrSourceConfigInvalid
-		}
-		keys = append(keys, name)
 	}
-	sort.Strings(keys)
+	path = child(path, "paths")
+	if len(config.Paths) > limits.MaxPaths {
+		return badValue(path, "\"paths\" has %d entries; at most %d", len(config.Paths), limits.MaxPaths)
+	}
+	keys := slices.Sorted(maps.Keys(config.Paths))
 	for i, name := range keys {
+		if err := validatePath(name, config.Paths[name], limits, child(path, name)); err != nil {
+			return err
+		}
 		for _, other := range keys[:i] {
 			if pathsOverlapFold(name, other) {
-				return ErrSourceConfigInvalid
+				return badKey(child(path, name), "%q and %q contain one another; keep one of them", other, name)
+			}
+		}
+	}
+	return nil
+}
+
+func validateTarget(target RepositoryTarget, path []string) error {
+	switch {
+	case strings.TrimSpace(target.Repository) == "":
+		return badValue(child(path, "repository"), "%q needs the name of a connected repository, like \"repository\": \"dotfiles\"", path[len(path)-1])
+	case strings.HasPrefix(target.Repository, "#"):
+		return badValue(child(path, "repository"), "a repository is named by its name, not by an ID")
+	}
+	for _, text := range []struct {
+		key, value string
+		limit      int
+	}{{"repository", target.Repository, 253}, {"url", target.URL, 4096}, {"branch", target.Branch, 1024}} {
+		if err := validateText(text.value, text.limit, child(path, text.key)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateText(value string, limit int, path []string) error {
+	if len(value) > limit || strings.ContainsAny(value, "\x00\r\n") {
+		return badValue(path, "%q must be one line of at most %d characters", path[len(path)-1], limit)
+	}
+	return nil
+}
+
+func validatePath(name string, rule RuleConfig, limits SourceConfigLimits, path []string) error {
+	if !safePortableRepositoryPath(name) {
+		return badKey(path, "%q is not a path inside the repository: write it relative, with /, without .. and without a name Windows reserves, like \"editor/settings.json\"", name)
+	}
+	if manifestHardExcluded(name) {
+		return badKey(path, "%q never syncs", name)
+	}
+	if rule.Kind != nil && *rule.Kind != "file" && *rule.Kind != "directory" {
+		return badValue(child(path, "kind"), "%q is not a kind; use file or directory", *rule.Kind)
+	}
+	if rule.LocalPath != nil {
+		if *rule.LocalPath == "" {
+			return badValue(child(path, "local_path"), "\"local_path\" is empty; write where the path lives on the machine, like \"~/.zshrc\"")
+		}
+		if err := validateText(*rule.LocalPath, 4096, child(path, "local_path")); err != nil {
+			return err
+		}
+	}
+	count := 0
+	for _, list := range []struct {
+		key      string
+		patterns *[]string
+	}{{"include", rule.Include}, {"exclude", rule.Exclude}} {
+		if list.patterns == nil {
+			continue
+		}
+		count += len(*list.patterns)
+		if count > limits.MaxPatterns {
+			return badValue(child(path, list.key), "%q has more than %d patterns", name, limits.MaxPatterns)
+		}
+		for i, pattern := range *list.patterns {
+			if !doublestar.ValidatePattern(pattern) || len(pattern) > limits.MaxPatternBytes || pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "..") {
+				return badValue(child(path, list.key, strconv.Itoa(i)), "%q is not a pattern; write it relative, with /, without .. and like \"snippets/**\"", pattern)
 			}
 		}
 	}
@@ -269,14 +406,14 @@ func MergeAssignedConfigs(shared, machine SourceConfig, machineName, home string
 // [machine.<machineName>], then the machine-local file.
 func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName string) (EffectiveConfig, error) {
 	limits := DefaultSourceConfigLimits()
-	if err := validateSourceConfig(shared, limits); err != nil {
+	if err := validateSourceConfig(shared, limits, nil); err != nil {
 		return EffectiveConfig{}, err
 	}
-	if err := validateSourceConfig(machine, limits); err != nil {
+	if err := validateSourceConfig(machine, limits, nil); err != nil {
 		return EffectiveConfig{}, err
 	}
 	if len(machine.OS) > 0 || len(machine.Machine) > 0 {
-		return EffectiveConfig{}, ErrSourceConfigInvalid
+		return EffectiveConfig{}, fmt.Errorf("%w: \"os\" and \"machine\" belong in the repository's shared file, not in a machine's own", ErrSourceConfigInvalid)
 	}
 	if machineName == "" && len(shared.Machine) > 0 {
 		return EffectiveConfig{}, ErrMachineNameUnavailable
@@ -322,7 +459,7 @@ func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName str
 	}
 	for name, rule := range rules {
 		if rule.LocalPath == nil || rule.Kind == nil {
-			return EffectiveConfig{}, ErrSourceConfigInvalid
+			return EffectiveConfig{}, fmt.Errorf("%w: the path %q needs \"local_path\" and \"kind\"", ErrSourceConfigInvalid, name)
 		}
 		pathRule := PathRule{ID: origins[name] + ":" + name, Source: origins[name], RepositoryPath: name, LocalPath: *rule.LocalPath, Kind: *rule.Kind, Include: []string{}, Exclude: []string{}}
 		if rule.Include != nil {
@@ -332,7 +469,7 @@ func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName str
 			pathRule.Exclude = append(pathRule.Exclude, (*rule.Exclude)...)
 		}
 		if pathRule.Kind == "file" && len(pathRule.Include)+len(pathRule.Exclude) > 0 {
-			return EffectiveConfig{}, ErrSourceConfigInvalid
+			return EffectiveConfig{}, fmt.Errorf("%w: the path %q is a file, so it takes no \"include\" or \"exclude\"", ErrSourceConfigInvalid, name)
 		}
 		config.PathRules = append(config.PathRules, pathRule)
 	}
