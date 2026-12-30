@@ -22,23 +22,24 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Input } from "@/components/input"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { ActionMenu } from "@/components/row-menu"
+import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Section, SettingRow } from "@/components/section"
 import { Time } from "@/components/time"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 
-/** The passkeys that unlock the vault, under its password. */
-export function EnvPasskeys() {
+/** The passkeys that unlock the vault, under its password. While it is locked they can only be removed. */
+export function EnvPasskeys({ locked = false }: { locked?: boolean }) {
   const [adding, setAdding] = useState(false)
   const support = usePasskeySupport()
-  const { data, isError, error, refetch } = useVaultPasskeys()
+  const { data, known, isError, error, refetch } = useVaultPasskeys()
   const passkeys = data?.passkeys
-  if (support === "no" && !passkeys?.length) return null
+  if (locked ? !known && !isError : support === "no" && !passkeys?.length) return null
   const full = passkeys?.length === maximumPasskeys
   return (
     <Section
       title="Passkeys"
       action={
+        !locked &&
         support !== "no" && (
           <Button size="lg" variant="outline" disabled={!passkeys || full} onClick={() => setAdding(true)}>
             <PlusIcon data-icon="inline-start" />
@@ -50,9 +51,9 @@ export function EnvPasskeys() {
       {isError && !passkeys && <LoadError what="your passkeys" error={error} retry={() => refetch()} />}
       {passkeys?.length === 0 && <p className="py-3 text-sm text-muted-foreground">No passkeys</p>}
       {passkeys?.map((passkey) => (
-        <PasskeyRow key={passkey.id} passkey={passkey} />
+        <PasskeyRow key={passkey.id} passkey={passkey} locked={locked} />
       ))}
-      {full && (
+      {full && !locked && (
         <p className="py-3 text-sm text-muted-foreground">
           You can have {maximumPasskeys} passkeys. Remove one to add another.
         </p>
@@ -62,7 +63,7 @@ export function EnvPasskeys() {
   )
 }
 
-function PasskeyRow({ passkey }: { passkey: VaultPasskey }) {
+function PasskeyRow({ passkey, locked }: { passkey: VaultPasskey; locked: boolean }) {
   const remove = usePasskeyChange(removePasskey)
   return (
     <SettingRow
@@ -83,12 +84,18 @@ function PasskeyRow({ passkey }: { passkey: VaultPasskey }) {
       <ActionMenu
         label={`Actions for ${passkey.name}`}
         actions={[
-          {
-            key: "rename",
-            label: "Rename",
-            icon: PencilSimpleIcon,
-            dialog: ({ onOpenChange }) => <RenameDialog passkey={passkey} onClose={() => onOpenChange(false)} />,
-          },
+          ...(locked
+            ? []
+            : [
+                {
+                  key: "rename",
+                  label: "Rename",
+                  icon: PencilSimpleIcon,
+                  dialog: ({ onOpenChange }: DialogControl) => (
+                    <RenameDialog passkey={passkey} onClose={() => onOpenChange(false)} />
+                  ),
+                },
+              ]),
           {
             key: "remove",
             label: "Remove",

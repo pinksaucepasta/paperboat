@@ -246,6 +246,14 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		clear(e.pendingRaw)
 		e.pendingRaw = nil
 		return map[string]bool{"unlocked": true}, nil
+	case "refused": // the server answered that it did not take the pending vault: the open one stands
+		clear(e.pendingRaw)
+		e.pendingRaw = nil
+		if e.pendingKeys != nil {
+			e.pendingKeys.Clear()
+			e.pendingKeys = nil
+		}
+		return map[string]bool{"unlocked": len(e.raw) > 0}, nil
 	case "initialize":
 		if e.pendingRaw != nil {
 			return nil, errors.New("A vault initialization is already pending.")

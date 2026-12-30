@@ -101,6 +101,7 @@ function Locked({ onSettingUp }: { onSettingUp: (on: boolean) => void }) {
           </SettingRow>
         </Section>
       )}
+      {vault.data && <EnvPasskeys locked />}
       {resetting && <ResetDialog onClose={() => setResetting(false)} />}
     </>
   )

@@ -114,22 +114,28 @@ func (s *Service) AddVaultPasskey(ctx context.Context, account string, in VaultP
 		in.Transports = []string{}
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := lockAccountTx(ctx, tx, account); err != nil {
+		vault, err := s.vaultMetadataTx(ctx, tx, account)
+		if err != nil {
 			return err
 		}
-		var document string
+		if vault.Head.DocumentID != in.DocumentID {
+			return ErrPasswordVaultConflict
+		}
+		// One the vault's writer did not sign would block every later password change.
+		message, err := vaultprotocol.PasskeySignatureMessage(EncodeCanonical, vault.Head.Issuer, account, in.ID, in.Salt, in.PublicKey)
+		if err != nil {
+			return err
+		}
+		if !ed25519.Verify(vault.WriterPublicKey[:], message, in.Signature) {
+			return ErrProtocolSignature
+		}
 		var count int
 		var known bool
-		err := tx.QueryRow(ctx, `SELECT document_id,(SELECT count(*) FROM environment_vault_passkeys WHERE account_id=$1),
- EXISTS(SELECT 1 FROM environment_vault_passkeys WHERE account_id=$1 AND credential_id=$2)
- FROM environment_password_vaults WHERE account_id=$1 FOR UPDATE`, account, in.ID).Scan(&document, &count, &known)
+		err = tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE credential_id=$2)>0 FROM environment_vault_passkeys WHERE account_id=$1`,
+			account, in.ID).Scan(&count, &known)
 		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return ErrNotFound
 		case err != nil:
 			return err
-		case document != in.DocumentID:
-			return ErrPasswordVaultConflict
 		case known:
 			return ErrVaultPasskeyKnown
 		case count >= MaximumVaultPasskeys:

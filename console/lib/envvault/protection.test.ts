@@ -27,6 +27,8 @@ let account: string
 let putFails: "never" | "before" | "after"
 let sent: string[]
 let passkeys: VaultPasskey[]
+/** Passkeys another tab adds, one right before each new version of the vault. */
+let addedMeanwhile: VaultPasskey[]
 
 /** The control plane's vault endpoints, enough for the console: it names the issuer when no vault exists and chains generations. */
 beforeEach(() => {
@@ -37,6 +39,7 @@ beforeEach(() => {
   putFails = "never"
   sent = []
   passkeys = []
+  addedMeanwhile = []
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://console.example.test")
     sent.push(`${init?.method ?? "GET"} ${url.pathname} ${typeof init?.body === "string" ? init.body : ""}`)
@@ -46,6 +49,11 @@ beforeEach(() => {
     if (url.pathname !== "/api/v1/environment-vault") return new Response(null, { status: 404 })
     if (init?.method === "PUT") {
       if (putFails === "before") return Response.json({ error: { code: "unavailable" } }, { status: 500 })
+      const added = addedMeanwhile.shift()
+      if (added) {
+        passkeys = [...passkeys, added]
+        return Response.json({ error: { code: "vault_passkeys_changed", message: "Try again." } }, { status: 409 })
+      }
       const body = JSON.parse(init.body as string) as { envelope: string; passkeys?: VaultPasskey[] }
       const { envelope } = body
       if (body.passkeys)
@@ -201,6 +209,39 @@ test("a passkey opens the vault, also after a new password and a recovery, and i
   lockVault()
   expect(await opensWith(prf)).toBe(true)
   expect(sent.join("\n")).not.toContain(prf)
+})
+
+test("a passkey added in another tab during a new password or a recovery is kept, and locks nothing", async () => {
+  const prf = btoa("p".repeat(32))
+  const made: VaultPasskey[] = []
+  for (const name of ["YQ", "Yg", "Yw", "ZA"]) {
+    const add = { action: "passkey-add", vault: stored, password: fixture.password, passkey: { id: name }, prf }
+    const passkey = await vaultCrypto<VaultPasskey>(add)
+    made.push({ ...passkey, name, transports: [], created_at: "2026-12-31T00:00:00Z", last_used_at: null })
+  }
+  await unlockVault(fixture.recovery_code, "recovery")
+  const code = await newRecoveryCode()
+  addedMeanwhile = [made[0]]
+  await recoverVault("recovered password", code)
+  expect(vaultUnlocked()).toBe(true)
+
+  // Two in a row: the reason is said, the vault stays open, and the same button works.
+  addedMeanwhile = [made[1], made[2]]
+  await expect(changePassword("changed password")).rejects.toMatchObject({ code: "vault_passkeys_changed" })
+  expect(vaultUnlocked()).toBe(true)
+  await changePassword("changed password")
+  lockVault()
+  await unlockVault(code, "recovery")
+  addedMeanwhile = [made[3], made[3]]
+  await expect(recoverVault("last password", code)).rejects.toMatchObject({ code: "vault_passkeys_changed" })
+  passkeys = made.map(({ id }) => passkeys.find((passkey) => passkey.id === id)!)
+  await recoverVault("last password", await newRecoveryCode())
+  for (const passkey of passkeys) {
+    lockVault()
+    await unlockVault({ passkey, prf })
+    expect(vaultUnlocked()).toBe(true)
+  }
+  expect(passkeys).toHaveLength(4)
 })
 
 test("a passkey is named after the system or the key it is on, and never twice the same", () => {

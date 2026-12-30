@@ -3,6 +3,7 @@ package environment
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -12,9 +13,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
-func passkeyFixture(id, document string) VaultPasskeyAdd {
-	return VaultPasskeyAdd{DocumentID: document, ID: id, Name: " Mac ", Salt: bytes.Repeat([]byte{1}, 32), PublicKey: hybridkemtest.Public(91),
-		Signature: bytes.Repeat([]byte{2}, 64), WrappedKey: bytes.Repeat([]byte{3}, vaultprotocol.WrappedKeyBytes), Transports: []string{"internal"}}
+// passkeyFixture is signed by the writer of the fixture vaults.
+func passkeyFixture(t *testing.T, account, id, document string) VaultPasskeyAdd {
+	t.Helper()
+	p := VaultPasskeyAdd{DocumentID: document, ID: id, Name: " Mac ", Salt: bytes.Repeat([]byte{1}, 32), PublicKey: hybridkemtest.Public(91),
+		WrappedKey: bytes.Repeat([]byte{3}, vaultprotocol.WrappedKeyBytes), Transports: []string{"internal"}}
+	message, err := vaultprotocol.PasskeySignatureMessage(EncodeCanonical, "https://control.example", account, id, p.Salt, p.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Signature = ed25519.Sign(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{11}, ed25519.SeedSize)), message)
+	return p
 }
 
 func TestPostgresVaultPasskeys(t *testing.T) {
@@ -42,7 +51,7 @@ func TestPostgresVaultPasskeys(t *testing.T) {
 		}
 	}
 
-	want("a passkey without a vault", service.AddVaultPasskey(ctx, owner, passkeyFixture("a", "")), ErrNotFound)
+	want("a passkey without a vault", service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "a", "")), ErrNotFound)
 	first := passwordVaultFixture(t, "https://control.example", owner, 1, make([]byte, 32))
 	head, err := service.PutPasswordVault(ctx, owner, first)
 	if err != nil {
@@ -51,17 +60,29 @@ func TestPostgresVaultPasskeys(t *testing.T) {
 	if out := list(owner); len(out.Passkeys) != 0 || out.OfferAnswered {
 		t.Fatalf("a new vault: %+v", out)
 	}
-	want("a passkey for another version of the vault", service.AddVaultPasskey(ctx, owner, passkeyFixture("a", "sha256:0")), ErrPasswordVaultConflict)
-	short := passkeyFixture("a", head.DocumentID)
+	want("a passkey for another version of the vault", service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "a", "sha256:0")), ErrPasswordVaultConflict)
+	short := passkeyFixture(t, owner, "a", head.DocumentID)
 	short.WrappedKey = short.WrappedKey[1:]
 	want("a short wrap", service.AddVaultPasskey(ctx, owner, short), ErrProtocolInvalid)
+	// Not what the vault's writer signed: it would block every later password change.
+	for name, change := range map[string]func(*VaultPasskeyAdd){
+		"another public key": func(p *VaultPasskeyAdd) { p.PublicKey = hybridkemtest.Public(92) },
+		"another salt":       func(p *VaultPasskeyAdd) { p.Salt = bytes.Repeat([]byte{4}, 32) },
+		"another passkey":    func(p *VaultPasskeyAdd) { p.ID = "b" },
+		"another account":    func(p *VaultPasskeyAdd) { p.Signature = passkeyFixture(t, other, "a", "").Signature },
+		"no real signature":  func(p *VaultPasskeyAdd) { p.Signature = bytes.Repeat([]byte{2}, ed25519.SignatureSize) },
+	} {
+		p := passkeyFixture(t, owner, "a", head.DocumentID)
+		change(&p)
+		want(name, service.AddVaultPasskey(ctx, owner, p), ErrProtocolSignature)
+	}
 	for i := range MaximumVaultPasskeys {
-		if err := service.AddVaultPasskey(ctx, owner, passkeyFixture(fmt.Sprint("passkey-", i), head.DocumentID)); err != nil {
+		if err := service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, fmt.Sprint("passkey-", i), head.DocumentID)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want("a sixth passkey", service.AddVaultPasskey(ctx, owner, passkeyFixture("passkey-6", head.DocumentID)), ErrVaultPasskeyLimit)
-	want("the same passkey again", service.AddVaultPasskey(ctx, owner, passkeyFixture("passkey-1", head.DocumentID)), ErrVaultPasskeyKnown)
+	want("a sixth passkey", service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "passkey-6", head.DocumentID)), ErrVaultPasskeyLimit)
+	want("the same passkey again", service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "passkey-1", head.DocumentID)), ErrVaultPasskeyKnown)
 	if out := list(owner); len(out.Passkeys) != MaximumVaultPasskeys || !out.OfferAnswered || out.Passkeys[0].Name != "Mac" || out.Passkeys[0].LastUsedAt != nil {
 		t.Fatalf("after adding: %+v", out)
 	}

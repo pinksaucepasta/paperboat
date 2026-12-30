@@ -42,14 +42,14 @@ func (e *VaultPasskeyError) Error() string {
 const vaultPasskeyWrapInfo = "paperboat.environment.vault-passkey-key/v1"
 
 func passkeyContext(head VaultHead, p VaultPasskey) []byte {
-	raw, _ := encode([]any{"paperboat.environment.vault-passkey", uint64(vaultprotocol.FormatVersion), head.Issuer, head.AccountID, p.ID, p.Salt})
+	raw, _ := vaultprotocol.PasskeyContext(encode, head.Issuer, head.AccountID, p.ID, p.Salt)
 	return raw
 }
 
 // passkeySignatureMessage: the vault's writer signs a passkey's public key, so a new password is never wrapped for a key
 // somebody else put on the server.
 func passkeySignatureMessage(head VaultHead, p VaultPasskey) []byte {
-	raw, _ := encode([]any{"paperboat.environment.vault-passkey-signature", uint64(vaultprotocol.FormatVersion), passkeyContext(head, p), p.PublicKey})
+	raw, _ := vaultprotocol.PasskeySignatureMessage(encode, head.Issuer, head.AccountID, p.ID, p.Salt, p.PublicKey)
 	return raw
 }
 
@@ -114,7 +114,8 @@ func NewVaultPasskey(ctx context.Context, expected VaultHead, password, raw []by
 }
 
 // RewrapVaultPasskeys wraps the password protection names for each passkey, without asking for any of them: a new password,
-// set anywhere, keeps them. One this vault's writer did not sign ends it with a VaultPasskeyError.
+// set anywhere, keeps them. One this vault's writer did not sign ends it with a VaultPasskeyError. A removed passkey's
+// signature stays valid: its removal relies on the server deleting the row.
 func RewrapVaultPasskeys(ctx context.Context, head VaultHead, protection VaultProtection, password []byte, passkeys []VaultPasskey) ([]VaultPasskey, error) {
 	out := make([]VaultPasskey, 0, len(passkeys))
 	for _, p := range passkeys {
