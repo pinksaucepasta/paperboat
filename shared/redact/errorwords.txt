@@ -5352,6 +5352,9 @@ pass
 pass-through
 passed
 passing
+passkey
+passkey_known
+passkey_limit
 passphrase
 password
 password-file

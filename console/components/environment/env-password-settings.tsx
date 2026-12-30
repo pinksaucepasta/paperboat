@@ -2,9 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
+import { passkeysQuery, useVaultPasskeys } from "@/lib/envvault/passkeys"
 import { rotatePersonalKey, resetVault } from "@/lib/envvault/manage"
 import { changePassword, newRecoveryCode, recoveryEnabled, replaceRecoveryCode } from "@/lib/envvault/protection"
 import { EnvGate, useUnlocked, useVault } from "@/components/environment/env-gate"
+import { EnvPasskeys } from "@/components/environment/env-passkeys"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
@@ -36,6 +38,7 @@ export function EnvPasswordSettings() {
   const unlocked = useUnlocked()
   const client = useQueryClient()
   const [change, setChange] = useShellState<Change>("environment/env-password-settings.tsx:change")
+  const [settingUp, setSettingUp] = useState(false)
   const close = () => setChange(undefined)
   const done = () => {
     close()
@@ -43,7 +46,14 @@ export function EnvPasswordSettings() {
   }
   return (
     <>
-      {unlocked ? <Unlocked onChange={setChange} /> : <Locked />}
+      {unlocked && !settingUp ? (
+        <>
+          <Unlocked onChange={setChange} />
+          <EnvPasskeys />
+        </>
+      ) : (
+        <Locked onSettingUp={setSettingUp} />
+      )}
       {/* Here, not in Unlocked: a change that fails locks the variables, and its dialog must stay to say why. */}
       {change === "key" && (
         <ConfirmAction
@@ -70,12 +80,14 @@ export function EnvPasswordSettings() {
   )
 }
 
-function Locked() {
+function Locked({ onSettingUp }: { onSettingUp: (on: boolean) => void }) {
   const vault = useVault()
   const [resetting, setResetting] = useShellState("environment/env-password-settings.tsx:resetting", false)
   return (
     <>
-      <EnvGate title="Unlock your variables to change the password or the recovery code.">{null}</EnvGate>
+      <EnvGate title="Unlock your variables to change the password or the recovery code." onSettingUp={onSettingUp}>
+        {null}
+      </EnvGate>
       {/* Most accounts have a password, so it holds its place while that is read, or could not be. */}
       {vault.data !== null && (
         <Section title="Password">
@@ -95,6 +107,7 @@ function Locked() {
 }
 
 function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
+  const passkeys = useVaultPasskeys()
   const recovery = useQuery({ queryKey: ["env-vault-recovery"], queryFn: recoveryEnabled, staleTime: 0, gcTime: 0 })
   return (
     <Section title="Password">
@@ -110,7 +123,9 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
             ? undefined
             : recovery.data
               ? "On"
-              : "Off. If you forget your password, your variables can’t be unlocked."
+              : passkeys.known
+                ? "Off"
+                : "Off. If you forget your password, your variables can’t be unlocked."
         }
       >
         <span className="flex gap-2">
@@ -208,6 +223,7 @@ function CodeDialog({
 }
 
 function TurnOff({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => unknown }) {
+  const passkeys = useVaultPasskeys(open)
   const off = useMutation({ mutationFn: () => replaceRecoveryCode(""), onSuccess: onDone })
   return (
     <AlertDialog
@@ -222,7 +238,9 @@ function TurnOff({ open, onClose, onDone }: { open: boolean; onClose: () => void
         <AlertDialogHeader>
           <AlertDialogTitle>Turn off the recovery code?</AlertDialogTitle>
           <AlertDialogDescription>
-            Only your password will unlock your variables. If you forget it, they can’t be recovered.
+            {passkeys.known
+              ? "Only your password and passkeys will unlock your variables. If you lose them all, they can’t be recovered."
+              : "Only your password will unlock your variables. If you forget it, they can’t be recovered."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {off.isError && (
@@ -255,6 +273,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
   const reset = useMutation({
     mutationFn: resetVault,
     onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: passkeysQuery.queryKey }) // a new vault has none
       await client.invalidateQueries({ queryKey: ["env-names"] })
       await client.invalidateQueries({ queryKey: ["env-vault"] })
       await client.invalidateQueries({ queryKey: ["env-team"] })

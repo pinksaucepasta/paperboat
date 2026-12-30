@@ -2,6 +2,7 @@
 
 import { api, ApiError, type Me } from "@/lib/api"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
+import { readPasskeys, type VaultPasskey } from "@/lib/envvault/passkeys"
 import { currentVault, readVault, vaultIssuer, type Vault } from "@/lib/envvault/vault"
 
 /*
@@ -13,6 +14,9 @@ import { currentVault, readVault, vaultIssuer, type Vault } from "@/lib/envvault
 
 const json = { "content-type": "application/json" }
 const path = "environment-vault?workspace=personal"
+
+/** A sealed vault to publish, with the passkeys its new password was wrapped for. */
+type StagedVault = { envelope: string; passkeys?: Pick<VaultPasskey, "id" | "wrapped_key">[] }
 
 /** A new recovery code, to show before it is used. */
 export const newRecoveryCode = () => vaultCrypto<{ code: string }>({ action: "recovery-code" }).then((r) => r.code)
@@ -27,13 +31,16 @@ export async function recoveryEnabled(): Promise<boolean> {
  * Publishes a sealed vault and opens it. A lost response may still have committed it; any other
  * failure drops the browser's keys, so nothing half-changed stays open.
  */
-export async function publish(staged: { envelope: string }): Promise<void> {
+export async function publish(staged: StagedVault): Promise<void> {
   let state: Vault
   try {
     state = await api<Vault>(path, {
       method: "PUT",
       headers: json,
-      body: JSON.stringify({ envelope: staged.envelope }),
+      body: JSON.stringify({
+        envelope: staged.envelope,
+        passkeys: staged.passkeys?.map(({ id, wrapped_key }) => ({ id, wrapped_key })),
+      }),
     })
   } catch (error) {
     const committed = await readVault().catch(() => null)
@@ -61,10 +68,10 @@ export async function setUpVault(password: string, code: string): Promise<void> 
   await publish(staged)
 }
 
-/** Replaces the password of the unlocked vault. */
+/** Replaces the password of the unlocked vault. Its passkeys go on opening it. */
 export async function changePassword(password: string): Promise<void> {
-  const vault = await currentVault()
-  await publish(await vaultCrypto<{ envelope: string }>({ action: "password", vault, password }))
+  const [vault, { passkeys }] = await Promise.all([currentVault(), readPasskeys()])
+  await publish(await vaultCrypto<StagedVault>({ action: "password", vault, password, passkeys }))
 }
 
 /** Enables or replaces the recovery code with one the caller has shown; an empty code turns recovery off. */
@@ -75,11 +82,11 @@ export async function replaceRecoveryCode(code: string): Promise<void> {
 
 /**
  * After `unlockVault(code, "recovery")`: a new password and a new recovery code in one vault version,
- * like `pb env recover`. The old code stops working.
+ * like `pb env recover`. The old code stops working; the passkeys stay.
  */
 export async function recoverVault(password: string, code: string): Promise<void> {
-  const vault = await currentVault()
+  const [vault, { passkeys }] = await Promise.all([currentVault(), readPasskeys()])
   await publish(
-    await vaultCrypto<{ envelope: string }>({ action: "password", vault, password, enable_recovery: true, code }),
+    await vaultCrypto<StagedVault>({ action: "password", vault, password, enable_recovery: true, code, passkeys }),
   )
 }

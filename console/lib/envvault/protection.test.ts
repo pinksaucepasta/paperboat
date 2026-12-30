@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { sampleFor } from "@/lib/api-sample"
-import { lockVault, vaultUnlocked } from "@/lib/envvault/crypto"
+import { lockVault, vaultCrypto, vaultUnlocked } from "@/lib/envvault/crypto"
 import {
   changePassword,
   newRecoveryCode,
@@ -10,6 +10,7 @@ import {
   replaceRecoveryCode,
   setUpVault,
 } from "@/lib/envvault/protection"
+import { passkeyName, type VaultPasskey } from "@/lib/envvault/passkeys"
 import { fixture, loadVaultWasm, WasmWorker } from "@/lib/envvault/testkit"
 import { unlockVault, type Vault } from "@/lib/envvault/vault"
 
@@ -25,6 +26,7 @@ let stored: Vault | null
 let account: string
 let putFails: "never" | "before" | "after"
 let sent: string[]
+let passkeys: VaultPasskey[]
 
 /** The control plane's vault endpoints, enough for the console: it names the issuer when no vault exists and chains generations. */
 beforeEach(() => {
@@ -34,14 +36,23 @@ beforeEach(() => {
   account = fixture.vault.account_id
   putFails = "never"
   sent = []
+  passkeys = []
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://console.example.test")
     sent.push(`${init?.method ?? "GET"} ${url.pathname} ${typeof init?.body === "string" ? init.body : ""}`)
     if (url.pathname === "/api/v1/me") return Response.json({ data: sampleFor("GET /v1/me", { id: account }) })
+    if (url.pathname === "/api/v1/environment-vault/passkeys")
+      return Response.json({ data: { passkeys, offer_answered: false } })
     if (url.pathname !== "/api/v1/environment-vault") return new Response(null, { status: 404 })
     if (init?.method === "PUT") {
       if (putFails === "before") return Response.json({ error: { code: "unavailable" } }, { status: 500 })
-      const { envelope } = JSON.parse(init.body as string) as { envelope: string }
+      const body = JSON.parse(init.body as string) as { envelope: string; passkeys?: VaultPasskey[] }
+      const { envelope } = body
+      if (body.passkeys)
+        passkeys = passkeys.flatMap((passkey) => {
+          const wrapped = body.passkeys!.find(({ id }) => id === passkey.id)
+          return wrapped ? [{ ...passkey, ...wrapped }] : []
+        })
       const raw = Buffer.from(envelope, "base64url")
       stored = {
         issuer: fixture.vault.issuer,
@@ -164,4 +175,39 @@ test("a lost response to a publication that went through still opens the vault",
   expect(stored?.generation).toBe(fixture.vault.generation + 1)
   lockVault()
   expect(await opens("kept password", "password")).toBe(true)
+})
+
+test("a passkey opens the vault, also after a new password and a recovery, and its value reaches no request", async () => {
+  const prf = btoa("p".repeat(32))
+  const add = { action: "passkey-add", vault: stored, passkey: { id: "cGFzc2tleQ" }, prf }
+  await expect(vaultCrypto({ ...add, password: "wrong" })).rejects.toBeDefined()
+  const made = await vaultCrypto<VaultPasskey>({ ...add, password: fixture.password })
+  passkeys = [{ ...made, name: "Mac", transports: [], created_at: "2026-12-31T00:00:00Z", last_used_at: null }]
+  const opensWith = (value: string) =>
+    unlockVault({ passkey: passkeys[0], prf: value }).then(
+      () => true,
+      () => false,
+    )
+  expect(vaultUnlocked()).toBe(false)
+  expect(await opensWith(btoa("q".repeat(32)))).toBe(false)
+  expect(await opensWith(prf)).toBe(true)
+  expect(vaultUnlocked()).toBe(true)
+  await changePassword("changed password")
+  lockVault()
+  expect(await opensWith(prf)).toBe(true)
+  lockVault()
+  await unlockVault(fixture.recovery_code, "recovery")
+  await recoverVault("recovered password", await newRecoveryCode())
+  lockVault()
+  expect(await opensWith(prf)).toBe(true)
+  expect(sent.join("\n")).not.toContain(prf)
+})
+
+test("a passkey is named after the system or the key it is on, and never twice the same", () => {
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/147.0"
+  expect(passkeyName([], "platform", ["internal"], mac)).toBe("Mac")
+  expect(passkeyName(["Mac", "Mac 2"], "platform", ["internal"], mac)).toBe("Mac 3")
+  expect(passkeyName([], "cross-platform", ["usb", "nfc"], mac)).toBe("Security key")
+  expect(passkeyName([], "cross-platform", ["hybrid", "internal"], mac)).toBe("Phone")
+  expect(passkeyName([], null, [], "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)")).toBe("iPhone")
 })

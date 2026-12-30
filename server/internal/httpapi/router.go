@@ -660,6 +660,7 @@ func NewRouter(opts Options) http.Handler {
 				}
 				mux.Handle("GET /v1/environment-vault", environmentRead(environmentPasswordVaultGet(opts.EnvironmentVariables)))
 				mux.Handle("PUT /v1/environment-vault", environmentWrite(environmentPasswordVaultPut(opts.EnvironmentVariables)))
+				registerEnvironmentVaultPasskeyRoutes(mux, opts.EnvironmentVariables, opts.Auth)
 				registerEnvironmentVaultScopeRoutes(mux, opts.EnvironmentVariables, environmentRead, environmentWrite)
 				registerEnvironmentVaultHostRoutes(mux, opts.EnvironmentVariables, opts.RuntimeIdentity)
 				registerEnvironmentVaultLayerRoutes(mux, opts.EnvironmentVariables, opts.RuntimeIdentity, environmentRead, environmentWrite)
