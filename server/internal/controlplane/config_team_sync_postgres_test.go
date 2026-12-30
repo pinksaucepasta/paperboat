@@ -461,7 +461,7 @@ func TestTeamPolicySyncComesAfterTheOwnersChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.policy(teamSyncURL, teamSyncOn)
-	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/me/dotfiles.git"}]}`)
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"#`+own.ID+` dotfiles"}]}`)
 	if got := f.requests(); len(got) != 0 {
 		t.Errorf("a Personal rule comes first: %+v", got)
 	}
@@ -733,7 +733,7 @@ func TestOnlyTheOwningTeamsPolicyCountsOnItsMachine(t *testing.T) {
 	other := f.otherTeam()
 	refusing := teamSyncOn + `,"allow_other_repository":false`
 	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, refusing, f.owned)
-	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/me/dotfiles.git"}]}`)
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"#gone dotfiles"}]}`)
 	f.run()
 	if got := f.syncsFrom(f.owned); got != "" || len(f.requests()) != 0 {
 		t.Errorf("started by %q, asked %+v", got, f.requests())

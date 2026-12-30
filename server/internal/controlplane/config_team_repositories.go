@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -18,7 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
-// A team connects GitHub repositories of its own (team_config_repositories). Which machines use one is only the policy's
+// A team connects repositories of its own (team_config_repositories): GitHub ones, which the rest of this comment is about,
+// and any other by its address (ConnectTeamRepositoryAddress). Which machines use one is only the policy's
 // config_sync rules. A machine's owner then has a control_config_repositories row for it whose capability is
 // teamRepositoryCapability and whose authorization_ref is the team, and the server reads it with the GitHub App's
 // installation token, or without an app with the access token given for it: nobody's own GitHub connection is used, and
@@ -29,6 +31,8 @@ const maxTeamConfigRepositories = 50
 
 var (
 	ErrTeamRepositoryLimit = errors.New("the team has too many config repositories")
+	// ErrRepositoryNameTaken: another repository of the team or person has this name, and files use names.
+	ErrRepositoryNameTaken = errors.New("another connected repository has this name")
 	// ErrAssignmentRepositoryRefused: the workspace policy does not let this machine use the repository.
 	ErrAssignmentRepositoryRefused = errors.New("the access policy chooses this machine's config repository")
 	// ErrAssignmentTeamReadOnly: a team's repository is only read.
@@ -45,6 +49,8 @@ type TeamRepositoryGrant struct {
 }
 
 type TeamConfigRepository struct {
+	// Provider is github, or git for one connected by its address, which each machine reads with its own credentials.
+	Provider      string    `json:"provider"`
 	RepositoryID  string    `json:"repository_id"`
 	DisplayName   string    `json:"display_name"`
 	URL           string    `json:"url"`
@@ -91,16 +97,17 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 		if err := teamManagerTx(ctx, tx, userID, teamID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
+		rows, err := tx.Query(ctx, `SELECT CASE WHEN num_nonnulls(c.installation_id,c.token_ciphertext)=0 THEN 'git' ELSE 'github' END,c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
  CASE WHEN c.app_removed THEN 'sign_in_changed' WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,c.token_ciphertext IS NOT NULL,
  (SELECT count(*) FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id JOIN live_user_machines m ON m.id=a.machine_id
-  WHERE a.adopted_team_id=c.team_id AND a.revoked_at IS NULL AND r.external_repository_id=c.external_repository_id)::int
+  WHERE a.revoked_at IS NULL AND CASE WHEN num_nonnulls(c.installation_id,c.token_ciphertext)>0 THEN a.adopted_team_id=c.team_id AND r.external_repository_id=c.external_repository_id
+   ELSE a.source='tag_rule' AND r.provider='git' AND r.external_ref=c.clone_url AND EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=c.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END)::int
  FROM team_config_repositories c LEFT JOIN users u ON u.id=c.connected_by WHERE c.team_id=$1 ORDER BY lower(c.display_name),c.external_repository_id`, teamID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (r TeamConfigRepository, err error) {
-			return r, row.Scan(&r.RepositoryID, &r.DisplayName, &r.URL, &r.DefaultBranch, &r.ConnectedBy, &r.ConnectedAt, &r.State, &r.AccessToken, &r.MachineCount)
+			return r, row.Scan(&r.Provider, &r.RepositoryID, &r.DisplayName, &r.URL, &r.DefaultBranch, &r.ConnectedBy, &r.ConnectedAt, &r.State, &r.AccessToken, &r.MachineCount)
 		})
 		return err
 	})
@@ -128,12 +135,8 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		if err := manager(ctx, tx); err != nil {
 			return err
 		}
-		var others int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_config_repositories WHERE team_id=$1 AND external_repository_id<>$2 AND ended_at IS NULL`, teamID, grant.RepositoryID).Scan(&others); err != nil {
+		if _, err := teamRepositoryNameTx(ctx, tx, teamID, grant.RepositoryID, grant.CloneURL, grant.DisplayName); err != nil {
 			return err
-		}
-		if others >= maxTeamConfigRepositories {
-			return ErrTeamRepositoryLimit
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext,token_expires_at)
  VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8,$9) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
@@ -158,6 +161,39 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		}
 		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_connected", grant.RepositoryID)
 	})
+}
+
+// teamRepositoryNameTx is repositoryName among the team's repositories, and holds the team to their number. The team's lock
+// must be held.
+func teamRepositoryNameTx(ctx context.Context, tx *db.Tx, teamID, repositoryID, address, asked string) (string, error) {
+	rows, err := tx.Query(ctx, `SELECT external_repository_id,display_name,ended_at IS NULL FROM team_config_repositories WHERE team_id=$1`, teamID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	taken, others := map[string]bool{}, 0
+	for rows.Next() {
+		var id, name string
+		var live bool
+		if err := rows.Scan(&id, &name, &live); err != nil {
+			return "", err
+		}
+		if id == repositoryID {
+			asked = cmp.Or(asked, name)
+			continue
+		}
+		taken[strings.ToLower(name)] = true
+		if live {
+			others++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if others >= maxTeamConfigRepositories {
+		return "", ErrTeamRepositoryLimit
+	}
+	return repositoryName(address, asked, taken)
 }
 
 // DisconnectTeamRepository ends the team's connection; the machines that use it stop syncing now.
@@ -195,41 +231,28 @@ func (s *ConfigAssignmentService) auditTeamRepositoryTx(ctx context.Context, tx 
 	return teams.AuditTx(ctx, tx, userID, teamID, action, fmt.Sprintf("%s:%s:%d", action, repositoryID, s.clock().UnixNano()), map[string]any{"repository_id": repositoryID})
 }
 
-// repositoryAddress is a Git address without what does not tell two repositories apart, so a policy's
-// https://git.example.test/Acme/dotfiles and git@git.example.test:acme/dotfiles.git name the same one.
-func repositoryAddress(raw string) string {
-	address := strings.ToLower(strings.TrimSpace(raw))
-	if _, rest, ok := strings.Cut(address, "://"); ok {
-		address = rest
-	} else {
-		address = strings.Replace(address, ":", "/", 1)
+// teamRepositoryForRule finds the repository of the team the rule holds by ID. For one the team's connection reads, the
+// machine's owner gets their row of it; one the team connected by its address is read with the machine's own credentials,
+// so the owner connects that address (RepositoryURL).
+func teamRepositoryForRule(ctx context.Context, store *db.DB, userID string, rule *ConfigMachineRuleView) error {
+	var url string
+	var serverReads bool
+	err := store.SQL().QueryRowContext(ctx, `SELECT display_name,clone_url,num_nonnulls(installation_id,token_ciphertext)>0 FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, rule.TeamID, rule.named).
+		Scan(&rule.Repository, &url, &serverReads)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
 	}
-	if at := strings.IndexByte(address, '@'); at >= 0 && at < strings.IndexByte(address+"/", '/') {
-		address = address[at+1:]
-	}
-	return strings.TrimSuffix(strings.TrimRight(address, "/"), ".git")
-}
-
-// teamRepositoryForRule finds the repository the team connected at the rule's address and gives the machine's owner
-// their row of it; "" when the team connected none there.
-func teamRepositoryForRule(ctx context.Context, store *db.DB, userID string, rule ConfigMachineRuleView) (string, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT external_repository_id,display_name,clone_url FROM paperboat.team_config_repositories WHERE team_id=$1`, rule.TeamID)
 	if err != nil {
-		return "", err
+		return err
 	}
-	type connected struct{ ID, Name, URL string }
-	repositories, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connected])
-	if err != nil {
-		return "", err
+	if !serverReads {
+		rule.RepositoryURL = url
+		return nil
 	}
-	at := slices.IndexFunc(repositories, func(r connected) bool { return repositoryAddress(r.URL) == repositoryAddress(rule.Repository) })
-	if at < 0 {
-		return "", nil
-	}
-	repository, ref := repositories[at], rule.TeamID+":"+repositories[at].ID+":"+rule.Branch
+	ref := rule.TeamID + ":" + rule.named + ":" + rule.Branch
 	id, err := randomHex("repository")
 	if err != nil {
-		return "", err
+		return err
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_config_repositories AS r
  (id,owner_user_id,provider,external_ref,display_name,external_repository_id,clone_url,publish_url,default_branch,authorization_ref,credential_capability)
@@ -237,11 +260,11 @@ func teamRepositoryForRule(ctx context.Context, store *db.DB, userID string, rul
  ON CONFLICT (owner_user_id,provider,external_ref) DO UPDATE SET display_name=EXCLUDED.display_name,clone_url=EXCLUDED.clone_url,publish_url=EXCLUDED.publish_url,
   state='active',disconnected_at=NULL,version=r.version+1,updated_at=now()
  WHERE (r.state,r.display_name,r.clone_url) IS DISTINCT FROM ('active',EXCLUDED.display_name,EXCLUDED.clone_url)`,
-		id, userID, ref, repository.Name, repository.ID, repository.URL, rule.Branch, rule.TeamID, teamRepositoryCapability); err != nil {
-		return "", err
+		id, userID, ref, rule.Repository, rule.named, url, rule.Branch, rule.TeamID, teamRepositoryCapability); err != nil {
+		return err
 	}
-	err = store.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.control_config_repositories WHERE owner_user_id=$1 AND provider='github' AND external_ref=$2`, userID, ref).Scan(&id)
-	return id, err
+	rule.ReadOnly = true
+	return store.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.control_config_repositories WHERE owner_user_id=$1 AND provider='github' AND external_ref=$2`, userID, ref).Scan(&rule.RepositoryID)
 }
 
 // ConfigRepositoryTeam is the team whose connection reads the repository, "" for an owner's own repository.

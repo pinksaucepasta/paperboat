@@ -2089,6 +2089,7 @@ don't
 done
 dot
 dotenv
+dotfiles
 down
 downgrade
 download
@@ -3526,7 +3527,6 @@ invalid_recipe_token
 invalid_record_query
 invalid_redirect_uri
 invalid_refresh_token
-invalid_repository
 invalid_request
 invalid_response
 invalid_retry
@@ -4727,6 +4727,7 @@ not_applicable
 not_applied
 not_before
 not_checked
+not_connected
 not_current
 not_elevated
 not_expected
@@ -6536,6 +6537,7 @@ repository_credentials_required
 repository_id
 repository_ids
 repository_name
+repository_name_taken
 repository_not_allowed
 repository_not_private
 repository_path

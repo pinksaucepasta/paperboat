@@ -6,9 +6,11 @@ package configsync
 type PlanRequest struct {
 	MachineName  string `json:"machine_name"`
 	RepositoryID string `json:"repository_id"`
-	CloneURL     string `json:"clone_url"`
-	Branch       string `json:"branch"`
-	Transport    string `json:"transport"`
+	// RepositoryName is what the config files call it.
+	RepositoryName string `json:"repository_name"`
+	CloneURL       string `json:"clone_url"`
+	Branch         string `json:"branch"`
+	Transport      string `json:"transport"`
 	// Mode is the direction to set in the machine's own file; empty keeps what the files say.
 	Mode         AssignmentMode `json:"mode,omitempty"`
 	SharedConfig *SharedFile    `json:"shared_config,omitempty"`

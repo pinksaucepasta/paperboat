@@ -31,6 +31,7 @@ func team() Inventory {
 			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Target: "10.1.0.0/24", Publisher: "cy"},
 			{ID: "sv-app", Name: "app", MachineID: "m-runner", Kind: "port", Publisher: "ana"},
 		},
+		Repositories: []Repository{{ID: "41", Name: "acme/prod", ServerReads: true}, {ID: "42", Name: "acme/dotfiles", ServerReads: true}, {ID: "git_1", Name: "on-site"}},
 	}
 }
 

@@ -30,6 +30,8 @@ type Inventory struct {
 	Resources []Resource
 	// Services are the published services (one name on one machine) of the workspace's machines.
 	Services []Service
+	// Repositories are the config sync repositories the workspace connected.
+	Repositories []Repository
 	// Tokens are the workspace's API tokens that have a scope; an unscoped token acts as its
 	// creator and needs no entry.
 	Tokens []Token
@@ -227,6 +229,9 @@ type index struct {
 	byMachineSvc map[string][]Service // services by machine ID
 	serviceIDs   map[string]Service
 	gone         map[string]Service // unpublished services a deny still names, by "<machine>/<goneName>"
+
+	repositories    []Repository // connected ones, and their names in the same order
+	repositoryNames []string
 }
 
 func newIndex(inv Inventory) *index {
@@ -248,6 +253,11 @@ func newIndex(inv Inventory) *index {
 		x.byName[m.Alias] = append(x.byName[m.Alias], m)
 		if q := x.qualified(m); q != "" {
 			x.byName[q] = append(x.byName[q], m)
+		}
+	}
+	for _, r := range inv.Repositories {
+		if !r.Gone {
+			x.repositories, x.repositoryNames = append(x.repositories, r), append(x.repositoryNames, r.Name)
 		}
 	}
 	for _, a := range inv.Apps {

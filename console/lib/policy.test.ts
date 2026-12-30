@@ -73,6 +73,6 @@ test("every policy action in Go has a console label, and machineActions matches 
 })
 
 test("config_sync policy error codes include sync and team_only", () => {
-  expect(configSyncProblems.invalid_sync).toBe("Only pull_only: a team's repository is read only.")
+  expect(configSyncProblems.invalid_sync).toBe("Only pull_only, and only for a GitHub repository the team connected.")
   expect(configSyncProblems.team_only).toBe("Only in a team's policy.")
 })

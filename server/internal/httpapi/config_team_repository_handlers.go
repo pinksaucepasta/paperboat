@@ -66,10 +66,19 @@ func teamConfigRepositoryDisconnect(service *controlplane.ConfigAssignmentServic
 	}
 }
 
+const (
+	configRepositoryAddressMessage   = "The address must be an HTTPS or SSH address or a full path, without a password or token in it. Check the name and branch too."
+	configRepositoryNameTakenMessage = "Another connected repository has this name, and files name a repository by it. Give this one another name, or remove the other."
+)
+
 func writeTeamConfigRepositoryError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, controlplane.ErrAssignmentForbidden):
-		writeError(w, r, http.StatusForbidden, "forbidden", "Only owners and admins of the team manage its GitHub repositories.")
+		writeError(w, r, http.StatusForbidden, "forbidden", "Only owners and admins of the team manage its repositories.")
+	case errors.Is(err, controlplane.ErrAssignmentInvalid):
+		writeError(w, r, http.StatusBadRequest, "validation_failed", configRepositoryAddressMessage)
+	case errors.Is(err, controlplane.ErrRepositoryNameTaken):
+		writeError(w, r, http.StatusConflict, "repository_name_taken", configRepositoryNameTakenMessage)
 	case errors.Is(err, controlplane.ErrTeamRepositoryLimit):
 		writeError(w, r, http.StatusConflict, "team_repository_limit", "The team has the most repositories it can connect. Remove one first.")
 	case errors.Is(err, controlplane.ErrAssignmentUnavailable), errors.Is(err, pbgithub.ErrTeamConnectionsUnavailable):

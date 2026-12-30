@@ -36,26 +36,26 @@
           "maxLength": 1024,
           "type": "string"
         },
-        "repository_id": {
-          "description": "The registered config sync repository to use, by id or name (pb config repository list).",
+        "repository": {
+          "description": "The name of a connected config sync repository (pb config repository list).",
           "examples": [
             "dotfiles"
           ],
-          "maxLength": 1024,
+          "maxLength": 253,
           "minLength": 1,
           "type": "string"
         },
         "url": {
-          "description": "The repository's Git URL, normally left out because the registered repository's own URL is used.",
+          "description": "Where this machine reaches that repository when it is not the connected address, like a mounted folder; it never chooses another repository, and a GitHub repository has none.",
           "examples": [
-            "https://git.example.test/me/dotfiles.git"
+            "/mnt/shared/dotfiles.git"
           ],
           "maxLength": 4096,
           "type": "string"
         }
       },
       "required": [
-        "repository_id"
+        "repository"
       ],
       "type": "object"
     },
@@ -178,7 +178,7 @@
           "description": "The repository this machine pulls from.",
           "examples": [
             {
-              "repository_id": "dotfiles"
+              "repository": "dotfiles"
             }
           ]
         },
@@ -188,7 +188,7 @@
           "examples": [
             {
               "branch": "laptop",
-              "repository_id": "dotfiles"
+              "repository": "dotfiles"
             }
           ]
         },
@@ -321,7 +321,7 @@
       "description": "The repository this machine pulls from.",
       "examples": [
         {
-          "repository_id": "dotfiles"
+          "repository": "dotfiles"
         }
       ]
     },
@@ -331,7 +331,7 @@
       "examples": [
         {
           "branch": "laptop",
-          "repository_id": "dotfiles"
+          "repository": "dotfiles"
         }
       ]
     },

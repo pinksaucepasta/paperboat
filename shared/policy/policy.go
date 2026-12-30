@@ -107,7 +107,7 @@ type Document struct {
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID)." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"user:ana@example.test\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
 	Tests              []Test              `json:"tests,omitempty" doc:"Expectations checked each time the policy is saved; a failing test refuses the save." examples:"[[{\"src\": \"user:ana@example.test\", \"dst\": \"machine:ci-1\", \"allow\": [\"exec\"]}]]"`
-	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"https://git.example.test/team/ci-config.git\", \"branch\": \"main\"}]]"`
+	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"acme/ci-config\", \"branch\": \"main\"}]]"`
 }
 
 // ApproveNewMachines is true, false or {"except": [...]}: everybody's machines wait but those of the members listed.
@@ -191,12 +191,12 @@ func (d Document) ConfigSyncFor(machineTags []string) (ConfigSyncRule, string, b
 // owner still applies it, and an explicit per-machine choice comes first.
 type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:*, a tag:<name> defined in tags, added-by:user:<email> or added-by:group:<name>." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
-	Repository string   `json:"repository" required:"true" minLength:"1" doc:"The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path." examples:"[\"https://git.example.test/team/config.git\", \"git@git.example.test:team/config.git\"]"`
+	Repository string   `json:"repository" required:"true" minLength:"1" maxLength:"512" doc:"The name of a config sync repository this workspace connected: a team's own, or yours in a personal workspace." examples:"[\"acme/config\", \"dotfiles\"]"`
 	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
 	// AllowOtherRepository nil is the default, true.
 	AllowOtherRepository *bool `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
 	// Sync empty: a machine's owner starts config sync.
-	Sync string `json:"sync,omitempty" pattern:"^pull_only$" doc:"Starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts. pull_only, the only mode, takes files from a repository the team connected and writes nothing back; a team setting." examples:"[\"pull_only\"]"`
+	Sync string `json:"sync,omitempty" pattern:"^pull_only$" doc:"Starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts. pull_only, the only mode, takes files from a GitHub repository the team connected and writes nothing back; a team setting." examples:"[\"pull_only\"]"`
 	Note string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
 

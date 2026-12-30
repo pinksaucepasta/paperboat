@@ -338,6 +338,9 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 	}
+	if err = policyRepositoriesTx(ctx, tx, w, inv); err != nil {
+		return err
+	}
 	// Services the workspace publishes on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
@@ -397,6 +400,37 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 		inv.Resources = append(inv.Resources, r)
 	}
 	return rows.Err()
+}
+
+// policyRepositoriesTx adds the config sync repositories config_sync may name, and those the stored file still names
+// after they were disconnected.
+func policyRepositoriesTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.Inventory) error {
+	query, key := `SELECT external_repository_id,display_name,num_nonnulls(installation_id,token_ciphertext)>0,false FROM team_config_repositories WHERE team_id=$1 ORDER BY 1`, w.TeamID
+	if w.TeamID == "" {
+		query, key = `SELECT id,display_name,false,false FROM control_config_repositories WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM 'team_repository' ORDER BY 1`, w.Owner
+	}
+	rows, err := tx.Query(ctx, query, key)
+	if err != nil {
+		return err
+	}
+	if inv.Repositories, err = pgx.CollectRows(rows, pgx.RowToStructByPos[policy.Repository]); err != nil {
+		return err
+	}
+	col, key := w.column()
+	var source string
+	if err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE `+col+`=$1`, key).Scan(&source); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { // its first version is being made
+			return nil
+		}
+		return err
+	}
+	for _, r := range policy.StoredRepositories([]byte(source)) {
+		if !slices.ContainsFunc(inv.Repositories, func(known policy.Repository) bool { return known.ID == r.ID }) {
+			r.Gone = true
+			inv.Repositories = append(inv.Repositories, r)
+		}
+	}
+	return nil
 }
 
 // policyLeftTx adds who added a machine the team owns and is no longer in it: added-by: targets go on naming them.
