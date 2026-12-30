@@ -1091,7 +1091,7 @@ func (s *Service) revokeUserMachineControlTx(ctx context.Context, tx *db.Tx, use
 	// Revoking (disconnecting) a machine fences every credential it holds in the same transaction, exactly as
 	// deleting it does: its CLI sessions, access and refresh tokens, E2EE keys and peer authority. Leaving the
 	// pair-time CLI session alive let a revoked machine keep acting as the account until the token expired.
-	if err := db.CleanupMachineMachineTx(ctx, tx, machine.UserID, machine.ID, now); err != nil {
+	if err := db.CleanupMachineMachineTx(ctx, tx, machine.ID, now); err != nil {
 		return err
 	}
 	if err := expireAuthenticatedMachineInstallationPairingsTx(ctx, tx, machine.ID, now); err != nil {

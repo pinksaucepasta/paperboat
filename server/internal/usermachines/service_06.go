@@ -53,7 +53,7 @@ func (s *Service) ReconcileUserMachineEntitlement(ctx context.Context, userID st
 			}
 			for _, machine := range machines {
 				revokedMachineIDs = append(revokedMachineIDs, machine.ID)
-				if err := db.CleanupMachineMachineTx(ctx, tx, userID, machine.ID, now); err != nil {
+				if err := db.CleanupMachineMachineTx(ctx, tx, machine.ID, now); err != nil {
 					return err
 				}
 
@@ -71,7 +71,7 @@ func (s *Service) ReconcileUserMachineEntitlement(ctx context.Context, userID st
 			return err
 		}
 		for _, id := range revoked {
-			if err := db.CleanupMachineMachineTx(ctx, tx, userID, id, now); err != nil {
+			if err := db.CleanupMachineMachineTx(ctx, tx, id, now); err != nil {
 				return err
 			}
 		}

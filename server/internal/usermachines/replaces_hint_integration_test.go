@@ -139,6 +139,34 @@ func TestFreshEnrollmentReplacesTheNamedRetiredRecord(t *testing.T) {
 		t.Fatal("a live machine was removed by a replace hint")
 	}
 
+	// A team's retired machine, which somebody else enrolled: who manages the team gets it back into the team; for a
+	// member the hint is nothing.
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, role := range []string{"member", "admin"} {
+		team, record0 := "replaces-"+role+"-"+suffix, "mch_replaces_"+role+"_"+suffix
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, otherID)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,$4,true)`, team, otherID, userID, role)
+		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1::text,$1,'active',5,now()-interval '1 hour',now()+interval '1 hour')`, team)
+		addMachine(record0, otherID, "rack-"+role, "disconnected", "released")
+		exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, record0, team)
+		fresh := enroll("host-"+role, record0)
+		wantTeam, wantName := "", "host-member"
+		if role == "admin" {
+			wantTeam, wantName = team, "rack-admin"
+		}
+		if n := count(`SELECT count(*) FROM paperboat.user_machines WHERE id=$1 AND coalesce(owner_team_id,'')=$2 AND alias=$3`, fresh, wantTeam, wantName); n != 1 {
+			t.Errorf("%s: the fresh machine is not %q of team %q", role, wantName, wantTeam)
+		}
+		if _, _, deleted := record(record0); deleted != (role == "admin") {
+			t.Errorf("%s: the team's retired record removed = %v", role, deleted)
+		}
+	}
+
 	// 4. No hint: numbered name and a new slot, as before.
 	plain := enroll("studio", "")
 	if alias, _, _ := record(plain); alias == "studio" {

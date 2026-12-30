@@ -28,7 +28,7 @@ func (s *Service) IssueDeviceEnrollment(ctx context.Context, userID, grantID, wo
 // machine does not exist or is neither this account's nor a team's it manages.
 func (s *Service) EnrolledMachineWorkspaces(ctx context.Context, userID, machineID string) (alias string, workspaces []string, ok bool, err error) {
 	var ownerTeam sql.NullString
-	err = s.db.SQL().QueryRowContext(ctx, `SELECT alias, owner_team_id FROM user_machines WHERE id=$1 AND (user_id=$2 OR machine_management_allowed($2,id)) AND revoked_at IS NULL AND deleted_at IS NULL`, strings.TrimSpace(machineID), userID).Scan(&alias, &ownerTeam)
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT alias, owner_team_id FROM user_machines WHERE id=$1 AND machine_management_allowed($2,id) AND revoked_at IS NULL AND deleted_at IS NULL`, strings.TrimSpace(machineID), userID).Scan(&alias, &ownerTeam)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, false, nil
 	}

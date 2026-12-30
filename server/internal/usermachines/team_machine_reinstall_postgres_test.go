@@ -4,15 +4,19 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
@@ -174,6 +178,16 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 				t.Errorf("%s, pair (install command %v): %v", when, token, err)
 			}
 		}
+		// Nor when the request is wrong too: the answer is the same, whatever else they ask for.
+		if _, err := service.Setup(ctx, account, SetupInput{Alias: "shared", Platform: "darwin", Architecture: "arm64", WorkspaceRoot: "/workspace", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}); !errors.Is(err, ErrMachineIdentityConflict) {
+			t.Errorf("%s, setup as another system: %v", when, err)
+		}
+		if _, places, ok, err := service.EnrolledMachineWorkspaces(ctx, account, machine.ID); err != nil || ok || len(places) != 0 {
+			t.Errorf("%s, sign in again on it: %v %v %v", when, places, ok, err)
+		}
+		if _, err := store.Queries().GetOwnedActiveUserMachineForControl(ctx, dbsqlc.GetOwnedActiveUserMachineForControlParams{ID: machine.ID, UserID: account}); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("%s, control of it: %v", when, err)
+		}
 		if account != enroller { // the machine itself renews in the enroller's name, with its own key
 			if _, err := enrollments.Issue(ctx, account, "refused-"+uuid.NewString(), machine.EnvironmentID, time.Minute); !errors.Is(err, controlplane.ErrEnrollmentInvalid) {
 				t.Errorf("%s, a new identity: %v", when, err)
@@ -189,12 +203,28 @@ func TestReinstallingATeamsMachinePostgres(t *testing.T) {
 	refused("the enroller who left", enroller)
 	session := again("an admin, the enroller left", admin)
 
-	// Removing the machine signs out whoever set it up.
+	// An admin at their own machine limit still sets up a team's machine whose seat was released.
+	exec(`UPDATE paperboat.user_machines SET seat_state='released',state='disconnected',online=false WHERE id=$1`, machine.ID)
+	service.seats = limitSeatAuthorizer{}
+	if got, err := setup(admin); err != nil || got.ID != machine.ID {
+		t.Errorf("a team's released machine, the admin at their limit: %q, %v", got.ID, err)
+	}
+
+	// Removing the machine signs out whoever set it up, and ends what their sign-in on it had.
+	digest := func(s string) []byte { sum := sha256.Sum256([]byte(s + suffix)); return sum[:] }
+	exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,signer_public_key,issued_at,expires_at,key_id)
+ VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day','key')`, digest("certificate"), admin, session, digest("quic"), digest("signer"))
+	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES($1,$2,$3,$3,$4)`, "aek_"+strings.Repeat("0", 12)+suffix, admin, digest("key"), session)
 	if err := service.Delete(ctx, admin, machine.ID); err != nil {
 		t.Fatal(err)
 	}
 	var state string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.cli_client_sessions WHERE id=$1`, session).Scan(&state); err != nil || state != "revoked" {
 		t.Errorf("the machine's sign-in after its removal is %q, %v", state, err)
+	}
+	var live int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE endpoint_id=$1 AND revoked_at IS NULL)
+ +(SELECT count(*) FROM paperboat.account_e2ee_keys WHERE cli_client_session_id=$1 AND revoked_at IS NULL)`, session).Scan(&live); err != nil || live != 0 {
+		t.Errorf("%d certificates and keys of that sign-in are still good, %v", live, err)
 	}
 }
