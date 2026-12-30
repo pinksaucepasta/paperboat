@@ -359,6 +359,7 @@ github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
 github.com/pinksaucepasta/paperboat/server/internal/servercmd
+github.com/pinksaucepasta/paperboat/server/internal/serversettings
 github.com/pinksaucepasta/paperboat/server/internal/signin
 github.com/pinksaucepasta/paperboat/server/internal/signinlinks
 github.com/pinksaucepasta/paperboat/server/internal/signinrules

@@ -167,6 +167,8 @@ export function StartSync({
           repository={
             selected ? selected.display_name || selected.external_ref : matched ? rule.data.repository : undefined
           }
+          repositoryId={selected ? selected.id : rule.data.repository_id}
+          repositoryBranch={selected ? undefined : rule.data.branch}
           currentRepository={environment?.repository_name}
           mode={readOnly ? undefined : direction || undefined}
           action={syncing ? "Accept and change" : "Accept and start"}

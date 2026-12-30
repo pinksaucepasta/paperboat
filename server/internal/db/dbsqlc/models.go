@@ -1803,6 +1803,7 @@ type InstallationSetting struct {
 	Value     []byte
 	UpdatedAt time.Time
 	UpdatedBy string
+	Sealed    []byte
 }
 
 type InstallationUpdate struct {
@@ -3295,6 +3296,17 @@ type TeamConfigRepository struct {
 	TokenCiphertext      []byte
 	TokenExpiresAt       sql.NullTime
 	AppRemoved           bool
+}
+
+type TeamConfigSync struct {
+	MachineID     string
+	TeamID        string
+	OwnerAccount  sql.NullString
+	RepositoryID  sql.NullString
+	Accepted      sql.NullBool
+	AnsweredAt    sql.NullTime
+	Failure       string
+	NextAttemptAt time.Time
 }
 
 type TeamDirectoryGroupRole struct {

@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 const (
@@ -149,7 +150,10 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 	if email, err = emailpolicy.Check(email); err != nil {
 		return Outcome{}, "", err
 	}
-	mailed := s.Mail.Enabled()
+	mailed, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return Outcome{}, "", err
+	}
 	if err = auth.MayRegister(rules, email, mailed, audit.ClientFrom(ctx).IP); err != nil {
 		return Outcome{}, "", err
 	}
@@ -202,6 +206,9 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 		}
 		return s.mailTx(ctx, tx, canonicalInput(email), confirmMail(signinlinks.URL(s.ConsoleOrigin, token)))
 	})
+	if errors.Is(err, ErrMailOff) { // removed since it was read above: sign up as without mail
+		return s.SignUp(ctx, email, name, password)
+	}
 	if err != nil {
 		return Outcome{}, "", err
 	}
@@ -213,7 +220,9 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 	if _, err := s.passwordRules(ctx); err != nil {
 		return err
 	}
-	if !s.Mail.Enabled() {
+	if mailOn, err := transactionalmail.On(ctx, s.Store.Pool()); err != nil {
+		return err
+	} else if !mailOn {
 		return ErrMailOff
 	}
 	defer floor(ctx, time.Now())

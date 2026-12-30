@@ -630,6 +630,8 @@ try {
             body: JSON.stringify({ error: { code: "bad_request", message: "boom" } }),
           })
         }
+        // The devices come after the network's own ones, which once kept the highlight on the last row.
+        if (!cursor) await new Promise((done) => setTimeout(done, 700))
         const hostBase = {
           machine_id: "m1",
           machine_alias: "homelab",
@@ -764,14 +766,15 @@ try {
         (await seen(checkPage.getByRole("option", { name: /^late-pi\b/ }))),
       "Runs on finds published devices and subnet devices past the first 50 services via kind filter",
     )
+    log(
+      await seen(checkPage.locator('[cmdk-item]:first-of-type[data-value^="machine:"][aria-selected="true"]').first()),
+      "Runs on starts at the first row once everything is loaded",
+    )
     // Load more devices is a CommandItem reachable with ArrowDown + Enter.
     const loadMore = checkPage.getByRole("option", { name: "Load more devices" })
     await seen(loadMore)
     const input = checkPage.getByPlaceholder("Search machines or devices")
     await input.focus()
-    // The list grew under the pointer that pressed Retry, which highlights the row there: start from the first row.
-    await checkPage.mouse.move(0, 0)
-    await checkPage.keyboard.press("Home")
     const steps = []
     let reached = false
     for (let i = 0; i < 12; i++) {

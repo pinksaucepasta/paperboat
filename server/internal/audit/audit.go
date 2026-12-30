@@ -266,10 +266,13 @@ func list[T any](v []T) (string, error) {
 	return string(raw), err
 }
 
-// targets are the event's Targets and the accounts and the machine its metadata names.
+// targets are the event's Targets and the accounts and machines its metadata names.
 func (e Event) targets() []Target {
 	out := slices.Clone(e.Targets)
-	for _, key := range []struct{ name, kind string }{{"target_account", "user"}, {"recipient_account", "user"}, {"sender_account", "user"}, {"machine_id", "machine"}} {
+	for _, key := range []struct{ name, kind string }{
+		{"target_account", "user"}, {"recipient_account", "user"}, {"sender_account", "user"},
+		{"machine_id", "machine"}, {"source_machine_id", "machine"}, {"destination_machine_id", "machine"},
+	} {
 		id, _ := e.Metadata[key.name].(string)
 		if id != "" && id != e.ResourceID && !slices.ContainsFunc(out, func(t Target) bool { return t.ID == id }) {
 			out = append(out, Target{Type: key.kind, ID: id})

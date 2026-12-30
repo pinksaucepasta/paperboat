@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -49,7 +50,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}
+	t.Cleanup(mailtest.On(t, store))
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -496,5 +498,28 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	// The same change is refused outside a deletion.
 	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {
 		t.Fatal("a chunk was changed")
+	}
+}
+
+// A machine a team owns goes on when who added it deletes their account: its environment is what routes it.
+func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
+	f := newFixture(t)
+	u, owner := f.user("erase_adder"), f.user("erase_team_owner")
+	team := f.seedTeam(owner, "Machine team", u.ID)
+	owned, own := f.id("owned"), f.id("own")
+	for _, id := range []string{owned, own} {
+		f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,'workspace_'||$1,$2)`, id, u.ID)
+	}
+	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'team-machine','linux','amd64','/workspace','online','occupied',true,1,$3)`, owned, u.ID, team)
+	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'own-machine','linux','amd64','/workspace','online','occupied',true,1)`, own, u.ID)
+	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
+		t.Fatal(err)
+	}
+	const running = `SELECT count(*) FROM control_environments WHERE id=$1 AND desired_state='active' AND revoked_at IS NULL`
+	if n := f.count(running, owned); n != 1 {
+		t.Error("the team's machine was cut off")
+	}
+	if n := f.count(running, own); n != 0 {
+		t.Error("the person's own machine goes on")
 	}
 }
