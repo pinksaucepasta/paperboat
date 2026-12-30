@@ -447,6 +447,62 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 	}
 }
 
+// On real PF: a root ruleset without Apple's translation anchors, whose own rules would match loopback traffic first (a
+// custom pf.conf, a VPN), does not keep machines or managed SSH from their addresses.
+func TestRealGuardWorksBesideForeignTranslationRules(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root for pfctl and ifconfig")
+	}
+	load := func(rules string) {
+		t.Helper()
+		if _, err := darwinRun(context.Background(), rules, "/sbin/pfctl", "-N", "-f", "-"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := exec.Command("/sbin/pfctl", "-s", "nat").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { load(string(before)) })
+	load("no nat on lo0 all\nno rdr on lo0 all\n")
+	g := newRealGuard(t)
+	port := freeTCPPorts(t, 1)[0]
+	listener, address, err := g.client.AcquireMachine(t.Context(), "account", "m1", "one."+testBrowserDomain, netip.MustParseAddr("127.100.23.68"), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	greet(listener, "machine")
+	if err := g.client.ApplyPolicy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(0, net.JoinHostPort(address.String(), strconv.Itoa(port))); got != "machine" {
+		t.Errorf("the machine answers %q", got)
+	}
+	sshd, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sshd.Close()
+	connect, err := g.client.sshSource(t.Context(), netip.MustParseAddr("127.0.3.200"), uint16(sshd.Addr().(*net.TCPAddr).Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	accepted, err := sshd.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accepted.Close()
+	if got := accepted.RemoteAddr().(*net.TCPAddr).IP.String(); got != "127.0.3.200" {
+		t.Errorf("sshd saw %s", got)
+	}
+}
+
 // Every lease takes one free port; when none is left the refusal says so, and the machine is skipped like any refused one.
 func TestDarwinNoFreeListenPortIsNamed(t *testing.T) {
 	err := darwinBindError(unix.EADDRNOTAVAIL, 0)

@@ -344,7 +344,7 @@ func darwinInstallHook(ctx context.Context) error {
 
 // darwinEnsureTranslationHooks makes the root translation rules reach the anchor's rdr rules (the leases) and nat rules
 // (managed SSH): macOS's pf.conf does with rdr-anchor and nat-anchor "com.apple/*"; a pf.conf without one gets the guard's
-// own appended (-N reloads only the translation rules, every filter rule and option stays).
+// own at the top, since PF takes the first translation rule that matches (-N reloads only the translation rules, every filter rule and option stays).
 func darwinEnsureTranslationHooks(ctx context.Context) error {
 	out, err := exec.CommandContext(ctx, "/sbin/pfctl", "-s", "nat").Output()
 	if err != nil {
@@ -354,6 +354,6 @@ func darwinEnsureTranslationHooks(ctx context.Context) error {
 	if missing == "" {
 		return nil
 	}
-	_, err = darwinRun(ctx, strings.TrimRight(string(out), "\n")+"\n"+missing, "/sbin/pfctl", "-N", "-f", "-")
+	_, err = darwinRun(ctx, missing+string(out), "/sbin/pfctl", "-N", "-f", "-")
 	return err
 }
