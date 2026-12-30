@@ -78,7 +78,7 @@ func seedMachineAuditFixture(tag string, exec func(string, ...any) error) (machi
 		{`INSERT INTO user_machine_maintenance_approvals(id,user_machine_id,user_id,schema,action,target_version,reason,status,idempotency_key,request_hash,expires_at)
  VALUES($1,$2,$3,'paperboat.maintenance-approval/v1','update','1.0.0','test','pending','k_'||$1,decode(repeat('03',32),'hex'),now()+interval '1 hour')`, []any{f.approval, f.machine, f.user}},
 		{`INSERT INTO user_machine_pairings(id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,expires_at,public_identity_key,state,installation_state,generation,user_machine_id)
- VALUES($1,decode(repeat('04',32),'hex'),'CODE-'||substr(md5($1),1,4),'bro','linux','amd64','/',now()+interval '1 hour','pk_'||$1,'denied','denied',1,$2)`, []any{f.pairing, f.machine}},
+ VALUES($1,decode(repeat('04',32),'hex'),'CODE-'||substr(md5($1),1,4),'bro','linux','amd64','/',now()+interval '1 hour','pk_'||rpad($1,40,'a'),'denied','denied',1,$2)`, []any{f.pairing, f.machine}},
 		{`INSERT INTO control_helpers(id,environment_id,state,generation,public_key,key_thumbprint) VALUES($1,$2,'active',1,decode(repeat('05',32),'hex'),'thumb-'||$1)`, []any{f.helper, f.env}},
 		{`INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,state) VALUES($1,$2,'github',$1,'owner/cfg','active')`, []any{f.repo, f.user}},
 	}
@@ -283,7 +283,7 @@ func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 	ctx := t.Context()
 	x := fmt.Sprint(time.Now().UnixNano())
 	owner, teamAdmin, outsider, op := "usr_vo_"+x, "usr_va_"+x, "usr_vx_"+x, "op_v_"+x
-	teamA, teamB := "team_va_"+x, "team_vb_"+x
+	teamA, teamB := "team-va-"+x, "team-vb-"+x
 	machine, tunnel, term, repo := "um_v_"+x, "tnl_v_"+x, "ts_v_"+x, "repo_v_"+x
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -334,23 +334,27 @@ func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 		return out
 	}
 
+	personal := workspace.Scope{ID: "personal"}
+	scopeA := workspace.Scope{ID: teamA, TeamID: teamA}
+	scopeB := workspace.Scope{ID: teamB, TeamID: teamB}
+
 	// Personal workspace of owner sees none of Team A's events.
-	if got := actionsOf(owner, workspace.Scope{}, activity.Query{MachineID: machine}); len(got) != 0 {
+	if got := actionsOf(owner, personal, activity.Query{MachineID: machine}); len(got) != 0 {
 		t.Fatalf("personal workspace saw team events: %v", got)
 	}
 	// Team B outsider sees none of Team A's events.
-	if got := actionsOf(outsider, workspace.Scope{TeamID: teamB}, activity.Query{MachineID: machine}); len(got) != 0 {
+	if got := actionsOf(outsider, scopeB, activity.Query{MachineID: machine}); len(got) != 0 {
 		t.Fatalf("team B saw team A events: %v", got)
 	}
 	// Team A regular member (machine owner without audit.read) must not gain team/recording/terminal-share events via OnlyOwn.
-	memberSaw := actionsOf(owner, workspace.Scope{TeamID: teamA}, activity.Query{MachineID: machine})
+	memberSaw := actionsOf(owner, scopeA, activity.Query{MachineID: machine})
 	for _, hidden := range []string{"terminal.shared", "machine.access_granted", "recording.replayed", "tunnel.paused"} {
 		if slices.Contains(memberSaw, hidden) {
 			t.Errorf("OnlyOwn member widened to see %s: %v", hidden, memberSaw)
 		}
 	}
 	// Team A admin with audit.read filtered by machine_id gets all Team A machine events, and never the denied operator event.
-	adminSaw := actionsOf(teamAdmin, workspace.Scope{TeamID: teamA}, activity.Query{MachineID: machine})
+	adminSaw := actionsOf(teamAdmin, scopeA, activity.Query{MachineID: machine})
 	for _, want := range []string{"machine.renamed", "tunnel.resumed", "terminal.shared", "machine.access_granted", "recording.replayed"} {
 		if !slices.Contains(adminSaw, want) {
 			t.Errorf("team A admin filtered by machine missing %s (got %v)", want, adminSaw)
@@ -360,7 +364,7 @@ func TestMachineTargetsDoNotWidenVisibilityOnPostgres(t *testing.T) {
 		t.Errorf("denied operator event leaked to team A admin: %v", adminSaw)
 	}
 	// Owner in personal workspace asking specifically for the background config event gets it by machine_id.
-	if got := actionsOf(owner, workspace.Scope{}, activity.Query{MachineID: machine, Action: "config.lease_acquired"}); !slices.Equal(got, []string{"config.lease_acquired"}) {
+	if got := actionsOf(owner, personal, activity.Query{MachineID: machine, Action: "config.lease_acquired"}); !slices.Equal(got, []string{"config.lease_acquired"}) {
 		t.Fatalf("config.lease_acquired by machine_id = %v", got)
 	}
 }
