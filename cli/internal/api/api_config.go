@@ -228,6 +228,7 @@ type ConfigSyncEnvironmentState struct {
 type ConfigTeamRequest struct {
 	TeamName       string `json:"team_name"`
 	RepositoryName string `json:"repository_name"`
+	Branch         string `json:"branch"`
 	// Replaces is what the machine syncs from now and no longer will.
 	Replaces *ConfigSyncSource `json:"replaces"`
 }
