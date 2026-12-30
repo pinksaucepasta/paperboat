@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -313,6 +314,9 @@ func tunnelInspectCommand() *cobra.Command {
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
 	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
 	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
+	command.Flags().String("filter", "", `only matching captures: text, status:5xx, method:post, path:/hooks, header:name=value, after:15m, before:10:30`)
+	command.Flags().String("har", "", "write the matching captures, or the one named by --id, to this HAR file")
+	command.Flags().Bool("har-secrets", false, "leave sign-in, cookie and signature headers and secrets in addresses in the --har file")
 	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
 	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
 	command.Flags().String("shell", "", "write the --curl command for bash (also zsh), powershell or cmd (default: this system's)")
@@ -338,6 +342,9 @@ type tunnelInspectOptions struct {
 	shell     string
 	minSize   int64
 	minBody   int64
+	filter    string
+	har       string
+	secrets   bool
 }
 
 func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, error) {
@@ -375,6 +382,18 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	if (options.withBody || options.withRaw) && !options.enable {
 		return options, usageError{err: errors.New("--body and --raw require --enable"),
 			publicMessage: "--body and --raw only work together with --enable, for example `pb tunnel inspect <tunnel> --enable --body`"}
+	}
+	options.filter, _ = command.Flags().GetString("filter")
+	if _, wrong := captureFilter(options.filter, time.Now()); len(wrong) > 0 {
+		return options, usageError{err: errors.New("invalid --filter"), publicMessage: "--filter can't read " + wrong[0] + "; use status:5xx, method:post, path:/hooks, header:name=value, after:15m or before:10:30"}
+	}
+	options.har, _ = command.Flags().GetString("har")
+	options.secrets, _ = command.Flags().GetBool("har-secrets")
+	if options.secrets && options.har == "" {
+		return options, usageError{err: errors.New("--har-secrets requires --har"), publicMessage: "--har-secrets goes with --har"}
+	}
+	if options.har != "" && (options.curl || options.purge || options.enable || options.disable) {
+		return options, usageError{err: errors.New("--har reads captures"), publicMessage: "--har goes with a list or with --id"}
 	}
 	selected := 0
 	for _, active := range []bool{options.purge, options.enable, options.disable, options.captureID != ""} {
@@ -459,6 +478,9 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			if err := decodeInspectorPayload(payload, &record); err != nil {
 				return false, err
 			}
+			if options.har != "" {
+				return false, exportCaptures(command, options, []inspectorCapture{record})
+			}
 			if options.curl {
 				line, err := captureCurl(record, options.shell)
 				if err != nil {
@@ -468,30 +490,19 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			}
 			return false, tunnelOutput(command, record, captureText(record))
 		default:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {tunnelv1.Kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)},
-				"min_response_bytes": {strconv.FormatInt(options.minSize, 10)}, "min_request_bytes": {strconv.FormatInt(options.minBody, 10)}})
+			page, denied, err := readCaptures(ctx, clients.daemon, grant, target, options, command.Flags().Changed("limit"))
 			if err != nil {
-				return false, err
+				return denied, err
 			}
-			var page struct {
-				Records    []inspectorCapture `json:"records"`
-				NextCursor string             `json:"next_cursor"`
-			}
-			if status != http.StatusOK {
-				// A resource whose capture was never enabled (or was purged) simply has no captures.
-				if err := decodeInspectorDaemonError(status, payload); !inspectorNotEnabled(err) {
-					return daemonDenied(status, payload), err
-				}
-				page.Records = []inspectorCapture{}
-			} else if err := decodeInspectorPayload(payload, &page); err != nil {
-				return false, err
+			if options.har != "" {
+				return false, exportCaptures(command, options, page.Records)
 			}
 			if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
 				return false, json.NewEncoder(command.OutOrStdout()).Encode(page)
 			}
 			writer := command.OutOrStdout()
-			if len(page.Records) == 0 && (options.minSize > 0 || options.minBody > 0) {
-				_, err := fmt.Fprintln(writer, "No captures of that size for "+display+".")
+			if len(page.Records) == 0 && (options.minSize > 0 || options.minBody > 0 || options.filter != "") {
+				_, err := fmt.Fprintln(writer, "No matching captures for "+display+".")
 				return false, err
 			}
 			if len(page.Records) == 0 {
@@ -510,6 +521,74 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			return false, nil
 		}
 	})
+}
+
+type inspectorPage struct {
+	Records    []inspectorCapture `json:"records"`
+	NextCursor string             `json:"next_cursor"`
+}
+
+// readCaptures reads one page. The filter is applied here, so with one it reads on until the page is full; a HAR file
+// takes every capture unless --limit was given. denied reports a refusal worth a fresh grant.
+func readCaptures(ctx context.Context, daemon inspectorCaller, grant string, target inspectorTarget, options tunnelInspectOptions, limited bool) (page inspectorPage, denied bool, err error) {
+	matches, _ := captureFilter(options.filter, time.Now())
+	page.Records = []inspectorCapture{}
+	most := options.limit
+	if options.har != "" && !limited {
+		most = math.MaxInt
+	}
+	cursor := options.cursor
+	for {
+		// A filter may leave out most of a page, so it asks for full ones.
+		limit := most - len(page.Records)
+		if options.filter != "" || limit > 100 {
+			limit = 100
+		}
+		payload, status, err := daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {tunnelv1.Kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {cursor}, "limit": {strconv.Itoa(limit)},
+			"min_response_bytes": {strconv.FormatInt(options.minSize, 10)}, "min_request_bytes": {strconv.FormatInt(options.minBody, 10)}})
+		if err != nil {
+			return page, false, err
+		}
+		if status != http.StatusOK {
+			// A resource whose capture was never enabled (or was purged) simply has no captures.
+			if err := decodeInspectorDaemonError(status, payload); !inspectorNotEnabled(err) {
+				return page, daemonDenied(status, payload), err
+			}
+			return page, false, nil
+		}
+		var read inspectorPage
+		if err := decodeInspectorPayload(payload, &read); err != nil {
+			return page, false, err
+		}
+		for index, record := range read.Records {
+			if !matches(record) {
+				continue
+			}
+			page.Records = append(page.Records, record)
+			if len(page.Records) == most {
+				if index < len(read.Records)-1 || read.NextCursor != "" {
+					page.NextCursor = record.ID
+				}
+				return page, false, nil
+			}
+		}
+		// A page that brings nothing new would be asked for again without end.
+		if page.NextCursor = read.NextCursor; page.NextCursor == "" || page.NextCursor == cursor || options.filter == "" && options.har == "" {
+			return page, false, nil
+		}
+		cursor = page.NextCursor
+	}
+}
+
+func exportCaptures(command *cobra.Command, options tunnelInspectOptions, records []inspectorCapture) error {
+	if err := writeCaptureHAR(options.har, records, options.secrets); err != nil {
+		return fmt.Errorf("write the HAR file: %w", err)
+	}
+	noun := "captures"
+	if len(records) == 1 {
+		noun = "capture"
+	}
+	return tunnelOutput(command, map[string]any{"har": options.har, "captures": len(records)}, fmt.Sprintf("Wrote %d %s to %s", len(records), noun, options.har))
 }
 
 // localStart is when the request started in the viewer's time zone (--json keeps the captured UTC instant).
