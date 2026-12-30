@@ -26084,6 +26084,80 @@
             "type": "boolean"
           }
         }
+      },
+      "TeamCompanyLogPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "source",
+                "action",
+                "subject",
+                "ok",
+                "answer"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in",
+                    "directory"
+                  ]
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in",
+                    "directory_read",
+                    "user_created",
+                    "user_changed",
+                    "user_deactivated",
+                    "user_removed",
+                    "user_read",
+                    "group_created",
+                    "group_changed",
+                    "group_deactivated",
+                    "group_removed",
+                    "group_read",
+                    "other_created",
+                    "other_changed",
+                    "other_deactivated",
+                    "other_removed",
+                    "other_read"
+                  ]
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "The person or group: a user name, a group's name, or the provider's id."
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "answer": {
+                  "type": "string",
+                  "description": "Why it was refused; empty otherwise."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {
@@ -62870,6 +62944,89 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/log": {
+      "get": {
+        "operationId": "team_identity_log",
+        "summary": "What the team's company provider sent",
+        "description": "The last 30 days, newest first: what came over SCIM or was read from the directory, how it was answered, and sign-ins that failed. Owners and admins (security.manage) and auditors (audit.read).",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor returned by the preceding page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamCompanyLogPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }

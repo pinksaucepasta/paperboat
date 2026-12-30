@@ -117,6 +117,9 @@ func (s *Service) changeSCIM(ctx context.Context, account, team, action string, 
 			return none
 		}
 		if action == "directory.scim_off" {
+			if _, err = tx.Exec(ctx, `DELETE FROM team_company_failures WHERE team_id=$1 AND source=$2`, team, logDirectory); err != nil {
+				return err
+			}
 			if err = teams.UnlinkDirectoryTx(ctx, tx, team); err != nil {
 				return err
 			}

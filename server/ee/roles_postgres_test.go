@@ -35,6 +35,7 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"GET", "/v1/teams/roles-team/recordings", "", "OABUM"},
 	{"GET", "/v1/teams/roles-team/recording-key", "", "OABUM"},
 	{"GET", "/v1/teams/roles-team/identity", "", "OAU"},
+	{"GET", "/v1/teams/roles-team/identity/log", "", "OAU"},
 	{"GET", "/v1/teams/roles-team/audit-streams", "", "OAU"},
 	{"GET", "/v1/billing/workspaces/teams/roles-team", "", "OABUM"},
 	{"GET", "/v1/billing/workspaces/teams/roles-team/products", "", "OABUM"},

@@ -336,7 +336,7 @@ func memberIDs(value any) ([]string, error) {
 	ids := make([]string, 0, len(list))
 	for _, item := range list {
 		id, _ := keepParts(item, []string{"value"})["value"].(string)
-		if id == "" {
+		if id == "" || len([]rune(id)) > maxSCIMValue || strings.ContainsRune(id, 0) {
 			return nil, scimRefusal("A member needs the id of a user as its value.")
 		}
 		ids = append(ids, id)

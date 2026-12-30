@@ -96,6 +96,7 @@ func parts(core app.Core) (app.Parts, error) {
 	})
 
 	teamIdentity.ConfigureSCIM(cfg.HTTP.PublicBaseURL)
+	teamIdentity.ConfigureNotices(cfg.Mail)
 
 	services := routes.Services{
 		Billing:             workspaceBilling,

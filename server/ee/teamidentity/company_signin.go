@@ -156,7 +156,9 @@ func (s *Service) StartCompanySignIn(ctx context.Context, team, account, user, i
 	if err != nil {
 		return "", "", err
 	}
-	return s.company.OIDC.Begin(ctx, s.db.Pool(), registration, oidclogin.Trip{TeamID: team, Purpose: purposeSignIn, UserID: user})
+	address, browser, err = s.company.OIDC.Begin(ctx, s.db.Pool(), registration, oidclogin.Trip{TeamID: team, Purpose: purposeSignIn, UserID: user})
+	s.signInBroken(ctx, team, err)
+	return address, browser, err
 }
 
 // SAMLOrganization is where the hosted sign-in sends the people of a team that signs in with SAML, empty for any other team.
@@ -225,6 +227,17 @@ type SignedIn struct {
 // FinishCompanySignIn takes the provider's answer. user is who is signed in in this browser, or empty: a trip that began with
 // an account ends with that account only.
 func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, browser, user string) (SignedIn, error) {
+	var email string
+	var counts bool
+	out, err := s.finishCompanySignIn(ctx, team, code, state, browser, user, &email, &counts)
+	if counts {
+		s.signInEnded(ctx, team, email, err)
+	}
+	return out, err
+}
+
+// finishCompanySignIn also says who it was, and whether it was a member's sign-in that came back to where it began.
+func (s *Service) finishCompanySignIn(ctx context.Context, team, code, state, browser, user string, email *string, counts *bool) (SignedIn, error) {
 	if s.company == nil {
 		return SignedIn{}, ErrNoCompanyProvider
 	}
@@ -235,6 +248,7 @@ func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, br
 	if trip.UserID != "" && trip.UserID != user {
 		return SignedIn{}, oidclogin.ErrExpired
 	}
+	*counts = trip.Purpose != purposeTest
 	var p *OIDCProvider
 	if trip.Purpose == purposeTest {
 		p, err = s.tested(ctx, s.db.Pool(), team)
@@ -252,6 +266,7 @@ func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, br
 	if err != nil {
 		return SignedIn{}, err
 	}
+	*email = person.Email
 	in := companySignIn{Service: s, team: team, user: trip.UserID, test: trip.Purpose == purposeTest, provider: *p, person: person}
 	if err = in.vouched(ctx); err != nil {
 		return SignedIn{}, err

@@ -42,7 +42,7 @@ func (s *Service) Sync(ctx context.Context) error {
 
 // syncTick is the work of one tick, run under the session lock.
 func (s *Service) syncTick(ctx context.Context) error {
-	errs := []error{s.syncSCIM(ctx), s.syncGroups(ctx), s.processJIT(ctx)}
+	errs := []error{s.syncSCIM(ctx), s.tellOfMany(ctx), s.syncGroups(ctx), s.processJIT(ctx)}
 	if s.workos == nil {
 		return errors.Join(errs...)
 	}

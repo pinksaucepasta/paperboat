@@ -74,8 +74,9 @@ type Service struct {
 	cfg       config.Business
 	returnURL string
 	seats     SeatChanger
-	company   *Company // nil: teams have no provider of their own here
-	scimURL   string   // the SCIM server as providers reach it
+	mail      config.TransactionalMail // of notices to the owner and the admins
+	company   *Company                 // nil: teams have no provider of their own here
+	scimURL   string                   // the SCIM server as providers reach it
 	// invitationLifetime (seconds) is the configured invitation lifetime; held directory
 	// invitations get it and each reconcile renews it.
 	invitationLifetime int64

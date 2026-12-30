@@ -434,6 +434,9 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if tag.RowsAffected() == 0 {
 			return ErrNoCompanyProvider
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_company_failures WHERE team_id=$1 AND source=$2`, team, logSignIn); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`, team); err != nil {
 			return err
 		}

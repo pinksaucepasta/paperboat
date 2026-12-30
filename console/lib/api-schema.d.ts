@@ -7726,6 +7726,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/identity/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the team's company provider sent
+         * @description The last 30 days, newest first: what came over SCIM or was read from the directory, how it was answered, and sign-ins that failed. Owners and admins (security.manage) and auditors (audit.read).
+         */
+        get: operations["team_identity_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity/portal": {
         parameters: {
             query?: never;
@@ -19007,6 +19027,22 @@ export interface components {
             /** @description The team refuses the agent until its person approves it once after a company sign-in. */
             needs_approval: boolean;
             mine: boolean;
+        };
+        TeamCompanyLogPage: {
+            items: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                source: "sign_in" | "directory";
+                /** @enum {string} */
+                action: "sign_in" | "directory_read" | "user_created" | "user_changed" | "user_deactivated" | "user_removed" | "user_read" | "group_created" | "group_changed" | "group_deactivated" | "group_removed" | "group_read" | "other_created" | "other_changed" | "other_deactivated" | "other_removed" | "other_read";
+                /** @description The person or group: a user name, a group's name, or the provider's id. */
+                subject: string;
+                ok: boolean;
+                /** @description Why it was refused; empty otherwise. */
+                answer: string;
+            }[];
+            next_cursor?: string;
         };
     };
     responses: {
@@ -37430,6 +37466,39 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    team_identity_log: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor returned by the preceding page. */
+                cursor?: string;
+                /** @description Defaults to 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamCompanyLogPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     team_identity_portal: {

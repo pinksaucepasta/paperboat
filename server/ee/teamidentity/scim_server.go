@@ -71,7 +71,8 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 	schema.SetAllowStringValues(true) // Entra sends "False" for false
 	server, err := scim.NewServer(&scim.ServerArgs{
 		ServiceProviderConfig: &scim.ServiceProviderConfig{MaxResults: maxSCIMPage, SupportFiltering: true, SupportPatch: true,
-			AuthenticationSchemes: []scim.AuthenticationScheme{{Type: scim.AuthenticationTypeOauthBearerToken, Name: "Bearer token", Description: "A token from the team's settings.", Primary: true}}},
+			AuthenticationSchemes: []scim.AuthenticationScheme{{Type: scim.AuthenticationTypeOauthBearerToken, Name: "Bearer token", Description: "A token from the team's settings.", Primary: true},
+				{Type: scim.AuthenticationTypeHTTPBasic, Name: "Password", Description: "The same token as the password, with any user name."}}},
 		ResourceTypes: []scim.ResourceType{
 			{ID: optional.NewString("User"), Name: "User", Endpoint: "/Users", Schema: schema.CoreUserSchema(), Handler: scimUsers{s},
 				SchemaExtensions: []scim.SchemaExtension{{Schema: schema.ExtensionEnterpriseUser()}}},
@@ -89,7 +90,7 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 			writeSCIMBusy(w, wait)
 			return
 		}
-		team, err := s.scimTeamOf(r.Context(), nodeauth.Bearer(r))
+		team, err := s.scimTeamOf(r.Context(), scimToken(r))
 		if errors.Is(err, ErrSCIMOff) {
 			limits.Failures.Allow(from)
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -115,9 +116,19 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), scimTeamKey{}, team))
-		r.Body = io.NopCloser(bytes.NewReader(standardSCIM(r.Method, r.URL.Path, body)))
-		inner.ServeHTTP(w, r)
+		body = standardSCIM(r.Method, r.URL.Path, body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		s.serveSCIM(w, r, team, body, inner)
 	}), nil
+}
+
+// scimToken is the token of a request. Some providers send only a user name and a password: the token is the password then,
+// and the name says nothing.
+func scimToken(r *http.Request) string {
+	if _, password, ok := r.BasicAuth(); ok && len(r.Header.Values("Authorization")) == 1 {
+		return password
+	}
+	return nodeauth.Bearer(r)
 }
 
 // scimTeamOf is the team a token belongs to, or ErrSCIMOff.
@@ -287,6 +298,9 @@ func (h scimUsers) Create(r *http.Request, attributes scim.ResourceAttributes) (
 			team, id, doc.text("userName"), doc.text("externalId"), doc.email(), doc.active(), map[string]any(doc)); err != nil {
 			return err
 		}
+		if err := expectedTx(ctx, tx, team, id); err != nil {
+			return err
+		}
 		out, err = scimUser(ctx, tx, team, id)
 		return err
 	})
@@ -311,6 +325,9 @@ func (h scimUsers) store(r *http.Request, id string, change func(doc scimDoc) (s
 		}
 		if _, err = tx.Exec(ctx, `UPDATE team_scim_users SET user_name=$3,external_id=$4,email=$5,active=$6,attributes=$7,updated_at=now() WHERE team_id=$1 AND id=$2`,
 			team, id, doc.text("userName"), doc.text("externalId"), doc.email(), doc.active(), map[string]any(doc)); err != nil {
+			return err
+		}
+		if err = expectedTx(ctx, tx, team, id); err != nil {
 			return err
 		}
 		if wasActive && !doc.active() {
@@ -461,18 +478,64 @@ func externalID(value any) (string, error) {
 	return id, nil
 }
 
-// addMembers refuses a user the provider has not created here, so that it learns that its picture is another one.
-func addMembers(ctx context.Context, tx *db.Tx, team, group string, users []string) error {
-	var found, all int
-	if err := tx.QueryRow(ctx, `WITH added AS (INSERT INTO team_scim_members(team_id,group_id,user_id) SELECT $1,$2,id FROM team_scim_users WHERE team_id=$1 AND id=ANY($3) ON CONFLICT DO NOTHING RETURNING 1)
-	 SELECT (SELECT count(*) FROM team_scim_users WHERE team_id=$1 AND id=ANY($3)),(SELECT count(*) FROM team_scim_members WHERE team_id=$1)+(SELECT count(*) FROM added)`, team, group, users).Scan(&found, &all); err != nil {
+// resolveMembers finds the people whom a group names: by our id, as the standard says, or by the provider's own id or the user
+// name. unknown are those the provider has not sent yet.
+func resolveMembers(ctx context.Context, tx *db.Tx, team string, values []string) (users, unknown []string, err error) {
+	rows, err := tx.Query(ctx, `SELECT v,coalesce(u.id,'') FROM unnest($2::text[]) v LEFT JOIN LATERAL (SELECT id FROM team_scim_users
+	 WHERE team_id=$1 AND (id=v OR external_id=v OR lower(user_name)=lower(v)) ORDER BY id=v DESC,external_id=v DESC LIMIT 1) u ON true`, team, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	var value, user string
+	users, unknown = []string{}, []string{}
+	_, err = pgx.ForEachRow(rows, []any{&value, &user}, func() error {
+		if user == "" {
+			unknown = append(unknown, value)
+		} else {
+			users = append(users, user)
+		}
+		return nil
+	})
+	return users, unknown, err
+}
+
+// addMembers adds people; those the provider sends only later join the group when they arrive (expectedTx).
+func addMembers(ctx context.Context, tx *db.Tx, team, group string, values []string) error {
+	users, unknown, err := resolveMembers(ctx, tx, team, values)
+	if err != nil {
 		return err
 	}
-	if found != len(users) {
-		return scimRefusal("A member is not a user of this team here. Assign the person to the app first.")
+	return putMembers(ctx, tx, team, group, users, unknown)
+}
+
+func putMembers(ctx context.Context, tx *db.Tx, team, group string, users, unknown []string) error {
+	var all int
+	if err := tx.QueryRow(ctx, `WITH added AS (INSERT INTO team_scim_members(team_id,group_id,user_id) SELECT DISTINCT $1,$2,u FROM unnest($3::text[]) u ON CONFLICT DO NOTHING RETURNING 1),
+	 expected AS (INSERT INTO team_scim_expected(team_id,group_id,value) SELECT $1,$2,v FROM unnest($4::text[]) v ON CONFLICT DO NOTHING RETURNING 1)
+	 SELECT (SELECT count(*) FROM team_scim_members WHERE team_id=$1)+(SELECT count(*) FROM team_scim_expected WHERE team_id=$1)+(SELECT count(*) FROM added)+(SELECT count(*) FROM expected)`, team, group, users, unknown).Scan(&all); err != nil {
+		return err
 	}
 	if all > maxSCIMMemberships {
 		return scimerrors.ScimError{Status: http.StatusForbidden, Detail: "The groups of a team can have 100,000 members in all."}
+	}
+	return nil
+}
+
+// expectedTx puts a person into the groups that named them before the provider sent them.
+func expectedTx(ctx context.Context, tx *db.Tx, team, user string) error {
+	_, err := tx.Exec(ctx, `WITH here AS (DELETE FROM team_scim_expected e USING team_scim_users u WHERE u.team_id=$1 AND u.id=$2 AND e.team_id=$1
+	  AND lower(e.value) IN (lower(u.user_name),lower(u.external_id)) AND (lower(e.value)=lower(u.user_name) OR e.value=u.external_id) RETURNING e.group_id)
+	 INSERT INTO team_scim_members(team_id,group_id,user_id) SELECT DISTINCT $1,group_id,$2 FROM here ON CONFLICT DO NOTHING`, team, user)
+	return err
+}
+
+// dropMembers takes the named people out of a group; keep turns it around: everybody but them.
+func dropMembers(ctx context.Context, tx *db.Tx, team, group string, users, unknown []string, keep bool) error {
+	for query, named := range map[string][]string{`DELETE FROM team_scim_members WHERE team_id=$1 AND group_id=$2 AND (user_id=ANY($3))<>$4`: users,
+		`DELETE FROM team_scim_expected WHERE team_id=$1 AND group_id=$2 AND (value=ANY($3))<>$4`: unknown} {
+		if _, err := tx.Exec(ctx, query, team, group, named, keep); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -529,11 +592,15 @@ func (h scimGroups) change(r *http.Request, id string, change func(ctx context.C
 	return out, err
 }
 
-func setMembers(ctx context.Context, tx *db.Tx, team, id string, members []string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM team_scim_members WHERE team_id=$1 AND group_id=$2 AND NOT user_id=ANY($3)`, team, id, members); err != nil {
+func setMembers(ctx context.Context, tx *db.Tx, team, id string, values []string) error {
+	users, unknown, err := resolveMembers(ctx, tx, team, values)
+	if err != nil {
 		return err
 	}
-	return addMembers(ctx, tx, team, id, members)
+	if err = dropMembers(ctx, tx, team, id, users, unknown, true); err != nil {
+		return err
+	}
+	return putMembers(ctx, tx, team, id, users, unknown)
 }
 
 func (h scimGroups) Replace(r *http.Request, id string, attributes scim.ResourceAttributes) (scim.Resource, error) {
@@ -613,11 +680,13 @@ func patchMembers(ctx context.Context, tx *db.Tx, team, id, op string, path filt
 	case op == scim.PatchOperationAdd:
 		return addMembers(ctx, tx, team, id, members)
 	case value == nil:
-		_, err = tx.Exec(ctx, `DELETE FROM team_scim_members WHERE team_id=$1 AND group_id=$2`, team, id)
-	default:
-		_, err = tx.Exec(ctx, `DELETE FROM team_scim_members WHERE team_id=$1 AND group_id=$2 AND user_id=ANY($3)`, team, id, members)
+		return dropMembers(ctx, tx, team, id, []string{}, []string{}, true)
 	}
-	return err
+	users, _, err := resolveMembers(ctx, tx, team, members)
+	if err != nil {
+		return err
+	}
+	return dropMembers(ctx, tx, team, id, users, members, false)
 }
 
 func (h scimGroups) Delete(r *http.Request, id string) error {

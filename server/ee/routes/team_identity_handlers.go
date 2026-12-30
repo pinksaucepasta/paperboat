@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 // Team SSO and directory sync (PLAN F19-02..06). Reads need security.manage or audit.read;
@@ -21,6 +22,7 @@ func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, rea
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/domains/{domain}", write(teamIdentity(s, "domain_remove")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/exempt", write(teamIdentity(s, "exempt")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/directory", write(teamIdentity(s, "directory")))
+	mux.Handle("GET /v1/teams/{team_id}/identity/log", read(teamIdentity(s, "log")))
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim", write(teamIdentity(s, "scim_off")))
 	mux.Handle("POST /v1/teams/{team_id}/identity/scim/tokens", write(teamIdentity(s, "scim_token")))
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/scim/tokens/{token_id}", write(teamIdentity(s, "scim_token_remove")))
@@ -40,6 +42,13 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 		switch action {
 		case "status":
 			out, err = s.Status(r.Context(), account, team)
+		case "log":
+			limit, invalid := paging.Limit(r.URL.Query())
+			if invalid != nil {
+				err = teamidentity.ErrInvalid
+				break
+			}
+			out, err = s.Log(r.Context(), account, team, r.URL.Query().Get("cursor"), limit)
 		case "portal":
 			var in struct {
 				Intent string `json:"intent"`

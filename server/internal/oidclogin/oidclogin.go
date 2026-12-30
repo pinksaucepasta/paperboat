@@ -31,7 +31,9 @@ var (
 	// ErrRefused: the provider did not confirm who somebody is, or its answer was not valid.
 	ErrRefused = errors.New("the provider did not confirm the sign-in")
 	// ErrExpired: the trip took too long, was used already, or another browser began it.
-	ErrExpired = errors.New("the sign-in expired or began in another browser")
+	// ErrClientRefused is an ErrRefused that nobody gets past: the provider does not take our client ID or secret.
+	ErrClientRefused = errors.New("the provider refused the client ID or the client secret")
+	ErrExpired       = errors.New("the sign-in expired or began in another browser")
 	// ErrInvalid: the issuer or client is not one that could work.
 	ErrInvalid = errors.New("the provider's settings are not valid")
 )
@@ -253,7 +255,11 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 	if err != nil {
 		var answer *oauth2.RetrieveError
 		if errors.As(err, &answer) { // its text holds the provider's whole answer
-			err = fmt.Errorf("the token endpoint answered %q", answer.ErrorCode)
+			code := answer.ErrorCode
+			err = fmt.Errorf("the token endpoint answered %q", code)
+			if code == "invalid_client" || code == "unauthorized_client" {
+				err = fmt.Errorf("%w: %w", ErrClientRefused, err)
+			}
 		}
 		return refuse(err)
 	}

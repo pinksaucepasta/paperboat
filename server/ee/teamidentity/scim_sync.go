@@ -95,8 +95,10 @@ func (s *Service) SyncSCIM(ctx context.Context, team string) error {
 			text = "Nobody is added until the team has a paid plan again."
 		}
 		_, _ = s.db.Pool().Exec(context.WithoutCancel(ctx), `UPDATE paperboat.team_scim SET sync_error=$2,retry_after=now()+make_interval(secs=>$3) WHERE team_id=$1`, team, text, syncRetryBackoff.Seconds())
+		s.failed(ctx, team, logDirectory, text)
 		return err
 	}
+	s.works(ctx, team, logDirectory)
 	var unusable int
 	if err = s.db.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.team_scim_users WHERE team_id=$1 AND active AND email=''`, team).Scan(&unusable); err != nil {
 		return err
@@ -192,8 +194,14 @@ func departTx(ctx context.Context, tx *db.Tx, team, id, email, reason string) er
 		return err
 	}
 	// Who comes back at the provider comes back here.
-	if _, err = tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, team, account); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2 AND NOT active`, team, account)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() > 0 { // not the owner, who stays
+		if err = leftTx(ctx, tx, team); err != nil {
+			return err
+		}
 	}
 	return teams.AdvanceTx(ctx, tx, team)
 }

@@ -299,6 +299,8 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.InboxRequests })},
 	{"stripe_events", batchOf("stripe_events", `processed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.WebhookEvents })},
+	// What a team's company provider sent (server/ee/teamidentity).
+	{"team_company_log", batchOf("team_company_log", `at < now()-interval '30 days'`), none},
 	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
 	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
 	// Unused; dropped by the next deploy (db/unread.sql). It holds the arguments of agents' calls until then.
@@ -332,7 +334,7 @@ var deletedTeamTables = []string{
 	"team_members", "team_resource_bindings", "team_invitations", "team_config_repositories",
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
 	"team_domain_proofs", "team_oidc_providers", "team_company_identities", "team_agents",
-	"team_scim_members", "team_scim_groups", "team_scim_users", "team_scim_tokens", "team_scim",
+	"team_scim_members", "team_scim_groups", "team_scim_users", "team_scim_tokens", "team_scim_expected", "team_scim", "team_company_log", "team_company_failures",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
 	"team_buckets", "workspace_policies",
 	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave

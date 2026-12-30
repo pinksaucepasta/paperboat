@@ -291,7 +291,10 @@ func TestPostgresSCIMRefusals(t *testing.T) {
 	a.want(404, "GET", "/Users/"+id, "")
 	a.want(404, "DELETE", "/Users/"+id, "")
 	a.want(404, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"active":false}}`))
-	a.want(400, "PATCH", "/Groups/"+group, patch(`{"op":"add","path":"members","value":[{"value":"`+id+`"}]}`))
+	a.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"add","path":"members","value":[{"value":"`+id+`"}]}`))
+	if n := a.count(`SELECT count(*) FROM paperboat.team_scim_members WHERE user_id=$1`, id); n != 0 {
+		t.Fatal("a group of one team holds a person of another")
+	}
 	// Somebody of a domain that is B's is only invited by A, never added, and A's word ends nothing at B.
 	foreign := a.user("carol@" + b.domain)
 	a.sync()
@@ -309,7 +312,7 @@ func TestPostgresSCIMRefusals(t *testing.T) {
 	a.want(413, "POST", "/Users", `{"userName":"`+strings.Repeat("x", 1<<20)+`"}`)
 	a.want(400, "PATCH", "/Groups/"+group, patch(`{"op":"remove","path":"members[value sw \"scu\"]"}`))
 	// Half of a request is nothing: the second operation fails, so the first is not kept.
-	a.want(400, "PATCH", "/Groups/"+group, patch(`{"op":"replace","path":"displayName","value":"Changed"},{"op":"add","path":"members","value":[{"value":"nobody"}]}`))
+	a.want(400, "PATCH", "/Groups/"+group, patch(`{"op":"replace","path":"displayName","value":"Changed"},{"op":"add","path":"members","value":[{"value":""}]}`))
 	if out := a.want(200, "GET", "/Groups/"+group, ""); out["displayName"] != "G" {
 		t.Fatalf("half a request was kept: %v", out)
 	}

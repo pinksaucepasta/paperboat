@@ -3295,6 +3295,14 @@ type TeamBucket struct {
 	UpdatedAt   time.Time
 }
 
+type TeamCompanyFailure struct {
+	TeamID string
+	Source string
+	Since  time.Time
+	Times  int32
+	Told   bool
+}
+
 type TeamCompanyIdentity struct {
 	TeamID      string
 	Issuer      string
@@ -3305,6 +3313,17 @@ type TeamCompanyIdentity struct {
 	ConnectedAt time.Time
 	SignedInAt  time.Time
 	Groups      []string
+}
+
+type TeamCompanyLog struct {
+	ID      int64
+	TeamID  string
+	At      time.Time
+	Source  string
+	Action  string
+	Subject string
+	Ok      bool
+	Answer  string
 }
 
 type TeamConfigRepository struct {
@@ -3553,6 +3572,16 @@ type TeamScim struct {
 	SyncError      sql.NullString
 	RetryAfter     sql.NullTime
 	CreatedAt      time.Time
+	LeftSince      sql.NullTime
+	LeftLast       sql.NullTime
+	LeftCount      int32
+	LeftTold       bool
+}
+
+type TeamScimExpected struct {
+	TeamID  string
+	GroupID string
+	Value   string
 }
 
 type TeamScimGroup struct {
