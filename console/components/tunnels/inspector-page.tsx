@@ -17,7 +17,14 @@ import {
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
-import { CaptureDetail, CaptureRow, durationMs, OpenRow, type Replay } from "@/components/tunnels/inspector-detail"
+import {
+  CaptureDetail,
+  CaptureRow,
+  cells,
+  durationMs,
+  OpenRow,
+  type Replay,
+} from "@/components/tunnels/inspector-detail"
 import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -32,7 +39,9 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { ListTable } from "@/components/list-table"
 import { useShellState } from "@/lib/use-shell-state"
+import { KeptPart, KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none: "No answer" }
@@ -44,7 +53,7 @@ export function InspectorPage({ id }: { /** Undefined in the static shell. */ id
   if (!id)
     return (
       <Frame id="">
-        <State {...connecting} />
+        <Connecting {...connecting} />
       </Frame>
     )
   return (
@@ -60,9 +69,11 @@ function Frame({ id, name, children }: { id: string; name?: string; children: Re
       <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
         {name ? (
-          <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>{name}</CrumbLink>
+          <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>
+            <KeptWidth name="crumb">{name}</KeptWidth>
+          </CrumbLink>
         ) : (
-          <TextSkeleton className="w-24" />
+          <KeptWidth name="crumb" className="h-3 w-24" />
         )}
         <Crumb>Requests</Crumb>
       </PageHeader>
@@ -109,7 +120,7 @@ function TunnelInspector({ id }: { id: string }) {
           stillRouting={stillRouting}
         />
       ) : !tunnel || !web ? (
-        <State {...connecting} />
+        <Connecting {...connecting} />
       ) : tunnel.desired_state !== "active" ? (
         <State title="Tunnel paused" detail="Resume the tunnel to see its requests." />
       ) : !route ? (
@@ -156,6 +167,80 @@ function State({ title, detail, children }: { title: string; detail: React.React
         </Button>
       )}
     </Empty>
+  )
+}
+
+/** The connection being opened: the list as it was the last time, or a line that says so. */
+function Connecting({ title, detail }: { title: string; detail: string }) {
+  const rows = useCount("requests", undefined)
+  if (!rows) return <State title={title} detail={detail} />
+  return (
+    <section className="flex flex-col gap-3" data-inspector-state={title}>
+      <p role="status" className="sr-only">
+        {detail}
+      </p>
+      <div inert className="contents">
+        <ListToolbar
+          search={{ value: "", onChange: () => {}, placeholder: "Search path, headers, body" }}
+          filters={["method", "status"].map((key) => ({
+            key,
+            label: key,
+            value: undefined,
+            options: {},
+            onChange: () => {},
+          }))}
+        >
+          <div className="flex items-center gap-2 text-sm sm:gap-3">
+            {["Capture", "Bodies"].map((label) => (
+              <Label key={label} className="flex items-center gap-1.5">
+                <Switch disabled />
+                {label}
+              </Label>
+            ))}
+          </div>
+          <Button variant="outline" size="lg" aria-label="Pause">
+            <PauseIcon />
+            <span className="max-sm:hidden">Pause</span>
+          </Button>
+          <DangerButton aria-label="Clear">
+            <TrashIcon data-icon="inline-start" />
+            <span className="max-sm:hidden">Clear</span>
+          </DangerButton>
+        </ListToolbar>
+        <div className={panes}>
+          <ListTable>
+            {tableHead}
+            <tbody className="divide-y divide-divider border-b border-divider">
+              {Array.from({ length: rows }, (_, row) => (
+                <tr key={row} className={cells}>
+                  <td>
+                    <TextSkeleton line="" className="w-10" />
+                  </td>
+                  <td>
+                    <TextSkeleton line="" className="w-40" />
+                  </td>
+                  <td>
+                    <TextSkeleton line="" className="w-8" />
+                  </td>
+                  <td className="hidden md:table-cell">
+                    <TextSkeleton line="justify-end" className="w-10" />
+                  </td>
+                  <td className="hidden sm:table-cell">
+                    <TextSkeleton line="justify-end" className="w-10" />
+                  </td>
+                  <td className="hidden md:table-cell">
+                    <TextSkeleton line="justify-end" className="w-10" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ListTable>
+          <div className="max-lg:hidden">
+            <KeptPart name="detail" />
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -206,6 +291,7 @@ function Inspector({
   const [search, setSearch] = useShellState("tunnels/inspector-page.tsx:search", "")
   const text = useDeferredValue(search.trim())
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
+  useCount("requests", channel.phase === "ready" ? Math.min(feed.records.length, 20) : undefined)
   // Until one is picked the newest request at that moment is shown; it stays while others arrive.
   if (feed.records.length > 0 && !feed.records.some((record) => record.id === first)) setFirst(feed.records[0].id)
 
@@ -217,6 +303,7 @@ function Inspector({
     (feed.records.length === 0 || ["denied", "update", "gone"].includes(channel.phase))
   ) {
     const [title, detail] = phases[channel.phase]
+    if (channel.phase === "connecting") return <Connecting title={title} detail={detail} />
     return <State title={title} detail={channel.phase === "denied" && channel.message ? channel.message : detail} />
   }
 
@@ -374,6 +461,30 @@ function Inspector({
   )
 }
 
+const panes = "grid items-start gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]"
+
+const tableHead = (
+  <>
+    <colgroup>
+      <col className="w-20" />
+      <col />
+      <col className="w-14" />
+      <col className="hidden w-18 md:table-column" />
+      <col className="hidden w-18 sm:table-column" />
+      <col className="hidden w-20 md:table-column" />
+    </colgroup>
+    <thead className="sticky top-0 border-b border-divider bg-background text-left text-xs text-muted-foreground">
+      <tr className="[&>th]:h-8 [&>th]:px-2 [&>th]:font-normal [&>th:first-child]:pl-3 [&>th:last-child]:pr-3">
+        <th>Method</th>
+        <th>Path</th>
+        <th>Status</th>
+        <th className="hidden text-right md:table-cell">Size</th>
+        <th className="hidden text-right sm:table-cell">Duration</th>
+        <th className="hidden text-right md:table-cell">Time</th>
+      </tr>
+    </thead>
+  </>
+)
 /** The list with the picked request beside it; on a small screen the picked request takes the list's place. */
 function Panes({
   machine,
@@ -396,27 +507,10 @@ function Panes({
 }) {
   const current = picked ?? first
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+    <div className={panes}>
       <div className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 ${picked ? "max-lg:hidden" : ""}`}>
         <ListTable className="tabular-nums" data-inspector-list>
-          <colgroup>
-            <col className="w-20" />
-            <col />
-            <col className="w-14" />
-            <col className="hidden w-18 md:table-column" />
-            <col className="hidden w-18 sm:table-column" />
-            <col className="hidden w-20 md:table-column" />
-          </colgroup>
-          <thead className="sticky top-0 border-b border-divider bg-background text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-8 [&>th]:px-2 [&>th]:font-normal [&>th:first-child]:pl-3 [&>th:last-child]:pr-3">
-              <th>Method</th>
-              <th>Path</th>
-              <th>Status</th>
-              <th className="hidden text-right md:table-cell">Size</th>
-              <th className="hidden text-right sm:table-cell">Duration</th>
-              <th className="hidden text-right md:table-cell">Time</th>
-            </tr>
-          </thead>
+          {tableHead}
           <tbody className="divide-y divide-divider border-b border-divider">
             {open.map((request) => (
               <OpenRow key={request.id} request={request} />
@@ -437,14 +531,16 @@ function Panes({
       </div>
       {current && (
         <div className={`min-w-0 ${picked ? "" : "max-lg:hidden"}`}>
-          <CaptureDetail
-            key={current.id}
-            record={current}
-            machine={machine}
-            load={load}
-            onReplay={onReplay}
-            onBack={() => onSelect("")}
-          />
+          <KeptPart name="detail">
+            <CaptureDetail
+              key={current.id}
+              record={current}
+              machine={machine}
+              load={load}
+              onReplay={onReplay}
+              onBack={() => onSelect("")}
+            />
+          </KeptPart>
         </div>
       )}
     </div>

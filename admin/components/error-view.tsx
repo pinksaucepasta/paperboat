@@ -8,6 +8,7 @@ import { errorWords } from "@/components/customers/errors"
 import { Details } from "@/components/details"
 import { RecordLink, userHref } from "@/components/links"
 import { Facts, FactSkeleton, loadingFacts, type Fact } from "@/components/page"
+import { KeptPart } from "@/components/kept"
 import { Time } from "@/components/time"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { firstFrames } from "@/lib/tracker"
@@ -117,27 +118,34 @@ export function ErrorView({
         </Part>
       )}
       {problem}
+      {main && pending && breadcrumbs.length === 0 && <KeptPart name="before" />}
       {breadcrumbs.length > 0 && (
-        <Part title="Before it">
-          <Lines label="Before it">
-            {breadcrumbs.map((crumb, i) => (
-              <li key={i}>
-                {crumb.time && (
-                  <span className="mr-4 text-muted-foreground">
-                    <Time iso={crumb.time} clock />
-                  </span>
-                )}
-                {crumb.category && <span className="mr-4 text-muted-foreground">{crumb.category}</span>}
-                {crumb.message}
-              </li>
-            ))}
-          </Lines>
-        </Part>
+        <Kept main={main}>
+          <Part title="Before it">
+            <Lines label="Before it">
+              {breadcrumbs.map((crumb, i) => (
+                <li key={i}>
+                  {crumb.time && (
+                    <span className="mr-4 text-muted-foreground">
+                      <Time iso={crumb.time} clock />
+                    </span>
+                  )}
+                  {crumb.category && <span className="mr-4 text-muted-foreground">{crumb.category}</span>}
+                  {crumb.message}
+                </li>
+              ))}
+            </Lines>
+          </Part>
+        </Kept>
       )}
       {rare.some(Boolean) && <Details rows={rare} />}
     </div>
   )
 }
+
+/** What happened before the page's first error keeps its height for the next time. */
+const Kept = ({ main, children }: { main?: boolean; children: React.ReactNode }) =>
+  main ? <KeptPart name="before">{children}</KeptPart> : children
 
 /** The view before anything is known: its labels, then the places of what the page had the last time. */
 export function ErrorLoading({ labels }: { labels: string[] }) {
@@ -156,6 +164,7 @@ export function ErrorLoading({ labels }: { labels: string[] }) {
         frames={[]}
         rare={[]}
         pending
+        main
       />
     </section>
   )

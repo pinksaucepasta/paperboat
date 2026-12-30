@@ -75,7 +75,9 @@ if (app === "admin") {
       page("none-")([path.replace(/\W+/g, "-").replace(/^-$/, "machines").replace(/^-/, ""), path, undefined, false, "personal", "", "empty"]),
     ),
     ...selfhost.map(([name, path, act, out, workspace, server = "selfhost"]) => page("own-")([name, path, act, out, workspace, server])),
-  ].filter((one) => !one.signedOut); // the sign-in pages have checks of their own
+  ]
+    // The sign-in pages have checks of their own; the way back from GitHub is a step being done, not a page that loads.
+    .filter((one) => !one.signedOut && !/team-back/.test(one.name));
   const inbox = {
     m1: ["quarterly-report.pdf", "backup-2026.tar.zst"].map((name, i) => ({
       id: `file_${i}`,
@@ -101,6 +103,9 @@ function record() {
   const frames = (window.__frames = []);
   window.__shifts = [];
   let last = "";
+  // What the visitor did last: a step before it is another state of the page, not one of its loading.
+  for (const event of ["pointerdown", "keydown", "input"])
+    addEventListener(event, () => (window.__acted = performance.now()), { capture: true, passive: true });
   const shown = () => {
     const items = [];
     for (const el of document.body?.querySelectorAll("*") ?? []) {
@@ -188,7 +193,8 @@ for (const dir of [app, "packages/ui"].flatMap((base) => ["components", "app", "
       const text = m[1].replace(/\s+/g, " ").trim();
       if (/[A-Za-z]/.test(text)) fixed.add(text);
     }
-    for (const m of src.matchAll(/\b(?:label|title|description|action)="([^"]+)"/g)) fixed.add(m[1]);
+    for (const m of src.matchAll(/\b(?:label|title|description|action)="([^"]+)"/g))
+      if (!src.slice(Math.max(0, m.index - 300), m.index).includes(".map((")) fixed.add(m[1]);
   }
 }
 for (const value of values) fixed.delete(value);
@@ -278,8 +284,10 @@ function judge(frames, shifts, since, way) {
 
 /** Why a page fails; nothing when it does not. */
 function faults(way, r) {
+  // Reads that fail are asked again: nothing about the page is known, but it must not jump when it says so.
+  const down = /-down$/.test(r.page);
   // A browser that was never here cannot know how long a list is, or that it is empty: only what nobody needs to know counts.
-  const first = way === "open";
+  const first = way === "open" || down;
   return [
     !first && r.moved > 2 && `moved ${r.moved}px`,
     !first && r.missing > 10 && `missing ${r.missing}%`,
@@ -287,7 +295,7 @@ function faults(way, r) {
     r.hidden > 0 && `fixed text hidden ${r.hidden}`,
     r.steps > 0 && `${r.steps + 1} placeholders in a row`,
     r.cls >= 0.001 && `shift ${r.cls}`,
-    way === "back" && r.placeholder > 50 && `placeholder on a known page ${Math.round(r.placeholder)}ms`,
+    way === "back" && !down && r.placeholder > 50 && `placeholder on a known page ${Math.round(r.placeholder)}ms`,
     r.failed && r.failed,
   ].filter(Boolean);
 }
@@ -376,11 +384,14 @@ async function visit(page, look) {
     await settled(since);
     await picture(way, "loaded");
     const { frames, shifts } = await tab.evaluate(
-      (from) => ({
-        frames: window.__frames.filter((frame) => frame.t >= from),
-        shifts: window.__shifts.filter((shift) => shift.t >= from),
-      }),
-      since,
+      ([from, act]) => {
+        const start = Math.max(from, (act && window.__acted) || 0);
+        return {
+          frames: window.__frames.filter((frame) => frame.t >= start),
+          shifts: window.__shifts.filter((shift) => shift.t >= start),
+        };
+      },
+      [since, way === "act"],
     );
     const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since, way), ...(failed && { failed }) };
     if (frames.at(-1)?.items.some((item) => item.skeleton)) result.failed ??= "still loading after 12 s";

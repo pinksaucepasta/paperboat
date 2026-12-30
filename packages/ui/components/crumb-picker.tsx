@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react"
 import { Button } from "@/components/button"
 import { withCount } from "@/components/shell-scripts"
 import { Skeleton } from "@/components/ui/skeleton"
-import { keepCount, useLastCount } from "@/lib/last-count"
+import { useKeepCount, useLastCount } from "@/lib/last-count"
 import { useShellHtml } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 import { PopoverTrigger } from "@/components/ui/popover"
@@ -19,6 +19,7 @@ const crumb = "flex h-7 max-w-full min-w-0 items-center gap-2 text-sm"
  */
 export function CrumbPickerTrigger({ name, children }: { name: string; children: React.ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
+  const keepCount = useKeepCount()
   useEffect(() => {
     const width = trigger.current?.offsetWidth
     if (width) keepCount(`crumb-${name}`, width)

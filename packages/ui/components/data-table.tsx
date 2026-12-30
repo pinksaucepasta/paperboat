@@ -199,7 +199,13 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
                   <Skeleton className={cn("h-3 max-w-full", c.bar ?? (index ? "w-16" : "w-36"))} />
                   {c.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
                 </div>
-                {c.second && <TextSkeleton line={cn("text-xs", end && "justify-end")} className={c.second} />}
+                {c.second && (
+                  // Where the line is only on some widths ("w-24 sm:hidden"), so is its place.
+                  <TextSkeleton
+                    line={cn("text-xs", end && "justify-end", c.second.match(/\S*hidden/)?.[0])}
+                    className={c.second}
+                  />
+                )}
               </>
             )}
           </ListCell>

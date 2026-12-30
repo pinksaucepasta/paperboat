@@ -23,6 +23,7 @@ import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { PageMain, PageTitle } from "@/components/page-main"
+import { KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
@@ -84,7 +85,15 @@ export function RegionPage({ id }: { id?: string }) {
                   )
                 }
               >
-                {region ? region.name : <TextSkeleton line="text-2xl" className="w-40" />}
+                {region ? (
+                  <KeptWidth name="title">
+                    <span title={region.name}>{region.name}</span>
+                  </KeptWidth>
+                ) : (
+                  <span className="flex h-[1lh] items-center">
+                    <KeptWidth name="title" className="h-[0.8em] w-40" />
+                  </span>
+                )}
               </PageTitle>
               {manage && (
                 <Button

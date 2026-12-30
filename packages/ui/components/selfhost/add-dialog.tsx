@@ -106,7 +106,7 @@ export function AddServerDialog({
               <p className="text-muted-foreground">
                 If your cloud provider has its own firewall, allow these there from any address.
               </p>
-              {ports ? <PortList ports={ports} /> : <Skeleton className="h-28 w-full" />}
+              <PortList ports={ports} />
             </PanelSection>
             {create.isError && (
               <p className="text-destructive">

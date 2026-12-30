@@ -35,6 +35,7 @@ export default function ErrorPage() {
     Boolean(id),
   )
   const shown = useCount("people", e && (latest ? people.length : 0), 1)
+  const who = useCount("who", e && people.length, 1)
   const tracked = useCount("tracked", e && Number(Boolean(e.sentry_search_url)), 1)
   const bundle = useCount("bundle", e && Number(Boolean(e.diagnostic_bundle_uploaded)))
   const failures = useCount("records", e && records.length, 1)
@@ -94,7 +95,7 @@ export default function ErrorPage() {
               be missing here.
             </p>
           )}
-          {(e ? people : Array.from({ length: shown }, () => undefined)).map((id, n) => (
+          {(e ? people : Array.from({ length: who }, () => undefined)).map((id, n) => (
             <Who key={id ?? n} id={id} />
           ))}
           <Related key={reference} reference={reference} />

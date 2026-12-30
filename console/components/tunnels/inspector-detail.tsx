@@ -65,7 +65,7 @@ const failures: Record<string, string> = {
   origin_unreachable: "The service can’t be reached.",
 }
 
-const cells = "[&>td]:h-8 [&>td]:px-2 [&>td:first-child]:pl-3 [&>td:last-child]:pr-3"
+export const cells = "[&>td]:h-8 [&>td]:px-2 [&>td:first-child]:pl-3 [&>td:last-child]:pr-3"
 
 /** One row of the request list. */
 export function CaptureRow({

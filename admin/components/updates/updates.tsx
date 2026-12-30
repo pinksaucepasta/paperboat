@@ -7,6 +7,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { ErrorBlock } from "@/components/error-block"
 import { Choice } from "@/components/choice"
 import { optionsOf } from "@/components/fields"
+import { KeptPart } from "@/components/kept"
 import { OneLine } from "@/components/one-line"
 import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
@@ -45,6 +46,8 @@ export function UpdatesSettings() {
   // What of it there was last time.
   const newer = useCount("newer", data && Number(Boolean(data.available))) > 0
   const steps = useCount("steps", data && (data.run?.steps.length ?? 0))
+  const nodes = useCount("behind", data && data.own_nodes_behind) > 0
+  const again = useCount("again", data && Number(Boolean(data.run?.can_continue || data.run?.can_retry))) > 0
   const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <TextSkeleton className="w-32" />)
   return (
     <>
@@ -70,7 +73,10 @@ export function UpdatesSettings() {
                 [
                   "New version",
                   !data ? (
-                    value(() => null)
+                    <span className="flex items-center justify-between">
+                      <TextSkeleton className="w-24" />
+                      {newer && <TextSkeleton className="w-20" />}
+                    </span>
                   ) : data.available ? (
                     <NewVersion key="new" available={data.available} />
                   ) : (
@@ -79,14 +85,15 @@ export function UpdatesSettings() {
                 ],
                 newer && ["Released", value((d) => d.available && <Time iso={d.available.published_at} relative />)],
                 data?.channel === "next" && ["Channel", "next"],
-                data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
+                nodes && ["Nodes behind", value((d) => d.own_nodes_behind)],
               ]}
             />
           </Panel>
           {!data && steps > 0 && (
             <section className="flex min-w-0 flex-col gap-3">
-              <div className="flex min-h-8 items-center">
+              <div className="flex min-h-8 items-center justify-between">
                 <Skeleton className="h-4 w-48" />
+                {again && <Skeleton className="h-8 w-40" />}
               </div>
               <ul className="border-t border-divider">
                 {Array.from({ length: steps }, (_, n) => (
@@ -257,21 +264,23 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
       {check.isError ? (
         <ErrorBlock what="the check" error={check.error} retry={() => check.refetch()} />
       ) : !result ? (
-        <Skeleton className="h-16 w-full" />
+        <KeptPart name="check" first={104} />
       ) : (
-        <ul className="flex flex-col gap-1.5 text-sm">
-          {result.checks.map((each) => (
-            <li key={each.name}>
-              <WithDot
-                capitals
-                before
-                dot={<StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />}
-              >
-                <span className="min-w-0 wrap-anywhere">{each.message}</span>
-              </WithDot>
-            </li>
-          ))}
-        </ul>
+        <KeptPart name="check">
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {result.checks.map((each) => (
+              <li key={each.name}>
+                <WithDot
+                  capitals
+                  before
+                  dot={<StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />}
+                >
+                  <span className="min-w-0 wrap-anywhere">{each.message}</span>
+                </WithDot>
+              </li>
+            ))}
+          </ul>
+        </KeptPart>
       )}
       <Label className="flex items-center gap-2 text-sm">
         <Checkbox checked={stop} onCheckedChange={(on) => setStop(on === true)} />

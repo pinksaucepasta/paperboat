@@ -6,6 +6,7 @@ import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
+import { useKeptHeight } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { TextSkeleton } from "@/components/skeletons"
@@ -93,6 +94,7 @@ export type Attention = { key: string; title: React.ReactNode; detail?: React.Re
 export function NeedsAttention({ items, ready }: { items: (Attention | false | undefined | null)[]; ready: boolean }) {
   const known = items.filter((item): item is Attention => Boolean(item))
   const count = useCount("attention", ready ? known.length : undefined)
+  const [box, height] = useKeptHeight("attention", ready && count > 0)
   if (count === 0) return null
   const shown: Attention[] = ready
     ? known
@@ -103,7 +105,9 @@ export function NeedsAttention({ items, ready }: { items: (Attention | false | u
       }))
   return (
     <section
-      className="flex flex-col divide-y divide-warning/15 rounded-lg bg-warning/10"
+      ref={box}
+      style={ready ? undefined : { height }}
+      className="flex flex-col divide-y divide-warning/15 overflow-hidden rounded-lg bg-warning/10"
       aria-label="Needs attention"
       data-needs-attention
     >

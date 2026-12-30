@@ -14,7 +14,7 @@ import {
   type RepositoryCandidate,
 } from "@/lib/config-sync"
 import { githubStatusQuery } from "@/lib/github"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
 import { useConnectGitHub } from "@/components/github/github-token"
 import { FieldName } from "@/components/fields"
@@ -31,6 +31,7 @@ import { Input } from "@/components/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { KeptPart } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** The Git repositories your machines can sync config with: connect one, disconnect one. */
@@ -139,7 +140,9 @@ const usedBy = (count: number) =>
 export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; url?: string; branch?: string }) {
   const queryClient = useQueryClient()
   // GitHub repositories can be picked once a GitHub account is connected; any Git URL always works.
-  const linked = (useApiQuery(githubStatusQuery).data?.accounts.length ?? 0) > 0
+  const accounts = useApiQuery(githubStatusQuery).data?.accounts.length
+  const last = useLastCount("github-accounts", accounts)
+  const linked = (accounts ?? last ?? 0) > 0
   const [chosen, setSource] = useShellState<"github" | "git">("config/repositories.tsx:chosen", "github")
   const source = url || !linked ? "git" : chosen
   const done = () => {
@@ -202,6 +205,7 @@ export function GitHubPicker({
   const items = [
     ...new Map(pages.flatMap((page) => page.data?.items ?? []).map((item) => [item.external_id, item])).values(),
   ]
+  const found = useCount("github-repositories", pages[0].data && Math.min(items.length, 20), 5)
   const missing = pages.flatMap((page) => page.data?.failed_accounts ?? [])
   if (failed?.error instanceof ApiError && failed.error.code === "github_required")
     return <ConnectGitHubPrompt message={failed.error.message} />
@@ -211,7 +215,24 @@ export function GitHubPicker({
         <ErrorMessage error={failed.error} />
       </p>
     )
-  if (!pages[0].data) return <TextSkeleton line="my-3 text-sm" className="w-48" />
+  if (!pages[0].data)
+    return (
+      <div className="flex min-h-0 flex-col gap-3" inert>
+        <KeptPart name="github-failed" />
+        <Command className="rounded-md bg-surface">
+          <CommandInput placeholder="Search repositories" />
+          <CommandList className="max-h-72">
+            <CommandGroup>
+              {Array.from({ length: found }, (_, row) => (
+                <CommandItem key={row} value={String(row)}>
+                  <TextSkeleton line="" className="w-40" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </div>
+    )
   if (items.length === 0)
     return missing.length > 0 ? (
       <FailedAccounts accounts={missing} />
@@ -220,7 +241,7 @@ export function GitHubPicker({
     )
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      {missing.length > 0 && <FailedAccounts accounts={missing} />}
+      <KeptPart name="github-failed">{missing.length > 0 && <FailedAccounts accounts={missing} />}</KeptPart>
       <Command className="rounded-md bg-surface">
         <CommandInput placeholder="Search repositories" />
         <CommandList className="max-h-72">

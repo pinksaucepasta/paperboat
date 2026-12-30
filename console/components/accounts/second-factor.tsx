@@ -8,7 +8,6 @@ import { AuthenticatorCode } from "@/components/authenticator-code"
 import { CodeField } from "@/components/code-field"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
 
 /** Scan, enter a code to confirm, then keep the recovery codes: at the first sign-in and from the account page. */
 export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
@@ -42,12 +41,10 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
       }}
     >
       <p className="text-sm text-balance text-muted-foreground">Scan with an authenticator app, or type the key.</p>
-      {setup.data ? (
-        <AuthenticatorCode secret={setup.data.secret} uri={setup.data.otpauth_url} />
-      ) : setup.isError ? (
+      {setup.isError ? (
         <Failed error={setup.error} />
       ) : (
-        <Skeleton className="size-48 self-center" />
+        <AuthenticatorCode secret={setup.data?.secret} uri={setup.data?.otpauth_url} />
       )}
       <CodeField value={code} onChange={setCode} error={confirm.error} />
       <Failed error={confirm.error} />

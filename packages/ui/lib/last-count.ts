@@ -1,6 +1,14 @@
 "use client"
 
-import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useSyncExternalStore } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useSyncExternalStore,
+} from "react"
 
 /*
  * How many rows a list had the last time it loaded, per browser (a count, never data), so its
@@ -55,13 +63,24 @@ function read(key: string): number | undefined {
   }
 }
 
-/** Keeps one count, in the browser. */
-export function keepCount(key: string, count: number) {
+function store(key: string, count: number) {
   try {
     localStorage.setItem(prefix + fillKey(key), String(count))
   } catch {
     // Storage unavailable (private mode): the next load falls back to the default.
   }
+}
+
+/** Keeps a count that is only known once something is drawn (its width or height), where `useLastCount` finds it. */
+export function useKeepCount() {
+  const cookie = useContext(CountsFromCookie)
+  return useCallback(
+    (key: string, count: number) => {
+      if (cookie) keep(cookie.counts, key.replace("{path}", cookie.path), count)
+      else store(key, count)
+    },
+    [cookie],
+  )
 }
 
 /** The count stored under `key`, in which `{path}` is the open page (undefined on the server and on a first visit); stores `current` once known. */
@@ -83,7 +102,7 @@ export function useLastCount(key: string, current: number | undefined): number |
   useEffect(() => {
     if (current === undefined) return
     if (counts) keep(counts, inCookie, current)
-    else keepCount(key, current)
+    else store(key, current)
   }, [counts, inCookie, key, current])
   return stored
 }

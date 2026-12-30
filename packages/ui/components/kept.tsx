@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react"
 import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { keepCount, useLastCount } from "@/lib/last-count"
+import { useKeepCount, useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 
 /* What a page can't know the size of before its data comes keeps the size it had there the last time, never what it said. */
@@ -20,6 +20,7 @@ export function KeptWidth({
 }) {
   const key = `{path}:width-${name}`
   const value = useRef<HTMLSpanElement>(null)
+  const keepCount = useKeepCount()
   const last = useLastCount(key, undefined)
   useEffect(() => {
     if (value.current?.offsetWidth) keepCount(key, value.current.offsetWidth)
@@ -28,30 +29,40 @@ export function KeptWidth({
   return <span ref={value}>{children}</span>
 }
 
+/** The height an element (`ref`) had on this page the last time; it is kept while `drawn`. */
+export function useKeptHeight(name: string, drawn: boolean) {
+  const key = `{path}:height-${name}`
+  const ref = useRef<HTMLDivElement>(null)
+  const keepCount = useKeepCount()
+  const last = useLastCount(key, undefined)
+  useEffect(() => {
+    const el = ref.current
+    if (!drawn || !el) return
+    const size = new ResizeObserver(() => keepCount(key, el.offsetHeight))
+    size.observe(el)
+    return () => size.disconnect()
+  }, [key, drawn, keepCount])
+  return [ref, last] as const
+}
+
 /**
  * The sections of a record's page that only some records have (what waits for you, what can be done to it). Without
- * `children` a placeholder as high as they were, drawn as a section with its rows; nothing where there were none.
+ * `children` a placeholder as high as they were (`first` before that), drawn as a section with its rows; nothing where
+ * there were none.
  */
 export function KeptPart({
   name,
+  first = 0,
   className,
   children,
 }: {
   name: string
+  first?: number
   className?: string
   children?: React.ReactNode
 }) {
-  const key = `{path}:height-${name}`
-  const part = useRef<HTMLDivElement>(null)
-  const last = useLastCount(key, undefined)
   const loading = children === undefined
-  useEffect(() => {
-    const el = part.current
-    if (loading || !el) return
-    const size = new ResizeObserver(() => keepCount(key, el.offsetHeight))
-    size.observe(el)
-    return () => size.disconnect()
-  }, [key, loading])
+  const [part, last = first] = useKeptHeight(name, !loading)
   if (!loading)
     return (
       <div ref={part} className={cn("flex flex-col empty:hidden", className)}>
