@@ -80,6 +80,29 @@ type Reporter struct {
 	httpFailures          atomic.Uint64
 	refusal               atomic.Pointer[string]
 	streaks, httpStreaks  Streaks
+	server                ServerTransport // set when the reports go to the node's server
+}
+
+// ServerTransport carries a relay's or an edge's error events to the server it is connected to (clientreport.NodeSender).
+type ServerTransport interface {
+	sentry.Transport
+	UseServer(server, credential string, client *http.Client, path string)
+}
+
+// ServerQueueFile keeps the reports that wait for the server, in a node program's durable state directory.
+const ServerQueueFile = "waiting-reports.json"
+
+// NewNode is NewOrDisabled for a relay or an edge: its errors go to the tracker it was given, else through server to the
+// server it is connected to, and then nothing but errors does.
+func NewNode(component string, server ServerTransport) (*Reporter, error) {
+	return orDisabled(component)(newOnNode(component, NodeName(), server))
+}
+
+// UseServer names the server of NewNode's transport, once the program knows it.
+func (r *Reporter) UseServer(server, credential string, client *http.Client, path string) {
+	if r != nil && r.server != nil {
+		r.server.UseServer(server, credential, client, path)
+	}
 }
 
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a
@@ -90,18 +113,23 @@ func NewOrDisabled(component string) (*Reporter, error) {
 
 // NewOnNode is NewOrDisabled for a program that knows its node's name itself and does not read it from NodeNameEnv.
 func NewOnNode(component, nodeName string) (*Reporter, error) {
-	reporter, err := newOnNode(component, nodeName)
-	if err != nil {
-		return &Reporter{component: component, localFault: writeLocalFault}, err
+	return orDisabled(component)(newOnNode(component, nodeName, nil))
+}
+
+func orDisabled(component string) func(*Reporter, error) (*Reporter, error) {
+	return func(reporter *Reporter, err error) (*Reporter, error) {
+		if err != nil {
+			return &Reporter{component: component, localFault: writeLocalFault}, err
+		}
+		return reporter, nil
 	}
-	return reporter, nil
 }
 
 func New(component string) (*Reporter, error) {
-	return newOnNode(component, NodeName())
+	return newOnNode(component, NodeName(), nil)
 }
 
-func newOnNode(component, nodeName string) (*Reporter, error) {
+func newOnNode(component, nodeName string, server ServerTransport) (*Reporter, error) {
 	if !components[component] {
 		return nil, errors.New("unsupported Sentry component")
 	}
@@ -119,22 +147,28 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
+	if envDSN != "" {
+		server = nil // the owner's own tracker
+	}
+	toServer := server != nil
 	dsn := firstNonempty(envDSN, DefaultDSN)
 	release := firstNonempty(os.Getenv("PAPERBOAT_SENTRY_RELEASE"), DefaultRelease)
 	// The built-in address is Paperboat's own, and the machine may be anybody's: such a report says what failed and where
 	// in the code, but nothing the owner wrote (their tags, an error's text), and an installation number instead of a name.
-	builtIn := envDSN == "" && strings.TrimSpace(DefaultDSN) != ""
+	builtIn := !toServer && envDSN == "" && strings.TrimSpace(DefaultDSN) != ""
 	if builtIn {
 		release = strings.TrimSpace(DefaultRelease)
 	}
-	if enabledText == "" && strings.TrimSpace(DefaultDSN) == "" {
+	if enabledText == "" && (toServer || strings.TrimSpace(DefaultDSN) == "") {
 		return &Reporter{component: component, localFault: writeLocalFault}, nil
 	}
-	if dsn == "" || release == "" {
+	if dsn == "" && !toServer || release == "" {
 		return nil, errors.New("enabled Sentry reporting requires PAPERBOAT_SENTRY_DSN and PAPERBOAT_SENTRY_RELEASE")
 	}
 	parsedDSN, err := url.Parse(dsn)
-	if err != nil || parsedDSN.Scheme != "https" || parsedDSN.Host == "" || parsedDSN.RawQuery != "" || parsedDSN.Fragment != "" {
+	if toServer {
+		dsn = ""
+	} else if err != nil || parsedDSN.Scheme != "https" || parsedDSN.Host == "" || parsedDSN.RawQuery != "" || parsedDSN.Fragment != "" {
 		return nil, errors.New("PAPERBOAT_SENTRY_DSN must be an HTTPS DSN without query or fragment")
 	}
 	if !releasePattern.MatchString(release) {
@@ -178,6 +212,10 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	transport.BufferSize = maxEvents + LogEventBurst
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
+	if toServer {
+		config.Transport = server
+		logs, metrics, traceRate = false, false, 0
+	}
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		clean := sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
 		if clean != nil && builtIn {
@@ -203,7 +241,7 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	config.Environment = environment
 	config.PropagateTraceparent = false
 	config.TracePropagationTargets = []string{}
-	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard("")}
+	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard(""), server: server}
 	// Reports take the process's proxy choice (administrator, environment, then the OS proxy including PAC), so they
 	// still arrive from a company network that allows only its proxy.
 	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}

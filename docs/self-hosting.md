@@ -277,15 +277,21 @@ their repositories and the files on machines stay. Removing the app there goes b
 
 ### Error tracker
 
-Your server, relays and edges send no error reports unless you give it an address of your own, from Sentry or anything that speaks
-its protocol (such as GlitchTip):
+Your server, its console and its admin panel send no error reports unless you give it an address of your own, from Sentry or
+anything that speaks its protocol (such as GlitchTip):
 
 ```sh
 PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 ```
 
-Put it into the settings file of each machine and run `pbh apply` there. On a node that was added with an install command, taking the
-line out is not enough to stop the reports: run `pbh install --remove-sentry-dsn` too.
+Put it into the settings file of the server's machine and run `pbh apply` there.
+
+Relays and edges, also those a person or team brings, need no address: they send their own program errors to the server they are
+connected to, and it passes them on to your tracker. A report says what failed and where in the program. It holds no visitor's
+address, no host or tunnel name and no error text. While the server is away, reports wait on the node. To turn them off, put
+`PAPERBOAT_TELEMETRY=off` into the settings file of the node's machine and run `pbh apply` there. A node with a
+`PAPERBOAT_SENTRY_DSN` in its own settings file, or installed with `--sentry-dsn`, reports there instead; `pbh install
+--remove-sentry-dsn` takes an installed one away.
 
 The admin panel can also show what the tracker collected, under Errors, with a link to each error there. For that the server has to
 read from it. On the machine of the server add:

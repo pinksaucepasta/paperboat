@@ -162,6 +162,11 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 		}
 	}
 	extra[sentryDSN] = keys.DSN(c.Tracker, "server")
+	var others []string
+	for _, project := range []string{"pb", "app", "relay", "edge"} { // the server passes their reports on
+		others = append(others, project+"="+keys.DSN(c.Tracker, project))
+	}
+	extra["PAPERBOAT_SENTRY_PROJECT_DSNS"] = strings.Join(others, ",")
 	extra[installation.TrackerHost], extra["PAPERBOAT_SENTRY_INTERNAL_ADDRESS"] = c.Tracker, containers.TrackerAddress
 	extra["PAPERBOAT_SENTRY_API_BASE_URL"], extra["PAPERBOAT_SENTRY_ORGANIZATION"] = "https://"+c.Tracker, "paperboat"
 	extra["PAPERBOAT_SENTRY_PROJECTS"], extra["PAPERBOAT_SENTRY_API_TOKEN"] = strings.Join(containers.TrackerProjects, ","), keys.Token

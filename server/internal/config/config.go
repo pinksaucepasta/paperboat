@@ -564,12 +564,14 @@ type Diagnostics struct {
 }
 
 type Secrets struct {
-	SentryAPIToken    string   `json:"sentry_api_token"`
-	StatusNodesToken  string   `json:"status_nodes_token"`
-	TestFixturesToken string   `json:"test_fixtures_token"`
-	SentryDSN         string   `json:"sentry_dsn"`
-	SessionKeys       []string `json:"session_keys"`
-	EncryptionKey     string   `json:"encryption_key"`
+	SentryAPIToken    string `json:"sentry_api_token"`
+	StatusNodesToken  string `json:"status_nodes_token"`
+	TestFixturesToken string `json:"test_fixtures_token"`
+	SentryDSN         string `json:"sentry_dsn"`
+	// SentryProjectDSNs are the projects of their own that pb, app, relay and edge have in the tracker pbh runs.
+	SentryProjectDSNs map[string]string `json:"sentry_project_dsns,omitempty"`
+	SessionKeys       []string          `json:"session_keys"`
+	EncryptionKey     string            `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`
@@ -816,6 +818,12 @@ func (c Config) Validate() error {
 		u, err := url.Parse(c.Secrets.SentryDSN)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil || c.Reporting.Release == "" {
 			errs = append(errs, errors.New("enabled reporting requires an HTTPS Sentry DSN and release"))
+		}
+	}
+	for project, dsn := range c.Secrets.SentryProjectDSNs {
+		if u, err := url.Parse(dsn); !slices.Contains([]string{"pb", "app", "relay", "edge"}, project) || err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_PROJECT_DSNS must hold HTTPS DSNs for pb, app, relay and edge, such as pb=https://key@host/1"))
+			break
 		}
 	}
 	if c.Reporting.InternalAddress != "" {

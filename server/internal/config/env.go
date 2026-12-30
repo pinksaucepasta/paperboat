@@ -73,6 +73,13 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if v, ok := lookup("PAPERBOAT_SENTRY_DSN"); ok && strings.TrimSpace(v) != "" {
 		c.Secrets.SentryDSN = v
 	}
+	if v, ok := lookup("PAPERBOAT_SENTRY_PROJECT_DSNS"); ok && strings.TrimSpace(v) != "" {
+		c.Secrets.SentryProjectDSNs = map[string]string{}
+		for _, entry := range strings.Split(v, ",") {
+			project, dsn, _ := strings.Cut(strings.TrimSpace(entry), "=")
+			c.Secrets.SentryProjectDSNs[project] = dsn
+		}
+	}
 	if path, ok := lookup("PAPERBOAT_SENTRY_DSN_FILE"); ok {
 		b, err := readFile(path)
 		if err != nil {

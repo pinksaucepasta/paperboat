@@ -62,7 +62,7 @@ const (
 	UpgradeSteps = "PAPERBOAT_UPGRADE_STEPS"
 	AddressURL   = "PAPERBOAT_SELFHOST_ADDRESS_URL" // answers this machine's public address; built in when missing
 	Debug        = "PAPERBOAT_DEBUG"
-	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors
+	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors, and the node's programs send their server none
 
 	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
 	PagesSentryDSN = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it

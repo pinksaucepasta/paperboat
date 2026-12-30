@@ -723,12 +723,15 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	trackerTransport := operatorreporting.Inside(opts.Config.Reporting.TrackerHost, opts.Config.Reporting.InternalAddress)
-	supportService, err := supportreport.New(supportStore, supportreport.Config{Transport: trackerTransport, Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
+	supportService, err := supportreport.New(supportStore, supportreport.Config{Transport: trackerTransport, Projects: opts.Config.Secrets.SentryProjectDSNs, Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
 	supportService.SetLogger(opts.Logger)
+	if edgeControlService != nil {
+		edgeControlService.SetNodeReports(supportService)
+	}
 	reporterTransferred := false
 	healthMonitor, err := jobmonitor.New(jobmonitor.Config{Enabled: opts.Config.Reporting.Enabled && opts.Config.Reporting.HealthMonitor != "", DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Slug: opts.Config.Reporting.HealthMonitor, Logger: opts.Logger})
 	if err != nil {

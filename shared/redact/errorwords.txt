@@ -2125,6 +2125,7 @@ dropped_events
 dropped_records
 dry_run
 dsn
+dsns
 dst
 due
 due_date
@@ -3450,7 +3451,6 @@ interface_address
 interfaces
 interim
 internal
-internal_address
 internal_error
 internal_failure
 internal_unavailable
@@ -5309,6 +5309,7 @@ paperboat_sentry_enabled
 paperboat_sentry_environment
 paperboat_sentry_instance
 paperboat_sentry_organization
+paperboat_sentry_project_dsns
 paperboat_sentry_projects
 paperboat_sentry_region
 paperboat_sentry_release

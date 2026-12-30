@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
@@ -49,6 +50,11 @@ func (s *EdgeService) authorizeNodeRequest(r *http.Request) (bool, error) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/edge/certificates/distributions/") {
 		// The distribution hub binds the queue to this credential's node itself.
+		return true, nil
+	}
+	if r.Method == http.MethodPost && r.URL.Path == clientreport.NodePath {
+		// The report names no node: it is always the credential's own.
+		*r = *r.WithContext(context.WithValue(r.Context(), reportingNodeKey{}, node))
 		return true, nil
 	}
 	if r.Method == http.MethodPost && r.URL.Path == "/v1/relay/nodes/observe" {

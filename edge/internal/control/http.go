@@ -160,6 +160,9 @@ func (c *HTTPClient) routeQuietGap() time.Duration {
 	return routeQuietGap
 }
 
+// HTTP is the client that reaches the server, for the node's other requests.
+func (c *HTTPClient) HTTP() *http.Client { return c.client }
+
 func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	base, err := url.Parse(config.BaseURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") || len(config.Credential) < 32 || config.Timeout <= 0 {

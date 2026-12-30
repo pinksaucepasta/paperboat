@@ -702,6 +702,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/nodes/error-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one error report of a relay or an edge
+         * @description Sent with the node's own credential, which says which node and which of the two programs it is. The report holds fixed words only; one outside them is refused. It goes to the error tracker.
+         */
+        post: operations["post_v1_node_error_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/edge/routes/desired-state": {
         parameters: {
             query?: never;
@@ -20809,6 +20829,52 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    post_v1_node_error_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    support_reference: string;
+                    /** @enum {string} */
+                    component: "paperboat-relay" | "paperboat-edge";
+                    release: string;
+                    /** @description One of the fixed operations of shared/reporting, as are stage, code and cause. */
+                    operation: string;
+                    stage: string;
+                    code: string;
+                    cause: string;
+                    error_type: string;
+                    error_chain?: string[];
+                    errno?: number;
+                    http_status?: number;
+                    /** @description A source file of the program, never a path on the device. */
+                    source_file?: string;
+                    source_function?: string;
+                    source_line?: number;
+                    /** @description How long ago the failure was: a report waits while the server is away. */
+                    age_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The report was taken. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     post_v1_edge_routes_desired_state: {

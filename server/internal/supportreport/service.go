@@ -44,7 +44,10 @@ type Config struct {
 	LogsEnabled, MetricsEnabled *bool
 	TracesSampleRate            *float64
 	PlatformMetricNames         []string
-	Transport                   http.RoundTripper // nil: the usual one
+	// Projects are the DSNs of the projects of their own that pb, app, relay and edge have (reportProject); any other
+	// report goes to DSN.
+	Projects  map[string]string
+	Transport http.RoundTripper // nil: the usual one
 }
 type Record struct {
 	ID             string    `json:"id"`
@@ -88,9 +91,12 @@ type item struct {
 	stack      *sentry.Stacktrace
 	unexpected bool
 	trace      sentry.Context
+	node       string // the relay or edge that sent it: only the tracker gets it
 }
 type Service struct {
-	flood            *reporting.FloodGuard // repeated identical faults reach Sentry a few times, then once an hour
+	projects         map[string]*sentry.Client // by reportProject
+	clientFlood      *reporting.FloodGuard     // flood for pb and the app, which must not use up the server's own
+	flood            *reporting.FloodGuard     // repeated identical faults reach Sentry a few times, then once an hour
 	store            Store
 	client           *sentry.Client
 	release          string
@@ -105,6 +111,7 @@ type Service struct {
 	// rejections is its own budget, so frequent refusals never crowd out failure records.
 	rejections            reporting.MinuteCounter // under mu
 	clients               reporting.MinuteCounter // under mu; CaptureClient
+	nodes                 reporting.MinuteCounter // under mu; CaptureNode
 	signals               *signalState
 	logger                *slog.Logger
 	cleanupFailures       atomic.Uint64
@@ -211,7 +218,7 @@ func New(store Store, cfg Config) (*Service, error) {
 		//paperboat:allow-source-policy default-http owner=supportreport reason=sdk_http_client_timeout_2s
 		cfg.Transport = http.DefaultTransport
 	}
-	s := &Service{flood: reporting.NewFloodGuard(""), store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
+	s := &Service{flood: reporting.NewFloodGuard(""), clientFlood: reporting.NewFloodGuard(""), projects: map[string]*sentry.Client{}, store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
 	options := sentry.ClientOptions{}
 	if err := s.configureSignals(cfg, &options); err != nil {
 		return nil, err
@@ -220,25 +227,36 @@ func New(store Store, cfg Config) (*Service, error) {
 		if cfg.DSN == "" || cfg.Release == "" || !tokenPattern.MatchString(cfg.Environment) {
 			return nil, ErrInvalid
 		}
-		transport := sentry.NewHTTPTransport()
-		transport.BufferSize = 32
-		transport.Timeout = 2 * time.Second
-		options.Dsn, options.Release, options.Environment = cfg.DSN, release, cfg.Environment
-		options.Transport, options.MaxBreadcrumbs = transport, -1
+		options.Release, options.Environment, options.MaxBreadcrumbs = release, cfg.Environment, -1
 		options.HTTPTransport = sentryHTTPRoundTripper{service: s, base: cfg.Transport}
 		options.Integrations = func([]sentry.Integration) []sentry.Integration { return nil }
 		options.BeforeSend = func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			out := sanitize(e)
-			if out != nil {
+			if out != nil && out.Tags["node"] == "" { // a node is not where this server is
 				s.fleetTags(out.Tags)
 			}
 			return out
 		}
-		client, err := sentry.NewClient(options)
-		if err != nil {
-			return nil, ErrInvalid
+		newClient := func(dsn string) (*sentry.Client, error) {
+			options, transport := options, sentry.NewHTTPTransport()
+			transport.BufferSize = 32
+			transport.Timeout = 2 * time.Second
+			options.Dsn, options.Transport = dsn, transport
+			client, err := sentry.NewClient(options)
+			if err != nil {
+				return nil, ErrInvalid
+			}
+			return client, nil
 		}
-		s.client = client
+		var err error
+		if s.client, err = newClient(cfg.DSN); err != nil {
+			return nil, err
+		}
+		for project, dsn := range cfg.Projects {
+			if s.projects[project], err = newClient(dsn); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return s, nil
 }
@@ -543,15 +561,18 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 
 // queueRecord hands an admitted record to Run, which stores it and sends an unexpected one to the tracker.
 func (s *Service) queueRecord(ctx context.Context, record Record, fault Fault, stack *sentry.Stacktrace, unexpected bool) {
-	if s.client != nil && unexpected {
-		record.Reporting = "unconfirmed"
-		record.EventID = strings.ReplaceAll(uuid.NewString(), "-", "")
+	s.queueItem(ctx, item{record: record, fault: fault, stack: cleanStack(stack), unexpected: unexpected})
+}
+
+func (s *Service) queueItem(ctx context.Context, value item) {
+	if s.client != nil && value.unexpected {
+		value.record.Reporting = "unconfirmed"
+		value.record.EventID = strings.ReplaceAll(uuid.NewString(), "-", "")
 	} else if s.client != nil {
-		record.Reporting = "filtered"
+		value.record.Reporting = "filtered"
 	}
-	var trace sentry.Context
 	if span := sentry.SpanFromContext(ctx); span != nil {
-		trace = sentry.Context{"trace_id": span.TraceID, "span_id": span.SpanID}
+		value.trace = sentry.Context{"trace_id": span.TraceID, "span_id": span.SpanID}
 	}
 	if !s.beginAdmission() {
 		s.dropped.Add(1)
@@ -560,7 +581,7 @@ func (s *Service) queueRecord(ctx context.Context, record Record, fault Fault, s
 	}
 	s.pending.Add(1)
 	select {
-	case s.queue <- item{record: record, fault: fault, stack: cleanStack(stack), unexpected: unexpected, trace: trace}:
+	case s.queue <- value:
 	default:
 		s.pending.Add(-1)
 		s.dropped.Add(1)
@@ -725,14 +746,8 @@ func (s *Service) observeCleanup(ctx context.Context, reference string, failed *
 
 func (s *Service) process(ctx context.Context, value item) {
 	defer s.pending.Add(-1) // Flush waits for a report Run has taken off the queue
-	c, cancel := context.WithTimeout(ctx, 2*time.Second)
-	err := s.store.Save(c, value.record)
-	cancel()
-	if err != nil {
-		s.dropped.Add(1)
-		s.observeStoreFailure(ctx, value.record, err)
-	} else {
-		s.observeStoreRecovery(ctx, value.record)
+	if value.node == "" {
+		s.save(ctx, value.record)
 	}
 	if s.client == nil || !value.unexpected {
 		return
@@ -742,8 +757,15 @@ func (s *Service) process(ctx context.Context, value item) {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
+	flood := s.flood
+	switch {
+	case value.node != "": // bounded per node before it came here (controlplane), so that no node uses up another's share
+		flood, e.Tags["node"] = nil, value.node
+	case clientreport.ValidComponent(value.fault.Component):
+		flood = s.clientFlood
+	}
 	// Two unhealthy routes are two failures: one must not crowd out the other.
-	if ok, _ := s.flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
+	if ok, _ := flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
@@ -754,11 +776,23 @@ func (s *Service) process(ctx context.Context, value item) {
 		}
 		e.Contexts["trace"] = value.trace
 	}
-	if s.client.CaptureEvent(e, nil, nil) == nil {
+	if s.trackerFor(value.fault.Component).CaptureEvent(e, nil, nil) == nil {
 		s.sdkSubmissionsDropped.Add(1)
 	} else if value.fault.sent != nil {
 		value.fault.sent.Store(true)
 	}
+}
+
+func (s *Service) save(ctx context.Context, record Record) {
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	err := s.store.Save(c, record)
+	cancel()
+	if err != nil {
+		s.dropped.Add(1)
+		s.observeStoreFailure(ctx, record, err)
+		return
+	}
+	s.observeStoreRecovery(ctx, record)
 }
 
 func storeFaultContext(ctx context.Context, record Record) context.Context {
@@ -882,7 +916,7 @@ func cleanStack(stack *sentry.Stacktrace) *sentry.Stacktrace {
 	return out
 }
 func sanitize(e *sentry.Event) *sentry.Event {
-	if clientreport.ValidComponent(e.Tags["component"]) {
+	if reportProject(e.Tags["component"]) != "" {
 		return clientEvent(e)
 	}
 	// Rebuild instead of trying to blacklist an evolving SDK event schema.
@@ -1056,7 +1090,12 @@ func (s *Service) close(ctx context.Context) {
 		s.stopAdmission()
 		if s.client != nil {
 			s.flushStatus.Store(flushInProgress)
-			if s.client.FlushWithContext(ctx) {
+			drained := s.client.FlushWithContext(ctx)
+			for _, client := range s.projects {
+				drained = client.FlushWithContext(ctx) && drained
+				client.Close()
+			}
+			if drained {
 				s.flushStatus.Store(flushDrained)
 				s.logFlushStatus(ctx, slog.LevelInfo, "Sentry reporting shutdown drained", "drained")
 			} else {

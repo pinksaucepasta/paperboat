@@ -51,8 +51,8 @@ func (l *Launcher) startContainer(ctx context.Context, capability, image string)
 // SentryDSNFile is the optional owner-only file in the state directory that holds the Sentry DSN for the relay and edge
 // containers. The containers get its path (the state directory is mounted at the same path) and the enabling switch,
 // never the DSN itself: a value in `docker run -e` would show in the process list and `docker inspect`. The release
-// is pbh's own version: the reporting library refuses a DSN without one. Without the file the containers report nothing:
-// the switch is off then, because the images carry Paperboat's own DSN.
+// is pbh's own version: the reporting library refuses to report without one. Without the file the containers report to the
+// server they are connected to, unless reportsOffFile is there.
 const SentryDSNFile = "sentry-dsn"
 
 const maxSentryDSNBytes = 4096
@@ -67,17 +67,23 @@ func sentryEnvironment(stateDir, release, node string) ([]string, error) {
 	off := []string{"--env", sentrySwitch + "false"}
 	path := filepath.Join(stateDir, SentryDSNFile)
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return off, nil
-	}
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSentryDSNBytes || info.Mode().Perm()&0o077 != 0 {
+	toServer := errors.Is(err, os.ErrNotExist)
+	if toServer {
+		if _, err := os.Lstat(reportsOffFile(stateDir)); !errors.Is(err, os.ErrNotExist) {
+			return off, nil
+		}
+	} else if err != nil || !info.Mode().IsRegular() || info.Size() > maxSentryDSNBytes || info.Mode().Perm()&0o077 != 0 {
 		return off, errors.New("Sentry DSN file " + path + " must be a regular file of at most 4 KiB with owner-only permissions (mode 0600); fix or remove it")
 	}
 	if !sentryReleasePattern.MatchString(release) {
 		return off, errors.New("pbh's own version is not a usable Sentry release")
 	}
-	env := []string{"--env", sentrySwitch + "true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=" + release,
-		"--env", "PAPERBOAT_SENTRY_ENVIRONMENT=" + sentryEnvironmentLabel(stateDir)}
+	env := []string{"--env", sentrySwitch + "true"}
+	if !toServer {
+		env = append(env, "--env", "PAPERBOAT_SENTRY_DSN_FILE="+path)
+	}
+	env = append(env, "--env", "PAPERBOAT_SENTRY_RELEASE="+release,
+		"--env", "PAPERBOAT_SENTRY_ENVIRONMENT="+sentryEnvironmentLabel(stateDir))
 	if sentryNodePattern.MatchString(node) {
 		env = append(env, "--env", "PAPERBOAT_SENTRY_NODE="+node)
 	}

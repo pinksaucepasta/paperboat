@@ -467,6 +467,11 @@ func failureName(component, stage string) string {
 
 func validCause(cause string) bool { return causes[cause] }
 
+// ValidService is whether the words are among those a relay or an edge uses for a failure.
+func ValidService(operation, stage, code, cause string) bool {
+	return operations[operation] && validStage(stage) && codes[code] && validCause(cause)
+}
+
 func validErrorType(value string) bool {
 	if value == "" || len(value) > 64 {
 		return false
