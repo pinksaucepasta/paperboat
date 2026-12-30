@@ -31,6 +31,12 @@ const provider = {
   trusts_email: true,
   callback_url: "https://app.boat.example.test/login/provider/company",
   admin_callback_url: "https://admin.boat.example.test/login/provider/company",
+  groups: [
+    { group: "Engineering", team_id: "team_200", role: "member" },
+    { group: "Platform admins", team_id: "team_200", role: "admin" },
+  ],
+  tested: { at: "2026-12-30T09:00:00Z", sent: true, names: ["Engineering", "Finance"] },
+  groups_error: "",
 }
 
 const disks = (used) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]

@@ -128,6 +128,10 @@ At first only invited people can join. Change that, and add sign-in providers, i
 **Sign-in**. For a provider you need its issuer address, and a client ID and secret from an app you create there; the
 admin panel shows the callback addresses to enter.
 
+**Groups.** Under **Groups** of a provider, give each of its groups a team and a role. Whoever is in the group joins the team
+at their next sign-in, also without an invitation, and leaves it at the first sign-in without the group. People you invited
+yourself stay. The provider has to send a `groups` claim; **Test** shows which groups it sends. Google sends none.
+
 Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 

@@ -218,6 +218,7 @@ export const pages = [
       },
     ],
     ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
+    ["selfhost-provider-groups", "/settings?tab=sign-in&groups=company"],
     [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",

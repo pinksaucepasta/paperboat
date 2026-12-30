@@ -20,12 +20,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { teamName } from "@/components/links"
 import { Label } from "@/components/label"
+import { useUrlParam } from "@/lib/url-state"
 import { entries } from "@/lib/sign-in-rules"
 import { useSave } from "@/lib/use-save"
+import { ProviderGroups, providerPath, useProviders, type Provider } from "@/components/settings/provider-groups"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
 type Rules = Settings["rules"]
-type Provider = Data<"/v1/admin/settings/sign-in/providers">[number]
 type Edit = "join" | "addresses"
 
 const registrations = {
@@ -302,13 +303,12 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
 /** The callback addresses to enter at the provider: the console's and the admin panel's. */
 const callbacks = (provider: Provider) => [provider.callback_url, provider.admin_callback_url]
 
-const providerPath = (id: string) => `/v1/admin/settings/sign-in/providers/${encodeURIComponent(id)}`
-
-const useProviders = () => useApiQuery<Provider[]>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
-
 function Providers() {
   const providers = useProviders()
   const [adding, setAdding] = useState(false)
+  // A test sign-in comes back here with its provider in the address, and shows what the test brought.
+  const [testedId, setTestedId] = useUrlParam("groups")
+  const tested = providers.data?.find((p) => p.provider_id === testedId)
   return (
     <Panel
       title="Sign-in providers"
@@ -342,6 +342,7 @@ function Providers() {
           ]}
           actions={(p): RowAction[] => [
             { key: "change", label: "Change", dialog: (c) => <ProviderDialog {...c} provider={p} /> },
+            { key: "groups", label: "Groups", dialog: (c) => <ProviderGroups {...c} provider={p} /> },
             ...callbacks(p).map((url, index) =>
               copyAction(index === 0 ? "callback address" : "admin callback address", url),
             ),
@@ -366,6 +367,7 @@ function Providers() {
         />
       )}
       {adding && <ProviderDialog open onOpenChange={setAdding} />}
+      {tested && <ProviderGroups provider={tested} open onOpenChange={() => setTestedId("")} />}
     </Panel>
   )
 }
