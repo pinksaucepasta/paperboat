@@ -70,28 +70,39 @@ var applySSHSources = func(ctx context.Context, rules string) error {
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
 	before, beforeErr := pfGeneration()
-	if err := darwinLoadSSHRulesLocked(ctx, rules); err != nil {
+	loaded, err := darwinLoadSSHRulesLocked(ctx, rules)
+	if err != nil {
 		return err
 	}
-	if beforeErr == nil && before == darwinPlatform.verified {
-		if after, err := pfGeneration(); err == nil && darwinWithoutSSHAnchor(after) == darwinWithoutSSHAnchor(before) {
-			darwinPlatform.verified = after
-		}
+	if beforeErr == nil && before == darwinPlatform.verified && loaded != "" && darwinWithoutSSHAnchor(loaded) == darwinWithoutSSHAnchor(before) {
+		darwinPlatform.verified = loaded
 	}
 	return nil
 }
 
-func darwinLoadSSHRulesLocked(ctx context.Context, rules string) error {
+// darwinLoadSSHRulesLocked returns the pfGeneration it loaded the rules into ("" when unknown). That is read before the rules
+// are read back, so another program's flush is seen either by the count below or by the next policy check.
+func darwinLoadSSHRulesLocked(ctx context.Context, rules string) (string, error) {
 	if _, err := darwinRun(ctx, rules, "/sbin/pfctl", "-a", darwinAnchor+darwinSSHAnchor, "-f", "-"); err != nil {
-		return err
+		return "", err
 	}
 	darwinPlatform.sshApplied = ""
+	loaded, err := pfGeneration()
+	if err != nil {
+		loaded = ""
+	}
 	if rules == "" {
-		return nil
+		return loaded, nil
 	}
 	applied, err := darwinSSHRules(ctx)
+	if err != nil {
+		return "", err
+	}
+	if strings.Count(applied, "\n") < strings.Count(rules, "\n") {
+		return "", errors.New("another program removed the managed SSH rules while they were loaded")
+	}
 	darwinPlatform.sshApplied = applied
-	return err
+	return loaded, nil
 }
 
 func darwinSSHRules(ctx context.Context) (string, error) {

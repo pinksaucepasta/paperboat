@@ -210,7 +210,7 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 	if _, err = darwinRun(ctx, rules, "/sbin/pfctl", "-a", darwinAnchor, "-f", "-"); err != nil {
 		return darwinStep("load the Paperboat PF anchor", err)
 	}
-	if err = darwinLoadSSHRulesLocked(ctx, cfg.sshRules); err != nil {
+	if _, err = darwinLoadSSHRulesLocked(ctx, cfg.sshRules); err != nil {
 		return darwinStep("load the managed SSH PF rules", err)
 	}
 	if needHook {

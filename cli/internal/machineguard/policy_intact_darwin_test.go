@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,6 +170,51 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Another program flushes the managed SSH rules while the guard loads them: before the guard reads them back, the load
+// fails (and is tried again); after it, the next check does not take the policy for checked.
+func TestDarwinSSHRulesFlushedWhileLoaded(t *testing.T) {
+	resetDarwinPlatform(t, t.TempDir())
+	const rule = "nat on lo0 inet proto tcp from 127.0.0.1 port 50001 to 127.0.0.1 port 22 -> 127.0.3.200\n"
+	read := "pfctl -a " + darwinAnchor + darwinSSHAnchor + " -s nat"
+	pf := map[string]string{read: rule}
+	fakeDarwinRun(t, pf)
+	ssh := 1
+	generation := func() string { return fmt.Sprintf("\"\" 1/1\n%q %d/1\n", darwinAnchor+darwinSSHAnchor, ssh) }
+	pfGeneration = func() (string, error) { return generation(), nil }
+	run := darwinRun
+	flushAfterRead := false
+	darwinRun = func(ctx context.Context, input, program string, args ...string) ([]byte, error) {
+		output, err := run(ctx, input, program, args...)
+		switch call := strings.Join(args, " "); {
+		case strings.HasSuffix(call, "-f -"):
+			ssh++
+		case strings.HasSuffix(call, "-s nat") && flushAfterRead:
+			ssh++
+		}
+		return output, err
+	}
+	t.Cleanup(func() {
+		darwinPlatform.Lock()
+		darwinPlatform.sshApplied, darwinPlatform.verified = "", ""
+		darwinPlatform.Unlock()
+	})
+	load := func() error {
+		darwinPlatform.verified = generation()
+		return applySSHSources(t.Context(), rule)
+	}
+	if err := load(); err != nil || darwinPlatform.verified != generation() {
+		t.Fatalf("undisturbed: %v, verified %q, want %q", err, darwinPlatform.verified, generation())
+	}
+	flushAfterRead = true
+	if err := load(); err != nil || darwinPlatform.verified == generation() {
+		t.Fatalf("flushed after the read-back: %v, taken for checked: %v", err, darwinPlatform.verified == generation())
+	}
+	pf[read] = ""
+	if load() == nil {
+		t.Fatal("flushed before the read-back: the load reported success")
 	}
 }
 
