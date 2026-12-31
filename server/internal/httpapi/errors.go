@@ -206,6 +206,11 @@ func writeTunnelMachineProofFailure(w http.ResponseWriter, r *http.Request, err 
 	if writeClockSkew(w, r, err) {
 		return
 	}
+	if machineNotActive(err) { // final: the machine stops asking
+		logHTTPRejection(r, http.StatusUnauthorized, "machine_not_active", err)
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_not_active", "This machine was removed from Paperboat.", "unchanged", false, "run_on_authorized_host")
+		return
+	}
 	if machineProofRejected(err) {
 		logHTTPRejection(r, http.StatusUnauthorized, "machine_identity_invalid", err)
 		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
