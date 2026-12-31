@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -108,6 +109,55 @@ func TestWhoSignsUpWaitsAtEveryWayIn(t *testing.T) {
 	var refused *auth.DeviceError
 	if !errors.As(err, &refused) || refused.Code != "access_denied" {
 		t.Fatalf("pb: %v", err)
+	}
+}
+
+// The browser page of pb and the phone app is not reached without a session; even an approval in the name of somebody who waits
+// gives the device nothing.
+func TestADeviceOfWhoWaitsGetsNoSession(t *testing.T) {
+	s, ctx := testService(t)
+	s.set(t, everyoneWaits)
+	id, _ := s.waiting(t, ctx)
+	cli := config.Default().CLIAuth
+	for _, device := range []string{"desktop", "app"} {
+		grant, err := s.Devices.Authorize(ctx, auth.DeviceAuthorizationInput{ClientID: cli.ClientID, ClientLabel: "Waiting", DeviceType: device, OS: "linux", Scopes: cli.AllowedScopes, Network: "192.0.2.8"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = s.Devices.Decide(ctx, grant.UserCode, id, true, "")
+		if got, err := s.Devices.Poll(ctx, auth.DeviceTokenInput{ClientID: cli.ClientID, DeviceCode: grant.DeviceCode, Network: "192.0.2.8"}); err == nil || got.AccessToken != "" {
+			t.Fatalf("%s: a session for somebody who waits: %v", device, err)
+		}
+	}
+	s.nothingOpen(t, id)
+}
+
+// Nobody who waits is made an admin, and a role from before opens nothing: the recovery link is no link for them.
+func TestTheAdminLinkOpensNothingForWhoWaits(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	operator := s.grant(t, ctx, id)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET status='waiting' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = s.Store.Pool().Exec(context.Background(), `UPDATE paperboat.users SET status='active' WHERE id=$1 AND status='waiting'`, id)
+	})
+	var link string
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if _, err = operatorauth.InviteAccountTx(ctx, tx, email, "admin"); !errors.Is(err, operatorauth.ErrNotFound) {
+			t.Errorf("made an admin while waiting: %v", err)
+		}
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Admin, Email: email, UserID: id, CreatedBy: "test", ExpiresAt: time.Now().Add(time.Hour)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.UseLink(ctx, LinkUse{Token: link, Password: testPassword + "!", AdminPanel: true}); !errors.Is(err, signinlinks.ErrInvalid) || out.Operator != nil || out.Session != nil {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.operator_sessions WHERE operator_id=$1`, operator); n != 0 {
+		t.Fatalf("%d sessions of the admin panel", n)
 	}
 }
 
@@ -266,7 +316,11 @@ func TestAutomaticApprovalLetsInWhoWaitsOnlyWhenAsked(t *testing.T) {
 	if out, _, err = s.SignUp(ctx, address("new"), "New", testPassword); err != nil || out.State != StateSignedIn {
 		t.Fatalf("a new person: %+v %v", out, err)
 	}
-	if err = s.ApproveWaiting(ctx, "operator_test"); err != nil {
+	var left Left
+	for left, err = s.ApproveWaiting(ctx, "operator_test", nil); err == nil && left.Waiting > 0; {
+		left, err = s.ApproveWaiting(ctx, "operator_test", &left.Before)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND status='active'`, id); n != 1 {
@@ -336,6 +390,58 @@ func TestInvitationsAndPeopleWhoWait(t *testing.T) {
 	}
 }
 
+// Approved without a confirmed address, then invited into the very team that new people join: the invitation takes them in.
+func TestAnInvitationIntoTheTeamForNewPeople(t *testing.T) {
+	s, ctx := testService(t)
+	admin, operator := s.admin(t, ctx)
+	team := "waiting-" + uuid.NewString()[:8]
+	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{OperationID: uuid.NewString(), TeamID: team, Name: "New people"}); err != nil {
+		t.Fatal(err)
+	}
+	s.set(t, func(r *signinrules.Rules) { r.Registrations, r.JoinTeamID = signinrules.RegistrationsEveryone, team })
+	id, email := s.waiting(t, ctx)
+	if err := s.Approve(ctx, operator, id); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Invite(ctx, operator, email, team, "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, err := s.UseLink(ctx, LinkUse{Token: token(t, out.URL), Password: testPassword})
+	if err != nil || used.State != StateSignedIn || used.JoinedTeam == nil || used.JoinedTeam.ID != team {
+		t.Fatalf("%+v %v", used, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active`, team, id); n != 1 {
+		t.Fatal("not in the team")
+	}
+}
+
+// Whoever is or was in the team for new people keeps that when their address is confirmed later.
+func TestConfirmingAnAddressLeavesAMembershipAsItIs(t *testing.T) {
+	s, ctx := testService(t)
+	owner, _ := s.account(t, ctx)
+	team := "waiting-" + uuid.NewString()[:8]
+	if _, err := s.Teams.Create(ctx, owner, teams.CreateRequest{OperationID: uuid.NewString(), TeamID: team, Name: "New people"}); err != nil {
+		t.Fatal(err)
+	}
+	s.set(t, func(r *signinrules.Rules) { r.Registrations, r.JoinTeamID = signinrules.RegistrationsEveryone, team })
+	for _, active := range []bool{true, false} {
+		id, _ := s.waiting(t, ctx)
+		if err := s.Approve(ctx, "operator_test", id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',$3)`, team, id, active); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ConfirmAddress(ctx, "operator_test", id); err != nil {
+			t.Fatalf("active %v: %v", active, err)
+		}
+		if n := s.count(t, `SELECT count(*) FROM paperboat.team_members m JOIN paperboat.users u ON u.id=m.account_id WHERE team_id=$1 AND account_id=$2 AND active=$3 AND u.email_verified`, team, id, active); n != 1 {
+			t.Fatalf("active %v: the membership changed, or the address is not confirmed", active)
+		}
+	}
+}
+
 func TestOneNetworkCannotTakeEveryPlace(t *testing.T) {
 	s, ctx := testService(t)
 	s.set(t, everyoneWaits)
@@ -350,13 +456,28 @@ func TestOneNetworkCannotTakeEveryPlace(t *testing.T) {
 	}
 	s.waiting(t, from("192.0.2.7"))
 
-	for left := 1; left > 0; {
-		var err error
-		if left, err = s.DeclineWaiting(ctx, "operator_test"); err != nil {
-			t.Fatal(err)
-		}
+}
+
+func TestDeclineAllLeavesWhoSignsUpMeanwhile(t *testing.T) {
+	s, ctx := testService(t)
+	s.set(t, everyoneWaits)
+	early, _ := s.waiting(t, ctx)
+	out, err := s.DeclineWaiting(ctx, "operator_test", nil)
+	late, _ := s.waiting(t, ctx)
+	for err == nil && out.Waiting > 0 {
+		out, err = s.DeclineWaiting(ctx, "operator_test", &out.Before)
 	}
-	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE status='waiting'`); n != 0 {
-		t.Fatalf("%d still wait", n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.DeclineWaiting(ctx, "operator_test", &out.Before); err != nil || again.Waiting != 0 || !again.Before.Equal(out.Before) {
+		t.Fatalf("%+v %v", again, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND status='deleted' OR id=$2 AND status='waiting'`, early, late); n != 2 {
+		t.Fatal("who waited then is declined, and nobody who came later")
+	}
+	future := time.Now().Add(time.Hour)
+	if _, err = s.DeclineWaiting(ctx, "operator_test", &future); err != ErrInvalid {
+		t.Fatalf("a moment in the future: %v", err)
 	}
 }

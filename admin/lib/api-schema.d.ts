@@ -10832,6 +10832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users/approve-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve everybody who waits for approval
+         * @description Lets in the first who waited at one moment, now unless before names it. Call it again with the before of the answer until waiting is 0; who signs up meanwhile goes on waiting. A before in the future is refused.
+         */
+        post: operations["post_v1_admin_users_approve_waiting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/decline-waiting": {
         parameters: {
             query?: never;
@@ -10843,7 +10863,7 @@ export interface paths {
         put?: never;
         /**
          * Decline everybody who waits for approval
-         * @description Deletes the accounts of the first who wait. Call it again until nobody waits.
+         * @description Deletes the accounts of the first who waited at one moment, now unless before names it. Call it again with the before of the answer until waiting is 0; who signs up meanwhile goes on waiting. A before in the future is refused.
          */
         post: operations["post_v1_admin_users_decline_waiting"];
         delete?: never;
@@ -46231,8 +46251,6 @@ export interface operations {
                     rules: components["schemas"]["SignInRules"];
                     /** @description Everyone together with a team needs it. */
                     everyone_joins_confirmed?: boolean;
-                    /** @description With automatic_approval: also let in everybody who waits. Without it they go on waiting. */
-                    approve_waiting?: boolean;
                 };
             };
         };
@@ -46541,6 +46559,50 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_admin_users_approve_waiting: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    before?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description How many of them still wait. */
+                            waiting: number;
+                            /** Format: date-time */
+                            before: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     post_v1_admin_users_decline_waiting: {
         parameters: {
             query?: never;
@@ -46551,7 +46613,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    before?: string;
+                };
+            };
+        };
         responses: {
             /** @description Result in a data envelope. */
             200: {
@@ -46561,8 +46630,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            /** @description How many still wait. */
+                            /** @description How many of them still wait. */
                             waiting: number;
+                            /** Format: date-time */
+                            before: string;
                         };
                     };
                 };

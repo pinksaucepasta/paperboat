@@ -190,3 +190,10 @@ func TestClockSkewMessageNamesTheSetBackDelay(t *testing.T) {
 		t.Fatalf("clock_skew message: %q", got)
 	}
 }
+
+func TestWaitingForApprovalSaysWhoLetsYouIn(t *testing.T) {
+	err := &APIError{Status: http.StatusForbidden, Code: "approval_pending", Message: apiErrorMessage("approval_pending", http.StatusForbidden)}
+	if err.PublicCode() != "approval_pending" || err.Message != "Waiting for approval. An admin of this server has to let you in." {
+		t.Fatalf("%q: %q", err.PublicCode(), err.Message)
+	}
+}
