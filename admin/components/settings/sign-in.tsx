@@ -23,7 +23,9 @@ import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "
 import { teamName } from "@/components/links"
 import { Label } from "@/components/label"
 import { entries } from "@/lib/sign-in-rules"
+import { useCount } from "@/lib/last-count"
 import { useSave } from "@/lib/use-save"
+import { TextSkeleton } from "@/components/skeletons"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
 type Rules = Settings["rules"]
@@ -53,12 +55,12 @@ export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
   const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active")
   const [editing, setEditing] = useState<Edit>()
-  if (settings.isError && !settings.data)
-    return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
   const data = settings.data
   const rules = data?.rules
-  const value = (of: (rules: Rules) => React.ReactNode) =>
-    rules ? of(rules) : <Skeleton className="my-0.5 h-4 w-32" />
+  const listed = useCount("listed", rules && Number(rules.registrations === "list")) > 0
+  if (settings.isError && !data)
+    return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
+  const value = (of: (rules: Rules) => React.ReactNode) => (rules ? of(rules) : <TextSkeleton className="w-32" />)
   const ranges = (list: string[]) => (list.length > 0 ? list.join(", ") : "Everywhere")
   const change = (what: Edit) => (
     <Button size="lg" variant="outline" disabled={!data} onClick={() => setEditing(what)}>
@@ -76,16 +78,16 @@ export function SignIn() {
         <Facts
           rows={[
             ["New accounts", value((r) => registrations[r.registrations])],
-            rules?.registrations === "list" && [
+            listed && [
               "Allowed emails and IP ranges",
-              <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
+              value((r) => <OneLine>{r.registration_list.join(", ")}</OneLine>),
             ],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data, r.join_team_id) : "No team"))],
             ["Create teams", value((r) => creators[r.team_creation])],
           ]}
         />
       </Panel>
-      {data && <Ways settings={data} />}
+      <Ways settings={data} />
       <Providers />
       <Panel title="Allowed IP addresses" action={change("addresses")}>
         <Facts
@@ -190,13 +192,13 @@ function JoinDialog({
 }
 
 /** The ways to sign in, each changed in its row. */
-function Ways({ settings }: { settings: Settings }) {
+function Ways({ settings }: { settings?: Settings }) {
   const providers = useProviders()
   const { save, shown } = useSave<{ rules: Rules }>("/v1/admin/settings/sign-in", "sign-in", ["sign-in-rules"])
   const [asking, setAsking] = useState(false)
-  const rules = shown?.rules ?? settings.rules
-  const set = (change: Partial<Rules>) => save({ rules: { ...rules, ...change } })
-  const other = providers.data?.items.some((p) => p.on) ?? false
+  const rules = shown?.rules ?? settings?.rules
+  const set = (change: Partial<Rules>) => rules && save({ rules: { ...rules, ...change } })
+  const other = useCount("providers", providers.data && Number(providers.data.items.some((p) => p.on))) > 0
   return (
     <Panel title="Signing in">
       <div className="border-t border-divider">
@@ -212,8 +214,8 @@ function Ways({ settings }: { settings: Settings }) {
           <Switch
             id="password"
             aria-label="Sign in with a password"
-            checked={rules.password}
-            disabled={rules.password && !other}
+            checked={rules?.password ?? true}
+            disabled={!rules || (rules.password && !other)}
             onCheckedChange={(on) => (on ? set({ password: true }) : setAsking(true))}
           />
         </SettingRow>
@@ -225,7 +227,8 @@ function Ways({ settings }: { settings: Settings }) {
           <Switch
             id="second-factor"
             aria-label="Second factor for everyone"
-            checked={rules.second_factor_required}
+            checked={rules?.second_factor_required ?? false}
+            disabled={!rules}
             onCheckedChange={(on) => set({ second_factor_required: on })}
           />
         </SettingRow>
@@ -233,36 +236,42 @@ function Ways({ settings }: { settings: Settings }) {
           label="Stay signed in for"
           description="Counts from the sign-in. This panel asks again after 8 hours."
         >
-          <Choice
-            name="session-length"
-            title="Stay signed in for"
-            value={`${rules.session_days}`}
-            options={optionsOf(sessions)}
-            onChange={(days) => set({ session_days: Number(days) as Rules["session_days"] })}
-          />
+          {rules ? (
+            <Choice
+              name="session-length"
+              title="Stay signed in for"
+              value={`${rules.session_days}`}
+              options={optionsOf(sessions)}
+              onChange={(days) => set({ session_days: Number(days) as Rules["session_days"] })}
+            />
+          ) : (
+            <Skeleton className="h-8 w-24" />
+          )}
         </SettingRow>
       </div>
-      <ActionDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title="Turn passwords off?"
-        description="People then sign in only with a sign-in provider. You can turn passwords on again."
-        target="sign-in"
-        submitLabel="Turn off"
-        pendingLabel="Turning off…"
-        run={(h) => saveRules({ ...rules, password: false }, h)}
-      >
-        {settings.password_only > 0 && (
-          <p className="text-sm">
-            {settings.password_only === 1
-              ? "1 person has no sign-in provider connected and could not sign in any more."
-              : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
-            <Link className="underline underline-offset-4" href="/users?state=password_only">
-              Show them
-            </Link>
-          </p>
-        )}
-      </ActionDialog>
+      {rules && settings && (
+        <ActionDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title="Turn passwords off?"
+          description="People then sign in only with a sign-in provider. You can turn passwords on again."
+          target="sign-in"
+          submitLabel="Turn off"
+          pendingLabel="Turning off…"
+          run={(h) => saveRules({ ...rules, password: false }, h)}
+        >
+          {settings.password_only > 0 && (
+            <p className="text-sm">
+              {settings.password_only === 1
+                ? "1 person has no sign-in provider connected and could not sign in any more."
+                : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
+              <Link className="underline underline-offset-4" href="/users?state=password_only">
+                Show them
+              </Link>
+            </p>
+          )}
+        </ActionDialog>
+      )}
     </Panel>
   )
 }

@@ -3,7 +3,7 @@
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -118,6 +118,15 @@ export function useUrlState<T>(
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
   useOpenedUrl((search) => setValue(read(new URLSearchParams(search))), params !== null)
+  // A page that is left starts again while hidden (ResetWhenHidden), when the address is the next page's: once it is
+  // shown again, before it is painted, it takes its own.
+  const shown = useEffectEvent(() => {
+    if (!params) return
+    const next = read(new URLSearchParams(window.location.search))
+    if (JSON.stringify(next) !== JSON.stringify(value)) setValue(next)
+  })
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
+  useLayoutEffect(() => shown(), [])
   return [
     value,
     (next) => {

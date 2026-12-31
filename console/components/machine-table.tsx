@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { WithDot } from "@/components/status-dot"
 import { replaceParams } from "@/lib/replace-params"
 import { DeviceIcon } from "@/components/device-icon"
@@ -172,9 +173,12 @@ export function MachineTable() {
         />
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {list.data && total === 0 && !filtered && (
-          <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
-        )}
+        <ListOrEmpty
+          isEmpty={filtered || isError ? false : list.data && total === 0}
+          empty={<NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />}
+        >
+          {null}
+        </ListOrEmpty>
         {list.data && total === 0 && filtered && (
           <p className="py-12 text-center text-sm text-muted-foreground">No machines match</p>
         )}

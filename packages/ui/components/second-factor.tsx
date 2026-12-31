@@ -8,7 +8,6 @@ import { CodeField } from "@/components/code-field"
 import { errorToast, Failed } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
-import { Skeleton } from "@/components/ui/skeleton"
 
 // The authenticator's part of a sign-in, the same in the console and the admin panel. The app says how it asks its server.
 
@@ -107,7 +106,7 @@ export function SecondFactorSetup({
       }}
     >
       <p className="text-sm text-balance text-muted-foreground">Scan with an authenticator app, or type the key.</p>
-      {setup.data ? <AuthenticatorCode {...setup.data} /> : <Skeleton className="size-48 self-center" />}
+      <AuthenticatorCode {...setup.data} />
       <CodeField value={code} onChange={setCode} error={send.error} />
       <Failed error={send.error} />
       <Button type="submit" size="lg" disabled={!setup.data || send.isPending}>

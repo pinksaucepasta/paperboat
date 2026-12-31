@@ -22,6 +22,8 @@ import {
   type ChangePreview,
 } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Row, Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { TextButton } from "@/components/text-button"
@@ -165,9 +167,15 @@ export function PlanActions({ workspace, billing }: { workspace: Workspace; bill
     products.data?.find(
       (p) => p.catalog_type === current.catalog_type && p.interval !== current.interval && p.price_verified,
     )
+  const switches = useCount("switches", products.isPending ? undefined : Number(Boolean(other)), 1) === 1
   if (!current || !billing.can_manage || billing.granted || planEnded(billing, time.now)) return null
   return (
     <>
+      {switches && !other && (
+        <Row label="Billing period">
+          <Skeleton className="h-8 w-40" />
+        </Row>
+      )}
       {other && (
         <Row label="Billing period">
           <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate()}>

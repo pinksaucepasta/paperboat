@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
@@ -81,159 +82,163 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
-  if (none && !gone.data?.total)
-    return (
-      <div className="flex flex-col gap-4">
-        {key.notices}
-        <Empty className="py-16" data-recordings-empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <RecordIcon />
-            </EmptyMedia>
-            <EmptyTitle>No recordings yet</EmptyTitle>
-            <EmptyDescription>
-              {personal ? (
-                "Press Start recording in a terminal, or record one command, to replay it here."
-              ) : (
-                <>
-                  Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
-                  recording in a terminal.
-                </>
-              )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent className="w-full max-w-sm">
-            {!personal && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
-              <Button
-                variant={workspace?.role === "auditor" ? "outline" : "default"}
-                size="lg"
-                nativeButton={false}
-                // An auditor reads the policy file; only owners and admins get a rule written into it.
-                render={
-                  <Link
-                    href={
-                      workspace?.role === "auditor"
-                        ? "/access"
-                        : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")
-                    }
-                  />
-                }
-              >
-                {workspace?.role === "auditor" ? (
-                  "Open policy file"
-                ) : (
-                  <>
-                    <PlusIcon data-icon="inline-start" />
-                    Add a recording rule
-                  </>
-                )}
-              </Button>
+  const empty = (
+    <div className="flex flex-col gap-4">
+      {key.notices}
+      <Empty className="py-16" data-recordings-empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <RecordIcon />
+          </EmptyMedia>
+          <EmptyTitle>No recordings yet</EmptyTitle>
+          <EmptyDescription>
+            {personal ? (
+              "Press Start recording in a terminal, or record one command, to replay it here."
+            ) : (
+              <>
+                Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
+                recording in a terminal.
+              </>
             )}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent className="w-full max-w-sm">
+          {!personal && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
             <Button
-              variant="outline"
+              variant={workspace?.role === "auditor" ? "outline" : "default"}
               size="lg"
               nativeButton={false}
-              render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
+              // An auditor reads the policy file; only owners and admins get a rule written into it.
+              render={
+                <Link
+                  href={
+                    workspace?.role === "auditor"
+                      ? "/access"
+                      : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")
+                  }
+                />
+              }
             >
-              Open terminals
+              {workspace?.role === "auditor" ? (
+                "Open policy file"
+              ) : (
+                <>
+                  <PlusIcon data-icon="inline-start" />
+                  Add a recording rule
+                </>
+              )}
             </Button>
-            {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
-          </EmptyContent>
-        </Empty>
-      </div>
-    )
+          )}
+          <Button
+            variant="outline"
+            size="lg"
+            nativeButton={false}
+            render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
+          >
+            Open terminals
+          </Button>
+          {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
+        </EmptyContent>
+      </Empty>
+    </div>
+  )
 
   return (
-    <section className="flex flex-col gap-3">
-      {key.notices}
-      <ListToolbar
-        filters={[
-          {
-            key: "kind",
-            label: "Kind",
-            value: kind,
-            options: recordingFilters,
-            onChange: (next) => setKind(next ?? "all"),
-          },
-        ]}
-      >
-        {key.menu}
-      </ListToolbar>
-      {!(query.isError && !query.data) && (
-        <Table
-          data-recordings
-          lastLine
-          items={query.data?.items}
-          rowKey={(recording) => recording.id}
-          rowProps={(recording) => ({ "data-recording-id": recording.id, still: recording.state === "deleted" })}
-          menu={(recording, draw) =>
-            recording.state === "deleted" ? (
-              draw()
-            ) : (
-              <RecordingMenu recording={recording} keys={query.data} row={draw} />
-            )
-          }
-          placeholders={8}
-          columns={[
+    <ListOrEmpty
+      isEmpty={query.isError ? false : query.data && (none ? gone.data && !gone.data.total : false)}
+      empty={empty}
+    >
+      <section className="flex flex-col gap-3">
+        {key.notices}
+        <ListToolbar
+          filters={[
             {
-              header: "Recording",
-              bar: "w-40",
-              cell: (recording) => <RecordingTitle recording={recording} keys={query.data} />,
-            },
-            !scope && {
-              header: "Machine",
-              className: "hidden w-[20%] md:table-cell xl:w-[18%]",
-              cellClassName: "text-foreground",
-              bar: "w-24",
-              cell: (recording) => recording.machine_name,
-            },
-            // In the personal workspace every recording is yours and nobody is named.
-            !personal && {
-              header: "Person",
-              className: "hidden w-[16%] xl:table-cell",
-              bar: "w-32",
-              cell: (recording) => {
-                // The person recorded: the one who started it by hand, else everyone attached while it ran.
-                const people = recording.started_by ? [recording.started_by] : recording.accounts
-                const who = people.map((account) => (account === me?.id ? "You" : (members.get(account) ?? account)))
-                return who.join(", ") || "Unknown"
-              },
-            },
-            {
-              header: "Started",
-              className: "hidden w-36 sm:table-cell xl:w-[17%]",
-              bar: "w-28",
-              cell: (recording) => <Time iso={recording.started_at} relative />,
-            },
-            {
-              header: "Duration",
-              className: "hidden w-20 md:table-cell",
-              bar: "w-14",
-              cell: (recording) => {
-                const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
-                return ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null
-              },
-            },
-            {
-              header: "Size",
-              className: "hidden w-20 text-right xl:table-cell",
-              cellClassName: "tabular-nums",
-              bar: "w-12",
-              cell: (recording) => formatBytes(recording.bytes),
+              key: "kind",
+              label: "Kind",
+              value: kind,
+              options: recordingFilters,
+              onChange: (next) => setKind(next ?? "all"),
             },
           ]}
-        />
-      )}
-      {query.isSuccess && query.data.total === 0 && (
-        <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
-          No {kind && (kind === "deleted" ? "deleted" : recordingKinds[kind].toLowerCase())} recordings here.
-        </p>
-      )}
-      <ListPager page={pages.page} size={recordingPageSize} total={query.data?.total ?? 0} go={pages.go} />
-      {query.isError && (
-        <LoadError what="recordings" error={recordingLoadError(query.error)} retry={() => query.refetch()} />
-      )}
-    </section>
+        >
+          {key.menu}
+        </ListToolbar>
+        {!(query.isError && !query.data) && (
+          <Table
+            data-recordings
+            lastLine
+            items={query.data?.items}
+            rowKey={(recording) => recording.id}
+            rowProps={(recording) => ({ "data-recording-id": recording.id, still: recording.state === "deleted" })}
+            menu={(recording, draw) =>
+              recording.state === "deleted" ? (
+                draw()
+              ) : (
+                <RecordingMenu recording={recording} keys={query.data} row={draw} />
+              )
+            }
+            placeholders={8}
+            columns={[
+              {
+                header: "Recording",
+                bar: "w-40",
+                cell: (recording) => <RecordingTitle recording={recording} keys={query.data} />,
+              },
+              !scope && {
+                header: "Machine",
+                className: "hidden w-[20%] md:table-cell xl:w-[18%]",
+                cellClassName: "text-foreground",
+                bar: "w-24",
+                cell: (recording) => recording.machine_name,
+              },
+              // In the personal workspace every recording is yours and nobody is named.
+              !personal && {
+                header: "Person",
+                className: "hidden w-[16%] xl:table-cell",
+                bar: "w-32",
+                cell: (recording) => {
+                  // The person recorded: the one who started it by hand, else everyone attached while it ran.
+                  const people = recording.started_by ? [recording.started_by] : recording.accounts
+                  const who = people.map((account) => (account === me?.id ? "You" : (members.get(account) ?? account)))
+                  return who.join(", ") || "Unknown"
+                },
+              },
+              {
+                header: "Started",
+                className: "hidden w-36 sm:table-cell xl:w-[17%]",
+                bar: "w-28",
+                cell: (recording) => <Time iso={recording.started_at} relative />,
+              },
+              {
+                header: "Duration",
+                className: "hidden w-20 md:table-cell",
+                bar: "w-14",
+                cell: (recording) => {
+                  const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
+                  return ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null
+                },
+              },
+              {
+                header: "Size",
+                className: "hidden w-20 text-right xl:table-cell",
+                cellClassName: "tabular-nums",
+                bar: "w-12",
+                cell: (recording) => formatBytes(recording.bytes),
+              },
+            ]}
+          />
+        )}
+        {query.isSuccess && query.data.total === 0 && (
+          <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
+            No {kind && (kind === "deleted" ? "deleted" : recordingKinds[kind].toLowerCase())} recordings here.
+          </p>
+        )}
+        <ListPager page={pages.page} size={recordingPageSize} total={query.data?.total ?? 0} go={pages.go} />
+        {query.isError && (
+          <LoadError what="recordings" error={recordingLoadError(query.error)} retry={() => query.refetch()} />
+        )}
+      </section>
+    </ListOrEmpty>
   )
 }
 

@@ -563,14 +563,6 @@ func sanitizeTransaction(event *sentry.Event, component, release, environment st
 	}
 	return &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, StartTime: event.StartTime, Type: "transaction", Transaction: event.Transaction, TransactionInfo: &sentry.TransactionInfo{Source: sentry.SourceCustom}, Platform: "go", Release: release, Environment: environment, Tags: tags, Contexts: contexts}
 }
-func attributeString(values map[string]attribute.Value, key string) string {
-	value, ok := values[key]
-	if !ok {
-		return ""
-	}
-	text, _ := value.AsInterface().(string)
-	return text
-}
 
 type metricSpec struct {
 	kind   sentry.MetricType
