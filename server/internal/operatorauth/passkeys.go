@@ -78,6 +78,9 @@ func (s *Service) PasskeysOf(ctx context.Context, token string) (PasskeyList, er
 // StartPasskey is what the browser is asked to make a passkey with, for an operator who proves who they are again: the
 // password, where there is one, and a code.
 func (s *Service) StartPasskey(ctx context.Context, token, csrf, password, code string) (options any, err error) {
+	if err = s.mayLogin(ctx); err != nil {
+		return nil, err
+	}
 	stored, proven, err := s.provePassword(ctx, token, csrf, password)
 	if err != nil {
 		return nil, err
@@ -103,7 +106,7 @@ func (s *Service) changePasskeys(ctx context.Context, token, csrf string, change
 		if err != nil || notice == "" || s.Notice == nil || p.holder == p.operatorID {
 			return err
 		}
-		return s.Notice(ctx, tx, p.holder, notice, "You find your passkeys for it in its settings, under Sign-in.")
+		return s.Notice(ctx, tx, p.holder, notice, "You find your passkeys for it in its settings, under My sign-in.")
 	})
 }
 

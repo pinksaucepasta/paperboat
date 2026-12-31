@@ -130,13 +130,13 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 	if err != nil {
 		return Outcome{}, err
 	}
-	if required {
+	if required && !enrolled {
 		if err = credentials.People.Clear(ctx, tx, userID); err != nil {
 			return Outcome{}, err
 		}
 		return s.pendingTx(ctx, tx, userID, stepFactorSetup, method)
 	}
-	return s.finishTx(ctx, tx, userID, method)
+	return s.finishTx(ctx, tx, userID, method, method == methodPassword)
 }
 
 // factorRequiredTx: the rules ask everybody for a second factor, and always an admin.
@@ -161,7 +161,8 @@ func (s *Service) pendingTx(ctx context.Context, tx *db.Tx, userID, step, method
 }
 
 // finishTx makes the session. It is a new one with a new cookie, so nobody who knew the unfinished sign-in's cookie has it.
-func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
+// offers: a passkey may be offered now.
+func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string, offers bool) (Outcome, error) {
 	if err := credentials.People.Clear(ctx, tx, userID); err != nil {
 		return Outcome{}, err
 	}
@@ -169,7 +170,7 @@ func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string
 	if err != nil {
 		return Outcome{}, err
 	}
-	after, err := s.afterPasskeysTx(ctx, tx, userID, method)
+	after, err := s.afterPasskeysTx(ctx, tx, userID, offers)
 	return Outcome{State: StateSignedIn, Session: &session, Passkeys: after}, err
 }
 

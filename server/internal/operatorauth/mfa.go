@@ -175,6 +175,11 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 
 // Verify completes a pending session with a TOTP code or an unused recovery code. It answers what is new about the session.
 func (s *Service) Verify(ctx context.Context, token, csrf, code string) (out Session, err error) {
+	// Nothing about passkeys where the panel takes none.
+	takes := s.mayLogin(ctx)
+	if takes != nil && !errors.Is(takes, ErrPasswordOff) && !errors.Is(takes, ErrAddress) {
+		return Session{}, takes
+	}
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -187,8 +192,8 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (out Ses
 			return ErrMFAState
 		}
 		event, metadata := "operator.signed_in", map[string]any{}
-		ok := false
-		if credentials.IsTOTPCode(credentials.NormalizeCode(code)) {
+		ok, app := false, credentials.IsTOTPCode(credentials.NormalizeCode(code))
+		if app {
 			ok, err = p.kind.SpendTOTP(ctx, tx, s.SecretKey, p.holder, code, s.clock(), true)
 		} else {
 			var left int
@@ -207,7 +212,10 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (out Ses
 		if out.ExpiresAt, err = s.signedInTx(ctx, tx, p, token, event, metadata); err != nil {
 			return err
 		}
-		out.Passkeys, err = s.Passkeys.AfterSignInTx(ctx, tx, p.operatorID, p.email, true)
+		if takes == nil {
+			// Not after a recovery code: something is lost, no moment to offer more.
+			out.Passkeys, err = s.Passkeys.AfterSignInTx(ctx, tx, p.operatorID, p.email, app)
+		}
 		return err
 	})
 	if err == nil && invalid {

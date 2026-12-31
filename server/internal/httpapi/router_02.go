@@ -470,10 +470,8 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/second-factor/setup/confirm":  true,
 	"POST /v1/auth/second-factor/recovery-codes": true,
 	"POST /v1/auth/second-factor/turn-off":       true,
-	"POST /v1/auth/passkeys/sign-in/start":       true,
 	"POST /v1/auth/passkeys/sign-in":             true,
 	"POST /v1/auth/passkeys/start":               true,
-	"POST /v1/operator/passkeys/sign-in/start":   true,
 	"POST /v1/operator/passkeys/sign-in":         true,
 	"POST /v1/operator/passkeys/start":           true,
 	"POST /oauth2/register":                      true,
@@ -484,6 +482,12 @@ var signInRoutes = map[string]bool{
 	"POST /v1/github/accounts": true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
+}
+
+// pageLimitedRoutes are asked when a sign-in page opens. They prove nothing, so they count apart from the tries.
+var pageLimitedRoutes = map[string]bool{
+	"POST /v1/auth/passkeys/sign-in/start":     true,
+	"POST /v1/operator/passkeys/sign-in/start": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -550,6 +554,11 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 			}
 		} else if signInLimited(r) {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if pageLimitedRoutes[r.Method+" "+r.URL.Path] {
+			if ok, wait := limiter.Allow("sign-in-page:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}

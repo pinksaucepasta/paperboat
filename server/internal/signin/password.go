@@ -295,7 +295,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 		if err := s.eventTx(ctx, tx, userID, "user.password_changed", nil); err != nil {
 			return err
 		}
-		return s.NoticeTx(ctx, tx, userID, "Your password was changed", "Your AI agents, API tokens and computers stay connected; you end them on their own pages.")
+		kept, err := keptPasskeysTx(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		return s.NoticeTx(ctx, tx, userID, "Your password was changed", append(kept, "Your AI agents, API tokens and computers stay connected; you end them on their own pages.")...)
 	})
 	if err != nil {
 		return err

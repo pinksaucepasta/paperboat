@@ -9,10 +9,14 @@ import {
   checkOffer,
   checkSignIn,
   finish,
+  listed,
   open,
+  pass,
   password,
+  picture,
   section,
   servePasskeys,
+  shown,
 } from "./passkeys-stub.mjs"
 
 const origin = process.env.ORIGIN ?? "http://localhost:3171"
@@ -66,4 +70,31 @@ await section("the offer", () =>
     },
   }),
 )
+await section("a new password through a link", async () => {
+  for (const has of [true, false]) {
+    server = account(has ? [listed("Mac", 9)] : [])
+    server.answered = true
+    const it = await start({})
+    await it.context.route(/\/api\/v1\/auth\/links\/use/, (route) =>
+      route.fulfill({
+        json: { data: { state: "signed_in", passkeys: afterSignIn(server, false) } },
+        headers: { "set-cookie": "pb-dev-session=rows; Path=/" },
+      }),
+    )
+    await it.page.goto(`${origin}/link#token=reset`, { timeout: 90_000 })
+    await it.page.getByLabel("Password", { exact: true }).fill(password)
+    await button(it.page, "Set password").click()
+    if (has) {
+      pass(
+        "console: a new password names the passkeys that stay",
+        await shown(it.page.getByText("Your passkeys still sign you in.")),
+      )
+      await picture(it.page, "console-new-password")
+      await button(it.page, "Continue").click()
+    }
+    await inside(it.page)
+    pass(`console: and opens the console ${has ? "after it" : "at once without any"}`, true)
+    await it.context.close()
+  }
+})
 process.exit(await finish())

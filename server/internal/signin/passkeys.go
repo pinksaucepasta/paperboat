@@ -63,8 +63,8 @@ func (s *Service) PasskeySignIn(ctx context.Context, response []byte) (out Outco
 	return out, nil
 }
 
-// afterPasskeysTx goes with a finished sign-in; one with the password offers a passkey, once.
-func (s *Service) afterPasskeysTx(ctx context.Context, tx *db.Tx, userID, method string) (*passkeys.AfterSignIn, error) {
+// afterPasskeysTx goes with a finished sign-in; where it offers a passkey, that is once.
+func (s *Service) afterPasskeysTx(ctx context.Context, tx *db.Tx, userID string, offers bool) (*passkeys.AfterSignIn, error) {
 	if s.Passkeys == nil {
 		return nil, nil
 	}
@@ -76,7 +76,20 @@ func (s *Service) afterPasskeysTx(ctx context.Context, tx *db.Tx, userID, method
 	if err != nil {
 		return nil, err
 	}
-	return s.Passkeys.AfterSignInTx(ctx, tx, userID, name, method == methodPassword)
+	return s.Passkeys.AfterSignInTx(ctx, tx, userID, name, offers)
+}
+
+// keptPasskeysTx is what the notice of a new password says about the passkeys, which stay.
+func keptPasskeysTx(ctx context.Context, tx *db.Tx, userID string) (says []string, err error) {
+	var console, panel bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sign_in_passkeys WHERE user_id=$1),EXISTS(SELECT 1 FROM sign_in_passkeys p JOIN operator_accounts o ON o.id=p.operator_id WHERE o.user_id=$1)`, userID).Scan(&console, &panel)
+	if console {
+		says = append(says, "Your passkeys still sign you in. Remove any that is not yours under Account.")
+	}
+	if panel {
+		says = append(says, "Your passkeys for the admin panel still work. Remove any that is not yours in its settings, under My sign-in.")
+	}
+	return says, err
 }
 
 func emailTx(ctx context.Context, tx *db.Tx, userID string) (email string, err error) {

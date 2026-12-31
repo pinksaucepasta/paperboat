@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { accountCall, passkeyServer, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
 import { PasskeyOffer, passkeyOffer } from "@/components/passkey-sign-in"
 import { SecondFactorForm } from "@/components/second-factor"
+import { Button } from "@/components/button"
 import { SignInCard } from "@/components/sign-in-card"
 
 /** A full load, so the console reads the new session; someone who just joined a team lands in it. */
@@ -17,14 +18,22 @@ export function enterConsole(returnTo: string, result?: SignInResult) {
 /** Takes a sign-in's answer: into the console, or first the step it still needs or the offer of a passkey. */
 export function useSignInResult(returnTo: string) {
   const [pending, setPending] = useState<SignInResult>()
-  const accept = async (result: SignInResult) =>
-    result.state === "signed_in" && !(await passkeyOffer(result.passkeys))
-      ? enterConsole(returnTo, result)
-      : setPending(result)
-  return { pending, accept }
+  // Also when a second factor comes between the new password and the console.
+  const newPassword = useRef(false)
+  const accept = async (result: SignInResult) => {
+    const offered = result.state === "signed_in" && (await passkeyOffer(result.passkeys))
+    const kept = newPassword.current && Boolean(result.passkeys?.accepted.length)
+    if (result.state === "signed_in" && !offered && !kept) enterConsole(returnTo, result)
+    else setPending(result)
+  }
+  const acceptNewPassword = (result: SignInResult) => {
+    newPassword.current = true
+    return accept(result)
+  }
+  return { pending, accept, acceptNewPassword }
 }
 
-/** The second factor, its set-up, the offer of a passkey, or an address still to confirm. */
+/** The second factor, its set-up, the offer of a passkey, the passkeys that a new password kept, or an address still to confirm. */
 export function AfterSignIn({
   result,
   accept,
@@ -60,6 +69,17 @@ export function AfterSignIn({
           skip={() => accountCall("POST", "passkey-offer/answer")}
           onDone={() => enterConsole(returnTo, result)}
         />
+      </SignInCard>
+    )
+  if (result.state === "signed_in")
+    return (
+      <SignInCard title="Password changed">
+        <p className="text-sm text-balance text-muted-foreground">
+          Your passkeys still sign you in. Remove any that is not yours under Account.
+        </p>
+        <Button size="lg" onClick={() => enterConsole(returnTo, result)}>
+          Continue
+        </Button>
       </SignInCard>
     )
   return (
