@@ -77,7 +77,8 @@ type dnsAnswer struct {
 type racedDNSConn struct {
 	*net.UDPConn
 	server   string
-	silent   bool // it did not answer the last query
+	servers  func() []string // systemServers when it was dialed
+	silent   bool            // it did not answer the last query
 	ctx      context.Context
 	cancel   context.CancelFunc
 	answers  chan dnsAnswer
@@ -110,7 +111,7 @@ func (c *racedDNSConn) askOthers(query []byte) {
 			return
 		}
 	}
-	for _, server := range systemServers() {
+	for _, server := range c.servers() {
 		if server == c.server {
 			continue
 		}
@@ -217,5 +218,5 @@ func dialServer(ctx context.Context, network, address string) (net.Conn, error) 
 	silent := muted[address]
 	mutedMu.Unlock()
 	raceCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	return &racedDNSConn{UDPConn: udp, server: address, silent: silent, ctx: raceCtx, cancel: cancel, answers: make(chan dnsAnswer)}, err
+	return &racedDNSConn{UDPConn: udp, server: address, servers: systemServers, silent: silent, ctx: raceCtx, cancel: cancel, answers: make(chan dnsAnswer)}, err
 }
