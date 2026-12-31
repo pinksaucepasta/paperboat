@@ -93,7 +93,7 @@ func TestConfigStatusNamesTheTeamsRequest(t *testing.T) {
 	t.Cleanup(server.Close)
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, server.URL)
-	_, output, err := covR2ConfigExecute(t, "--config", configPath, "config", "status")
+	_, output, err := configExecute(t, "--config", configPath, "config", "status")
 	if err != nil {
 		t.Fatal(err)
 	}

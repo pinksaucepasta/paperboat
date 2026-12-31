@@ -1,0 +1,90 @@
+//go:build windows
+
+package windowsopenssh
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows/svc"
+)
+
+const (
+	installedSID = "S-1-5-21-111-222-333-1001"
+)
+
+func TestRunServiceHostRefusesBeforeServiceDispatch(t *testing.T) {
+	dir := t.TempDir()
+	absSSHD := filepath.Join(dir, "sshd.exe")
+	absConfig := filepath.Join(dir, "sshd_config")
+	cases := []struct {
+		name        string
+		serviceName string
+		sshdPath    string
+		configPath  string
+		ownerSID    string
+		want        error
+	}{
+		{name: "relative sshd path", serviceName: ServiceName, sshdPath: "sshd.exe", configPath: absConfig, ownerSID: installedSID, want: ErrInvalidConfig},
+		{name: "relative config path", serviceName: ServiceName, sshdPath: absSSHD, configPath: "sshd_config", ownerSID: installedSID, want: ErrInvalidConfig},
+		{name: "invalid owner SID", serviceName: ServiceName, sshdPath: absSSHD, configPath: absConfig, ownerSID: "not-a-sid", want: ErrInvalidConfig},
+		{name: "foreign service name", serviceName: "PbForeignService", sshdPath: absSSHD, configPath: absConfig, ownerSID: installedSID, want: ErrServiceOwnership},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := RunServiceHost(tc.serviceName, tc.sshdPath, tc.configPath, tc.ownerSID)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want errors.Is(..., %v)", err, tc.want)
+			}
+		})
+	}
+
+	t.Run("valid args outside a Windows service", func(t *testing.T) {
+		err := RunServiceHost(ServiceName, absSSHD, absConfig, installedSID)
+		if !errors.Is(err, ErrServiceOwnership) {
+			t.Fatalf("err = %v, want errors.Is(..., ErrServiceOwnership)", err)
+		}
+		if errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("err = %v, must not also be ErrInvalidConfig", err)
+		}
+	})
+}
+
+func TestExecuteReportsStoppedWhenSSHDCannotStart(t *testing.T) {
+	dir := t.TempDir()
+	handler := &sshdServiceHandler{
+		sshdPath:    filepath.Join(dir, "missing-sshd.exe"),
+		configPath:  filepath.Join(dir, "sshd_config"),
+		serviceName: ServiceName,
+		ownerSID:    installedSID,
+	}
+	requests := make(chan svc.ChangeRequest)
+	status := make(chan svc.Status, 10)
+	type executeResult struct {
+		again    bool
+		exitCode uint32
+	}
+	done := make(chan executeResult, 1)
+	go func() {
+		again, exitCode := handler.Execute(nil, requests, status)
+		done <- executeResult{again: again, exitCode: exitCode}
+	}()
+	var result executeResult
+	select {
+	case result = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Execute did not return after sshd launch failure")
+	}
+	if !result.again || result.exitCode != 1 {
+		t.Fatalf("Execute returned (%v, %d), want (true, 1)", result.again, result.exitCode)
+	}
+	var states []svc.State
+	for len(status) > 0 {
+		states = append(states, (<-status).State)
+	}
+	if len(states) != 2 || states[0] != svc.StartPending || states[1] != svc.Stopped {
+		t.Fatalf("statuses = %v, want [StartPending Stopped]", states)
+	}
+}
