@@ -25,6 +25,16 @@ func (s *Server) connected(peer key.NodePublic) bool {
 	return flows != nil && !flows.heard.IsZero()
 }
 
+// silence is how long no open flow to peer has received anything; very long without one.
+func (s *Server) silence(peer key.NodePublic) time.Duration {
+	s.flowsMu.Lock()
+	defer s.flowsMu.Unlock()
+	if flows := s.flows[peer]; flows != nil {
+		return time.Since(flows.heard)
+	}
+	return time.Since(time.Time{})
+}
+
 // forgetHeard is for a peer that said it is leaving: what it sent last does not hold its session.
 func (s *Server) forgetHeard(peer key.NodePublic) {
 	s.flowsMu.Lock()

@@ -53,7 +53,7 @@ type meowPing struct {
 	start [meowNonceLen]byte // the asking engine's start id
 	keep  [meowNonceLen]byte // the process of the asked machine the asker stays with while it lives; zero for none
 	all   bool               // it goes to every process of the machine: the newest one did not answer
-	left  bool               // no question: the asker has no stream to the process keep any more and goes on with another one
+	left  bool               // no question: the asker has its session with the process keep and with no other
 }
 
 const (

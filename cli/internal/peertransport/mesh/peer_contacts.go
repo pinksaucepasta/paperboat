@@ -100,6 +100,9 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 		}
 		n := b.clients[k]
 		if n == nil {
+			if b.left[k] {
+				continue
+			}
 			b.addClientLocked(k, c.Disco, addr)
 			changed = true
 		} else if region := b.peerRegionLocked(k); n.DiscoKey != c.Disco || !slices.Equal(n.Endpoints, c.Endpoints) || n.HomeDERP != region {

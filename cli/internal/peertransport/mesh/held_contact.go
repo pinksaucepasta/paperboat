@@ -104,10 +104,6 @@ func (s *Server) leaveOldProcess(peer key.NodePublic) {
 		return
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "old_process_left")
-	s.peerReadyMu.Lock()
-	left := s.peerStarts[peer]
-	s.peerReadyMu.Unlock()
-	s.sayLeft(peer, left)
 	s.lb.installHeld(peer)
 	s.InvalidateAuthorizedPeer(peer)
 	s.peerReadyMu.Lock()

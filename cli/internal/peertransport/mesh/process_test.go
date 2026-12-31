@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/tailscale/wireguard-go/device"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/disco"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/tstest/integration"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
@@ -198,11 +201,22 @@ func TestEachPacketNamesItsProcess(t *testing.T) {
 		"data":                 {data, start},
 		"a question":           {question.encode(), derpquic.NewestProcess},
 		"a question to all":    {everybody.encode(), derpquic.AllProcesses},
-		"a goodbye":            {meowPing{node: question.node, disco: question.disco, keep: newStart, left: true}.encode(), newStart},
+		"a goodbye":            {meowPing{node: question.node, disco: question.disco, keep: newStart, left: true}.encode(), derpquic.AllProcesses},
 		"an answer to another": {meowed{to: question.start}.encode(), question.start},
 	} {
 		if got := s.processOf(peer, c.packet); got != c.want {
 			t.Errorf("%s goes to %x, want %x", what, got, c.want)
+		}
+	}
+	session := make([]byte, device.MessageInitiationSize)
+	session[0] = device.MessageInitiationType
+	discovery := append([]byte(disco.Magic), make([]byte, 100)...)
+	for what, c := range map[string]struct {
+		packet []byte
+		always bool
+	}{"a new session": {session, false}, "discovery": {discovery, false}, "data": {data, true}, "a question": {question.encode(), true}} {
+		if !s.acceptFrom(peer, start, c.packet) || s.acceptFrom(peer, newStart, c.packet) != c.always || !s.acceptFrom(key.NewNode().Public(), newStart, c.packet) {
+			t.Errorf("%s is read from the wrong process, or not from the right one", what)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/tailscale/wireguard-go/device"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
 	"tailscale.com/disco"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
@@ -43,15 +45,13 @@ type PeerProcesses struct {
 }
 
 // processOf is the process of peer that packet is for: the one that has its session with this engine; for a question the newest one,
-// or all; for an answer the one that asked; for a goodbye the one left.
+// or all, as for a goodbye; for an answer the one that asked.
 func (s *Server) processOf(peer key.NodePublic, packet []byte) derpquic.Process {
 	if IsMeowPacket(packet) {
 		if answer, ok := parseMeowed(packet); ok {
 			return answer.to
 		}
-		if question, ok := parseMeowPing(packet); ok && question.left {
-			return question.keep
-		} else if ok && question.all {
+		if question, ok := parseMeowPing(packet); ok && (question.all || question.left) {
 			return derpquic.AllProcesses
 		}
 		return derpquic.NewestProcess
@@ -61,11 +61,13 @@ func (s *Server) processOf(peer key.NodePublic, packet []byte) derpquic.Process 
 	return s.peerStarts[peer]
 }
 
-// acceptFrom reports whether to read packet, which this process of peer sent over a relay. Discovery messages count only from the process
-// that has its session with this engine: both have one discovery key, so the addresses the other one tells every peer it knows, when it
-// starts or its network changes, would lead the direct path of an open stream to a process that cannot read it.
+// acceptFrom reports whether to read packet, which this process of peer sent over a relay. Discovery messages and WireGuard's question for
+// a new session count only from the process that has its session with this engine. Both have one key, so the addresses the other one tells
+// every peer it knows, when it starts or its network changes, would lead the direct path of an open stream to a process that cannot
+// read it, and a late new session with it would take the place of the present one. A process that wants a session asks first (meowPing).
 func (s *Server) acceptFrom(peer key.NodePublic, process derpquic.Process, packet []byte) bool {
-	if !disco.LooksLikeDiscoWrapper(packet) {
+	initiation := len(packet) >= device.MessageInitiationSize && binary.LittleEndian.Uint32(packet) == device.MessageInitiationType
+	if !initiation && !disco.LooksLikeDiscoWrapper(packet) {
 		return true
 	}
 	s.peerReadyMu.Lock()
@@ -74,12 +76,56 @@ func (s *Server) acceptFrom(peer key.NodePublic, process derpquic.Process, packe
 	return !heard || noted == process
 }
 
-// sayLeft tells process of peer, which this engine left for another one, to forget this engine: until then it goes on pinging here for
-// 45 s after its last packet, and a ping shows an address to go back to.
-func (s *Server) sayLeft(peer key.NodePublic, process [meowNonceLen]byte) {
+// sayLeft tells every process of peer but the one that stays that this engine is not theirs any more (peerLeft).
+func (s *Server) sayLeft(peer key.NodePublic, regionID tailcfg.DERPRegionID, stays [meowNonceLen]byte) {
 	mc := s.lb.sys.MagicSock.Get()
-	goodbye := meowPing{node: s.lb.pub, disco: mc.DiscoPublicKey(), start: s.startID, keep: process, left: true}
-	_ = mc.SendDERPPacketToRegion(peer, s.lb.peerDERPRegion(peer), goodbye.encode()) // to a dead one it goes nowhere
+	goodbye := meowPing{node: s.lb.pub, disco: mc.DiscoPublicKey(), start: s.startID, keep: stays, left: true}
+	if _, err := mc.SendDERPPacketTo(peer, regionID, goodbye.encode()); err != nil { // opens the relay when it was closed after a minute unused
+		diagnosticlog.TryInfo("native underlay session", "stage", "goodbye_not_sent")
+	}
+}
+
+// How long a peer's streams must have been silent before a goodbye from another engine of it ends them, and how long that is waited for.
+// A living one sends every 3 s (peerquic KeepAlivePeriod); a dead one's streams end by themselves after 2 minutes.
+const (
+	leftSilence = 4 * time.Second
+	leftWait    = 2 * time.Minute
+)
+
+// peerLeft forgets a peer that said goodbye until it asks again: this process would go on pinging it for 45 s after its last packet, and a
+// ping shows it an address to go back to. The engine that says so can be a new one after a crash, which knows only that its streams
+// are elsewhere, or the peer is being updated itself and its older process still has a stream here: that one is heard.
+func (s *Server) peerLeft(peer key.NodePublic, goodbye meowPing) {
+	noted := func() (start [meowNonceLen]byte, heard bool) {
+		s.peerReadyMu.Lock()
+		defer s.peerReadyMu.Unlock()
+		start, heard = s.peerStarts[peer]
+		return start, heard
+	}
+	had, heard := noted()
+	if goodbye.keep == s.startID || !heard || !s.startBackground() {
+		return
+	}
+	defer s.background.Done()
+	if had != goodbye.start {
+		for wait := time.After(leftWait); s.silence(peer) < leftSilence; {
+			select {
+			case <-time.After(leftSilence / 8):
+			case <-wait:
+				return
+			case <-s.closingContext().Done():
+				return
+			}
+		}
+		if now, _ := noted(); now != had {
+			return // it asked meanwhile
+		}
+	}
+	diagnosticlog.TryInfo("native underlay session", "stage", "peer_left")
+	s.lb.mu.Lock()
+	mak.Set(&s.lb.left, peer, true)
+	s.lb.mu.Unlock()
+	s.InvalidateAuthorizedPeer(peer)
 }
 
 // kept is the process of peer a dial stays with while it lives: the one that has an open flow, or the one at the only addresses this

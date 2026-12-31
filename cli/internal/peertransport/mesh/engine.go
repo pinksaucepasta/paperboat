@@ -414,9 +414,7 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, question meowPing) {
 	lb := s.lb
 	if question.left {
-		if question.keep == s.startID {
-			s.InvalidateAuthorizedPeer(src) // its next question admits it again
-		}
+		s.peerLeft(src, question)
 		return
 	}
 	mc := lb.sys.MagicSock.Get()
@@ -477,13 +475,7 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 			diagnosticlog.TryInfo("native underlay session", "stage", "process_kept")
 			return
 		}
-		left := s.peerStarts[src]
-		restarted := s.notePeerStartLocked(src, answer.start)
-		s.peerReadyMu.Unlock()
-		s.lb.peerAnsweredAs(src, answer.start)
-		if restarted {
-			s.resetRestartedPeer(src, left)
-		}
+		s.answeredBy(src, regionID, answer.start)
 		return
 	}
 	if w == nil || w.claimed || answer.nonce != w.nonce {
@@ -497,18 +489,27 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 		close(w.ready)
 		return
 	}
-	left := s.peerStarts[src]
-	restarted := s.notePeerStartLocked(src, answer.start)
-	s.peerReadyMu.Unlock()
-	s.lb.peerAnsweredAs(src, answer.start)
-	if restarted {
-		s.resetRestartedPeer(src, left) // before the dial is released, so its first packets handshake at once
-	}
+	s.answeredBy(src, regionID, answer.start)  // before the dial is released, so its first packets handshake at once
 	_ = s.lb.setPeerRelayRegion(src, regionID) // a reply route, not the peer's home; takes policyMu and b.mu: never under peerReadyMu
 	// The claimant always releases the dial, even when an invalidation removed the waiter meanwhile: the dial
 	// re-checks admission after its wait (prepareAuthorizedPeer). A claimed waiter left open stalled it to its deadline,
 	// since awaitMeow puts that same waiter back and later answers skip a claimed one.
 	close(w.ready)
+}
+
+// answeredBy notes the process that answered a question of this engine. If it is another one than before, or the first, the others hear
+// that this engine is not theirs: after a crash it cannot know that it had one of them. It is called with peerReadyMu held and releases it.
+func (s *Server) answeredBy(peer key.NodePublic, regionID tailcfg.DERPRegionID, start [meowNonceLen]byte) {
+	_, known := s.peerStarts[peer]
+	restarted := s.notePeerStartLocked(peer, start)
+	s.peerReadyMu.Unlock()
+	s.lb.peerAnsweredAs(peer, start)
+	if restarted || !known {
+		s.sayLeft(peer, regionID, start)
+	}
+	if restarted {
+		s.resetRestartedPeer(peer)
+	}
 }
 
 // notePeerStartLocked records the start id from an answer to one of our own fresh nonces and reports whether it
@@ -539,9 +540,8 @@ func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) 
 //
 // The paths learned of the old process go too: during an update it still answers there. The new one's addresses came with its answer
 // and may have been turned away until now (acceptFrom), so it is asked once more.
-func (s *Server) resetRestartedPeer(peer key.NodePublic, left [meowNonceLen]byte) {
+func (s *Server) resetRestartedPeer(peer key.NodePublic) {
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_restarted")
-	s.sayLeft(peer, left)
 	s.lb.dropPeerPaths(peer)
 	s.lb.resetPeerSession(peer)
 	s.askAgain(peer)
