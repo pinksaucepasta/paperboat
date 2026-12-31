@@ -168,6 +168,89 @@ func TestOnDemandEdgeLeavingMidBackoffIsCanceled(t *testing.T) {
 	}
 }
 
+// More names than run at once: the one after them waits for its turn and is issued, though nobody asks again.
+func TestOnDemandIssuancesTakeTurns(t *testing.T) {
+	started, release := make(chan struct{}, onDemandRunning+1), make(chan struct{})
+	hub := &DistributionHub{onDemand: func(context.Context, DistributionNodeIdentity, string) error {
+		started <- struct{}{}
+		<-release
+		return nil
+	}}
+	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}
+	var flights []*onDemandFlight
+	for i := range onDemandRunning + 1 {
+		flights = append(flights, hub.startOnDemand(t.Context(), identity, fmt.Sprintf("leaf-%d.example.test", i)))
+	}
+	for range onDemandRunning {
+		<-started
+	}
+	select {
+	case <-started:
+		t.Fatal("more issuances ran at once than there are places")
+	default:
+	}
+	close(release)
+	for i, flight := range flights {
+		if <-flight.done; flight.err != nil {
+			t.Fatalf("name %d: %v", i, flight.err)
+		}
+	}
+}
+
+// Names past their domain's own limit wait for the next minute without a turn, so another domain's name is issued meanwhile,
+// and get their certificate then. A visitor's request in between is told "not yet".
+func TestOnDemandPastTheDomainsLimitWaitsWithoutATurn(t *testing.T) {
+	waiting, nextMinute := make(chan time.Duration, onDemandRunning), make(chan time.Time)
+	timers := onDemandBackoffTimer
+	onDemandBackoffTimer = func(d time.Duration) *time.Timer {
+		waiting <- d
+		return &time.Timer{C: nextMinute}
+	}
+	defer func() { onDemandBackoffTimer = timers }()
+	var open atomic.Bool
+	hub := &DistributionHub{onDemand: func(_ context.Context, _ DistributionNodeIdentity, hostname string) error {
+		if hostname != "other.example.test" && !open.Load() {
+			return ErrLeafBudget
+		}
+		return nil
+	}}
+	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}
+	var flights []*onDemandFlight
+	for i := range onDemandRunning {
+		flights = append(flights, hub.startOnDemand(t.Context(), identity, fmt.Sprintf("leaf-%d.example.test", i)))
+	}
+	for range onDemandRunning {
+		if d := <-waiting; d <= 0 || d > time.Minute {
+			t.Fatalf("waits %v, want until the next minute", d)
+		}
+	}
+	other := hub.startOnDemand(t.Context(), identity, "other.example.test")
+	if <-other.done; other.err != nil {
+		t.Fatalf("another domain's name: %v", other.err)
+	}
+	visitor, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := hub.awaitOnDemand(visitor, identity, "leaf-0.example.test"); !issuancePending(err) {
+		t.Fatalf("a visitor meanwhile = %v, want not yet", err)
+	}
+	open.Store(true)
+	close(nextMinute)
+	for i, flight := range flights {
+		if <-flight.done; flight.err != nil {
+			t.Fatalf("name %d in the next minute: %v", i, flight.err)
+		}
+	}
+	// The wait is bounded: a limit still used up at its end is "not yet".
+	limit := onDemandIssueTimeout
+	onDemandIssueTimeout = 0
+	defer func() { onDemandIssueTimeout = limit }()
+	open.Store(false)
+	last := hub.startOnDemand(t.Context(), identity, "last.example.test")
+	if <-last.done; !issuancePending(last.err) {
+		t.Fatalf("after the longest wait = %v, want not yet", last.err)
+	}
+}
+
 // Issuances outliving their requests are bounded: past the cap a request is "not yet", never a new goroutine.
 func TestOnDemandFlightsAreBounded(t *testing.T) {
 	hub := &DistributionHub{flights: map[string]*onDemandFlight{}}

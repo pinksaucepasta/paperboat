@@ -61,7 +61,7 @@ function lastUsedLabel(time: number, now: number, date: ReturnType<typeof useTim
   return now - time < day ? formatRelative(iso, now) : date(iso, "day")
 }
 
-/** Google Photos-style groups: Today, Yesterday, earlier this week, earlier this month, then months. */
+/** Groups: Today, Yesterday, earlier this week, earlier this month, then months. */
 function groupOf(
   time: number,
   now: number,

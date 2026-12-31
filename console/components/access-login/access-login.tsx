@@ -57,7 +57,7 @@ export const handoffTimeoutMs = 30_000
 /** Waits before each retry of a transient failure; issue is safe to repeat (server browseraccess.Service.Issue rotates the handoff). */
 export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 
-/** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
+/** No answer, a reset proxy connection (502), or a busy or restarting server: worth another try. */
 const transient = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
   (error.code === "network" ||

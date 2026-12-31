@@ -478,6 +478,7 @@ func (l *SQLIssuanceLock) Acquire(ctx context.Context, domainID, owner string, g
 }
 
 // AdmitExactLeaf shares the verified parent domain's budget across hostnames, edge nodes and control replicas.
+// Past it the name waits for the next minute (runOnDemand).
 func (l *SQLIssuanceLock) AdmitExactLeaf(ctx context.Context, domain Domain, now time.Time) error {
 	const attemptsPerMinute = 16
 	window := now.Truncate(time.Minute)
@@ -488,7 +489,7 @@ func (l *SQLIssuanceLock) AdmitExactLeaf(ctx context.Context, domain Domain, now
 		return fmt.Errorf("charge exact-leaf issuance budget: %w", err)
 	}
 	if count > attemptsPerMinute {
-		return ErrIssuerRateLimited
+		return ErrLeafBudget
 	}
 	return nil
 }

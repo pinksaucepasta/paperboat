@@ -8,6 +8,7 @@ import (
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
 
 // IngressSnapshot is one complete server snapshot for an edge process: the
@@ -25,7 +26,7 @@ type IngressSnapshot struct {
 	// Entries are the regions of the raw TCP and UDP tunnels this edge listens for.
 	Entries []string
 	// Version identifies this answer. Unchanged marks an answer to a request that carried the
-	// current version: it holds only IssuedAt and Expiries (one per kept decision, in order).
+	// current version: it holds only Throttled, IssuedAt and Expiries (one per kept decision, in order).
 	Version   string
 	Unchanged bool
 	IssuedAt  time.Time
@@ -36,7 +37,7 @@ const ingressDecisionsPath = "/v1/edge/ingress/desired-state"
 
 // IngressDecisions returns the current snapshot for this edge process; a non-empty version is the
 // one the edge holds (F21-38).
-func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, version string) (IngressSnapshot, error) {
+func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, version string, demand map[string]relayshare.Demand) (IngressSnapshot, error) {
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
 		return IngressSnapshot{}, ErrControlInvalid
 	}
@@ -44,7 +45,9 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		NodeID  string `json:"edge_node_id"`
 		Epoch   string `json:"process_epoch"`
 		Version string `json:"version,omitempty"`
-	}{nodeID, epoch, version}
+
+		Demand map[string]relayshare.Demand `json:"throttle_demand,omitempty"`
+	}{nodeID, epoch, version, demand}
 	var output struct {
 		Version         string                                 `json:"version"`
 		Unchanged       bool                                   `json:"unchanged"`
@@ -63,11 +66,18 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 	if err := c.postNodeWithMaximumAndIdentity(ctx, ingressDecisionsPath, nodeID, epoch, input, &output, connectorprotocol.MaximumSnapshotBytes); err != nil {
 		return IngressSnapshot{}, err
 	}
+	// A throttle entry without a hostname or workspace would merge unrelated routes into one bucket: dropped.
+	throttled := output.Throttled[:0]
+	for _, t := range output.Throttled {
+		if t.Hostname != "" && t.Workspace != "" && len(t.Hostname) <= 253 && len(t.Workspace) <= 256 && t.BytesPerSecond >= 1 {
+			throttled = append(throttled, t)
+		}
+	}
 	if output.Unchanged {
 		if !output.Complete || version == "" || output.Version != version {
 			return IngressSnapshot{}, ErrControlUnavailable
 		}
-		return IngressSnapshot{Version: version, Unchanged: true, IssuedAt: output.IssuedAt, Expiries: output.Expiries}, nil
+		return IngressSnapshot{Version: version, Unchanged: true, Throttled: throttled, IssuedAt: output.IssuedAt, Expiries: output.Expiries}, nil
 	}
 	if !output.Complete || len(output.HTTP01Responses) > connectorprotocol.MaxHTTP01Responses {
 		return IngressSnapshot{}, ErrControlUnavailable
@@ -92,18 +102,10 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		output.Version = ""
 		edgetelemetry.Log(ctx, sharedtelemetry.SeverityWarn, "ingress_decisions_rejected", sharedtelemetry.OutcomeRejected, "count", len(rejected), "route_ids", strings.Join(rejected[:min(len(rejected), 8)], ","))
 	}
-	// A throttle entry without a hostname or workspace would merge unrelated routes into one bucket: dropped.
-	throttled := output.Throttled[:0]
-	for _, t := range output.Throttled {
-		if t.Hostname != "" && t.Workspace != "" && len(t.Hostname) <= 253 && len(t.Workspace) <= 256 && t.BytesPerSecond >= 1 {
-			throttled = append(throttled, t)
-		}
-	}
-	output.Throttled = throttled
 	for _, r := range output.HTTP01Responses {
 		if r.Validate() != nil {
 			return IngressSnapshot{}, ErrControlUnavailable
 		}
 	}
-	return IngressSnapshot{Decisions: valid, Throttled: output.Throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, Unavailable: output.Unavailable, HTTP01: output.HTTP01Responses, Entries: output.Entries, Version: output.Version}, nil
+	return IngressSnapshot{Decisions: valid, Throttled: throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, Unavailable: output.Unavailable, HTTP01: output.HTTP01Responses, Entries: output.Entries, Version: output.Version}, nil
 }

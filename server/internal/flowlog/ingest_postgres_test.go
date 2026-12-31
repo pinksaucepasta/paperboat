@@ -253,10 +253,15 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		edge := own
 		edge.ID, edge.Mode, edge.NodeID = newID(), "edge", "node"
 		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, stranger, edge}})
-		if fmt.Sprint(receipt.Rejected) != "[1 2]" {
-			t.Fatalf("rejected = %v, want [1 2]", receipt.Rejected)
+		if fmt.Sprint(receipt.Rejected) != "[2]" {
+			t.Fatalf("rejected = %v, want [2]", receipt.Rejected)
 		}
-		got, _ := f.row(f.machine, own.ID)
+		// A peer who has lost access since: the machine's own workspace, without a name.
+		got, _ := f.row(f.machine, stranger.ID)
+		if got.workspace != "personal:"+f.owner || got.srcAccount.String != "" {
+			t.Fatalf("the row of a peer who lost access = %+v", got)
+		}
+		got, _ = f.row(f.machine, own.ID)
 		if got.workspace != "personal:"+f.owner || got.srcAccount.String != f.owner || got.session.Valid {
 			t.Fatalf("host-rules row = %+v", got)
 		}

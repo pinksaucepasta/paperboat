@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	clienttransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
@@ -21,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -64,6 +66,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 	if config.Authorizer == nil || config.MachineID == "" || config.InboxPath == nil {
 		return nil, errors.New("invalid inbox handler configuration")
 	}
+	holds := &inboxHolds{running: map[string]*inboxHold{}}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		listing := request.URL.Path == inboxListPath
 		id, ok := strings.CutPrefix(request.URL.Path, inboxFilesPath)
@@ -146,7 +149,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			return
 		}
 		if request.Method == http.MethodPost {
-			serveInboxHold(writer, request, config, root, id, claims)
+			serveInboxHold(writer, request, holds, config, root, id, claims)
 			return
 		}
 		if request.Method == http.MethodHead {
@@ -295,15 +298,74 @@ func serveInboxSend(writer http.ResponseWriter, request *http.Request, config In
 	_ = json.NewEncoder(writer).Encode(state)
 }
 
+// inboxHoldAnswer is how long a hold waits for the copy before it says that it still runs, below the control plane's 20 s for an
+// answer (inboxdispatch.DefaultHeaderTimeout). inboxHoldLimit bounds the copy, inboxHoldKept how long its end is remembered.
+var inboxHoldAnswer = 15 * time.Second
+
+const (
+	inboxHoldLimit = 30 * time.Minute
+	inboxHoldKept  = 5 * time.Minute
+)
+
+// inboxHolds are the copies made for apps, by delivery: a copy of a large file on a slow disk outlasts a request, so the
+// control plane asks again under the same delivery and finds the copy that runs or has ended.
+type inboxHolds struct {
+	mu      sync.Mutex
+	running map[string]*inboxHold
+}
+
+type inboxHold struct {
+	done chan struct{}
+	size int64
+	err  error
+}
+
+func (h *inboxHolds) start(delivery string, hold func(context.Context) (int64, error)) *inboxHold {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if there := h.running[delivery]; there != nil {
+		return there
+	}
+	started := &inboxHold{done: make(chan struct{}), err: errors.New("the copy broke off")}
+	h.running[delivery] = started
+	go func() {
+		defer safego.Report()
+		defer time.AfterFunc(inboxHoldKept, func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			delete(h.running, delivery)
+		})
+		defer close(started.done)
+		ctx, cancel := context.WithTimeout(context.Background(), inboxHoldLimit)
+		defer cancel()
+		started.size, started.err = hold(ctx)
+	}()
+	return started
+}
+
 // serveInboxHold copies one Inbox file or folder into the file-transfer spool, held for one app, exactly as an upload for
 // that app is (browser_file_transfer.go): the delivery is the batch's session and only the app may collect it. It answers
-// the size held, which the control plane declares to the app.
-func serveInboxHold(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string, claims auth.Claims) {
-	var size int64
-	file, err := inbox.Find(root, id)
-	if err == nil {
-		size, err = holdInboxFile(request.Context(), config, root, file, claims)
+// the size held, which the control plane declares to the app, or 202 while the copy runs.
+func serveInboxHold(writer http.ResponseWriter, request *http.Request, holds *inboxHolds, config InboxHandlerConfig, root, id string, claims auth.Claims) {
+	hold := holds.start(claims.DeliveryClientID+"\x00"+claims.SessionID+"\x00"+id, func(ctx context.Context) (int64, error) {
+		file, err := inbox.Find(root, id)
+		if err != nil {
+			return 0, err
+		}
+		return holdInboxFile(ctx, config, root, file, claims)
+	})
+	wait := time.NewTimer(inboxHoldAnswer)
+	defer wait.Stop()
+	select {
+	case <-hold.done:
+	case <-wait.C:
+		writer.Header().Set("Cache-Control", "no-store")
+		writer.WriteHeader(http.StatusAccepted)
+		return
+	case <-request.Context().Done():
+		return
 	}
+	size, err := hold.size, hold.err
 	var gone *clienttransfer.NotSharedError
 	if errors.Is(err, inbox.ErrFileNotFound) || errors.As(err, &gone) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "hold")

@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// MaxDesiredAddressRecords bounds one hostname's addresses; the wildcard names fit their answer to it (app edge_wildcard_dns.go).
+// MaxDesiredAddressRecords bounds one hostname's IPv4 and its IPv6 addresses, each: they are two DNS answers. The wildcard names fit their answer to it (app edge_wildcard_dns.go).
 const MaxDesiredAddressRecords = 16
 
 type AddressRecordProvider interface {
@@ -529,11 +529,11 @@ func (r *AddressReconciler) markState(ctx context.Context, conn *pgx.Conn, desir
 
 func validateDesiredAddressPublication(desired DesiredAddressPublication) (string, []string, error) {
 	host, _, err := normalizeHostname(desired.Hostname)
-	if err != nil || !validMetadata(desired.Owner, 128) || desired.ResourceGeneration == 0 || desired.ResourceGeneration > maxPlatformGeneration || desired.ObservedAt.IsZero() || len(desired.Addresses) > MaxDesiredAddressRecords {
+	if err != nil || !validMetadata(desired.Owner, 128) || desired.ResourceGeneration == 0 || desired.ResourceGeneration > maxPlatformGeneration || desired.ObservedAt.IsZero() {
 		return "", nil, fmt.Errorf("%w: desired address publication is invalid", ErrInvalid)
 	}
 	set := make(map[string]struct{}, len(desired.Addresses))
-	addresses := make([]string, 0, len(desired.Addresses))
+	addresses, ipv4 := make([]string, 0, len(desired.Addresses)), 0
 	for _, raw := range desired.Addresses {
 		ip, parseErr := netip.ParseAddr(raw)
 		if parseErr != nil || !allowedAddress(ip, desired.AllowPrivate) || ip.Is6() && !desired.IPv6ReachabilityVerified {
@@ -545,6 +545,12 @@ func validateDesiredAddressPublication(desired DesiredAddressPublication) (strin
 		}
 		set[canonical] = struct{}{}
 		addresses = append(addresses, canonical)
+		if ip.Unmap().Is4() {
+			ipv4++
+		}
+	}
+	if max(ipv4, len(addresses)-ipv4) > MaxDesiredAddressRecords {
+		return "", nil, fmt.Errorf("%w: too many desired addresses", ErrInvalid)
 	}
 	sort.Strings(addresses)
 	if len(addresses) > 0 && (!validMetadata(desired.ReadinessVersion, 256) || desired.ValidUntil.IsZero() || !desired.ValidUntil.After(time.Now())) {

@@ -264,6 +264,11 @@ func (s *Service) setRoles(ctx context.Context, actor string, scope Scope, now S
 				return nil, err
 			}
 		}
+		if change.Tunnels != nil && *change.Tunnels && !now.Tunnels.On {
+			if err := regionHasRoom(findTx(ctx, tx), scope, now.Region, now.ServerID); err != nil {
+				return nil, err
+			}
+		}
 		for _, update := range store {
 			if _, err := tx.Exec(ctx, update, now.ServerID, scope.Kind, scope.ID); err != nil {
 				return nil, err
