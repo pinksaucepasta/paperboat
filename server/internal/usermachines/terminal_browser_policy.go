@@ -65,15 +65,22 @@ func (s *Service) terminalWorkspacePolicy(ctx context.Context, p TerminalBrowser
 	out := TerminalWorkspacePolicy{CanType: []string{}, People: map[string]string{}}
 	var people []string
 	err := s.db.Pool().QueryRow(ctx, `WITH terminal AS (SELECT s.id,s.owner_account,s.user_machine_id,coalesce(nullif($2,''),s.owner_team_id) team FROM user_machine_terminal_sessions s WHERE s.id=$1),
- everyone AS (SELECT coalesce(terminal_policy_role('*',t.id,t.team,false),'') AS role FROM terminal t),
- rules AS (SELECT DISTINCT r.deny,CASE r.subject_kind WHEN 'all' THEN '*' WHEN 'role' THEN 'role:'||r.subject_id WHEN 'account' THEN 'user:'||(SELECT u.primary_email FROM users u WHERE u.id=r.subject_id) ELSE r.subject_id END AS src
-  FROM terminal t JOIN workspace_policies w ON w.team_id=t.team JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.action='terminal_control'
-  WHERE r.subject_id<>t.owner_account AND team_machine_bound_for(t.owner_account,t.team,t.user_machine_id) AND (r.target_kind='all_machines' OR (r.target_kind='machine' AND r.target_id=t.user_machine_id)
-   OR (r.target_kind='tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id=w.id AND tg.tag=r.target_id AND tg.machine_id=t.user_machine_id))))
-SELECT terminal_sharing_mode(t.id,t.team),e.role,
- ARRAY(SELECT src FROM rules WHERE NOT deny AND src IS NOT NULL AND e.role='' EXCEPT SELECT src FROM rules WHERE deny ORDER BY 1),
- ARRAY(SELECT x FROM unnest($3::text[]) a JOIN users u ON lower(u.primary_email)=a AND u.email_verified CROSS JOIN LATERAL (SELECT terminal_policy_role(u.id,t.id,NULL,false) AS role) d
-  CROSS JOIN LATERAL unnest(ARRAY[a,d.role]) WITH ORDINALITY o(x,n) WHERE d.role IS NOT NULL AND d.role<>e.role ORDER BY a,n)
+ everyone AS (SELECT coalesce(terminal_policy_role('*',t.id,NULL),'') AS role FROM terminal t),
+ members AS (SELECT m.account_id,CASE WHEN o.owner_account=m.account_id THEN 'owner' ELSE m.role END AS role FROM terminal t JOIN teams o ON o.team_id=t.team JOIN team_members m ON m.team_id=o.team_id AND m.active AND m.account_id<>t.owner_account),
+ rules AS (SELECT DISTINCT w.id AS policy,r.subject_kind,r.subject_id FROM terminal t JOIN workspace_policies w ON w.team_id=t.team JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.action='terminal_control' AND NOT r.deny
+  WHERE r.target_kind='all_machines' OR (r.target_kind='machine' AND r.target_id=t.user_machine_id)
+   OR (r.target_kind='tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id=w.id AND tg.tag=r.target_id AND tg.machine_id=t.user_machine_id)))
+SELECT terminal_sharing_mode(t.id,terminal_policy_teams(t.id)),e.role,
+ -- only rules that still give typing to somebody, whatever other rules deny
+ ARRAY(SELECT CASE r.subject_kind WHEN 'all' THEN '*' WHEN 'role' THEN 'role:'||r.subject_id WHEN 'account' THEN 'user:'||(SELECT u.primary_email FROM users u WHERE u.id=r.subject_id) ELSE r.subject_id END
+  FROM rules r WHERE e.role='' AND EXISTS(SELECT 1 FROM members m WHERE (r.subject_kind='all' OR (r.subject_kind='account' AND r.subject_id=m.account_id)
+   OR (r.subject_kind='role' AND (r.subject_id IN ('member',m.role) OR (r.subject_id='admin' AND m.role='owner')))
+   OR (r.subject_kind='group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id=r.policy AND g.group_name=r.subject_id AND g.account_id=m.account_id)))
+   AND terminal_policy_role(m.account_id,t.id,t.team)='interactive') ORDER BY 1),
+ -- people who share a team with the opener: nobody learns here who has an account
+ ARRAY(SELECT x FROM unnest($3::text[]) a JOIN users u ON canonical_email_address(u.primary_email)=canonical_email_address(a) AND lower(u.primary_email)=a AND u.email_verified
+  CROSS JOIN LATERAL (SELECT terminal_policy_role(u.id,t.id,NULL) AS role) d CROSS JOIN LATERAL unnest(ARRAY[a,d.role]) WITH ORDINALITY o(x,n)
+  WHERE d.role IS NOT NULL AND d.role<>e.role AND EXISTS(SELECT 1 FROM team_members mine JOIN team_members theirs USING(team_id) WHERE mine.account_id=t.owner_account AND mine.active AND theirs.account_id=u.id AND theirs.active) ORDER BY a,n)
 FROM terminal t CROSS JOIN everyone e`, p.TerminalSessionID, p.TeamID, p.AllowedEmails).Scan(&out.Sharing, &out.Everyone, &out.CanType, &people)
 	for i := 0; i+1 < len(people); i += 2 {
 		out.People[people[i]] = people[i+1]
@@ -175,11 +182,6 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 		if mutation.ExpectedGeneration != current.Generation {
 			return ErrTerminalBrowserPolicyConflict
 		}
-		if requested.Audience != "owner" {
-			if err = teams.CheckTerminalSharingTx(ctx, tx, sessionID, requested.TeamID, false); err != nil {
-				return err
-			}
-		}
 		if requested.Audience == "team" {
 			var associated bool
 			if err = tx.QueryRow(ctx, `SELECT EXISTS(
@@ -192,6 +194,11 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 			}
 			if !associated {
 				return ErrTerminalSessionNotFound
+			}
+		}
+		if requested.Audience != "owner" {
+			if err = teams.CheckTerminalSharingTx(ctx, tx, sessionID, requested.TeamID, false); err != nil {
+				return err
 			}
 		}
 
@@ -259,7 +266,7 @@ SELECT s.id,s.owner_account,m.user_id,coalesce(s.owner_team_id,'personal'),m.id,
        p.audience,coalesce(p.team_id,''),p.allowed_emails,p.interactive_emails,p.generation,
        (s.owner_account=actor.id),
        coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false),
-       CASE WHEN s.owner_account=actor.id THEN '' ELSE coalesce(terminal_policy_role(actor.id,s.id,p.team_id,p.audience='team'),'') END
+       CASE WHEN s.owner_account=actor.id THEN '' ELSE coalesce(terminal_policy_role(actor.id,s.id,CASE WHEN p.audience='team' THEN p.team_id END),'') END
 FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
 JOIN users owner ON owner.id=s.owner_account AND owner.status='active'

@@ -16,7 +16,7 @@ var ErrTerminalSharingRefused = errors.New("the workspace policy does not allow 
 // who has its code, where terminal_sharing forbids it.
 func CheckTerminalSharingTx(ctx context.Context, tx *db.Tx, session, team string, code bool) error {
 	var mode string
-	if err := tx.QueryRow(ctx, `SELECT terminal_sharing_mode($1,nullif($2,''))`, session, team).Scan(&mode); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT terminal_sharing_mode($1,terminal_policy_teams($1)||array_remove(ARRAY[$2::text],''))`, session, team).Scan(&mode); err != nil {
 		return err
 	}
 	if mode == policy.RecordingSharingOff || code && mode != policy.RecordingSharingAnyone {

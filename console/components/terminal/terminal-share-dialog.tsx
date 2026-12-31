@@ -400,15 +400,15 @@ function JoiningInfo({
       change.mutate({ role: "viewer" })
     } else if (!code) {
       prepared.current = true
-      change.mutate({ reset: true })
+      change.mutate({ reset: true, role: watchOnly && "viewer" })
     }
-  }, [live, code, access.guests.length, now, change])
+  }, [live, code, access.guests.length, now, change, watchOnly])
 
   const guests = access.guests.length
   // A new role or expiry means a new code (the server rotates it), which drops current guests.
   const rotate = (next: { role?: CodeAccess["role"]; expiresIn?: Expiry }) => {
     if (next.expiresIn) setExpiresIn(next.expiresIn)
-    const role = next.role ?? access.role
+    const role = watchOnly ? "viewer" : (next.role ?? access.role)
     const apply = () => change.mutate({ reset: true, role, expiresIn: next.expiresIn, confirm: role === "interactive" })
     if (role === "interactive" && access.role !== "interactive") onConfirm({ who: "Anyone with the code", apply })
     else apply()
@@ -434,7 +434,11 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ reset: true })}>
+            <Button
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ reset: true, role: watchOnly && "viewer" })}
+            >
               {change.isPending ? "Creating…" : "New code"}
             </Button>
           </>

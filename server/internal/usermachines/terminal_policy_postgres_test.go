@@ -261,6 +261,27 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=$2 WHERE id=$1`, named, f.teamOne)
 	save("personal", "")
 
+	// A team's setting holds for a personal terminal shared with it, on a machine that is not in the team, for everybody in
+	// it at once; and nobody learns the setting of a team they are not in.
+	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=NULL WHERE id=ANY($1)`, []string{native, private})
+	exec(`UPDATE team_resource_bindings SET active=false WHERE team_id=$1 AND resource_kind='machine'`, f.teamOne)
+	live("tp_d_" + f.suffix)
+	save(f.teamOne, opens, `"terminal_sharing": "off", `)
+	if r := role(dev, native); r != "none" {
+		t.Errorf("a personal terminal shared with a team that allows no sharing is open as %s", r)
+	}
+	ended("a personal terminal of a team that allows no sharing", "tp_d_"+f.suffix)
+	if err := setCode(); !errors.Is(err, teams.ErrTerminalSharingRefused) {
+		t.Errorf("a code for a terminal shared with that team: %v", err)
+	}
+	exec(`UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.teamOne, f.account)
+	if err := set(private, "team"); !errors.Is(err, ErrTerminalSessionNotFound) {
+		t.Errorf("sharing with a team one is not in: %v", err)
+	}
+	exec(`UPDATE team_members SET active=true WHERE team_id=$1 AND account_id=$2`, f.teamOne, f.account)
+	exec(`UPDATE team_resource_bindings SET active=true WHERE team_id=$1 AND resource_kind='machine'`, f.teamOne)
+	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=$2 WHERE id=ANY($1)`, []string{native, private}, f.teamOne)
+
 	// What the opener's share dialog says of it.
 	says := func(when, session string, want TerminalWorkspacePolicy) {
 		t.Helper()
@@ -272,7 +293,9 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 	says("no rule", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}})
 	save(f.teamOne, opens+`, {"src": ["group:devs", "role:admin"], "dst": ["tag:testing"], "allow": ["terminal_control"]},
 		{"src": ["user:`+other+`@invalid.test"], "dst": ["machine:*"], "deny": ["terminal_control"]}`, `"terminal_sharing": "emails", `)
-	says("devs type, other does not", named, TerminalWorkspacePolicy{Sharing: "emails", CanType: []string{"group:devs", "role:admin"}, People: map[string]string{other + "@invalid.test": "viewer"}})
+	says("devs type, other does not", named, TerminalWorkspacePolicy{Sharing: "emails", CanType: []string{"group:devs"}, People: map[string]string{other + "@invalid.test": "viewer"}})
+	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}, {"src": ["role:member"], "dst": ["machine:*"], "deny": ["terminal_control"]}`)
+	says("a wider deny", browser, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}})
 	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}, {"src": ["*"], "dst": ["machine:*"], "deny": ["terminal_control"]}`)
 	says("nobody types", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, Everyone: "viewer", People: map[string]string{}})
 }

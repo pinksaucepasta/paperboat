@@ -111,7 +111,7 @@ const terminalInventoryQuery = `WITH browser_policies AS (
  WHERE target.owner_account<>$1 AND target.deleted_at IS NULL AND target.desired_state='open'
  AND target.runtime_state NOT IN ('closed','exited','deleted')
  AND (p.team_id IS NULL OR EXISTS(SELECT 1 FROM team_members owner_member WHERE owner_member.team_id=p.team_id AND owner_member.account_id=target.owner_account AND owner_member.active))
- AND terminal_policy_role($1,p.id,p.team_id,false) IS DISTINCT FROM 'none'
+ AND terminal_policy_role($1,p.id,NULL) IS DISTINCT FROM 'none'
 ), own_machines AS MATERIALIZED (
  -- the account's own terminals, while it may use terminals on their machine: asked once per machine, not per terminal
  SELECT id FROM (SELECT DISTINCT user_machine_id id FROM user_machine_terminal_sessions WHERE owner_account=$1 AND deleted_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2)) AND ($9='' OR user_machine_id=$9) OFFSET 0) own

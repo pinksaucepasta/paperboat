@@ -273,7 +273,7 @@ func ruleActions(c *collector, team bool, family, p string, allow []string, deny
 		case a == ActionTerminalWatch && family == "machine" && !deny:
 			c.add(ep, "deny_only", "whoever a terminal is shared with may watch it already; a rule can only deny terminal_watch")
 		case a == ActionTerminalControl && family == "machine" && !deny && !team:
-			c.add(ep, "team_only", "terminals are shared with a team; in a personal workspace a rule can only deny terminal_control")
+			c.add(ep, "team_only", "an allow of terminal_control is for terminals shared with a team; in a personal workspace a rule can only deny it")
 		case a == ActionExitNode && family == "machine" && deny:
 			c.add(ep, "allow_only", "exit_node is allowed by rules only; leave a member out of the allow rule instead")
 		case slices.Contains(valid, a):
