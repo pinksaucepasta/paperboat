@@ -119,9 +119,10 @@ type SSO struct {
 	// OIDC is the provider members sign in with, OIDCUntested the settings that wait for a test sign-in.
 	OIDC         *OIDCProvider `json:"oidc"`
 	OIDCUntested *OIDCProvider `json:"oidc_untested"`
-	// CallbackURL goes into the provider's settings; SignInURL is the team's direct link.
+	// CallbackURL and SignOutURL go into the provider's settings; SignInURL is the team's direct link.
 	CallbackURL string `json:"callback_url"`
 	SignInURL   string `json:"sign_in_url"`
+	SignOutURL  string `json:"sign_out_url"`
 }
 
 // DirStatus is the team's people and groups as its provider sends them: over SCIM, or the groups at sign-in.

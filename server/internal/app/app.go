@@ -857,7 +857,7 @@ func New(opts Options) (*App, error) {
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
-			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, Accounts: accountDeletion, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
+			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, Accounts: accountDeletion, PublicBaseURL: opts.Config.HTTP.PublicBaseURL, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
 		if signIn.Passkeys, err = passkeys.Console(opts.Config.HTTP.BrowserLoginOrigin); err != nil {
 			_ = store.Close()
 			return nil, fmt.Errorf("passkeys of the console: %w", err)

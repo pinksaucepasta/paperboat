@@ -85,7 +85,7 @@ func parts(core app.Core) (app.Parts, error) {
 
 	teamIdentity.ConfigureCompany(teamidentity.Company{
 		OIDC:          &oidclogin.Client{HTTP: oidclogin.HTTPClient(publicdial.Client(10 * time.Second).Transport), Key: cfg.Secrets.EncryptionKey},
-		EncryptionKey: cfg.Secrets.EncryptionKey, ConsoleOrigin: cfg.HTTP.BrowserLoginOrigin, AgentLifetime: cfg.MCP.MaxAuthorizationAge,
+		EncryptionKey: cfg.Secrets.EncryptionKey, ConsoleOrigin: cfg.HTTP.BrowserLoginOrigin, PublicBaseURL: cfg.HTTP.PublicBaseURL, AgentLifetime: cfg.MCP.MaxAuthorizationAge,
 		Google: own.Providers.Google.BaseURL, Microsoft: own.Providers.Microsoft.BaseURL,
 		TXT: func(ctx context.Context, name string) ([]string, error) {
 			return workspacedomain.OwnServersDNS(ctx, name, dns.TypeTXT)

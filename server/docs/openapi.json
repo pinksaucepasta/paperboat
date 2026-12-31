@@ -17567,6 +17567,11 @@
               "sign_in_url": {
                 "type": "string",
                 "description": "The team's direct link."
+              },
+              "sign_out_url": {
+                "type": "string",
+                "format": "uri",
+                "description": "To enter at the provider as its back-channel logout address."
               }
             },
             "required": [
@@ -17584,7 +17589,8 @@
               "oidc",
               "oidc_untested",
               "callback_url",
-              "sign_in_url"
+              "sign_in_url",
+              "sign_out_url"
             ]
           },
           "directory": {
@@ -24925,7 +24931,8 @@
           "registrations",
           "trusts_email",
           "callback_url",
-          "admin_callback_url"
+          "admin_callback_url",
+          "sign_out_url"
         ],
         "properties": {
           "provider_id": {
@@ -24964,6 +24971,11 @@
             "type": "string",
             "format": "uri",
             "description": "To enter at the provider too, for signing in to the admin panel."
+          },
+          "sign_out_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider as its back-channel logout address."
           }
         }
       },
@@ -24973,7 +24985,8 @@
         "required": [
           "provider_id",
           "callback_url",
-          "admin_callback_url"
+          "admin_callback_url",
+          "sign_out_url"
         ],
         "properties": {
           "provider_id": {
@@ -24989,6 +25002,11 @@
             "type": "string",
             "format": "uri",
             "description": "To enter at the provider too, for signing in to the admin panel."
+          },
+          "sign_out_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "To enter at the provider as its back-channel logout address."
           }
         }
       },
@@ -76220,6 +76238,58 @@
         }
       }
     },
+    "/v1/auth/providers/{provider_id}/sign-out": {
+      "post": {
+        "operationId": "post_v1_auth_providers_provider_id_sign_out",
+        "summary": "A sign-in provider ended somebody's session",
+        "description": "OpenID Connect Back-Channel Logout 1.0. Ends the console and admin panel sessions this provider began: the one the token's sid names, else all of its sub. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "logout_token"
+                ],
+                "properties": {
+                  "logout_token": {
+                    "type": "string",
+                    "maxLength": 16384
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done, also when nobody here is meant."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/auth/providers/{provider_id}/callback": {
       "post": {
         "operationId": "post_v1_auth_providers_provider_id_callback",
@@ -86840,6 +86910,58 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/teams/{team_id}/sign-out": {
+      "post": {
+        "operationId": "post_v1_auth_teams_team_id_sign_out",
+        "summary": "A team's company provider ended somebody's session",
+        "description": "OpenID Connect Back-Channel Logout 1.0. Ends the browser sessions the company opened, and with Require SSO on the team asks the member for the company sign-in again; nothing else of the person changes. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "logout_token"
+                ],
+                "properties": {
+                  "logout_token": {
+                    "type": "string",
+                    "maxLength": 16384
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done, also when nobody here is meant."
+          },
+          "400": {
             "$ref": "#/components/responses/Error"
           },
           "429": {

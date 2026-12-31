@@ -3288,6 +3288,7 @@ icon
 id
 id_key
 id_token
+id_token_signing_alg_values_supported
 idempotency
 idempotency-key
 idempotency_conflict
@@ -4079,7 +4080,10 @@ login_refused
 login_rotate_before
 login_user
 logon
+logout
 logout_survival
+logout_token
+logout_token_invalid
 logout_url
 logs
 logs_dropped
@@ -7561,6 +7565,7 @@ sign_in_saved
 sign_in_unavailable
 sign_in_url
 sign_ms
+sign_out_url
 signal
 signature
 signature_invalid

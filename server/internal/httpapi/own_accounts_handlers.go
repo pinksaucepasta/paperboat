@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -189,12 +190,35 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	registerOwnAccountFactor(open, mine, opts)
 	registerOwnAccountPasskeys(open, mine, opts)
 	registerOwnAccountProviders(open, opts)
+	mux.HandleFunc("POST /v1/auth/providers/{provider_id}/sign-out", ProviderSignOut(func(r *http.Request, token string) error {
+		return s.ProviderSignOut(r.Context(), r.PathValue("provider_id"), token)
+	}))
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
 	if opts.GitHub != nil {
 		registerPanelGitHub(mux, opts)
 	}
 	mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, createOwnTeam(opts)))))
+}
+
+// ProviderSignOut is the address where a sign-in provider says that somebody's session there ended (OpenID Connect Back-Channel
+// Logout 1.0). The token is the only proof, and every bad one gets the same answer.
+func ProviderSignOut(end func(r *http.Request, token string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		switch err := end(r, r.PostFormValue("logout_token")); {
+		case errors.Is(err, oidclogin.ErrLogoutToken):
+			logHTTPRejection(r, 400, "logout_token_invalid", err)
+			writeError(w, r, 400, "logout_token_invalid", "The logout token is not valid.")
+		case errors.Is(err, oidclogin.ErrUnreachable):
+			writeError(w, r, 503, "provider_unreachable", "The provider did not answer when its keys were asked for. Send it again.", err)
+		case err != nil:
+			writeError(w, r, 503, "sign_in_unavailable", "Signing out is not available right now. Try again.", err)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}
 }
 
 type (
