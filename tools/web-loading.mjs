@@ -51,6 +51,7 @@ if (app === "admin") {
   fixture.pending.clear();
 } else {
   const { stubMachines, stubInspector } = await import("../console/scripts/machine-stub.mjs");
+  const { terminalDetails } = await import("../console/scripts/pages-stub.mjs");
   const { pages: selfhost } = await import("../console/scripts/shots-selfhost.mjs");
   const stub = await consoleStub();
   const { createServer } = await import("node:http");
@@ -93,9 +94,7 @@ if (app === "admin") {
         const response = await route.fetch();
         await route.fulfill({ response, body: `${await response.text()};document.documentElement.dataset.selfHosted=""` });
       });
-    await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox }));
-    // A terminal that is being connected to: refused, as nothing answers here, it would say another thing each second.
-    if (path.startsWith("/terminals/")) await context.routeWebSocket(/.*/, () => {});
+    await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox, ...(path.startsWith("/terminals/") && { terminals: terminalDetails }) }));
     await context.route("**/environment-vault/worker.js*", (route) =>
       route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(variables)})` }),
     );
@@ -406,14 +405,15 @@ async function visit(page, look) {
   for (const over of ["requestfinished", "requestfailed"]) tab.on(over, (request) => asked.delete(request));
   const said = [];
   tab.on("pageerror", (error) => said.push(`error: ${String(error).slice(0, 200)}`));
-  /** Until something was drawn after `since`, everything asked for has come, and nothing has changed for a moment. */
+  /** Until something was drawn after `since` (in the page too, not only beside it: it waits unseen for its server), everything asked for has come, and nothing has changed for a moment. */
   const settled = async (since = 0) => {
     for (let quiet = 0, tries = 0; quiet < 3 && tries < 120; tries++) {
       await wait(100);
       const still = await tab
         .evaluate((since) => {
           const last = window.__frames?.at(-1);
-          return last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
+          const drawn = !document.querySelector("main") || last?.items.some((item) => item.page || item.dialog);
+          return drawn && last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
         }, since)
         .catch(() => false);
       quiet = still && !asked.size ? quiet + 1 : 0;
@@ -448,6 +448,8 @@ async function visit(page, look) {
       result.failed ??= "still loading after 12 s";
       result.notes.push(`not answered: ${[...asked].map((request) => new URL(request.url()).pathname).join(", ") || "nothing"}`, ...said);
     }
+    if (await tab.evaluate(() => document.querySelector("main") && !window.__frames.at(-1)?.items.some((item) => item.page || item.dialog)))
+      result.failed ??= "nothing of the page to see after 12 s";
     result.faults = faults(way, result);
     results.push(result);
   };
