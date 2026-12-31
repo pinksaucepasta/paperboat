@@ -51,11 +51,12 @@ const WaitsForApprovalSQL = `(t.approve_new_machines AND t.owner_account<>$1
  AND NOT EXISTS(SELECT 1 FROM team_members a WHERE a.team_id=t.team_id AND a.account_id=$1 AND a.active AND a.role='admin') AND NOT EXISTS(SELECT 1 FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
  WHERE p.team_id=t.team_id AND g.group_name='` + approveExceptGroup + `' AND g.account_id=$1))`
 
-// MachineAcceptedSQL is whether team t takes account's own machine: where the account's machines wait for approval, only
-// while the machine is shared into the team, which is what an approval does and an unshare ends.
+// MachineAcceptedSQL is whether team t takes account's own machine: always while it is shared into the team. One that was
+// never shared is taken where the account's machines need no approval, unless the team declined it; one whose share ended is not.
 func MachineAcceptedSQL(account, machine string) string {
-	return `(NOT ` + strings.ReplaceAll(WaitsForApprovalSQL, "$1", account) + ` OR EXISTS(SELECT 1 FROM team_resource_bindings b
- WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=` + machine + ` AND b.active))`
+	binding := `EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=` + machine
+	return `(` + binding + ` AND b.active) OR (NOT ` + strings.ReplaceAll(WaitsForApprovalSQL, "$1", account) + ` AND NOT ` + binding + `)
+ AND NOT EXISTS(SELECT 1 FROM team_machine_requests r WHERE r.team_id=t.team_id AND r.machine_id=` + machine + ` AND r.state='declined')))`
 }
 
 // AdmissionFor tells what adding a machine to the team would do for this account.

@@ -840,6 +840,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("passkeys of the admin panel: %w", err)
 	}
+	userMachineService.Notice = (&signin.Service{Mail: opts.Config.Mail, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, OutsideProvider: !ownAccounts}).NoticeTx
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
@@ -849,7 +850,6 @@ func New(opts Options) (*App, error) {
 			return nil, fmt.Errorf("passkeys of the console: %w", err)
 		}
 		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.NoticeTx
-		userMachineService.Notice = signIn.NoticeTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
