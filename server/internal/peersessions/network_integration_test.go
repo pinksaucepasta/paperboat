@@ -384,7 +384,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Team access from another account is new to the host's peer network: it must refresh now,
-	// not on its timer, or it drops the member's handshake (F18-02 on device).
+	// not on its timer, or it drops the member's handshake.
 	if execHostAfter := hostPeerNetwork(); execHostAfter <= execHostBefore {
 		t.Fatalf("team exec access session left the host's peer_network generation at %d->%d; the host must be woken", execHostBefore, execHostAfter)
 	}
@@ -1141,7 +1141,7 @@ func assertRelayGrant(t *testing.T, tokens []string, accountID, endpointID, node
 	if _, has := claims["peer_relay"]; has {
 		t.Fatalf("relay grant carries a peer relay descriptor: %v", claims)
 	}
-	// Memberships, never a peer list or control keys (PLAN 3b "Relay pair authorization by membership").
+	// Memberships, never a peer list or control keys.
 	if peers, _ := claims["peers"].([]any); len(peers) != 0 || claims["relay_control_peers"] != nil {
 		t.Fatalf("relay peers=%v control=%v", claims["peers"], claims["relay_control_peers"])
 	}

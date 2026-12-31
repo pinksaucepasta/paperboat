@@ -5,16 +5,9 @@ import (
 	"testing"
 )
 
-// insertDeletedTeamRows inserts at least one valid row for every table in
-// deletedTeamTables, plus one row for each cascading child table named in
-// retention.go: team_resource_grants, team_terminal_session_grants and
-// team_machine_grants (from team_members/team_resource_bindings), and the
-// workspace_policy_* children of workspace_policies.
-//
-// team must be a fresh teams row (deleted_at already set by the caller) and
-// user must be an existing users row. Prerequisite rows (a machine, a
-// terminal session, and a tunnel plus route) use ids derived from team so
-// two teams never collide.
+// insertDeletedTeamRows inserts at least one valid row for every table in deletedTeamTables and each cascading child
+// table named in retention.go. team must be a fresh, deleted teams row and user an existing one. Prerequisite rows use
+// ids derived from team so two teams never collide.
 func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user string) {
 	t.Helper()
 	safe := strings.ReplaceAll(strings.ToLower(team), "_", "-")

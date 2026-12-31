@@ -8,8 +8,7 @@ import (
 // Cache keeps values read from the database until a notification says that one of the rows behind them changed. It is
 // only as good as the notifications, so it holds nothing while the hub is not listening, forgets everything when the
 // LISTEN connection starts, fails or is replaced (Hub.listen asks it every session whether it still lives), and reads a
-// value again after maxAge whatever happened. Prior art: Teleport's cache, fed by a watcher and bypassed while that is
-// unhealthy (lib/cache/cache.go, acquireReadGuard).
+// value again after maxAge whatever happened.
 type Cache[V any] struct {
 	maxAge    time.Duration
 	mu        sync.Mutex

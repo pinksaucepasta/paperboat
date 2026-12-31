@@ -13,12 +13,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// Every per-operation table is bounded (F21-23); ended temporary tunnels and deleted tunnels and routes go 30 days later; replay records after a day, finished reconciliation attempts after 7 days, withdrawn DNS publications after 30: for each table that had no retention, one pass deletes a row past
-// its window and keeps a live one (the connector enrollment policy, whose rows need a whole tunnel, runs on the
-// schema in TestRetentionDrainsBacklogsAndKeepsLiveRowsOnPostgres). Fixtures are ordinary rows, so the test runs as
-// a non-superuser app role too. A long-expired peer certificate goes with its revocation, unless an identity
-// still names it; a mesh log entry goes once a newer entry of its endpoint replaced it, or when it is the removal of
-// an endpoint long gone, and the latest entry of a present endpoint stays.
+// Every per-operation table is bounded; ended temporary tunnels and deleted tunnels and routes go 30 days later, replay
+// records after a day, finished reconciliation attempts after 7 days, withdrawn DNS publications after 30. For each, one
+// pass deletes a row past its window and keeps a live one (the connector enrollment policy, whose rows need a whole
+// tunnel, runs on the schema in TestRetentionDrainsBacklogsAndKeepsLiveRowsOnPostgres). Fixtures are ordinary rows, so
+// the test runs as a non-superuser app role too. A long-expired peer certificate goes with its revocation, unless an
+// identity still names it; a mesh log entry goes once a newer entry of its endpoint replaced it, or when it is the
+// removal of an endpoint long gone, and the latest entry of a present endpoint stays.
 func TestRetentionBoundsEveryPerOperationTableOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

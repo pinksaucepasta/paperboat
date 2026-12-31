@@ -356,7 +356,7 @@ func (r stripeSubscriptionResponse) subscription() (StripeSubscription, error) {
 		result.RenewalInvoiceID = invoice.ID
 		result.RenewalFailureAt = time.Unix(invoice.StatusTransitions.FinalizedAt, 0).UTC()
 	}
-	// Pay by invoice (F19-12): Stripe never attempts a send_invoice invoice; it is overdue from its
+	// Pay by invoice: Stripe never attempts a send_invoice invoice; it is overdue from its
 	// due date, which starts the same renewal grace as a failed card payment.
 	if invoice := r.LatestInvoice; invoice != nil && (r.Status == "past_due" || r.Status == "unpaid") &&
 		invoice.CollectionMethod == "send_invoice" && invoice.DueDate > 0 && invoice.AmountRemaining > 0 &&

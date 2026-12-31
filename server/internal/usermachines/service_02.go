@@ -366,8 +366,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				return ErrEnrollmentTokenInvalid
 			}
 			// The same client retrying after a lost response (same token, verifier and key) resumes its own
-			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
-			// control/controlclient/auth.go replays a registration with the same node key the same way).
+			// claim instead of a 409: only the holder of the verifier can do this.
 			sameClient := bytes.Equal(enrollment.VerifierHash, verifierHash[:]) && enrollment.PublicIdentityKey == params.PublicIdentityKey
 			// An approval that failed without a named refusal (a lost serialization race) released the claim before
 			// any machine existed; the same client's retry reopens it for a fresh approval window.
@@ -817,8 +816,6 @@ type ExecDescriptor = terminalprotocol.Operation
 
 // ExecDescriptor issues an exec operation credential. The client runs the operation over its native peer connection,
 // direct or relayed, so no edge route is needed (the descriptor names no address).
-// Prior art: Tailscale SSH authorizes per connection from the netmap, independent of DERP reachability
-// (ssh/tailssh/tailssh.go).
 func (s *Service) ExecDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (ExecDescriptor, error) {
 	return s.operationDescriptor(ctx, execOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID)
 }

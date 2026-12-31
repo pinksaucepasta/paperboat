@@ -15,11 +15,9 @@ import (
 )
 
 // Every scope the server can put in a configuration must be one the client accepts, and every scope it puts in a
-// relay grant one the relay accepts: either side refuses the whole document otherwise. Server 2026.10.23.121 emitted
-// (machine_access, inspector) host rules the client did not know (every such host rejected its renewal until the
-// rollback, 2026-10-27); server .7 put (recording, recording) in relay grants the relay did not know (every relayed
-// pair of those accounts died, 2026-11-11). The relay's validator is peernetwork.ValidGrantScope (derpquic
-// validScope), so this checks the exact rule relays apply to the grant scopes peernetwork.RelayGrantScopes builds.
+// relay grant one the relay accepts: either side refuses the whole document otherwise. The relay's validator is
+// peernetwork.ValidGrantScope (derpquic validScope), so this checks the exact rule relays apply to the grant scopes
+// peernetwork.RelayGrantScopes builds.
 func TestEveryEmittedScopeIsAcceptedByTheClientAndTheRelay(t *testing.T) {
 	const expiry, grantExpiry = 1_700_000_300, 1_700_000_600
 	timed := func(kind, capability, direction string) networkScope {
@@ -273,7 +271,7 @@ func TestAdmittedScopesTakeEverySharedKind(t *testing.T) {
 	if _, err := admittedScopeIDs([]AdmittedScope{{ResourceKind: "recording", ResourceID: ""}}); err == nil {
 		t.Fatal("an empty id was accepted")
 	}
-	// F21-164: a client reports up to peernetwork.MaxAdmittedScopes references (its whole admitted inventory); one more
+	// A client reports up to peernetwork.MaxAdmittedScopes references (its whole admitted inventory); one more
 	// is refused.
 	full := make([]AdmittedScope, peernetwork.MaxAdmittedScopes)
 	for i := range full {

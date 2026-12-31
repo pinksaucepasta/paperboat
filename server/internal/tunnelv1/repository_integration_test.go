@@ -306,7 +306,7 @@ func TestSQLTranslationKeepsMixedDatabaseFailuresOperational(t *testing.T) {
 	}
 }
 
-type trk07PostgresFixture struct {
+type tunnelPostgresFixture struct {
 	database   *db.DB
 	repository *SQLRepository
 	suffix     string
@@ -317,7 +317,7 @@ type trk07PostgresFixture struct {
 func TestSQLRepositoryDeletionWithdrawsCertificatesOnPostgres(t *testing.T) {
 	for _, wholeTunnel := range []bool{false, true} {
 		t.Run(fmt.Sprintf("whole_tunnel_%t", wholeTunnel), func(t *testing.T) {
-			f := newTRK07PostgresFixture(t)
+			f := newTunnelPostgresFixture(t)
 			ctx := context.Background()
 			account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 			tunnel := f.createTunnel(t, account, host, "tun_delete_"+f.suffix, "delete-test")
@@ -440,12 +440,9 @@ func TestSQLRepositoryDeletionWithdrawsCertificatesOnPostgres(t *testing.T) {
 
 var trk07FixtureCounter atomic.Uint64
 
-// newTRK07PostgresFixture is deliberately opt-in. The resource repository
-// uses PostgreSQL transaction, lock, FK, and generated-column behavior that is
-// not reproducible with the service fake. The test never starts an application
-// process or a local database.
-// grantProPlan puts the account on Pro: public TCP tunnels on Paperboat-managed edges need a paid plan. The
-// returned func removes the subscription; its row has no cascade, so run it before deleting the user.
+// newTunnelPostgresFixture is opt-in: the repository uses PostgreSQL behavior the service fake cannot reproduce.
+// grantProPlan puts the account on Pro, which public TCP tunnels on managed edges need. The returned func removes the
+// subscription; run it before deleting the user.
 func grantProPlan(t *testing.T, database *db.DB, accountID string) func() {
 	t.Helper()
 	if _, err := database.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.billing_workspaces(id,user_id,provider_customer_id,provider_subscription_id,product_code,state,quantity,period_start,period_end)
@@ -457,7 +454,7 @@ VALUES('personal:'||$1::text,$1::text,'cus_'||$1::text,'sub_'||$1::text,'pro-mon
 	}
 }
 
-func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
+func newTunnelPostgresFixture(t *testing.T) *tunnelPostgresFixture {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -476,7 +473,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d_%d", time.Now().UnixNano(), trk07FixtureCounter.Add(1))
-	fixture := &trk07PostgresFixture{database: database, suffix: suffix, now: time.Now().UTC().Truncate(time.Microsecond)}
+	fixture := &tunnelPostgresFixture{database: database, suffix: suffix, now: time.Now().UTC().Truncate(time.Microsecond)}
 	fixture.addAccount(t, "primary")
 	repository, err := NewRepository(database)
 	if err != nil {
@@ -495,7 +492,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 	return fixture
 }
 
-func (f *trk07PostgresFixture) addAccount(t *testing.T, label string) (string, string) {
+func (f *tunnelPostgresFixture) addAccount(t *testing.T, label string) (string, string) {
 	t.Helper()
 	accountID := "usr_trk07_" + label + "_" + f.suffix
 	hostID := "mch_trk07_" + label + "_" + f.suffix
@@ -516,7 +513,7 @@ INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, arch
 	return accountID, hostID
 }
 
-func (f *trk07PostgresFixture) createTunnel(t *testing.T, accountID, hostID, tunnelID, name string) MutationRecord {
+func (f *tunnelPostgresFixture) createTunnel(t *testing.T, accountID, hostID, tunnelID, name string) MutationRecord {
 	t.Helper()
 	hash := sha256.Sum256([]byte("create:" + tunnelID))
 	endpointID := testutil.EndpointID("repository-fixture:" + tunnelID)
@@ -538,7 +535,7 @@ func (f *trk07PostgresFixture) createTunnel(t *testing.T, accountID, hostID, tun
 	return result
 }
 
-func trk07RouteInput(f *trk07PostgresFixture, accountID, hostID, tunnelID, routeID, name, hostname string) RouteRecord {
+func trk07RouteInput(f *tunnelPostgresFixture, accountID, hostID, tunnelID, routeID, name, hostname string) RouteRecord {
 	now := f.now
 	hash := sha256.Sum256([]byte("route:" + routeID))
 	return RouteRecord{
@@ -552,7 +549,7 @@ func trk07RouteInput(f *trk07PostgresFixture, accountID, hostID, tunnelID, route
 }
 
 func TestSQLRepositoryTRK07ConfigChainScopeAndConflictsOnPostgres(t *testing.T) {
-	fixture := newTRK07PostgresFixture(t)
+	fixture := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	accountID := fixture.accounts[0]
 	// The primary machine has a deterministic label-derived ID. Resolve it
@@ -880,7 +877,7 @@ ORDER BY generation`, tunnelID)
 }
 
 func TestTLSSharedListenerAllocationOnPostgres(t *testing.T) {
-	fixture := newTRK07PostgresFixture(t)
+	fixture := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	accountID, hostID := fixture.accounts[0], "mch_trk07_primary_"+fixture.suffix
 	t.Cleanup(grantProPlan(t, fixture.database, accountID))
@@ -961,7 +958,7 @@ func TestTLSSharedListenerAllocationOnPostgres(t *testing.T) {
 }
 
 func TestShared443ModeConflictsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	a, b := "tun_modes_a_"+f.suffix, "tun_modes_b_"+f.suffix
@@ -1040,7 +1037,7 @@ func TestShared443ModeConflictsOnPostgres(t *testing.T) {
 }
 
 func TestDomainMutationOperationTimestampsOnPostgres(t *testing.T) {
-	fixture := newTRK07PostgresFixture(t)
+	fixture := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := fixture.addAccount(t, "domain_clock")
 	tunnel := "tun_domain_clock_" + fixture.suffix
@@ -1080,7 +1077,7 @@ func TestDomainMutationOperationTimestampsOnPostgres(t *testing.T) {
 }
 
 func TestSelfhostTunnelCreateBootstrapsCustomDomainOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.addAccount(t, "selfhost-bootstrap")
 	ctx := context.Background()
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only','{}')`, account); err != nil {

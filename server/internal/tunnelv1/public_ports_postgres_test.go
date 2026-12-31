@@ -15,7 +15,7 @@ import (
 // A public port number has one owner for TCP and UDP: the second protocol gets the same number, nobody else ever gets
 // the free half, and the number is free again only a day after both are gone.
 func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	other, otherHost := f.addAccount(t, "other")
 	owner, ownerHost := f.accounts[0], "mch_trk07_primary_"+f.suffix
@@ -90,7 +90,7 @@ func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
 // Two accounts that insert the two halves of one number at the same moment, past every check in Go: PostgreSQL lets
 // exactly one win, every time.
 func TestPublicPortRaceOfTwoAccountsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	other, otherHost := f.addAccount(t, "racer")
 	tunnels := []string{"tun_race_a_" + f.suffix, "tun_race_b_" + f.suffix}

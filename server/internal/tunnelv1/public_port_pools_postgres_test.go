@@ -17,7 +17,7 @@ import (
 // portPools is three workspaces with one tunnel each: a and b can run their own edges, owner has a team server (in its region
 // own) that a's personal workspace may use too, and a one of their own in a region of the same name. Both have a domain for it. Paperboat serves in regions r1, both workspaces' primary one, and r2.
 type portPools struct {
-	*trk07PostgresFixture
+	*tunnelPostgresFixture
 	t             *testing.T
 	a, b, team    string
 	teamServer    string
@@ -29,8 +29,8 @@ type portPools struct {
 }
 
 func newPortPools(t *testing.T) *portPools {
-	f := newTRK07PostgresFixture(t)
-	p := &portPools{trk07PostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + strings.ReplaceAll(f.suffix, "_", "-"), teamServer: "shi_ports_" + f.suffix, home: "shi_ports_home_" + f.suffix,
+	f := newTunnelPostgresFixture(t)
+	p := &portPools{tunnelPostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + strings.ReplaceAll(f.suffix, "_", "-"), teamServer: "shi_ports_" + f.suffix, home: "shi_ports_home_" + f.suffix,
 		r1: "ports-one-" + f.suffix, r2: "ports-two-" + f.suffix, own: "ports-own-" + f.suffix,
 		ta: "tun_pool_a_" + f.suffix, tb: "tun_pool_b_" + f.suffix, tteam: "tun_pool_t_" + f.suffix}
 	hostA := "mch_trk07_primary_" + f.suffix
@@ -221,7 +221,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 // server, and also when a workspace changes its edges while the other claims.
 func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 	p := newPortPools(t)
-	// Since migration 1233 a personal workspace uses a team's server only when that server is explicitly shared with it.
+	// A personal workspace uses a team's server only when that server is explicitly shared with it.
 	serverID := "srv_ports_race_" + p.suffix
 	p.must(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'team',$2,'team-race','Team Race',$3,'192.0.2.1')`, serverID, p.team, p.own)
 	p.must(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, p.teamServer, serverID)

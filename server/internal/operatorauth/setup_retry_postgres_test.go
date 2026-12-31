@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-157: the first-operator bootstrap replays its serializable transaction after one 40001
+// The first-operator bootstrap replays its serializable transaction after one 40001
 // instead of answering an error, and still consumes the bootstrap exactly once.
 func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

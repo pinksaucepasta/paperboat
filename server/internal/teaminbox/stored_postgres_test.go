@@ -446,7 +446,7 @@ func TestPostgresStoredBucketCannotBeRemovedBeforeCleanup(t *testing.T) {
 	}
 }
 
-// FIX-TEAMLOCK: a team's stored-transfer calls wait for their own team's writes, never for another team's.
+// A team's stored-transfer calls wait for their own team's writes, never for another team's.
 func TestPostgresStoredWaitsOnlyForItsOwnTeam(t *testing.T) {
 	f := newStoredFixture(t)
 	other := ""

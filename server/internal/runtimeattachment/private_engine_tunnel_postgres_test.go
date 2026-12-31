@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 )
 
-// PLAN 3a step 4.4: a private tunnel's HTTP route rides the endpoint engine, so private access
+// A private tunnel's HTTP route rides the endpoint engine, so private access
 // discovers it on the agent's runtime carrier (its connector and session) and the resolver
 // authorizes exactly that carrier; nothing reads the connector tables.
 func TestPrivateEngineTunnelRouteIsDiscoveredAndResolvedOnPostgres(t *testing.T) {

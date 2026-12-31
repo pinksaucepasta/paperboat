@@ -10,14 +10,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// A plan grant (a support comp) is an active subscription row of the workspace with no Stripe subscription: the
-// same row a paid plan sets, so every reader of the effective plan and allowance (planlimits, team_paid_entitled,
-// usage periods, the peer-policy triggers) treats it exactly like a paid one, and billing_workspaces stays the one
-// owner of the effective plan. It expires on its own at period_end. grant_until marks it running: while it does,
-// reconcileSubscription applies a Stripe snapshot only if it is a live paid subscription (which ends the grant), so a
-// retried or replayed event of any age for an old subscription cannot overwrite it. Granting over a lapsed Stripe
-// record keeps the customer id and clears the subscription and item ids. This is also how the test fixtures give a
-// team its paid entitlement (testfixtures.CreateTeam).
+// A plan grant (a support comp) is an active subscription row with no Stripe subscription, so every reader of the
+// effective plan treats it like a paid one. It expires at period_end. While grant_until runs, reconcileSubscription
+// applies a Stripe snapshot only if it is a live paid subscription (which ends the grant), so a replayed old event
+// cannot overwrite it. Granting over a lapsed Stripe record keeps the customer id and clears the subscription and item
+// ids. testfixtures.CreateTeam gives a team its paid entitlement this way.
 const (
 	maxGrantDays = 366
 )

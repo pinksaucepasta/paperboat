@@ -19,8 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-52: a certificate action staged on one server instance is pulled and acknowledged by the edge on another,
-// and the staging instance sees the result. Before the shared store each instance kept its own pending map.
+// A certificate action staged on one server instance is pulled and acknowledged by the edge on another,
+// and the staging instance sees the result.
 func TestDistributionActionStagedOnOneInstanceIsPulledAndAckedOnAnother(t *testing.T) {
 	stagedOnOneInstanceAckedOnAnother(t, newMemoryDistributionActionStore(), "epoch_multi_001")
 }
@@ -127,8 +127,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	}
 }
 
-// F21-53: a distribution proof accepted by one server instance is a replay on every other one.
-// Before, each resolver kept its own in-memory nonce map, so a replay passed on another instance.
+// A distribution proof accepted by one server instance is a replay on every other one.
 func TestDistributionProofReplayIsRefusedOnAnotherInstance(t *testing.T) {
 	replayRefusedOnAnotherInstance(t, newTestNonces())
 }

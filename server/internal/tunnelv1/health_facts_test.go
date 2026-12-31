@@ -110,7 +110,7 @@ func TestStatusReportsAHealthyTunnelAsReadyAndReadFailuresAsErrors(t *testing.T)
 	}
 }
 
-// F20-02: a tunnel the endpoint engine serves is not offline just because no host fact is set; the
+// A tunnel the endpoint engine serves is not offline just because no host fact is set; the
 // edge, DNS and certificate checks still apply.
 func TestEngineServedTunnelIsNotReportedAsHostOffline(t *testing.T) {
 	for name, tc := range map[string]struct {

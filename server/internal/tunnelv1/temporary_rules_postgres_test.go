@@ -11,7 +11,7 @@ import (
 
 // A temporary tunnel has exactly one route and lives with its lease: everything only a lasting tunnel takes is refused.
 func TestTemporaryTunnelKeepsItsOneRouteOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	id := "tunnel_temporary_" + f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Ready: true}
@@ -44,7 +44,7 @@ func TestTemporaryTunnelKeepsItsOneRouteOnPostgres(t *testing.T) {
 // Changing who can open a running temporary tunnel ends every browser sign-in the old mode admitted, leaves its lease to
 // the owner machine, and is audited once; setting the same mode does neither.
 func TestTemporaryTunnelAccessChangeEndsSignInsOnceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	id := "tunnel_temporary_access_" + f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, AccessMode: AccessPrivate, Ready: true}
@@ -116,7 +116,7 @@ VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,
 
 // The certificate its app shows can be pinned on a running temporary tunnel, but nothing else changed along with it.
 func TestTemporaryTunnelPinsItsCertificateOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host, id := f.accounts[0], "mch_trk07_primary_"+f.suffix, "tunnel_temporary_pin_"+f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Scheme: "https", Target: "localhost:8443", Ready: true}
 	leased.Insert(t, f.database.SQL())

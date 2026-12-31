@@ -91,9 +91,9 @@ func TestChooseKeepsRetainedPairOverNearer(t *testing.T) {
 	}
 }
 
-// A pair assigned before anything was measured can hold a region that is clearly farther than an unused one: the
-// production case was {india 38 ms, us 286 ms} while europe (175 ms, its relay) was nearer. Once every usable region has a
-// sample, the farther region is dropped and choose refills the place with the nearer one.
+// A pair assigned before anything was measured can hold a region that is clearly farther than an unused one.
+// Once every usable region has a sample, the farther region is dropped and choose refills the place with the
+// nearer one.
 func TestRebalanceReplacesAClearlyFartherRegion(t *testing.T) {
 	usable := []string{"europe", "india", "us"}
 	rtt := map[string]int{"india": 38, "europe": 175, "us": 286}

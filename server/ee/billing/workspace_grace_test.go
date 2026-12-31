@@ -111,7 +111,7 @@ func TestRenewalGraceSuspendsAndRecoversWithoutRetryExtension(t *testing.T) {
 			if err != nil || overview.RenewalGraceUntil == nil || !overview.RenewalGraceUntil.Equal(deadline) || overview.PaidBenefitsUntil == nil || !overview.PaidBenefitsUntil.Equal(deadline) {
 				t.Fatal("workspace overview omitted the authoritative grace deadline", err)
 			}
-			// Stripe reports attempt_count 1 again for a manual retry (B1), and automatic retries count up; a
+			// Stripe reports attempt_count 1 again for a manual retry, and automatic retries count up; a
 			// replayed first-failure event comes back too. None of them moves the deadline.
 			apply("retry", "past_due", "subscription_cycle", 2, failure.Add(48*time.Hour))
 			apply("manual", "past_due", "subscription_cycle", 1, failure.Add(72*time.Hour))
@@ -252,8 +252,8 @@ func checkGraceBoundary(t *testing.T, store *db.DB, service *billing.WorkspaceSe
 	}
 }
 
-// B3: a delayed payment method (SEPA or ACH debit) reports its failure days after the invoice was finalized. The customer
-// still gets a real grace from the moment the failure is first seen, and a later retry does not extend it (B1).
+// A delayed payment method (SEPA or ACH debit) reports its failure days after the invoice was finalized. The customer
+// still gets a real grace from the moment the failure is first seen, and a later retry does not extend it.
 func TestDelayedFailureStillGetsGrace(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

@@ -1,12 +1,7 @@
-// Package limits is the one place that holds Paperboat's product limits: the ceilings a user can
-// reach and is told about. Every server check site reads its value from here (For or ForPlan), and
-// the billing overview reports them to the cli and console (GET /v1/billing/workspaces, "limits").
-//
-// A PlanSet is what an admin can change in the admin panel. The values here only start it: the hosted server keeps it in
-// the database (server/ee/billing, plans.go) and gives every process the current one through Apply.
-//
-// Safety bounds (protocol sizes, DoS guards, retention, rate limits that protect the service rather
-// than define a plan) are not product limits and stay at their sites; README.md lists each one.
+// Package limits is the one place for Paperboat's product limits, the ceilings a user can reach and is told about.
+// Server checks read them with For or ForPlan, and the billing overview reports them to clients. A PlanSet is what an
+// admin can change; the values here only start it (the hosted server keeps it in the database and calls Apply).
+// Safety bounds (protocol sizes, DoS guards, retention, rate limits) stay at their sites; README.md lists each.
 package limits
 
 import (
@@ -101,7 +96,7 @@ func defaults(p Plan) Limits {
 	l := Limits{
 		TeamsPerAccount:           128,
 		PendingInvites:            128,
-		VaultMembers:              vaultprotocol.MaximumTeamMembers, // the team member limit (user rule)
+		VaultMembers:              vaultprotocol.MaximumTeamMembers, // the team member limit
 		VaultRotate:               vaultprotocol.MaximumTeamMembers,
 		ActiveCredentials:         128,
 		Favorites:                 5,

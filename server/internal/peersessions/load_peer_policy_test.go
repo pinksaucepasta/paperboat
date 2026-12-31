@@ -2,16 +2,9 @@
 
 package peersessions
 
-// TestLoadPeerPolicy measures the peer configuration path's capacity: N simulated idle endpoints renewing at the idle
-// profile, then M active users running exec cycles on top, against PostgreSQL on another host (as in production). It
-// prints server CPU and database CPU per request and the idle machines and active users one core carries. It builds
-// against main as well, so the same file measures before and after the in-memory policy documents.
-//
-// Idle profile (cli/internal/hostruntime/runtime/production_carrier.go carrierIdleRenewal, peertransport/tailnet
-// authority.go IdleRefresh): a machine renews about once a minute, a CLI endpoint every 20 minutes. An active user's
-// exec: admitted by the host's standing rule with no control-plane request; the host uploads its queued audit events
-// every 30 s in one request (FIX-EXECDB). Before, each exec created an access session, both endpoints fetched their
-// configuration, the session was revoked and both fetched again (four configurations and two writes).
+// TestLoadPeerPolicy measures the peer configuration path's capacity: N idle endpoints renewing at the idle profile (a
+// machine about once a minute, a CLI endpoint every 20), then M active users running exec cycles, against PostgreSQL on
+// another host. It prints server and database CPU per request and the machines and users one core carries.
 //
 // Never against production: PAPERBOAT_PERF_DATABASE_DSN must name an isolated *_test database.
 //
@@ -315,8 +308,8 @@ func TestLoadPeerPolicy(t *testing.T) {
 	perMachine := 1/machineEvery.Seconds() + 1/cliEvery.Seconds()/float64(perAccount) // a machine plus its share of the account's CLI
 
 	// Terminal churn on the idle fleet: one machine of the first account opens and closes a terminal session (no viewer)
-	// terminalsPerMinute times a minute, as a terminal test did in production on 2026-11-16 (~40 notifications a minute).
-	// A terminal nobody views is in no document, so the account's documents must stay cached.
+	// terminalsPerMinute times a minute. A terminal nobody views is in no document, so the account's documents must
+	// stay cached.
 	churnCtx, stopChurn := context.WithCancel(runCtx)
 	go func() {
 		churnHost := firstMachine[owner]

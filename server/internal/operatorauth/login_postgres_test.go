@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-14 (#15): the password is checked outside the row lock, and five wrong
+// The password is checked outside the row lock, and five wrong
 // passwords lock the network they came from, for the right password too, and no other network.
 func TestLoginLockoutWithThePasswordCheckedOutsideTheLock(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

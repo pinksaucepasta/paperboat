@@ -80,9 +80,7 @@ type TrustedUserCASet struct {
 func MachinePrincipal(machineID string) string { return "pb:" + machineID }
 
 // CertificateKeyID is the key ID of every certificate one CLI session gets for one machine. Revocation names it: the
-// host refuses it in its bridge and in an OpenSSH KRL (RevokedKeys, `ssh-keygen -k`), like a Teleport lock on a
-// session (~/ref/teleport lib/services/lock.go LockTargetsFromTLSIdentity, enforced by lib/services/watcher.go
-// LockWatcher), until the certificates expire.
+// host refuses it in its bridge and in an OpenSSH KRL (RevokedKeys, `ssh-keygen -k`), until the certificates expire.
 func CertificateKeyID(userID, sessionID, machineID string) string {
 	return "paperboat:" + userID + ":" + sessionID + ":" + machineID
 }
@@ -112,9 +110,7 @@ type RotateUserCARequest struct {
 
 // IssueCertificate signs the client's public key for the exact machine: principals = the machine's target OS user and
 // its machine principal, usable only through the host's loopback bridge (source-address), valid for the
-// configured hours. Like
-// Teleport's keygen.GenerateUserCertWithoutValidation (~/ref/teleport lib/auth/keygen/keygen.go), ValidAfter is a
-// minute in the past for clock skew.
+// configured hours. ValidAfter is a minute in the past for clock skew.
 func (s *Service) IssueCertificate(ctx context.Context, request IssueCertificateRequest) (Certificate, error) {
 	if s == nil || s.repository == nil || ctx == nil || !bounded(request.UserID) || !bounded(request.CLIClientSessionID) || !bounded(request.UserMachineID) || request.MachineGeneration == 0 || request.MachineGeneration > math.MaxInt64 || request.Now.IsZero() {
 		return Certificate{}, wire.ErrInvalid

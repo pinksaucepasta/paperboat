@@ -74,10 +74,10 @@ func startPredPoolLoad(t *testing.T, store *db.DB, owner, stamp string) (stop fu
 	return stop
 }
 
-// On prod the predicate-lock pool (64 x 100 locks) filled in bursts and a machine revoke ran into its 10 s deadline
-// on "out of shared memory ... max_pred_locks_per_transaction" (53200, 2026-11-19). The pool is a restart-only
-// setting, so this test needs a PostgreSQL started with a tiny one (see the skip message) and is skipped everywhere
-// else. A long serializable reader fills the pool, and a revoke made while it is full must wait it out and commit.
+// A burst can fill the predicate-lock pool, and a machine revoke then fails on "out of shared memory ...
+// max_pred_locks_per_transaction" (53200). The pool is a restart-only setting, so this test needs a PostgreSQL
+// started with a tiny one (see the skip message) and is skipped everywhere else. A long serializable reader fills
+// the pool, and a revoke made while it is full must wait it out and commit.
 func TestRevokeCompletesWhenThePredicateLockPoolIsSmallOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

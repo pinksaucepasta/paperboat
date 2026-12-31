@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// Named ENV vaults (PLAN F26 section 6). Every key operation happens on a member's computer; the
+// Named ENV vaults. Every key operation happens on a member's computer; the
 // server keeps ciphertext, wraps and the epoch/revision counters that order writes.
 
 var (
@@ -305,7 +305,7 @@ func (s *Service) MachineKey(ctx context.Context, recipeID, machineID string) ([
 
 // syncRecipeWrapsTx makes the recipe's vault wraps match vaults: a wrap is needed (at the vault's
 // current epoch) for each vault it newly reads; a vault it stops reading loses the wrap. No vault
-// gets a new key when a recipe stops reading it (user rule 2026-11-16).
+// gets a new key when a recipe stops reading it.
 func syncRecipeWrapsTx(ctx context.Context, tx *db.Tx, recipeID, account string, ws workspace.Scope, vaults []string, wraps []VaultWrap) error {
 	have := map[string]bool{}
 	rows, err := tx.Query(ctx, `SELECT v.name FROM recipe_vault_wraps w JOIN environment_named_vaults v ON v.id=w.vault_id WHERE w.recipe_id=$1`, recipeID)

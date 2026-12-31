@@ -29,8 +29,6 @@ import (
 // Machines are the machines of the installation. One is added with the line an admin made: the code in it is good once, for an
 // hour, and only its hash is kept. The machine brings a key it made itself and signs every later request with it
 // (shared/installation Sign).
-//
-// Prior art: teleport's join tokens with roles (lib/web/join_tokens.go), k3s's one join line.
 type Machines struct {
 	Store *db.DB
 	Nodes *selfhost.Service

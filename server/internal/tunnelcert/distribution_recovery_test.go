@@ -18,8 +18,8 @@ func recoveryFixture(t *testing.T, bundle CertificateBundle) (*Coordinator, *Mem
 		t.Fatal(err)
 	}
 	row := store.all[result.Certificate.Reference[len("tcert_"):]]
-	// Represents the durable encrypted row left by the old pre-placement
-	// issuance path. The leaf was minted/sealed by the real coordinator above.
+	// Represents the durable encrypted row an issuance without placement leaves. The leaf was
+	// minted and sealed by the real coordinator above.
 	row.State = StateFailed
 	row.FailureCode = "no_ready_edge_targets"
 	store.all[row.ID] = row

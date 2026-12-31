@@ -199,7 +199,7 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != seen+1 || r.after > 3*time.Second {
 		t.Fatalf("wait after the LISTEN session was killed = %+v", r)
 	}
-	// F21-09: on shutdown a held wait answers "no change" at once, and so does every later wait.
+	// On shutdown a held wait answers "no change" at once, and so does every later wait.
 	held := wait(machine, map[string]int64{TopicTunnels: seen + 1, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
 	hub.Drain()
@@ -286,7 +286,7 @@ func TestWritesThatChangeWhatAHostCachesPublishTheirTopicsOnPostgres(t *testing.
 	// inventory: a new machine tells the account's other machines, and nobody else.
 	expect("new machine", moved(TopicInventory, []string{laptop, outsider}, func() { addMachine(server, account, "server") }), map[string]bool{laptop: true, outsider: false})
 	expect("rename", moved(TopicInventory, all, func() { exec(`UPDATE paperboat.user_machines SET alias='renamed' WHERE id=$1`, server) }), map[string]bool{laptop: true, server: true, outsider: false})
-	// Presence is not inventory: a flip used to wake every daemon of the account to re-list its machines.
+	// Presence is not inventory: a flip must not wake every daemon of the account to re-list its machines.
 	expect("presence", moved(TopicInventory, all, func() { exec(`UPDATE paperboat.user_machines SET online=NOT online WHERE id=$1`, server) }), map[string]bool{laptop: false, server: false, outsider: false})
 	expect("offline", moved(TopicInventory, all, func() { exec(`UPDATE paperboat.user_machines SET state='offline' WHERE id=$1`, server) }), map[string]bool{laptop: false, server: false, outsider: false})
 	exec(`UPDATE paperboat.user_machines SET state='online' WHERE id=$1`, server)

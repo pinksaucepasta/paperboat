@@ -85,7 +85,7 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 	}
 
 	// Before readiness (summary not ready) the route is listed as soon as an edge serves it, like the tunnel's own decision:
-	// readiness waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z).
+	// readiness waits for every holder and the host's retry.
 	setSummary := func(v string) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET summary_code=$2 WHERE id=$1`, f.leaseID, v); err != nil {

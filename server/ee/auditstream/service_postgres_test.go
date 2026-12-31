@@ -48,7 +48,7 @@ func testStore(t *testing.T) *db.DB {
 	return store
 }
 
-// PLAN F19-10: configure, deliver in order with a valid signature, back off and alert on failure,
+// Configure, deliver in order with a valid signature, back off and alert on failure,
 // and upload gzip NDJSON objects signed with SigV4.
 func TestPostgresAuditStreamDelivery(t *testing.T) {
 	store := testStore(t)

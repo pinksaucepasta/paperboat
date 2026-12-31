@@ -1,6 +1,5 @@
-// Package auditstream streams a team's audit log to its SIEM (PLAN F19-10): HTTPS (signed NDJSON
-// batches, optional auth header, for Splunk HEC, Datadog, Elastic, Axiom, Cribl, Panther or any
-// webhook) and S3-compatible storage (gzip NDJSON objects). Delivery is at least once and in
+// Package auditstream streams a team's audit log to its SIEM: HTTPS (signed NDJSON batches, optional
+// auth header) and S3-compatible storage (gzip NDJSON objects). Delivery is at least once and in
 // order, with a cursor per destination and retries with backoff.
 package auditstream
 

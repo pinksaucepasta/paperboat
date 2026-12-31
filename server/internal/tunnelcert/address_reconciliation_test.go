@@ -601,7 +601,7 @@ func (cancelingAddressProvider) DeleteAddressRecord(context.Context, AddressReco
 	return ErrInvalid
 }
 
-// A publish whose budget expires mid-way still records the failed attempt: the row used to stay "desired".
+// A publish whose budget expires mid-way still records the failed attempt.
 func TestAddressPublishRecordsAFailureAfterItsBudgetExpiredOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

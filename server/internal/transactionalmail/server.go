@@ -21,9 +21,6 @@ import (
 )
 
 // The mail server is a setting of the admin panel (serversettings), its password the setting's secret.
-//
-// Prior art: coolify app/Livewire/SettingsEmail.php (the test goes to the signed-in admin and shows what failed), zitadel
-// internal/command/smtp.go (an empty password keeps the stored one, and the test uses the stored settings).
 
 const serverSetting = "mail_server"
 

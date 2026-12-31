@@ -24,7 +24,7 @@ const (
 )
 
 // serverFolder is all that may ever be cleared: a workspace's folder of the server's storage, or one recording's or
-// waiting send's inside it (migration 933 checks the same).
+// waiting send's inside it (the database checks the same).
 var serverFolder = regexp.MustCompile(`^workspaces/[0-9a-f]{64}/(v1/(recordings|files)/[^/]+/)?$`)
 
 // ClearRemoved deletes, from the server's own storage and never from a workspace's bucket, the folders noted when the

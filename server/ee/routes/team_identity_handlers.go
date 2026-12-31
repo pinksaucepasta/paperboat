@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
-// Team SSO and directory sync (PLAN F19-02..06). Reads need security.manage or audit.read;
+// Team SSO and directory sync. Reads need security.manage or audit.read;
 // changes need security.manage.
 func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/identity", read(teamIdentity(s, "status")))
