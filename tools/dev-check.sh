@@ -17,6 +17,13 @@ trap cleanup EXIT
 step() { printf '\n== %s\n' "$*"; }
 until_true() { local bound=$1; shift; for _ in $(seq "$bound"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 
+box_state() { # what the container's Paperboat says of itself
+  echo "-- pb status of the box"; docker exec "$box" pb status --json || true
+  echo "-- the end of its daemon's log"
+  docker exec "$box" sh -c 'find /root /tmp /run /var -name "*.log" -path "*aperboat*" -size +0 2>/dev/null | while read -r log; do echo "$log"; tail -n 40 "$log"; done' |
+    sed -E 's/(eyJ|pbt?_|Bearer )[A-Za-z0-9._-]+/<redacted>/g' || true
+} >&2
+
 start() { # prints how long it took; the program itself, so that the signal of stop reaches it as Ctrl+C does
   local began=$SECONDS
   : >"$log"
@@ -70,8 +77,8 @@ if [ "$(uname)" = Linux ]; then
     opened=$(docker exec "$box" pb tunnel 8000 --background --ttl 30m --json 2>&1) && break
     sleep 2
   done
-  url=$(grep -o 'https://[a-z0-9.-]*\.tunnel\.localhost' <<<"$opened" | head -n1) || fail "no tunnel: $opened"
-  until_true 60 sh -c "curl -fsSL --cacert .dev/certificates/ca.pem $url/ | grep -q 'tunnel works'" || fail "$url does not answer: $(curl -sSi --cacert .dev/certificates/ca.pem "$url/" 2>&1 | head -n 20)"
+  url=$(grep -o 'https://[a-z0-9.-]*\.tunnel\.localhost' <<<"$opened" | head -n1) || { box_state; fail "no tunnel: $opened"; }
+  until_true 60 sh -c "curl -fsSL --cacert .dev/certificates/ca.pem $url/ | grep -q 'tunnel works'" || { box_state; fail "$url does not answer: $(curl -sSi --cacert .dev/certificates/ca.pem "$url/" 2>&1 | head -n 20)"; }
   echo "$url answers"
   ) || failed=1
 fi

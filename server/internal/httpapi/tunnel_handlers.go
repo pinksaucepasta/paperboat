@@ -663,6 +663,8 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is invalid.", "unchanged", false, "send_valid_idempotency_key", err)
 	case hostTeamOwned(err) != nil:
 		writeTunnelAPIError(w, r, http.StatusForbidden, "machine_team_owned", hostTeamOwnedMessage(hostTeamOwned(err).Team), "unchanged", false, "grant_machine_tunnel_access", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrOwnerOffline):
+		writeTunnelAPIError(w, r, http.StatusConflict, "machine_offline", "The machine is offline. Start Paperboat on it, then try again.", "unchanged", true, "refresh_and_retry", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrHostActorRequired, tunnelapi.ErrForbidden, tunnelv1.ErrHostNotFound, tunnellease.ErrOwnerDenied, tunnelstore.ErrOwnerNotFound):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to perform this tunnel operation.", "unchanged", false, "authenticate_with_required_host", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNotFound):
