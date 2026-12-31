@@ -23,7 +23,7 @@ type MachineAccess struct {
 	MachineID string `json:"machine_id"`
 	// Team is what every member may do.
 	Team []string `json:"team"`
-	// People is how many members may do more than that.
+	// People is how many members may do more than that, by the policy or for owning the machine.
 	People int `json:"people"`
 }
 
@@ -301,7 +301,7 @@ func (s *Service) MachineAccessList(ctx context.Context, account, team, cursor s
 		for _, m := range inv.Machines {
 			row := MachineAccess{MachineID: m.ID, Team: teamActions(c, inv, m.ID)}
 			for _, member := range inv.Members {
-				if slices.ContainsFunc(machineActions(c, member.AccountID, m.ID), func(a string) bool { return !slices.Contains(row.Team, a) }) {
+				if slices.ContainsFunc(slices.Concat(machineActions(c, member.AccountID, m.ID), ownersActions(m, member.AccountID)), func(a string) bool { return !slices.Contains(row.Team, a) }) {
 					row.People += max(1, others["user:"+member.Email])
 				}
 			}

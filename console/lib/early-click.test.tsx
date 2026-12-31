@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server"
 import { ServerQueries } from "@/lib/api"
 import { githubStatusQuery } from "@/lib/github"
 import { GitHubConnection } from "@/components/config/github-connection"
+import { AppProviders } from "@/components/app-providers"
 import { Button } from "@/components/button"
 
 /*
@@ -41,6 +42,17 @@ test("Connect account is in the server's HTML, disabled and busy until React att
   expect(button).toStartWith("<button")
   expect(button).toMatch(disabled)
   expect(button).toContain('aria-busy="true"')
+})
+
+test("buttons that are not Button wait too: the server's HTML carries the mark their rule needs", async () => {
+  const html = renderToString(
+    <AppProviders>
+      <button>Search</button>
+    </AppProviders>,
+  )
+  expect(html).toContain("data-waiting")
+  const css = await Bun.file(`${import.meta.dir}/../../packages/ui/styles/globals.css`).text()
+  expect(css).toContain("body:has([data-waiting]) button")
 })
 
 test("every handler button waits the same way, a submit button too; a link works from the start", () => {

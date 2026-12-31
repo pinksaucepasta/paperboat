@@ -471,6 +471,17 @@ const opened = (name) => async (page) => {
   await page.getByRole("button", { name, exact: true }).first().click();
   await page.getByRole("dialog").waitFor();
 };
+/** New terminal's list of machines when every one is offline. */
+const allOffline = async (page) => {
+  await page.route(/\/v1\/machines\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const machine of body.data.items) Object.assign(machine, { online: false, state: "offline" });
+    await route.fulfill({ response, json: body });
+  });
+  await opened("New terminal")(page);
+  await page.waitForTimeout(1500);
+};
 const unlock = (then) => async (page) => {
   await page
     .getByLabel("Environment password")
@@ -606,6 +617,9 @@ export const lists = [
   ]),
   ["machine-environment", "/machines/m1/environment", unlock()],
   ["terminals", "/terminals"],
+  ["terminals-new", "/terminals", opened("New terminal")],
+  ["terminals-new-no-machine", "/terminals", opened("New terminal"), false, "personal", "", "empty"],
+  ["terminals-new-all-offline", "/terminals", allOffline],
   ["terminals-many", "/terminals", undefined, false, "personal", "", "many"],
   ["terminal-tabs", "/terminals/term_1"],
   ["terminal-tabs-end", "/terminals/term_9"],

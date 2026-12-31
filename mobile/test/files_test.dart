@@ -226,11 +226,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Delete'));
     await settle(tester);
-    expect(
-      find.text('It’s removed from this phone. This can’t be undone.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted readme.md'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('inbox.delete f2'));
     expect(find.text('readme.md'), findsNothing);

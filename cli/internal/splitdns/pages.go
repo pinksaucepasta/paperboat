@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/errorpage"
 )
 
 // pageCSS is the only inline style of the local access pages, admitted by its CSP hash. Colours and radii
@@ -63,10 +65,10 @@ details[open] .chev{transform:rotate(90deg)}
 // pageFontsURL loads only the brand weights the pages use: Geist 400/500, Figtree 600, JetBrains Mono 400.
 const pageFontsURL = "https://fonts.googleapis.com/css2?family=Figtree:wght@600&family=Geist:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
 
-// pageCSP admits exactly pageCSS, the Google Fonts stylesheet and its font files, and nothing else.
+// pageCSP admits exactly pageCSS, the Google Fonts stylesheet and its font files, the inline icon, and nothing else.
 var pageCSP = func() string {
 	sum := sha256.Sum256([]byte(pageCSS))
-	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
 }()
 
 // pageMark is the whole brand lockup as paths, so it never depends on a font: the mark (brand/src/brand.ts
@@ -80,7 +82,7 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 	"fonts": func() template.URL { return template.URL(pageFontsURL) },
 }).Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{{fonts}}">
+` + errorpage.Icon + `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{{fonts}}">
 <title>{{.Title}} · Paperboat</title><style>{{css}}</style></head>
 <body><header><div class="bar">{{mark}}<span class="tag">Local access</span></div></header>
 <main><h1>{{.Title}}</h1>

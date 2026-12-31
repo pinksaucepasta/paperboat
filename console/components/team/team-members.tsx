@@ -377,7 +377,7 @@ export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: W
         </div>
         <div className="flex items-center gap-3">
           {admin && (
-            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <Button size="lg" disabled aria-hidden>
               <PlusIcon data-icon="inline-start" />
               Invite members
             </Button>

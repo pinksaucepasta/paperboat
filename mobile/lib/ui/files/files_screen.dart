@@ -511,45 +511,36 @@ class _NoMachineCard extends StatelessWidget {
   }
 }
 
-/// Hides the files now and deletes them for good when the Undo message goes away.
 void _deleteReceived(BuildContext context, List<InboxFile> gone) {
   final files = AppScope.read(context).files;
-  final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
   for (final f in gone) {
     files.hide(f.id);
   }
   final first = gone.first;
-  final what = gone.length > 1
-      ? namesOf([for (final f in gone) RemoteFile.received(f)])
-      : first.folder == null
-      ? first.name
-      : '${first.name} from ${first.folder}';
-  messenger
-      .showSnackBar(
-        SnackBar(
-          content: Text('Deleted $what'),
-          persist: false,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () {
-              for (final f in gone) {
-                files.unhide(f.id);
-              }
-            },
-          ),
-        ),
-      )
-      .closed
-      .then((reason) async {
-        if (reason == SnackBarClosedReason.action) return;
-        for (final f in gone) {
-          try {
-            await files.commitDelete(f.id);
-          } catch (e) {
-            messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
-          }
+  deleteWithUndo(
+    context,
+    gone.length > 1
+        ? namesOf([for (final f in gone) RemoteFile.received(f)])
+        : first.folder == null
+        ? first.name
+        : '${first.name} from ${first.folder}',
+    undo: () {
+      for (final f in gone) {
+        files.unhide(f.id);
+      }
+    },
+    commit: () async {
+      String? failed;
+      for (final f in gone) {
+        try {
+          await files.commitDelete(f.id);
+        } catch (e) {
+          failed = errorText(e);
         }
-      });
+      }
+      return failed;
+    },
+  );
 }
 
 class _InboxRow extends StatelessWidget {

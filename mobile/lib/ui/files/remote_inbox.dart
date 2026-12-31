@@ -78,31 +78,20 @@ class _ListingSectionState extends State<ListingSection> {
     if (mounted) await _model.load(query: _model.query);
   }
 
-  Future<void> _delete(
-    BuildContext context,
-    String alias,
-    List<RemoteFile> files,
-  ) async {
-    final from = widget.machineId == null ? 'this phone' : '$alias’s Inbox';
-    final ok = await confirm(
+  void _delete(BuildContext context, List<RemoteFile> files) {
+    final ids = [for (final f in files) f.id];
+    _model.hide(ids);
+    deleteWithUndo(
       context,
-      title: 'Delete ${namesOf(files)}?',
-      body:
-          '${files.length == 1 ? 'It’s' : 'They’re'} removed from $from. This can’t be undone.',
-      action: 'Delete',
+      namesOf(files),
+      undo: () => _model.unhide(ids),
+      commit: () async {
+        final failed = (await _model.delete(ids)).failed;
+        return failed.isEmpty
+            ? null
+            : 'Couldn’t delete ${failed.length} of ${ids.length}: ${failed.first.message}';
+      },
     );
-    if (!ok || !context.mounted) return;
-    try {
-      final result = await _model.delete([for (final f in files) f.id]);
-      if (result.failed.isNotEmpty && context.mounted) {
-        showMessage(
-          context,
-          'Couldn’t delete ${result.failed.length} of ${files.length}: ${result.failed.first.message}',
-        );
-      }
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
   }
 
   Widget _row(BuildContext context, String alias, RemoteFile f) {
@@ -119,7 +108,7 @@ class _ListingSectionState extends State<ListingSection> {
       }
     }
 
-    void delete() => unawaited(_delete(context, alias, [f]));
+    void delete() => _delete(context, [f]);
     return FileRow(
       key: ValueKey(f.id),
       file: f,
@@ -163,7 +152,7 @@ class _ListingSectionState extends State<ListingSection> {
       onSend: () => machine == null
           ? sendReceived(context, files)
           : _sendOn(context, machine, alias, files),
-      onDelete: () => _delete(context, alias, files),
+      onDelete: () => _delete(context, files),
     );
   }
 

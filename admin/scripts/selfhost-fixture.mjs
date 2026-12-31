@@ -104,7 +104,7 @@ export const selfhostReads = {
       { name: "PAPERBOAT_REGION_NAME", value: "Mumbai", secret: false },
       { name: "PAPERBOAT_REGION_ID", value: "mumbai", secret: false },
       { name: "PAPERBOAT_NODE_ID", value: "mumbai-1", secret: false },
-      { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
+      { name: "PAPERBOAT_DNS_PROVIDER", value: "Cloudflare", secret: false },
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
       { name: "PAPERBOAT_RELEASE_CHANNEL", value: "beta", secret: false },
       { name: "PAPERBOAT_SENTRY_DSN", value: "tracker.example.test", secret: false },

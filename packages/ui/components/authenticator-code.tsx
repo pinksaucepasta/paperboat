@@ -1,6 +1,5 @@
 "use client"
 
-import QRCode from "qrcode"
 import { useEffect, useState } from "react"
 import { CopyRow } from "@/components/copy-button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -9,7 +8,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 export function AuthenticatorCode({ secret, uri }: { secret?: string; uri?: string }) {
   const [qr, setQr] = useState<string>()
   useEffect(() => {
-    if (uri) QRCode.toDataURL(uri, { margin: 1, width: 192 }).then(setQr, () => setQr(undefined))
+    if (!uri) return
+    // Loaded with the first code shown, not with every page that can show one.
+    import("qrcode")
+      .then((QRCode) => QRCode.toDataURL(uri, { margin: 1, width: 192 }))
+      .then(setQr, () => setQr(undefined))
   }, [uri])
   return (
     <div className="flex flex-col gap-3" data-mfa-enroll>

@@ -173,6 +173,38 @@ class SelectionBar extends StatelessWidget {
   }
 }
 
+/// Says that [what], hidden already, is deleted, everywhere in Files: Undo shows it again, and it is deleted for good
+/// when the message goes away. [commit] answers why something could not be deleted.
+void deleteWithUndo(
+  BuildContext context,
+  String what, {
+  required VoidCallback undo,
+  required Future<String?> Function() commit,
+}) {
+  final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
+  messenger
+      .showSnackBar(
+        SnackBar(
+          content: Text('Deleted $what'),
+          persist: false,
+          action: SnackBarAction(label: 'Undo', onPressed: undo),
+        ),
+      )
+      .closed
+      .then((reason) async {
+        if (reason == SnackBarClosedReason.action) return;
+        String? failed;
+        try {
+          failed = await commit();
+        } catch (e) {
+          failed = errorText(e);
+        }
+        if (failed != null) {
+          messenger.showSnackBar(SnackBar(content: Text(failed)));
+        }
+      });
+}
+
 /// Runs a call on files received on this phone and says why when it fails.
 Future<void> runReceived(
   BuildContext context,
