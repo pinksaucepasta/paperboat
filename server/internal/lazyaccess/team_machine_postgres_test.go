@@ -89,7 +89,7 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 		if listed, err := policies.List(ctx, account); err != nil || len(listed) != 0 {
 			t.Errorf("%s lists %+v, %v", who, listed, err)
 		}
-		if err := policies.Delete(ctx, account, p.ID, p.Generation); !errors.Is(err, ErrConflict) {
+		if err := policies.Delete(ctx, account, p.ID, p.Generation); !errors.Is(err, ErrDenied) {
 			t.Errorf("%s removes one: %v", who, err)
 		}
 	}
