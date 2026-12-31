@@ -138,8 +138,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
 		case errors.Is(err, teams.ErrSSORequired):
 			writeWorkspaceError(w, r, workspace.ErrSSORequired)
-		case errors.Is(err, usermachines.ErrSessionOfAnotherMachine):
-			writeError(w, r, http.StatusConflict, "session_conflict", "This API token session is signed in on another computer. Sign in with the token again, then retry.")
+		case errors.Is(err, teams.ErrForbidden):
+			writeError(w, r, http.StatusForbidden, "forbidden", "Only an owner or admin adds a machine that belongs to the team. Use an API token one of them made, or sign in as yourself with pb login and add this computer to the team.")
 		case errors.Is(err, teams.ErrLimit):
 			writeTeamLimit(w, r, err)
 		case errors.Is(err, workspace.ErrForbidden):

@@ -392,7 +392,7 @@ type credentialReader interface {
 
 // ownMachineAction are the POST actions on a machine that decide its workspace themselves: those that are true record a
 // refusal and answer it as a missing machine (usermachines.machineForCapability). The last two finish the setup of the
-// computer the session runs on, which a token's scope may not name; a team's session is signed in on it by then.
+// computer the session runs on, which a token's scope may not name; one set up with a team's token is the team's by then.
 var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true,
 	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": false, "control-credentials": false}
 

@@ -2,18 +2,14 @@ package usermachines
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
-
-// ErrSessionOfAnotherMachine means the pb session of a team's token is signed in on another machine.
-var ErrSessionOfAnotherMachine = errors.New("this session is signed in on another machine")
 
 // teamTokenTeam is the team whose API token the request runs with, else "". A recipe places its machine itself.
 func teamTokenTeam(ctx context.Context) string {
@@ -24,36 +20,32 @@ func teamTokenTeam(ctx context.Context) string {
 	return pin.TeamID
 }
 
-// refuseTeamTokenAdoptionTx refuses a team's token the setup of a machine outside the team, except the one its session
-// is signed in on, which may still wait for the team's approval.
-func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
+// refuseTeamTokenAdoptionTx refuses a team's token the setup of a machine outside the team.
+func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineID string) error {
 	team := teamTokenTeam(ctx)
 	if team == "" {
 		return nil
 	}
-	var own bool
-	err := tx.QueryRow(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)
-	 OR EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$4 AND user_id=$1 AND user_machine_id=$3)`, account, team, machineID, session).Scan(&own)
-	if err == nil && !own {
+	var here bool
+	err := tx.QueryRow(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)`, account, team, machineID).Scan(&here)
+	if err == nil && !here {
 		return workspace.ErrForbidden
 	}
 	return err
 }
 
-// placeTeamTokenMachineTx puts a machine that a team's token set up into that team, as pairing for the team does, and
-// signs the session in on it, so it can finish the setup while the team's approval is pending.
-func placeTeamTokenMachineTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
-	team := teamTokenTeam(ctx)
-	if team == "" {
-		return nil
+// giveToTokenTeamTx makes the machine that team's token just added the team's own, as moving one there does: the same
+// people may do it, and its number and its name (alias, or the next free one) are the team's.
+func giveToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string, machine dbsqlc.UserMachine, alias string, explicit bool) (dbsqlc.UserMachine, error) {
+	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines); err != nil {
+		return machine, err
 	}
-	bound, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: machineID, Valid: true}, TargetCLISessionID: session, TargetUserID: account})
+	alias, err := allocateMachineAlias(ctx, tx.Queries(), "team:"+team, alias, explicit)
 	if err != nil {
-		return err
+		return machine, err
 	}
-	admission, err := teams.ShareEnrolledMachineTx(ctx, tx, account, team, machineID)
-	if err == nil && admission == teams.AdmissionPending && bound != 1 {
-		return ErrSessionOfAnotherMachine // it could not finish the setup of a machine the team has not approved
+	if err := teams.TakeOverMachineTx(ctx, tx, account, team, machine.ID, alias); err != nil {
+		return machine, err
 	}
-	return err
+	return tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: machine.ID, UserID: account})
 }

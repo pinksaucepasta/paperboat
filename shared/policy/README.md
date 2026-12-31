@@ -319,6 +319,8 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   pb session) and phones, personal ENV, sign-ins, GitHub accounts and personal config repositories (a repository a machine
   of the team syncs with stays readable), invitations, connected AI agents. It still reads `GET /v1/environment-vault`:
   the sealed vault holds the key of the team's ENV, and only the ENV password opens it.
+- A new computer set up with a team's token (`POST /v1/machines/setup`) belongs to the team, like one moved there in the
+  console: only the token of an owner or admin adds one (403 `forbidden`).
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from

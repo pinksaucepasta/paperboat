@@ -176,7 +176,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
 				return err
 			}
-			if err := refuseTeamTokenAdoptionTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
+			if err := refuseTeamTokenAdoptionTx(ctx, tx, userID, row.ID); err != nil {
 				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
@@ -229,10 +229,12 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		machineID := newID("machine")
-		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit)
+		team := teamTokenTeam(ctx)
+		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit && team == "")
 		if err != nil {
 			return err
 		}
+		asked := in.Alias
 		in.Alias = alias // the installation step below writes in.Alias again
 		row, err = tx.Queries().CreateEnrolledMachine(ctx, dbsqlc.CreateEnrolledMachineParams{
 			ID: machineID, UserID: userID, EnvironmentID: machineID, Alias: alias,
@@ -249,6 +251,12 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if _, err := tx.Queries().CreateControlEnvironment(ctx, dbsqlc.CreateControlEnvironmentParams{ID: row.ID, WorkspaceID: row.ID, OwnerUserID: sql.NullString{String: userID, Valid: true}, DesiredState: "active"}); err != nil {
 			return err
 		}
+		if team != "" {
+			if row, err = giveToTokenTeamTx(ctx, tx, userID, team, row, asked, in.AliasExplicit); err != nil {
+				return err
+			}
+			in.Alias = row.Alias
+		}
 
 		row, err = s.completeAuthenticatedMachineInstallationTx(ctx, tx, userID, row, in)
 		if err != nil {
@@ -264,9 +272,6 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
-			return err
-		}
-		if err := placeTeamTokenMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
 		result = mapMachine(row)

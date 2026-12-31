@@ -407,7 +407,7 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	}
 	teamOf := func(id string) (team string) {
 		t.Helper()
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce((SELECT team_id FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND active),'')`, id).Scan(&team); err != nil {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(owner_team_id,'') FROM user_machines WHERE id=$1`, id).Scan(&team); err != nil {
 			t.Fatal(err)
 		}
 		return team
@@ -424,6 +424,17 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	status, code, server := setup(team, "server", serverKey)
 	if status != http.StatusOK || teamOf(server) != own {
 		t.Fatalf("a team token's machine = %d %s, team %q", status, code, teamOf(server))
+	}
+	// Its name is free in the team, whatever its person's own machines are called; a name taken there gets a number.
+	if status, code, _ = setup(personal, "worker", newKey()); status != http.StatusOK {
+		t.Fatalf("a personal worker = %d %s", status, code)
+	}
+	for _, want := range []string{"worker", "worker-1"} {
+		status, code, id := setup(team, "worker", newKey())
+		var alias string
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT alias FROM user_machines WHERE id=$1`, id).Scan(&alias); err != nil || status != http.StatusOK || alias != want || teamOf(id) != own {
+			t.Errorf("a team's worker = %d %s, named %q, want %q: %v", status, code, alias, want, err)
+		}
 	}
 	if status, code, again := setup(team, "server", serverKey); status != http.StatusOK || again != server {
 		t.Errorf("the same setup again = %d %s", status, code)
@@ -451,20 +462,17 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 			t.Errorf("sessions of a team's token signed in on %s = %d, want %d: %v", id, count, bound, err)
 		}
 	}
-	// A team that asks for approval: the session finishes the machine it set up, and starts no second one.
-	asks, boss := f.teams[1], "boss_"+f.user
+	// Who may not move a machine into the team adds none with its token either, and nothing is left behind.
+	member, boss := f.teams[1], "boss_"+f.user
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
-	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, asks, boss)
-	f.exec(t, `UPDATE teams SET owner_account=$2,approve_new_machines=true WHERE team_id=$1`, asks, boss)
-	waiting, key := f.credentials(t, workspace.Scope{ID: asks, TeamID: asks})["pb session"], newKey()
-	status, code, pending := setup(waiting, "pending", key)
-	if status != http.StatusOK || teamOf(pending) != "" {
-		t.Fatalf("a machine waiting for approval = %d %s, team %q", status, code, teamOf(pending))
+	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, member, boss)
+	f.exec(t, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, member, boss)
+	key := newKey()
+	if status, code, _ := setup(f.credentials(t, workspace.Scope{ID: member, TeamID: member})["pb session"], "members", key); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("a plain member's team token adds a machine = %d %s", status, code)
 	}
-	if status, code, again := setup(waiting, "pending", key); status != http.StatusOK || again != pending {
-		t.Errorf("the waiting machine's setup again = %d %s", status, code)
-	}
-	if status, code, _ := setup(waiting, "second", newKey()); status != http.StatusConflict || code != "session_conflict" {
-		t.Errorf("a second waiting machine = %d %s", status, code)
+	var left int
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM user_machines WHERE public_identity_key=$1`, key).Scan(&left); err != nil || left != 0 {
+		t.Errorf("the refused setup left %d machines: %v", left, err)
 	}
 }

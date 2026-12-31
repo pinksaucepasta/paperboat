@@ -375,8 +375,8 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 	return err
 }
 
-// TakeOverMachineTx moves account's own machine into team in the place of a team's machine that was just removed, inside
-// the enrollment's transaction: their number stays. Only who may move one there otherwise may.
+// TakeOverMachineTx moves account's own machine into team inside the transaction that adds it: in the place of a team's
+// machine that was just removed (their number stays), or one a team's API token set up. Only who may move one there otherwise may.
 func TakeOverMachineTx(ctx context.Context, tx *db.Tx, account, team, machine, alias string) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
