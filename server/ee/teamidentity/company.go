@@ -449,13 +449,54 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 	})
 }
 
+// samlNoticeTx mails the owner and the admins when the SAML connection in use becomes another one; connections is what WorkOS
+// has now, before the sync stores it. WorkOS does not say who changed it, only we know who went to its setup page.
+func (s *Service) samlNoticeTx(ctx context.Context, tx *db.Tx, team string, connections []Connection) error {
+	if s.company == nil {
+		return nil
+	}
+	now := []string{}
+	for _, c := range connections {
+		if c.State == "active" {
+			now = append(now, c.ID)
+		}
+	}
+	var had, same bool
+	var opened string
+	if err := tx.QueryRow(ctx, `WITH before AS (SELECT c->>'id' AS id FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=$1 AND c->>'state'='active')
+ SELECT EXISTS(SELECT 1 FROM before),
+ NOT EXISTS(SELECT id FROM before EXCEPT SELECT unnest($2::text[])) AND NOT EXISTS(SELECT unnest($2::text[]) EXCEPT SELECT id FROM before),
+ coalesce((SELECT actor_user_id FROM audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type='sso.setup_opened' AND metadata->>'intent' IS DISTINCT FROM 'dsync' ORDER BY created_at DESC LIMIT 1),'')`, team, now).Scan(&had, &same, &opened); err != nil || same {
+		return err
+	}
+	what := "changed"
+	if !had {
+		what = "set up"
+	} else if len(now) == 0 {
+		what = "removed"
+	}
+	return s.mailNoticeTx(ctx, tx, opened, team, what, "It was done on the SAML setup page")
+}
+
 // noticeTx mails the owner and the admins that actor set up, changed or removed the team's company sign-in: whoever controls
 // the provider decides who enters the team.
 func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, what string) error {
+	return s.mailNoticeTx(ctx, tx, actor, team, what, "")
+}
+
+// mailNoticeTx: setup, when not empty, says where it was done, and actor is who last opened that page, if anybody did.
+func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, what, setup string) error {
 	var name, who, id string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(t.display_name,''),t.team_id),coalesce(nullif(u.display_name,''),u.primary_email),gen_random_uuid()::text
- FROM teams t, users u WHERE t.team_id=$1 AND u.id=$2`, team, actor).Scan(&name, &who, &id); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(t.display_name,''),t.team_id),coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=$2),''),gen_random_uuid()::text
+ FROM teams t WHERE t.team_id=$1`, team, actor).Scan(&name, &who, &id); err != nil {
 		return err
+	}
+	by := "By " + who
+	if setup != "" {
+		by = setup
+		if who != "" {
+			by += ", last opened by " + who
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active AND (m.role='admin' OR m.account_id=t.owner_account)
  JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, team)
@@ -471,7 +512,7 @@ func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, what str
 		title := "The company sign-in of " + name + " was " + what
 		if _, err = transactionalmail.EnqueueOnceTx(ctx, tx, "company-sign-in:"+id+":"+strconv.Itoa(i), transactionalmail.Compose(s.company.Mail, address, "Paperboat: "+title, transactionalmail.Content{
 			Heading:    title,
-			Paragraphs: []string{"By " + who + ". If you did not expect this, look at it now: the provider decides who signs in to the team."},
+			Paragraphs: []string{by + ". If you did not expect this, look at it now: the provider decides who signs in to the team."},
 			Button:     &transactionalmail.Button{Label: "Open the team", URL: link},
 			Why:        "You got this because you administer this team.",
 		})); err != nil {

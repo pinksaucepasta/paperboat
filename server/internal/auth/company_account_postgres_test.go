@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
@@ -159,4 +161,91 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
 		t.Fatalf("lisa's own sign-in: %+v", user)
 	}
 	first("lisa's own account now", "lisa", "lisa", "")
+}
+
+// Whoever used the account before its person claimed it keeps no way in, and nothing the account holds is deleted.
+func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
+	store, s, x := companyAuth(t)
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := store.Pool().Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%v in %s", err, q)
+		}
+	}
+	email := "claimed" + x + "@example.test"
+	var id string
+	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if id, _, err = CreateAccountTx(ctx, tx, NewAccount{Email: email, Name: "Worker", Invited: true, Method: "company"}); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company='team' WHERE id=$1`, id); err != nil {
+			return err
+		}
+		_, err = s.CreateCompanySessionTx(ctx, tx, id, "team")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cli, machine, tunnel, team, recording := "cli_"+x, "machine_"+x, "tunnel_"+x, "claimed-"+x, "rec_"+uuid.NewString()
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'pb','phone','app','android',ARRAY['account:read'],'active',now(),now())`, cli, id)
+	exec(`INSERT INTO paperboat.cli_refresh_tokens(token_hash,cli_client_session_id,state,expires_at,created_at) VALUES('rt_'||$1,$1,'active',now()+interval '1 day',now())`, cli)
+	exec(`INSERT INTO paperboat.cli_access_tokens(token_hash,cli_client_session_id,expires_at,created_at) VALUES('at_'||$1,$1,now()+interval '1 hour',now())`, cli)
+	exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at,push_address) VALUES('machine_phone'||$1,$2,$1,$3,'phone','android',now(),'push')`, x, id, cli)
+	exec(`INSERT INTO paperboat.managed_ssh_client_keys(fingerprint,user_id,cli_client_session_id,algorithm,public_key) VALUES(sha256(convert_to($1,'UTF8')),$2,$1,'ssh-ed25519',repeat('k',80))`, cli, id)
+	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES('aek_'||md5($1),$2,sha256(convert_to('pk'||$1,'UTF8')),sha256(convert_to('fp'||$1,'UTF8')),$1)`, cli, id)
+	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES('tok_'||$1,$2,'ci',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, x, id)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES('recipe_'||$1,substr(md5($1),1,10),$2,'ci','','{"expires":"90d"}',sha256(convert_to('r'||$1,'UTF8')),now()+interval '1 day')`, x, id)
+	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id,client_name) VALUES('agent'||$1,$2,'subject','client','Editor')`, x, id)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, id)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'web','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2)`, tunnel, id, machine)
+	exec(`INSERT INTO paperboat.access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES('key_'||$1,sha256(convert_to($1,'UTF8')),'tunnel',$1,'hook',$2,now())`, tunnel, id)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Side')`, team, id)
+	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1,$1,'guest@example.test',$2,now()+interval '1 day','member')`, team, id)
+	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,'personal:'||$2,$3,'m','session_'||$1,'rule',1,now())`, recording, id, machine)
+	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',80),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
+
+	ways := map[string]string{
+		"browser":        `SELECT count(*) FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL`,
+		"pb or phone":    `SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active'`,
+		"access token":   `SELECT count(*) FROM paperboat.cli_access_tokens a JOIN paperboat.cli_client_sessions c ON c.id=a.cli_client_session_id WHERE c.user_id=$1 AND a.revoked_at IS NULL`,
+		"refresh token":  `SELECT count(*) FROM paperboat.cli_refresh_tokens a JOIN paperboat.cli_client_sessions c ON c.id=a.cli_client_session_id WHERE c.user_id=$1 AND a.state='active'`,
+		"phone notices":  `SELECT count(*) FROM paperboat.phones p JOIN paperboat.cli_client_sessions c ON c.id=p.session_id AND c.state='active' WHERE p.user_id=$1`,
+		"SSH key":        `SELECT count(*) FROM paperboat.managed_ssh_client_keys WHERE user_id=$1 AND state='active'`,
+		"E2EE key":       `SELECT count(*) FROM paperboat.account_e2ee_keys WHERE user_id=$1 AND revoked_at IS NULL`,
+		"API token":      `SELECT count(*) FROM paperboat.api_tokens WHERE account_id=$1 AND revoked_at IS NULL`,
+		"recipe":         `SELECT count(*) FROM paperboat.recipes WHERE account_id=$1 AND revoked_at IS NULL`,
+		"agent":          `SELECT count(*) FROM paperboat.mcp_authorizations WHERE user_id=$1 AND revoked_at IS NULL`,
+		"access key":     `SELECT count(*) FROM paperboat.access_keys WHERE created_by=$1`,
+		"invitation":     `SELECT count(*) FROM paperboat.team_invitations WHERE created_by=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+		"recording link": `SELECT count(*) FROM paperboat.recording_shares WHERE created_by=$1`,
+	}
+	count := func(what, q string, want int) {
+		t.Helper()
+		var n int
+		if err := store.Pool().QueryRow(ctx, q, id).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d (%v), want %d", what, n, err, want)
+		}
+	}
+	for what, q := range ways {
+		count(what+" before", q, 1)
+	}
+	if user, _, err := callback(s, SignInProfile{Subject: "claimed" + x, Email: email, EmailVerified: true}, ""); err != nil || user.ID != id {
+		t.Fatalf("the person's own sign-in: %+v %v", user, err)
+	}
+	for what, q := range ways {
+		want := 0
+		if what == "browser" {
+			want = 1 // the person's own
+		}
+		count(what, q, want)
+	}
+	for what, q := range map[string]string{
+		"machine":   `SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND deleted_at IS NULL`,
+		"tunnel":    `SELECT count(*) FROM paperboat.tunnels WHERE account_id=$1 AND deleted_at IS NULL`,
+		"team":      `SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND deleted_at IS NULL`,
+		"recording": `SELECT count(*) FROM paperboat.session_recordings WHERE team_id='personal:'||$1`,
+	} {
+		count(what+" stays", q, 1)
+	}
 }

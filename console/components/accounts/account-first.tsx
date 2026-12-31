@@ -6,11 +6,13 @@ export function AccountFirst({
   email,
   open,
   returnTo,
+  children,
 }: {
   email?: string
   /** Another account is open in this browser. */
   open: boolean
   returnTo: string
+  children?: React.ReactNode
 }) {
   const back = `return_to=${encodeURIComponent(returnTo)}`
   return (
@@ -29,6 +31,7 @@ export function AccountFirst({
       >
         Sign in
       </Button>
+      {children}
     </AccountCard>
   )
 }

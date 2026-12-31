@@ -36,7 +36,12 @@ export default function SignInFailedPage({ searchParams }: { searchParams: Searc
 async function Failure({ searchParams }: { searchParams: Search }) {
   const { reason, ref, return_to } = await searchParams
   if (reason === "company_account_first")
-    return <AccountFirst open={await signedIn()} returnTo={safeReturnPath(return_to) ?? "/"} />
+    return (
+      <AccountFirst open={await signedIn()} returnTo={safeReturnPath(return_to) ?? "/"}>
+        {/* The hosted page allows other ways beside SAML only where the operator switched them on (teams-business.md). */}
+        <p className="text-sm text-muted-foreground">Only your company’s page opens? Contact support.</p>
+      </AccountFirst>
+    )
   // Someone already signed in (a stale tab, the back button) goes to the console instead.
   if (await signedIn()) redirect("/")
   const refusal = reason ? refusals[reason] : undefined

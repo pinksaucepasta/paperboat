@@ -217,6 +217,9 @@ func (s *Service) Reconcile(ctx context.Context, team string) error {
 		if err = teams.LockFor(ctx, tx, team); err != nil {
 			return err
 		}
+		if err = s.samlNoticeTx(ctx, tx, team, state.Connections); err != nil {
+			return err
+		}
 		if err = writeState(ctx, tx, team, state); err != nil {
 			return err
 		}

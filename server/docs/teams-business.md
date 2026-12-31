@@ -68,6 +68,12 @@ add-on (see Billing) and is set up in the WorkOS Admin Portal. To members both l
 
 **Set up SAML:** with the add-on, the same page opens the Admin Portal to verify the domain and to connect the provider.
 
+*Operator, once for each SAML organization:* WorkOS switches every other way to sign in off for the domain when the
+first connection is made, and has no API for it. In the WorkOS dashboard open **Organizations**, the organization,
+**Features**, **Domain policy**, **Edit policy**, and allow the mailed code (Magic Auth). Without it, people who already
+have an account cannot sign in to it first and reach the page "You already have a Paperboat account" again and again.
+It opens no team: Require SSO is checked by Paperboat's server.
+
 **The team's link** (`<console>/login/team/<team>`) shows which Paperboat account is open and goes to the company. A new
 person gets an account with their work address, only for the team's verified domains and an address the provider
 confirms. The company opens only accounts it made itself: whoever already has an account signs in to that one first and

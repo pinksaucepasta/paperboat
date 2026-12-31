@@ -41,7 +41,9 @@ func companyOpensTx(ctx context.Context, tx *db.Tx, account, open, connection st
 }
 
 // claimAccountTx makes a company's account the person's own after they proved the mailbox. Until then others may have used it:
-// their browsers, pb logins, personal tokens and agents end. A machine that belongs to a team stays the team's.
+// what still lets them in ends: browsers, pb and phone logins (whose SSH, E2EE and network keys end by trigger, and with them
+// a phone's notices), personal tokens and access keys, recipes, agents, open invitations and shared recordings. Nothing the
+// account holds is deleted. A machine that belongs to a team stays the team's.
 func claimAccountTx(ctx context.Context, tx *db.Tx, account string) error {
 	tag, err := tx.Exec(ctx, `UPDATE users SET made_by_company=NULL WHERE id=$1 AND made_by_company IS NOT NULL`, account)
 	if err != nil || tag.RowsAffected() == 0 {
@@ -58,6 +60,9 @@ func claimAccountTx(ctx context.Context, tx *db.Tx, account string) error {
 		`UPDATE api_tokens SET revoked_at=now(),revoked_by=$1 WHERE account_id=$1 AND team_id IS NULL AND revoked_at IS NULL`,
 		`UPDATE recipes SET revoked_at=now(),revoked_by=$1 WHERE account_id=$1 AND revoked_at IS NULL`,
 		`UPDATE device_grants SET state='denied',denied_at=now(),version=version+1 WHERE user_id=$1 AND state IN('pending','approved')`,
+		`DELETE FROM access_keys k USING tunnels t WHERE k.created_by=$1 AND k.resource_kind='tunnel' AND t.id=k.resource_id AND t.owner_team_id IS NULL`,
+		`UPDATE team_invitations SET cancelled_at=now() WHERE created_by=$1 AND directory_user_id IS NULL AND accepted_at IS NULL AND cancelled_at IS NULL`,
+		`DELETE FROM recording_shares WHERE created_by=$1`,
 		`UPDATE mcp_authorizations SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`,
 	} {
 		if _, err = tx.Exec(ctx, end, account); err != nil {

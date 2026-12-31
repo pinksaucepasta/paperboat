@@ -863,3 +863,39 @@ func TestPostgresEntranceAfterTheSignIn(t *testing.T) {
 		t.Fatalf("a SAML team: %q %v", org, err)
 	}
 }
+
+// A SAML connection is set up, replaced or removed at WorkOS: the owner hears of each once, with who last opened its setup page.
+func TestPostgresSAMLConnectionNotices(t *testing.T) {
+	c := newCompany(t)
+	t.Cleanup(mailtest.On(t, c.db))
+	fake := c.workos.(*fakeWorkOS)
+	c.exec(`UPDATE paperboat.teams SET workos_organization_id=$2 WHERE team_id=$1`, c.team, fake.org)
+	sync := func(connections ...Connection) {
+		t.Helper()
+		fake.state = OrganizationState{Connections: connections}
+		if err := c.Reconcile(c.ctx, c.team); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mails := func(what, text string, want int) {
+		t.Helper()
+		var n int
+		if err := c.db.SQL().QueryRowContext(c.ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload->'to'->>0=$1 AND payload->>'subject'='Paperboat: The company sign-in of Acme was '||$2 AND payload->>'text' LIKE '%'||$3||'%'`, "owner@"+c.domain, what, text).Scan(&n); err != nil || n != want {
+			t.Fatalf("%d mails that it was %s (%v), want %d", n, what, err, want)
+		}
+	}
+	first, second := Connection{ID: "conn_1", State: "active"}, Connection{ID: "conn_2", State: "active"}
+	sync(Connection{ID: "conn_1", State: "inactive"})
+	mails("set up", "", 0)
+	sync(first)
+	sync(first)
+	mails("set up", "It was done on the SAML setup page. If", 1)
+	if err := c.Service.record(c.ctx, c.owner, c.team, "sso.setup_opened", map[string]any{"intent": "sso"}); err != nil {
+		t.Fatal(err)
+	}
+	sync(second)
+	mails("changed", "last opened by owner@"+c.domain, 1)
+	sync()
+	sync()
+	mails("removed", "last opened by owner@"+c.domain, 1)
+}
