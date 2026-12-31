@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -775,6 +776,7 @@ func New(opts Options) (*App, error) {
 	}
 	customerNotices := customernotices.New(store)
 	customerNotices.ConfigureMail(opts.Config.Mail)
+	emailpolicy.Configure(opts.Config.HTTP.BrowserLoginOrigin)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
 	planlimits.ConfigureSDKRates(opts.Config.RateLimits)
 	userMachineService.ConfigureRuntimeQuota(parts.Billing)

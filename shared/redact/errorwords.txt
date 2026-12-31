@@ -1451,6 +1451,7 @@ configuring
 confirm
 confirm_abused_service
 confirm_email
+confirm_email_first
 confirm_interactive_access
 confirm_total_loss
 confirmation

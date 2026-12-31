@@ -298,6 +298,7 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 	var confirm *recipes.ConfirmError
 	var wrap *recipes.WrapMissingError
 	switch {
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.As(err, &file):
 		details := make([]map[string]any, 0, len(file.Errors))
 		for _, e := range file.Errors {

@@ -96,6 +96,12 @@ func deviceRequest(service *auth.DeviceService, issuer string) http.HandlerFunc 
 		}
 		noStore(w)
 		payload := deviceRequestPayload(out, p.User, issuer)
+		if out.Enroll && out.State == "pending" {
+			if payload["confirm_email"], err = service.ConfirmFirst(r.Context(), p.User.ID); err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
+		}
 		machine, enrolled, err := service.EnrolledMachine(r.Context(), p.User.ID, out.EnrolledMachineID)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
@@ -277,6 +283,9 @@ func noStore(w http.ResponseWriter) {
 func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		return false
+	}
+	if writeConfirmEmailFirst(w, r, err) {
+		return true
 	}
 	var e *auth.DeviceError
 	if !errors.As(err, &e) {

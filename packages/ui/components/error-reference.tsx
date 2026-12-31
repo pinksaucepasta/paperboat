@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { confirmEmailPath, here, needsConfirmedEmail } from "@/lib/api-error"
 import { errorReference, errorText } from "@/lib/error-reference"
 import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
+import { Button } from "@/components/button"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { TextButton } from "@/components/text-button"
 
@@ -37,6 +39,15 @@ export function ErrorReference({ error }: { error: unknown }) {
 
 /** An error's sentence (or `message`, when the page words it better) with its reference below. */
 export function ErrorMessage({ error, message }: { error: unknown; message?: string }) {
+  if (needsConfirmedEmail(error))
+    return (
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="min-w-0">{error.message}</span>
+        <Button variant="outline" onClick={() => window.location.assign(confirmEmailPath(here()))}>
+          Sign in
+        </Button>
+      </span>
+    )
   return (
     <>
       {message ?? errorText(error)}

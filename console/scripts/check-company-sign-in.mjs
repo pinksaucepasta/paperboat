@@ -72,7 +72,7 @@ async function step(name, answers, run, workspace = "acme") {
     const sent = []
     const table = { ...answers }
     await page.route(
-      /\/api\/v1\/(auth\/teams|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/)/,
+      /\/api\/v1\/(auth\/(teams|device)|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/|machine-enrollments)/,
       async (route) => {
         const request = route.request()
         const { pathname } = new URL(request.url())
@@ -225,6 +225,56 @@ for (const [who, email, href] of [
       if (!email) await t.picture("account-first")
     },
   )
+
+const confirmFirst = {
+  refused: 403,
+  code: "confirm_email_first",
+  message: "Confirm your email first: sign in once with ben@acme.test.",
+  details: { email: "ben@acme.test", console_url: `${origin}/auth/sign-in?reauth=1` },
+}
+await step(
+  "an account the company made confirms its email before a computer is approved",
+  {
+    "GET auth/device/requests/ABCD-2345": {
+      user_code: "ABCD-2345",
+      client_label: "studio",
+      device_type: "desktop",
+      os: "linux",
+      scopes: [],
+      issued_at: "2026-12-31T09:00:00Z",
+      expires_at: "2026-12-31T09:10:00Z",
+      state: "pending",
+      issuer: origin,
+      account: { id: "usr_ben", email: "ben@acme.test", display_name: "Ben" },
+      enroll: true,
+      requested_workspace: "",
+      workspace_id: "",
+      confirm_email: true,
+    },
+  },
+  async (t) => {
+    await visit(t.page, "/cli/authorize?code=ABCD-2345")
+    await t.page.getByText("Confirm your email first").waitFor()
+    const href = await button(t.page, "Sign in").getAttribute("href")
+    expect(
+      href === "/auth/sign-in?reauth=1&return_to=%2Fcli%2Fauthorize%3Fcode%3DABCD-2345",
+      `Sign in leads to ${href}`,
+    )
+    await t.picture("confirm-email")
+  },
+)
+await step("the same for an install command", { "POST machine-enrollments": confirmFirst }, async (t) => {
+  await visit(t.page, "/machines")
+  await button(t.page, "Add machine").first().click()
+  await t.page.getByText(confirmFirst.message).waitFor()
+  await t.page.waitForTimeout(400)
+  await t.picture("confirm-email-command")
+  await t.page.route(/\/auth\/sign-in/, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Sign in</h1>" }),
+  )
+  await button(t.page, "Sign in").click()
+  await t.page.waitForURL(/\/auth\/sign-in\?reauth=1&return_to=%2Fmachines/)
+})
 
 await step("setting it up: provider, domain, settings, test", { "GET teams/acme/identity": identity() }, async (t) => {
   const { page, table, picture, sent } = t

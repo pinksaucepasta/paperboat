@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -54,6 +55,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				return
 			}
 			switch {
+			case writeConfirmEmailFirst(w, r, err):
 			case writePlanLimitReached(w, r, err):
 			case errors.Is(err, usermachines.ErrBandwidthDenied):
 				writeError(w, r, http.StatusForbidden, "machine_plan_inactive", "The machine plan is inactive or its billing period has ended. Update billing and create a new install command.")
@@ -122,6 +124,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 		})
 		var full *usermachines.RecipeFullError
 		switch {
+		case writeConfirmEmailFirst(w, r, err):
 		case writePlanLimitReached(w, r, err):
 		case errors.As(err, &full):
 			writeErrorDetails(w, r, http.StatusConflict, "recipe_full", "Recipe "+full.Name+" has reached its max_machines. A machine leaves the recipe when it is removed; to allow more, raise max_machines and run pb recipe update.", map[string]any{"recipe": full.Name, "max_machines": full.Max})
@@ -221,7 +224,7 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 		}
 		result, err := service.StartEnrollmentWithOptions(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), usermachines.EnrollmentOptions{WorkspaceTeamID: team})
 		if err != nil {
-			if writePlanLimitReached(w, r, err) {
+			if writeConfirmEmailFirst(w, r, err) || writePlanLimitReached(w, r, err) {
 				return
 			}
 			if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
@@ -1197,6 +1200,20 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 
 func writeEnrollmentForbidden(w http.ResponseWriter, r *http.Request) {
 	writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
+}
+
+// writeConfirmEmailFirst answers an account that a company's sign-in made and its person has not opened themselves yet.
+func writeConfirmEmailFirst(w http.ResponseWriter, r *http.Request, err error) bool {
+	var confirm *emailpolicy.ConfirmFirstError
+	if !errors.As(err, &confirm) {
+		return false
+	}
+	details := map[string]any{"email": confirm.Email}
+	if confirm.SignInURL != "" {
+		details["console_url"] = confirm.SignInURL
+	}
+	writeErrorDetails(w, r, http.StatusForbidden, "confirm_email_first", confirm.Error(), details)
+	return true
 }
 
 // writeMachineNameTaken answers a machine name that another machine, app or device of the workspace has.

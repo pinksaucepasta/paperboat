@@ -5935,6 +5935,10 @@
               "pending"
             ],
             "description": "For an approved joining computer in a team: whether the team accepts it at once or an owner or admin must."
+          },
+          "confirm_email": {
+            "type": "boolean",
+            "description": "For a joining computer that waits for a decision: the account must confirm its email first (sign in once on the usual page); approving answers 403 confirm_email_first until then."
           }
         }
       },
@@ -35890,6 +35894,7 @@
       ],
       "post": {
         "summary": "Approve a CLI machine request",
+        "description": "403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "cookieSession": [],
@@ -35916,6 +35921,12 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "404": {
             "$ref": "#/components/responses/Error"
           },
@@ -35923,12 +35934,6 @@
             "$ref": "#/components/responses/Error"
           },
           "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -36729,7 +36734,7 @@
     "/v1/machines/setup": {
       "post": {
         "summary": "Set up this machine",
-        "description": "Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity.",
+        "description": "Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "bearerAccess": []
@@ -36832,6 +36837,9 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -37194,6 +37202,7 @@
     "/v1/machine-enrollments": {
       "post": {
         "summary": "Start dashboard-owned machine enrollment",
+        "description": "403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "cookieSession": []
@@ -37752,6 +37761,9 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error",
             "description": "Enrollment token already claimed (enrollment_token_used)."
@@ -37774,7 +37786,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate."
+        "description": "Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page."
       }
     },
     "/v1/machines/pairings/installation": {
@@ -66242,7 +66254,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403)."
+        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403). 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}": {

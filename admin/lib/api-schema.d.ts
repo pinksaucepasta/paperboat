@@ -2155,7 +2155,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a CLI machine request */
+        /**
+         * Approve a CLI machine request
+         * @description 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
+         */
         post: operations["post_v1_auth_device_requests_user_code_approve"];
         delete?: never;
         options?: never;
@@ -2479,7 +2482,7 @@ export interface paths {
         put?: never;
         /**
          * Set up this machine
-         * @description Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity.
+         * @description Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_machines_setup"];
         delete?: never;
@@ -2561,7 +2564,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start dashboard-owned machine enrollment */
+        /**
+         * Start dashboard-owned machine enrollment
+         * @description 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
+         */
         post: operations["post_v1_user_machine_enrollments"];
         delete?: never;
         options?: never;
@@ -2714,7 +2720,7 @@ export interface paths {
         put?: never;
         /**
          * Create machine pairing
-         * @description Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate.
+         * @description Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_user_machines_pairings"];
         delete?: never;
@@ -8423,7 +8429,7 @@ export interface paths {
         put?: never;
         /**
          * Create a recipe
-         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403).
+         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403). 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_workspace_recipes"];
         delete?: never;
@@ -13290,6 +13296,8 @@ export interface components {
              * @enum {string}
              */
             admission?: "accepted" | "pending";
+            /** @description For a joining computer that waits for a decision: the account must confirm its email first (sign in once on the usual page); approving answers 403 confirm_email_first until then. */
+            confirm_email?: boolean;
         };
         EnvironmentConnectionDescriptor: {
             /** @constant */
@@ -24652,6 +24660,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
@@ -25062,6 +25071,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             /** @description Enrollment token already claimed (enrollment_token_used). */
             409: components["responses"]["Error"];
             /** @description Unclaimed enrollment token expired (enrollment_token_expired). */

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -41,6 +42,9 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 	var out Recipe
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeWriteTx(ctx, tx, actor, ws); err != nil {
+			return err
+		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, actor); err != nil {
 			return err
 		}
 		var existing string

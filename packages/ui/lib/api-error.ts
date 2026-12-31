@@ -49,4 +49,11 @@ export function teamToSignIn(error: unknown): string | undefined {
 export const teamSignInPath = (team: string, after?: string) =>
   `/login/team/${encodeURIComponent(team)}${after ? `?return_to=${encodeURIComponent(after)}` : ""}`
 
+/** Adding a machine waits until the person has signed in once to the account their company's sign-in made. */
+export const needsConfirmedEmail = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "confirm_email_first"
+
+/** The usual sign-in, asked anew because the hosted page may still hold the company's; `after` is where the person goes on. */
+export const confirmEmailPath = (after: string) => `/auth/sign-in?reauth=1&return_to=${encodeURIComponent(after)}`
+
 export const here = () => window.location.pathname + window.location.search
