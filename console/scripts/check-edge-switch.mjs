@@ -202,6 +202,7 @@ await context.route("**/api/v1/**", async (route) => {
         },
       ],
       total: 1,
+      pagination: { limit: 200, offset: 0, total: 1, next_offset: null },
     })
   if (path === "tunnels/tn1/domains")
     return ok(route, {
