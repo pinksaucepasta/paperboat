@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 )
 
-// ErrLogoutToken: this is not a provider's valid word that somebody's session there ended.
+// ErrLogoutToken says that this is not a provider's valid word that somebody's session there ended.
 var ErrLogoutToken = errors.New("the logout token is not valid")
 
 // logoutFresh is how old a logout token may be, and how far the provider's clock may be ahead.
