@@ -41,22 +41,27 @@ type Config struct {
 
 // Inside has requests to host go to address on this machine, over plain HTTP. Any other request goes out as before.
 func Inside(host, address string) http.RoundTripper {
+	//paperboat:allow-source-policy default-http owner=operatorreporting reason=callers_bound_each_request
+	base := http.DefaultTransport
 	if host == "" || address == "" {
-		return http.DefaultTransport
+		return base
 	}
-	return inside{host, address}
+	return inside{host, address, base}
 }
 
-type inside struct{ host, address string }
+type inside struct {
+	host, address string
+	base          http.RoundTripper
+}
 
 func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != i.host {
-		return http.DefaultTransport.RoundTrip(r)
+		return i.base.RoundTrip(r)
 	}
 	r = r.Clone(r.Context())
 	r.Host, r.URL.Scheme, r.URL.Host = i.host, "http", i.address
 	r.Header.Set("X-Forwarded-Proto", "https")
-	return http.DefaultTransport.RoundTrip(r)
+	return i.base.RoundTrip(r)
 }
 
 type Service struct {
