@@ -302,6 +302,10 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 	if _, err = f.s.ReadGoogleNow(ctx, f.owner, f.team, true); err != nil {
 		t.Fatal(err)
 	}
+	// "Sync now" before that read ran takes no yes back.
+	if _, err = f.s.ReadGoogleNow(ctx, f.owner, f.team, false); err != nil {
+		t.Fatal(err)
+	}
 	f.read()
 	if f.brought() != 0 {
 		t.Fatalf("%d people after the yes", f.brought())

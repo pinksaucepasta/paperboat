@@ -24,6 +24,7 @@ import (
 
 var (
 	ErrNoAccess          = errors.New("you have no access to this team")
+	ErrAccessOff         = errors.New("the company turned this person's access off")
 	ErrWorkOnly          = errors.New("the team only allows work accounts")
 	ErrNoEmail           = errors.New("the company did not confirm a work address")
 	ErrNotCompanyAddress = errors.New("the address is not in one of the team's domains")
@@ -50,6 +51,8 @@ const (
 	NextChoose   = "choose"    // this account, or a separate work account
 	NextWorkOnly = "work_only" // the open account is private, and the team takes none
 	NextNoAccess = "no_access"
+
+	NextAccessOff = "access_off" // the company turned their access off
 	// StateSignedIn and StateJoining are also what Entrance says after the way back, or when nothing is due.
 
 	StateSignedIn = "signed_in"
@@ -90,7 +93,7 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 	if user == "" {
 		return out, nil // who comes is known only after the company's page
 	}
-	var member, connected, work, invited, signedIn, joining bool
+	var member, connected, work, invited, signedIn, joining, off bool
 	if err = tx.QueryRow(ctx, `SELECT u.primary_email,
  EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=u.id AND m.active),
  EXISTS(SELECT 1 FROM team_company_identities i JOIN team_oidc_providers p ON p.team_id=i.team_id AND p.live AND p.issuer=i.issuer WHERE i.team_id=$1 AND i.account_id=u.id),
@@ -98,13 +101,15 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
  EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
   AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email))),
  EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>coalesce(t.sso_session_seconds,$4))),
- EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id)
- FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining); err != nil {
+ EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id),`+accessOffSQL("$1", "u.id", "''")+`
+ FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining, &off); err != nil {
 		return Entrance{}, err
 	}
 	switch {
 	case signedIn:
 		out.Next = StateSignedIn
+	case !member && !invited && off:
+		out.Next = NextAccessOff
 	case !member && joining:
 		out.Next = StateJoining
 	case !member && !invited && !jit:
@@ -146,6 +151,8 @@ func (s *Service) StartCompanySignIn(ctx context.Context, team, account, user, i
 		return "", "", err
 	}
 	switch entrance.Next {
+	case NextAccessOff:
+		return "", "", ErrAccessOff
 	case NextNoAccess:
 		return "", "", ErrNoAccess
 	case NextWorkOnly:
@@ -405,7 +412,9 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		// The seat is bought outside the transaction. The worker tries again when this fails.
 		joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if err := in.join(joinCtx, *join); err != nil {
+		if err := in.join(joinCtx, *join); errors.Is(err, ErrAccessOff) || errors.Is(err, ErrNoAccess) {
+			return SignedIn{}, err // it ended in this moment
+		} else if err != nil {
 			slog.WarnContext(ctx, "a company sign-in did not join its team yet; the worker tries again", "team", in.team, "error", err)
 		} else {
 			out.State = StateSignedIn
@@ -601,11 +610,17 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 	return account, true, err
 }
 
-// invitedTx says whether the person is a member, and whether an invitation or the team's rule lets them in.
+// invitedTx says whether the person is a member, and whether an invitation or the team's rule lets them in. Whom the company
+// turned off over SCIM only an invitation lets in, which an admin of the team wrote after all.
 func (in *companySignIn) invitedTx(ctx context.Context, tx *db.Tx, account string) (member, may bool, err error) {
+	var everybody, invited, off bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active),
- t.sso_jit OR EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`) FROM teams t WHERE t.team_id=$1 AND t.deleted_at IS NULL`, in.team, account, in.person.Email).Scan(&member, &may)
-	return member, may || in.role != "", err
+ t.sso_jit,EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`),`+accessOffSQL("$1", "$2", "$3")+`
+ FROM teams t WHERE t.team_id=$1 AND t.deleted_at IS NULL`, in.team, account, in.person.Email).Scan(&member, &everybody, &invited, &off)
+	if err == nil && off && !member && !invited {
+		err = ErrAccessOff
+	}
+	return member, everybody || invited || in.role != "", err
 }
 
 // enterTx counts the sign-in for a member, and lets somebody in who may join: by an invitation to the work address or the

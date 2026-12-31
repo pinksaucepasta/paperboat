@@ -84780,7 +84780,7 @@
       "get": {
         "operationId": "get_v1_auth_teams_team_id",
         "summary": "The team's sign-in page",
-        "description": "For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.",
+        "description": "For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; access_off: the company turned this person off; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.",
         "security": [],
         "parameters": [
           {
@@ -84842,6 +84842,7 @@
                             "choose",
                             "work_only",
                             "no_access",
+                            "access_off",
                             "signed_in",
                             "joining"
                           ]
@@ -84885,7 +84886,7 @@
       "post": {
         "operationId": "post_v1_auth_teams_team_id_start",
         "summary": "Start a company sign-in",
-        "description": "It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.",
+        "description": "It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_access_off, company_work_only, company_sign_in_off, company_provider_unreachable.",
         "security": [],
         "parameters": [
           {
@@ -84983,7 +84984,7 @@
       "post": {
         "operationId": "post_v1_auth_teams_team_id_callback",
         "summary": "Finish a company sign-in",
-        "description": "signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.",
+        "description": "signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_access_off, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.",
         "security": [],
         "parameters": [
           {

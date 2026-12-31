@@ -37,8 +37,15 @@ func standardAnswers(next http.Handler) http.Handler {
 				"ResourceTypes": func(published map[string]any) { delete(published, "schemaExtensions") }}[kind]
 		case "Users", "Groups":
 			wanted, unwanted := askedAttributes(r)
-			if len(wanted)+len(unwanted) > 0 {
-				mend = func(answer map[string]any) { onlyAsked(answer, wanted, unwanted) }
+			if kind == "Users" || len(wanted)+len(unwanted) > 0 {
+				mend = func(answer map[string]any) {
+					if named, ok := answer["schemas"].([]any); ok && kind == "Users" { // the library names the extension for everybody
+						answer["schemas"] = slices.DeleteFunc(named, func(id any) bool { return id == enterpriseUser })
+					}
+					if len(wanted)+len(unwanted) > 0 {
+						onlyAsked(answer, wanted, unwanted)
+					}
+				}
 			}
 		}
 		if mend == nil {

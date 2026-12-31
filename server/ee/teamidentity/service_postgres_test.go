@@ -49,11 +49,25 @@ func (f *fakeWorkOS) Organization(context.Context, string) (OrganizationState, e
 	return f.state, nil
 }
 
-type fakeSeats struct{ calls []int }
+// fakeSeats sells seats, to a team in declined none.
+type fakeSeats struct {
+	db       *db.DB
+	mu       sync.Mutex
+	calls    []int
+	declined string
+}
 
-func (f *fakeSeats) EnsureSeats(_ context.Context, _, _ string, quantity int, _ string) error {
+var errDeclined = errors.New("card declined")
+
+func (f *fakeSeats) EnsureSeats(ctx context.Context, _, team string, quantity int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, quantity)
-	return nil
+	if team == f.declined {
+		return errDeclined
+	}
+	_, err := f.db.SQL().ExecContext(ctx, `UPDATE paperboat.billing_workspaces SET quantity=greatest(quantity,$2) WHERE team_id=$1`, team, quantity)
+	return err
 }
 
 func testStore(t *testing.T) *db.DB {
@@ -98,7 +112,7 @@ func TestPostgresTeamSSO(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,addon,period_start,period_end) VALUES('team:'||$1,$1,'active',2,'saml',now()-interval '1 day',now()+interval '30 days')`, team)
 	org := "org_" + x
 	fake := &fakeWorkOS{org: org}
-	seats := &fakeSeats{}
+	seats := &fakeSeats{db: store}
 	s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", seats)
 	tx := func(fn func(context.Context, *db.Tx) error) error { return store.InTx(ctx, fn) }
 
