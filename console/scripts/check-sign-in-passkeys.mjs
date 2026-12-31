@@ -102,6 +102,7 @@ await section("connecting a provider", async () => {
     })
     await it.page.goto(`${origin}/account`, { timeout: 90_000 })
     await it.page.waitForFunction(() => !document.querySelector(".shell-delay"))
+    await it.page.getByText("Company", { exact: true }).waitFor() // not what the server drew, which takes no click yet
     await button(it.page, "Connect").click()
     const dialog = it.page.getByRole("dialog")
     if (has) {
