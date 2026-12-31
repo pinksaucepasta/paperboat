@@ -121,6 +121,9 @@ type Inheritance struct {
 // returns nil when no process serves there (a fresh start). From then on Listen and ListenPacket
 // return the inherited sockets, and nothing accepts until Ready.
 func Inherit(stateDir string) (*Inheritance, error) {
+	if !supported {
+		return nil, nil
+	}
 	conn, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: filepath.Join(stateDir, FileName), Net: "unixpacket"})
 	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
 		return nil, nil
@@ -239,6 +242,9 @@ func (i *Inheritance) Abort() { _ = i.conn.Close() }
 // its drain. onAbort (nil: nothing) is called after an exchange that ended before that: this process goes on serving.
 // Offer returns a stop function that closes the socket.
 func Offer(stateDir, epoch string, certificates func() ([][]byte, error), onRelease, onAbort func()) (func(), error) {
+	if !supported {
+		return func() {}, nil
+	}
 	path := filepath.Join(stateDir, FileName)
 	// A previous process's socket file is stale once this process serves: replace it.
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

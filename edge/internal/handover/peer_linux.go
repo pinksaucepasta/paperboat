@@ -8,6 +8,9 @@ import (
 	"syscall"
 )
 
+// supported: only Linux has the unixpacket sockets a handover runs over.
+const supported = true
+
 // requirePeerUID refuses a handover peer that is not the given user (SO_PEERCRED). Certificate
 // private keys cross this socket, so it is checked before anything is read or sent, not only by the
 // socket file's 0600 mode.
