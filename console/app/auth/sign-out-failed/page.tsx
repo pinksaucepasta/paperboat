@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { Button } from "@/components/button"
 import { SignInCard } from "@/components/sign-in-card"
 
@@ -14,7 +15,7 @@ export default function SignOutFailedPage() {
           Sign out
         </Button>
       </form>
-      <Button size="lg" variant="outline" render={<a href="/" />} nativeButton={false}>
+      <Button size="lg" variant="outline" render={<Link href="/" />} nativeButton={false}>
         Back to the console
       </Button>
     </SignInCard>
