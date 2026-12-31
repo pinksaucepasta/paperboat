@@ -885,7 +885,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		printRecorded(os.Stderr, rc.RecordingID())
 	}
 	if err != nil {
-		return err
+		return joinedTerminalEnd(err)
 	}
 	if code != 0 {
 		return exitCodeError{code: code}

@@ -434,6 +434,11 @@ func TestBridgeEndCanceledSeesAnExternalCancel(t *testing.T) {
 // The host's last frame (terminal_stream_end, with the exit status) reaches the browser before the typed
 // close, even when the control plane ends the admission before that frame has crossed the edge.
 func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing.T) {
+	t.Run("admission ends", func(t *testing.T) { testLastHostFrame(t, false) })
+	t.Run("shared output ends", func(t *testing.T) { testLastHostFrame(t, true) })
+}
+
+func testLastHostFrame(t *testing.T, outputEnds bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	hub := NewBrowserTerminalHub()
@@ -445,14 +450,14 @@ func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing
 	}
 	key := BrowserTerminalSessionKey{RouteID: "route_end", TerminalSessionID: "term_end", ProcessGeneration: identity.ProcessGeneration}
 	last := []byte("stream-end")
-	stop := make(chan struct{})
+	stop, ending := make(chan struct{}), make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
-		<-stop
-		time.Sleep(200 * time.Millisecond) // the last frame is still crossing when the admission ends
+		<-ending
+		time.Sleep(200 * time.Millisecond) // the last frame is still crossing when the end comes
 		_ = conn.Write(r.Context(), websocket.MessageBinary, last)
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}))
@@ -472,7 +477,12 @@ func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing
 			host.CloseNow()
 			return
 		}
-		close(stop)
+		close(ending)
+		if outputEnds {
+			hub.DeactivateRoute("route_end", fence)
+		} else {
+			close(stop)
+		}
 		_ = bridgeBrowserTerminal(r.Context(), browser, host, sub, stop, func(error) (terminalend.Reason, bool) { return terminalend.Ended, true }, terminalPacing{})
 	}))
 	defer edge.Close()
