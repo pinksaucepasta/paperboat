@@ -44,7 +44,7 @@ func (s *settings) groups() []*group {
 		pb.file, pb.environment = "pb-linux", []string{"GOOS=linux"}
 		pbs = append(pbs, pb)
 	}
-	return []*group{
+	groups := []*group{
 		{name: "server", modules: []string{"server", "shared"}, programs: []program{{module: "server", pkg: "./cmd/paperboat-dev", file: "paperboat-dev-server"}}},
 		{name: "node", modules: []string{"edge", "relay", "shared"}, programs: []program{
 			{module: "edge", pkg: "./cmd/paperboat-edge", file: "paperboat-edge"}, {module: "relay", pkg: "./cmd/paperboat-relay", file: "paperboat-relay"},
@@ -52,6 +52,14 @@ func (s *settings) groups() []*group {
 		{name: "pb", modules: []string{"cli", "shared"}, programs: pbs},
 		{name: "services", modules: []string{"helper", "relay", "shared"}, programs: []program{{module: "helper", pkg: "./cmd/paperboat-dev-services", file: "paperboat-dev-services"}}},
 	}
+	if s.built {
+		for _, g := range groups {
+			for i := range g.programs {
+				g.programs[i].flags += " -s -w" // as the release builds
+			}
+		}
+	}
+	return groups
 }
 
 func (s *settings) bin(file string) string { return filepath.Join(s.dir, "bin", file) }
@@ -84,6 +92,30 @@ func (s *settings) build(ctx context.Context, g *group) (bool, error) {
 		changed = true
 	}
 	return changed, nil
+}
+
+// buildPage builds the console or the admin panel, unless its last build is of the same source.
+func (s *settings) buildPage(ctx context.Context, name string, modules ...string) error {
+	now, err := s.source(&group{modules: append(modules, name, "packages", "bun.lock")})
+	if err != nil {
+		return err
+	}
+	source := fmt.Sprint(now)
+	stamp := filepath.Join(s.root, name, ".next", "paperboat-source") // next build deletes it with the build before
+	if last, err := os.ReadFile(stamp); err == nil && string(last) == source {
+		return nil
+	}
+	if err := os.Remove(stamp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	began := time.Now()
+	cmd := exec.CommandContext(ctx, "bun", "--bun", "run", "build") // with the console's WebAssembly (prebuild)
+	cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment("NEXT_TELEMETRY_DISABLED=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build the %s: %w\n%s", name, err, out)
+	}
+	say(name, "built in %s", time.Since(began).Round(100*time.Millisecond))
+	return os.WriteFile(stamp, []byte(source), 0o600)
 }
 
 // watch rebuilds a group when its source changes, until ctx ends.
@@ -135,7 +167,8 @@ func (s *settings) source(g *group) (uint64, error) {
 				}
 				return nil
 			}
-			if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(entry.Name(), ".") {
+			made := []string{"browserterminal.wasm", "environment-vault.wasm", "wasm_exec.js", "next-env.d.ts"} // by the page builds
+			if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(entry.Name(), ".") || slices.Contains(made, entry.Name()) {
 				return nil
 			}
 			info, err := entry.Info()

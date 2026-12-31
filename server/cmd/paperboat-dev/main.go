@@ -1,6 +1,8 @@
 // Command paperboat-dev is `make dev`: it starts everything a self-hosted Paperboat has on this computer (PostgreSQL, the
 // server without server/ee, console, admin panel, one node, file storage, error tracker, watcher), rebuilds what changes, and stops it all with Ctrl+C. It is in no release.
 //
+// `make start` is the same without development mode: console and admin panel are built, and nothing watches the source.
+//
 // Prior art: coder scripts/develop (one Go program that builds, starts and seeds the parts), headscale cmd/dev.
 package main
 
@@ -33,7 +35,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(args) != 1 {
-		return errors.New("usage: paperboat-dev up|code|reset (make dev, make dev-code, make dev-reset)")
+		return errors.New("usage: paperboat-dev up|start|code|reset (make dev, make start, make dev-code, make dev-reset)")
 	}
 	if args[0] == "server" { // started by up
 		return runServer(ctx)
@@ -45,7 +47,9 @@ func run(args []string) error {
 	dir := filepath.Join(root, ".dev")
 	switch args[0] {
 	case "up":
-		return up(ctx, root, dir)
+		return up(ctx, root, dir, false)
+	case "start":
+		return up(ctx, root, dir, true)
 	case "code":
 		a, err := readAccounts(dir)
 		if err != nil {
@@ -84,8 +88,8 @@ func (a accounts) code() (string, error) {
 	return credentials.TOTPCode(a.TOTPSecret, time.Now())
 }
 
-// hold keeps a second `make dev`, or a reset, out of dir while one runs.
-func hold(dir string) (*os.File, error) {
+// hold keeps everything else out of dir while the make target name works in it. A second `make start` takes over from the first.
+func hold(ctx context.Context, dir, name string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -93,9 +97,31 @@ func hold(dir string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	asked := 0
+	for deadline := time.Now().Add(3 * time.Minute); syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; {
+		var running string
+		var pid int
+		raw, _ := os.ReadFile(file.Name())
+		_, _ = fmt.Sscan(string(raw), &running, &pid)
+		if name != "start" || running != name || pid <= 0 || time.Now().After(deadline) {
+			_ = file.Close()
+			return nil, fmt.Errorf("make %s is running in this checkout (%s): stop it first with Ctrl+C", running, dir)
+		}
+		if pid != asked {
+			say("dev", "stopping the make start that runs")
+			asked = pid
+			_ = syscall.Kill(pid, syscall.SIGTERM) // one that does not stop meets the deadline
+		}
+		select {
+		case <-ctx.Done():
+			_ = file.Close()
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if err := os.WriteFile(file.Name(), []byte(fmt.Sprintln(name, os.Getpid())), 0o600); err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("make dev is running in this checkout (%s): stop it first with Ctrl+C", dir)
+		return nil, err
 	}
 	return file, nil
 }
@@ -103,7 +129,7 @@ func hold(dir string) (*os.File, error) {
 // reset deletes the data. The certificates stay: whoever trusts the development authority goes on doing so, and a public
 // issuer gives only a few certificates a week for the same names.
 func reset(ctx context.Context, dir string) error {
-	lock, err := hold(dir)
+	lock, err := hold(ctx, dir, "dev-reset")
 	if err != nil {
 		return err
 	}
@@ -136,7 +162,7 @@ func reset(ctx context.Context, dir string) error {
 			}
 		}
 	}
-	fmt.Println("The development data is gone. make dev starts anew.")
+	fmt.Println("The development data is gone. make dev or make start starts anew.")
 	return nil
 }
 

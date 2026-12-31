@@ -35,9 +35,10 @@ const (
 	dnsCompanyEnv     = "PAPERBOAT_CERTIFICATES_DNS_PROVIDER"
 )
 
-// settings are what one `make dev` runs with.
+// settings are what one `make dev` or `make start` runs with.
 type settings struct {
 	root, dir string
+	built     bool       // make start: built pages, nothing is watched
 	domain    string     // localDomain, or the developer's own
 	database  string     // the PostgreSQL they gave; empty: one in Docker
 	address   netip.Addr // where the server and the machines reach the node
@@ -81,7 +82,7 @@ func load(ctx context.Context, root, dir string) (*settings, error) {
 		return nil, fmt.Errorf("the data in %s is of the domain %s and of another PAPERBOAT_DEV_DOMAIN or PAPERBOAT_DEV_DATABASE than now: set them as they were, or start over with make dev-reset", dir, a.Domain)
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return nil, errors.New("make dev runs on Linux and macOS; on Windows, run it inside WSL2")
+		return nil, errors.New("Paperboat runs here on Linux and macOS; on Windows, run it inside WSL2")
 	}
 	s.lowPorts = runtime.GOOS == "darwin" || os.Geteuid() == 0 || lowestPort() <= 80
 	var missing []string
@@ -254,7 +255,7 @@ func refuseTaken(ports []port) error {
 	if taken == nil {
 		return nil
 	}
-	return errors.New(strings.Join(append(taken, "Stop the program that has it (find it with: lsof -nP -i :PORT), then run make dev again."), "\n"))
+	return errors.New(strings.Join(append(taken, "Stop the program that has it (find it with: lsof -nP -i :PORT), then try again."), "\n"))
 }
 
 func (p port) taken() bool {
