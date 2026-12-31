@@ -18,16 +18,18 @@ import {
   signInSessionsPageSize,
   signInSessionsQuery,
   startProvider,
+  type FactorSetup,
   type RecoveryCodes as Codes,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
 import { removePasskey, useVaultPasskeys } from "@/lib/envvault/passkeys"
-import { Failed } from "@/components/error-reference"
+import { errorToast, Failed } from "@/components/error-reference"
 import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
 import { SignInPasskeys } from "@/components/passkey-list"
-import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { useProof, type SignInProof } from "@/components/proof-fields"
+import { SecondFactorSetup, setupFactor } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
@@ -37,7 +39,8 @@ import { CodeField } from "@/components/code-field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
-type Open = "password" | "setup" | "off" | "codes" | { disconnect: { id: string; name: string } }
+type Provider = { id: string; name: string }
+type Open = "password" | "setup" | "off" | "codes" | { disconnect: Provider } | { connect: Provider }
 
 /** How you sign in to a server with its own accounts: password, second factor and connected providers. */
 export function SignInMethodsSection() {
@@ -45,7 +48,6 @@ export function SignInMethodsSection() {
   const options = useApiQuery(signInOptionsQuery)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState<Open>()
-  const connect = useMutation({ mutationFn: (id: string) => startProvider(id, "connect", "/account") })
   const close = () => {
     setOpen(undefined)
     void queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
@@ -144,30 +146,27 @@ export function SignInMethodsSection() {
                   Disconnect
                 </Button>
               ) : (
-                <Button variant="outline" disabled={connect.isPending} onClick={() => connect.mutate(id)}>
+                <Button variant="outline" onClick={() => setOpen({ connect: { id, name } })}>
                   Connect
                 </Button>
               )}
             </SettingRow>
           ))}
-          <Failed error={connect.error} />
         </>
       )}
       {open === "password" && data && (
         <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />
       )}
       {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
-      {open === "setup" && (
-        <Dialog open onOpenChange={(next) => !next && close()}>
-          <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
-            <DialogHeader>
-              <DialogTitle>Set up a second factor</DialogTitle>
-            </DialogHeader>
-            <SecondFactorSetup onDone={close} />
-          </DialogContent>
-        </Dialog>
+      {open === "setup" && data && <SetupDialog password={data.password} close={close} />}
+      {typeof open === "object" && "connect" in open && data && (
+        <ConnectDialog
+          provider={open.connect}
+          proof={{ password: data.password, code: data.second_factor.on }}
+          close={close}
+        />
       )}
-      {typeof open === "object" && (
+      {typeof open === "object" && "disconnect" in open && (
         <ConfirmAction
           open
           onOpenChange={(next) => !next && close()}
@@ -185,6 +184,61 @@ export function SignInMethodsSection() {
   )
 }
 
+/** The password, where there is one, then the key and its first code. */
+function SetupDialog({ password, close }: { password: boolean; close: () => void }) {
+  const title = "Set up a second factor"
+  const { ready, value, fields } = useProof({ password, code: false })
+  const [made, setMade] = useState<FactorSetup>()
+  if (password && !made)
+    return (
+      <FormDialog
+        title={title}
+        action="Continue"
+        pending="Continuing…"
+        close={close}
+        valid={ready}
+        run={async () => {
+          setMade(await setupFactor(value))
+          return false
+        }}
+      >
+        {fields}
+      </FormDialog>
+    )
+  return (
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <SecondFactorSetup made={made} onDone={close} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The proof, then the provider's own page. */
+function ConnectDialog({ provider, proof, close }: { provider: Provider; proof: SignInProof; close: () => void }) {
+  const { ready, value, fields } = useProof(proof)
+  return (
+    <FormDialog
+      title={`Connect ${provider.name}`}
+      action="Continue"
+      pending="Continuing…"
+      close={close}
+      valid={ready}
+      run={() => startProvider(provider.id, "connect", "/account", value).then(() => false)}
+    >
+      {(error) => (
+        <>
+          {fields(error)}
+          <p className="text-sm text-muted-foreground">You go on at {provider.name}.</p>
+        </>
+      )}
+    </FormDialog>
+  )
+}
+
 /** Passkeys, each in place of the password and the second factor. One that also opens the vault stops doing that with it. */
 export function PasskeysSection() {
   const list = useApiQuery(signInPasskeysQuery)
@@ -193,11 +247,13 @@ export function PasskeysSection() {
   const vault = useVaultPasskeys()
   const opensVault = (id: string) => vault.data?.passkeys.some((passkey) => passkey.id === id)
   const remove = async (id: string) => {
-    if (opensVault(id)) {
-      await removePasskey(id)
+    const inVault = opensVault(id)
+    const left = await passkeyServer.remove(id) // first: the server keeps the last way in
+    if (inVault) {
+      await removePasskey(id).catch((error) => errorToast("Couldn’t remove the passkey from your vault", error))
       void vault.refetch()
     }
-    return passkeyServer.remove(id)
+    return left
   }
   return (
     <SignInPasskeys

@@ -4,6 +4,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query"
 import { api, offsetPage, checked, send, unavailable, type Data } from "@/lib/api"
 import { providerPage } from "@/lib/provider-page"
 import type { PasskeyServer } from "@/components/passkey-list"
+import type { ProofValue } from "@/components/proof-fields"
 import type { PasskeyList } from "@/lib/passkeys"
 import { readAnswer, refusal } from "@/lib/request"
 import { safeReturnPath } from "@/lib/return-path"
@@ -33,7 +34,9 @@ const refusals: Record<string, string> = {
   link_invalid: "This link does not work. Ask for a new one.",
   link_expired: "This link has expired. Ask for a new one.",
   wrong_code: "Wrong code.",
+  reauthentication_required: "Sign in again first, then try once more.",
   passkey_refused: "This passkey wasn’t accepted. Sign in another way.",
+  passkey_unknown: "This passkey wasn’t accepted. Sign in another way.",
   sign_in_expired: "This sign-in took too long. Start again.",
   provider_refused: "The provider refused the sign-in.",
   email_belongs_to_account:
@@ -105,11 +108,17 @@ export const signInSessionsQuery = (page: number) =>
 const afterKey = "pb-after-sign-in"
 
 /**
- * Leaves for the provider's own page. `after` is where the console goes once it is back.
+ * Leaves for the provider's own page. `after` is where the console goes once it is back; `proof` goes with "connect".
  */
-export async function startProvider(providerId: string, purpose: "sign_in" | "connect", after: string) {
+export async function startProvider(
+  providerId: string,
+  purpose: "sign_in" | "connect",
+  after: string,
+  proof?: ProofValue,
+) {
   const { url } = await accountCall<{ url: string }>("POST", `providers/${encodeURIComponent(providerId)}/start`, {
     purpose,
+    ...proof,
   })
   const page = providerPage(url)
   sessionStorage.setItem(afterKey, after)

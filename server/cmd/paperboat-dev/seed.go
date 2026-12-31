@@ -172,7 +172,10 @@ func (s *stack) signIn(ctx context.Context, a accounts) (*devstack.Browser, erro
 			return errors.New("the authenticator code was used already")
 		}
 		spent = code
-		_, err = admin.Call(ctx, http.MethodPost, "/v1/operator/mfa/verify", map[string]any{"code": code})
+		full, err := admin.Call(ctx, http.MethodPost, "/v1/operator/mfa/verify", map[string]any{"code": code})
+		if err == nil {
+			admin.OperatorCSRF, _ = full["csrf_token"].(string)
+		}
 		return err
 	})
 }

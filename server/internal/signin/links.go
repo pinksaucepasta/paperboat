@@ -191,7 +191,7 @@ func (s *Service) useLink(ctx context.Context, use linkUse) (Outcome, error) {
 func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (out Outcome, wrong bool, err error) {
 	userID := use.userID
 	if userID != "" {
-		right, err := s.spendTx(ctx, tx, use.present)
+		right, err := s.spendTx(ctx, tx, use.present, false)
 		if err != nil || !right {
 			return Outcome{}, true, err
 		}

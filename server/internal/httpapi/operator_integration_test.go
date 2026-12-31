@@ -324,9 +324,15 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true); r.Code != 200 || !strings.Contains(r.Body.String(), "recovery_codes") {
+	var full struct {
+		Data struct {
+			CSRFToken string `json:"csrf_token"`
+		} `json:"data"`
+	}
+	if r := request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true); r.Code != 200 || !strings.Contains(r.Body.String(), "recovery_codes") || json.Unmarshal(r.Body.Bytes(), &full) != nil {
 		t.Fatalf("mfa confirm: %d %s", r.Code, r.Body.String())
 	}
+	operatorCSRF = full.Data.CSRFToken
 	account, err := operatorService.Authenticate(ctx, cookies[operatorSessionCookie].Value, operatorCSRF, true)
 	if err != nil {
 		t.Fatal(err)
@@ -479,9 +485,10 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := request("POST", "/v1/operator/mfa/verify", `{"code":"`+next+`"}`, true); r.Code != 200 {
+	if r := request("POST", "/v1/operator/mfa/verify", `{"code":"`+next+`"}`, true); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &full) != nil {
 		t.Fatalf("mfa verify: %d %s", r.Code, r.Body.String())
 	}
+	operatorCSRF = full.Data.CSRFToken
 	if r := request("GET", path, "", false); r.Code != 200 {
 		t.Fatalf("operator login did not restore access: %d %s", r.Code, r.Body.String())
 	}

@@ -117,8 +117,8 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed map[string]any
-	answer(request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true), &confirmed)
+	answer(request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true), &setup)
+	csrf = setup.Data.CSRFToken
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM audit_events WHERE actor_user_id IN (SELECT id FROM operator_accounts WHERE email=$1)`,
 			`DELETE FROM operator_bootstrap WHERE operator_id IN (SELECT id FROM operator_accounts WHERE email=$1)`,

@@ -79,7 +79,7 @@ func registerOwnAccountPasskeys(open openRoute, mine mineRoute, opts Options) {
 		if !ok {
 			return signin.ErrInvalid
 		}
-		out, err := s.StartPasskey(r.Context(), p.User.ID, password, code)
+		out, err := s.StartPasskey(r.Context(), p.User.ID, signin.Proof{Password: password, Code: code, SignedInAt: p.Session.SignedInAt})
 		if err != nil {
 			return err
 		}
