@@ -74,9 +74,8 @@ type DNS01Issuer interface {
 	IssueDNS01(context.Context, Domain) (CertificateBundle, error)
 }
 
-// ExactLeafIssuer is the production on-demand fallback boundary. It must
-// issue a leaf for IssueRequest.LeafHostname, never a wildcard replacement;
-// the coordinator validates that invariant again before persistence.
+// ExactLeafIssuer is an Issuer that issues on demand a leaf for IssueRequest.LeafHostname, never a wildcard;
+// the coordinator checks that again before persistence.
 type ExactLeafIssuer interface {
 	IssueLeaf(context.Context, IssueRequest) (CertificateBundle, error)
 }
@@ -259,7 +258,6 @@ type Config struct {
 	Locks       IssuanceLock
 	Keys        MasterKeySource
 	Issuer      Issuer
-	Fallback    ExactLeafIssuer
 	CAA         CAAInspector
 	Delegated   DNS01Delegator
 	Distributor CertificateDistributor
@@ -425,7 +423,6 @@ func (c *Coordinator) ReconcileRevocations(ctx context.Context, limit int) (int,
 
 type Result struct {
 	Certificate CertificateView
-	Fallback    bool
 	Issued      bool
 	Challenge   *DNSChallenge
 	// CleanupPending reports that the new certificate is already authoritative
@@ -764,12 +761,6 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	} else {
 		issuedBundle, err = c.config.Issuer.Issue(ctx, IssueRequest{Domain: domain, Strategy: domain.Strategy, Challenge: challenge})
 	}
-	fallback := false
-	if err != nil && domain.AllowOnDemandFallback && domain.Strategy == StrategyOnDemandLeaf && c.config.Fallback != nil && (errors.Is(err, ErrIssuerRateLimited) || errors.Is(err, ErrIssuerUnavailable)) {
-		request := IssueRequest{Domain: domain, Strategy: StrategyOnDemandLeaf, Challenge: challenge, LeafHostname: domain.LeafHostname}
-		issuedBundle, err = c.config.Fallback.IssueLeaf(ctx, request)
-		fallback = err == nil
-	}
 	if err != nil {
 		if errors.Is(err, ErrIssuerRateLimited) || errors.Is(err, ErrIssuerUnavailable) {
 			return Result{}, err
@@ -892,7 +883,7 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 			}
 		}
 	}
-	return Result{Certificate: active.View(), Fallback: fallback, Issued: true, Challenge: challengePtr, CleanupPending: cleanupErr != nil, CleanupError: cleanupErr}, nil
+	return Result{Certificate: active.View(), Issued: true, Challenge: challengePtr, CleanupPending: cleanupErr != nil, CleanupError: cleanupErr}, nil
 }
 
 func (c *Coordinator) currentCertificate(ctx context.Context, domain Domain) (StoredCertificate, bool, error) {

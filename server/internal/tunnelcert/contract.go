@@ -104,7 +104,8 @@ type Domain struct {
 	CertificateGeneration uint64
 	RenewalDue            bool
 	// Replaces is the served certificate a renewal replaces (ARI); the order names it to the CA.
-	Replaces              *x509.Certificate
+	Replaces *x509.Certificate
+	// AllowOnDemandFallback lets the wildcard parent of an on-demand binding be issued, with no exact leaf named.
 	AllowOnDemandFallback bool
 	// LeafHostname is an ephemeral exact SNI requested under a verified
 	// one-label wildcard binding. It is never persisted as the wildcard
@@ -362,7 +363,7 @@ func (b CertificateBundle) Validate(hostname string, now time.Time, maxLifetime 
 }
 
 // validateExactLeafBundle is stricter than ordinary hostname coverage:
-// wildcard SANs are intentionally rejected so a fallback cannot silently
+// wildcard SANs are intentionally rejected so an exact-leaf issuance cannot silently
 // turn one requested SNI into a broadly valid certificate.
 func validateExactLeafBundle(bundle CertificateBundle, hostname string, now time.Time, maxLifetime time.Duration) error {
 	host, wildcard, err := normalizeHostname(hostname)

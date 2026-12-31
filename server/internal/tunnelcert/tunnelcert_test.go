@@ -123,12 +123,6 @@ func (s *memoryRevocationStore) MarkCertificateRevocationResult(_ context.Contex
 	return nil
 }
 
-type testFallback struct{ bundle CertificateBundle }
-
-func (f testFallback) IssueLeaf(context.Context, IssueRequest) (CertificateBundle, error) {
-	return cloneCertificateBundle(f.bundle), nil
-}
-
 func testBundle(t *testing.T, names []string, now time.Time, lifetime time.Duration) CertificateBundle {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -263,7 +257,7 @@ func TestCoordinatorStagesAllEdgesBeforeActivationAndCompletesCreate(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Issued || result.Fallback || result.Certificate.State != StateActive || result.Certificate.CertificateGeneration != 1 {
+	if !result.Issued || result.Certificate.State != StateActive || result.Certificate.CertificateGeneration != 1 {
 		t.Fatalf("result = %+v", result)
 	}
 	wantEvents := []string{"stage:edge_a", "stage:edge_b", "ready:edge_a", "ready:edge_b", "activate:edge_a", "activate:edge_b"}
@@ -295,7 +289,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.Issued || first.Fallback {
+	if !first.Issued {
 		t.Fatalf("managed customer wildcard = %+v", first)
 	}
 	if len(issuer.seen) != 1 || issuer.seen[0].Domain.Hostname != wildcard || issuer.seen[0].Strategy != StrategyDelegatedDNS01 {
@@ -311,7 +305,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !second.Issued || second.Fallback || second.Certificate.CertificateGeneration != first.Certificate.CertificateGeneration+1 {
+	if !second.Issued || second.Certificate.CertificateGeneration != first.Certificate.CertificateGeneration+1 {
 		t.Fatalf("managed customer wildcard renewal = %+v", second)
 	}
 	if len(issuer.seen) != 2 {
@@ -399,25 +393,6 @@ func TestMemoryIssuanceLockFencesOlderGenerationsAfterExpiry(t *testing.T) {
 	}
 	if ok, err := lock.Acquire(context.Background(), "dom_001", "issuer-c", 5, now.Add(2*time.Minute), now.Add(3*time.Minute)); err != nil || ok {
 		t.Fatalf("stale release removed newer lock = %v, %v", ok, err)
-	}
-}
-
-func TestCoordinatorOnDemandLeafUsesBoundedExactFallback(t *testing.T) {
-	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	issuer := &testIssuer{err: ErrIssuerRateLimited}
-	fallback := testFallback{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, _, _ := coordinatorForTest(t, issuer)
-	coordinator.config.Fallback = fallback
-	coordinator.config.Delegated = MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}
-	domain := testDomain("*.example.test", StrategyOnDemandLeaf)
-	domain.LeafHostname = "app.example.test"
-	domain.AllowOnDemandFallback = true
-	result, err := coordinator.Ensure(context.Background(), domain)
-	if err != nil || !result.Fallback || result.Certificate.State != StateActive {
-		t.Fatalf("fallback result = %+v, %v", result, err)
-	}
-	if result.Certificate.Issuer != "test-ca" {
-		t.Fatalf("fallback issuer = %q", result.Certificate.Issuer)
 	}
 }
 
