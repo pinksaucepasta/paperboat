@@ -187,7 +187,7 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 		}
 	}
 	sent := fake.sent("POST /v1/services")
-	if len(sent) != 1 || sent[0]["machine_id"] != "m_1" || sent[0]["kind"] != "host" || sent[0]["target"] != "192.168.1.20" || sent[0]["ports"] != "22,80" || sent[0]["name"] != "nas" || sent[0]["port"] != nil || sent[0]["scope"] != nil {
+	if len(sent) != 1 || sent[0]["machine_id"] != "m_1" || sent[0]["kind"] != "host" || sent[0]["target"] != "192.168.1.20" || fmt.Sprint(sent[0]["ports"]) != "[22 80]" || sent[0]["name"] != "nas" || sent[0]["port"] != nil || sent[0]["scope"] != nil {
 		t.Fatalf("publish body = %v", sent)
 	}
 }

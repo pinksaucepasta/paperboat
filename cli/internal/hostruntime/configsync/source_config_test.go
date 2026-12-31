@@ -569,7 +569,7 @@ func TestSourceConfigErrorsSayWhereAndWhatWasMeant(t *testing.T) {
 		{"{\"paths\": {\n  \"a\": {\"localpath\": \"~/a\", \"kind\": \"file\"}}}", `line 2, column 9: unknown key "localpath". Did you mean "local_path"?`},
 		{"// mine\n{\"colour\": 1}", `line 2, column 2: unknown key "colour". Keys: $schema, os,`},
 		{"{\"mode\":\n  \"sideways\"}", `line 1, column 2: "sideways" is not a mode; use pull_only, push_only or bidirectional`},
-		{"{\"mode\": \"pull_only\", \"automatic_updates\": \"yes\"}", `line 1, column 46: "automatic_updates" must be true or false`},
+		{"{\"mode\": \"pull_only\", \"automatic_updates\": \"yes\"}", `line 1, column 44: "automatic_updates" must be true or false`},
 		{"{\"paths\": {\"a\": {}},\n \"mode\": \"pull_only\",\n \"paths\": {}}", `line 3, column 2: "paths" appears more than once`},
 		{"{\"version\": 1}", `line 1, column 2: unknown key "version". Remove it; the file has one format`},
 		{"{\"enabled\": false}", "line 1, column 2: unknown key \"enabled\". Remove it; `pb config unassign <machine>` stops config sync there"},

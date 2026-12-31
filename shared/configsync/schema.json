@@ -161,7 +161,7 @@
         "on_conflict": {
           "$ref": "#/$defs/onConflict",
           "default": "ask",
-          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where).",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where); later changes still wait for approval unless automatic_updates is true.",
           "examples": [
             "repository_wins"
           ]
@@ -272,7 +272,7 @@
     "on_conflict": {
       "$ref": "#/$defs/onConflict",
       "default": "ask",
-      "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where).",
+      "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where); later changes still wait for approval unless automatic_updates is true.",
       "examples": [
         "repository_wins"
       ]

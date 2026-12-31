@@ -51,10 +51,22 @@ func hostHeaderFlag(command *cobra.Command, scheme string) (string, error) {
 	if host == "" {
 		return "", nil
 	}
-	if _, problem := (tunnelrouterules.NewTunnel{Scheme: scheme, HostHeader: host}).Problem(); problem != "" {
+	if problem := tunnelFlagProblem(tunnelrouterules.NewTunnel{Scheme: scheme, HostHeader: host}); problem != "" {
 		return "", temporaryInvalid(ErrTemporaryInvalidTarget, problem)
 	}
 	return strings.ToLower(host), nil
+}
+
+// tunnelFlagProblem names the flag a tunnel of this kind cannot have, and why; empty when there is none.
+func tunnelFlagProblem(t tunnelrouterules.NewTunnel) string {
+	choice, why := t.Problem()
+	switch choice {
+	case "":
+		return ""
+	case "access":
+		choice = t.Access
+	}
+	return "--" + strings.ReplaceAll(choice, "_", "-") + ": " + why
 }
 
 // chosenAccess is the access mode the flags name, or "" to take the workspace's default. --allow starts from a private

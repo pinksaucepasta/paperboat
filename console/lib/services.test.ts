@@ -80,7 +80,7 @@ test("the ready commands are the ones pb prints", () => {
   expect(web).toEqual(webServicePorts)
   const https = /WebPortTLS\(port int\) bool \{ return ([^}]+)\}/.exec(shared)?.[1].match(/\d+/g)?.map(Number) ?? []
   for (const port of webServicePorts)
-    expect(connectLines("127.100.128.5", String(port))[0].href).toBe(
+    expect(connectLines("127.100.128.5", [port])[0].href).toBe(
       `${https.includes(port) ? "https" : "http"}://127.100.128.5:${port}`,
     )
 })

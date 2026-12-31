@@ -298,9 +298,9 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		domains, _ := command.Flags().GetStringSlice("domain")
 		asked := tunnelrouterules.NewTunnel{Scheme: scheme, Access: mode, People: len(allowed) > 0, Subdomain: subdomain != "", Domain: len(domains) > 0, HostHeader: hostHeader}
-		_, problem := asked.Problem()
+		problem := tunnelFlagProblem(asked)
 		if asked.Scheme = "udp"; problem == "" && udpAddress != "" {
-			_, problem = asked.Problem()
+			problem = tunnelFlagProblem(asked)
 		}
 		if problem != "" {
 			return localArgumentError(problem)
