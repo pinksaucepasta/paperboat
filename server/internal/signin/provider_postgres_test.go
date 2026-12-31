@@ -498,6 +498,60 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 	}
 }
 
+// Every admin needs an authenticator, in the admin panel and in the console, whichever way they prove who they are: without
+// one the sign-in sets it up. An unknown address and a wrong password get the same answer.
+func TestEveryAdminNeedsAnAuthenticator(t *testing.T) {
+	s, ctx := testService(t)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, true)
+	id, email := s.account(t, ctx)
+	if _, err := s.Operators.Login(ctx, email, testPassword); !errors.Is(err, operatorauth.ErrInvalid) {
+		t.Fatalf("somebody who is no admin: %v", err)
+	}
+	s.grant(t, ctx, id)
+	for _, wrong := range []string{email, address("nobody")} {
+		if _, err := s.Operators.Login(ctx, wrong, "not the password"); !errors.Is(err, operatorauth.ErrInvalid) {
+			t.Fatalf("%s with a wrong password: %v", wrong, err)
+		}
+	}
+	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
+	state, browser := s.trip(t, ctx, f, p.ID, PurposeConnect, id)
+	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, id); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactorSetup {
+		t.Fatalf("an admin sets it up in the console too: %+v %v", out, err)
+	}
+	var session operatorauth.Session
+	both := func(want operatorauth.MFAState, state string) {
+		t.Helper()
+		var err error
+		if session, err = s.Operators.Login(ctx, email, testPassword); err != nil || session.MFA != want {
+			t.Fatalf("the password: %q %v, want %q", session.MFA, err, want)
+		}
+		back, browser := s.trip(t, ctx, f, p.ID, PurposeAdminPanel, "")
+		out, err := s.FinishProvider(ctx, p.ID, "code", back, browser, "")
+		if err != nil || out.Operator == nil || out.State != state || out.Operator.MFA != want {
+			t.Fatalf("the provider: %+v %v, want %q", out, err, state)
+		}
+		for name, token := range map[string]string{"password": session.Token, "provider": out.Operator.Token} {
+			if _, err := s.Operators.Authenticate(ctx, token, "", false); !errors.Is(err, operatorauth.ErrInvalid) {
+				t.Fatalf("the %s alone opens the panel: %v", name, err)
+			}
+		}
+	}
+	both(operatorauth.MFAEnroll, stepFactorSetup)
+	enrollment, err := s.Operators.EnrollStart(ctx, session.Token, session.CSRF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _ := credentials.TOTPCode(enrollment.Secret, time.Now())
+	if _, _, err = s.Operators.EnrollConfirm(ctx, session.Token, session.CSRF, code); err != nil {
+		t.Fatal(err)
+	}
+	both(operatorauth.MFAVerify, stepFactor)
+}
+
 func TestAddProviderAcceptsPreallocatedID(t *testing.T) {
 	s, ctx := testService(t)
 	f := newIssuer(t)

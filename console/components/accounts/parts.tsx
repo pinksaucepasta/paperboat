@@ -1,6 +1,6 @@
 import { BrandScreen } from "@/components/brand-screen"
 
-/** A sign-in step: its title and form on a card, on the brand screen. */
+/** A question to somebody signed in (connect an agent): its title and form on a card, on the brand screen. */
 export function AccountCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <BrandScreen home={false}>

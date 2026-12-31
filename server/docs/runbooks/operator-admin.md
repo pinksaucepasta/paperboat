@@ -15,15 +15,14 @@ operator access.
 | admin | All operator APIs, account/team suspensions, pricing/policy changes, key and release trust operations |
 
 Set `PAPERBOAT_OPERATOR_EMAIL` to the first operator's email in the server
-environment. The email-first API is `POST /v1/operator/email` with
-`{"email":"..."}`; it returns `setup_password` for the configured email until
-the first operator is created, `password` for an existing active operator, and
-404 otherwise. The first operator also needs the setup token that
-`paperboat-server admin operator-setup-token` prints on the server (in its
-container, with the server's own settings): it follows from the server's
-encryption key, so knowing the email is not enough. Submit
-`{"email":"...","token":"...","password":"...","name":"..."}` to `POST /v1/operator/setup`
-once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
+environment. `paperboat-server admin operator-setup-token` (in the server's
+container, with its own settings; `PAPERBOAT_ADMIN_ORIGIN` or `PAPERBOAT_DOMAIN`
+says where the panel is) prints that operator's link. Its token follows from the
+server's encryption key, so knowing the email is not enough, and no request says
+whether an email is an operator's or whether the first setup is still open. The
+page sends `{"email":"...","token":"...","password":"...","name":"..."}` to
+`POST /v1/operator/setup` once; afterwards `{"email":"...","password":"..."}` goes to
+`POST /v1/operator/login`, which answers an unknown email like a wrong password.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
 
@@ -37,7 +36,8 @@ pending sessions.
 On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
 the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
 for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
-factor. Such a server has no setup token.
+factor. Such a server has no setup token. An admin needs an authenticator there too: an account without one
+sets it up at its next sign-in, to the panel or to the console.
 
 ### Second factor (required)
 

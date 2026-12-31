@@ -530,6 +530,30 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	}
 }
 
+// An admin whose address was never confirmed keeps the authenticator: a mail to the address alone does not open the admin panel.
+func TestAMailedLinkKeepsAnAdminsAuthenticator(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	s.enroll(t, ctx, Person{UserID: id})
+	s.grant(t, ctx, id)
+	var link string
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.UseLink(ctx, LinkUse{Token: link, Password: "another long test password"}); err != nil || out.State != stepFactor {
+		t.Fatalf("the authenticator is not asked for: %+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1`, id); n != 1 {
+		t.Fatalf("%d authenticators, want the admin's own", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, id); n != 1 {
+		t.Fatal("the link did not confirm the address")
+	}
+}
+
 // The first admin's address may have an account that somebody else made: they take it over without its second factor and logins.
 func TestTheFirstAdminTakesOverAnUnconfirmedAccount(t *testing.T) {
 	s, ctx := testService(t)

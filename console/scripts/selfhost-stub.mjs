@@ -242,10 +242,20 @@ export function selfhost(method, path, body, mail = true, me = "") {
         ? "second_factor"
         : body.email?.startsWith("setup")
           ? "second_factor_setup"
-          : "signed_in",
+          : body.email?.startsWith("confirm")
+            ? "confirm_email"
+            : "signed_in",
     }
   if (path === "auth/second-factor/verify" && body.code === "000000")
     return { refused: 401, code: "wrong_code", message: "That code was not accepted." }
+  if (path === "auth/links/inspect" && ["reset", "confirm"].includes(body.token))
+    return {
+      kind: body.token === "reset" ? "reset" : "confirm_email",
+      expires_at: ahead(day),
+      email: "lisa@example.test",
+      needs_name: false,
+      needs_password: body.token === "reset",
+    }
   if (path === "auth/links/inspect")
     return {
       kind: "invitation",

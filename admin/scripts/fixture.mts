@@ -2221,17 +2221,25 @@ export function startFixture(port: number) {
       }
       const recovery_codes = Array.from({ length: 10 }, (_, i) => `ab${i}d-efgh-ijkl-mnop`)
       const codeOk = body.code === "123456"
+      if ([...failing].some((path) => url.pathname.startsWith(path)))
+        return refused(503, "unavailable", "This part is unavailable.")
       switch (url.pathname) {
-        case "/v1/operator/email":
-          return send(200, { data: { next: body.email === "first@example.test" ? "setup_password" : "password" } })
         case "/v1/operator/setup":
           return body.token === "invite-FIXTURE-token" && body.name
             ? signedIn("support", "enroll")
-            : refused(400, "invalid_request", "Operator setup was rejected.")
+            : refused(
+                400,
+                "invalid_request",
+                "This link does not work any more, or the password is shorter than 12 characters or too common.",
+              )
         case "/v1/operator/login":
           return body.password === "correct horse battery"
             ? signedIn("admin", "verify")
-            : refused(401, "invalid_credentials", "Operator sign-in failed.")
+            : refused(
+                401,
+                "invalid_credentials",
+                "The address or the password is wrong. After five wrong tries nothing is accepted for 15 minutes.",
+              )
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
@@ -2239,6 +2247,7 @@ export function startFixture(port: number) {
       const own = session.endsWith("-selfhost")
       if (own && ["/v1/auth/links/use", "/v1/auth/providers/company/callback"].includes(url.pathname))
         return send(200, { data: { state: "signed_in", csrf_token: "csrf-fixture" } }, cookie("admin-selfhost"))
+      if (own && url.pathname === "/v1/auth/password/forgot") return send(204, undefined)
       if (url.pathname.startsWith("/v1/auth/"))
         return own && url.pathname in selfhostReads
           ? answer(selfhostReads[url.pathname])
@@ -2276,8 +2285,6 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if ([...failing].some((path) => url.pathname.startsWith(path)))
-        return refused(503, "unavailable", "This part is unavailable.")
       if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))

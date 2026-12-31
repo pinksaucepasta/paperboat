@@ -135,7 +135,8 @@ type HTTPConfig struct {
 	Address                  string   `json:"address"`
 	PublicBaseURL            string   `json:"public_base_url"`
 	AllowedOrigins           []string `json:"allowed_origins"`
-	// AdminOrigin is the admin panel's address, for the links that open it and for sign-in providers (PAPERBOAT_ADMIN_ORIGIN).
+	// AdminOrigin is the admin panel's address (PAPERBOAT_ADMIN_ORIGIN), for the links that open it and for sign-in providers.
+	// It is the only page that may use an operator's session.
 	AdminOrigin       string        `json:"admin_origin"`
 	ReadHeaderTimeout time.Duration `json:"read_header_timeout"`
 	RequestTimeout    time.Duration `json:"request_timeout"`

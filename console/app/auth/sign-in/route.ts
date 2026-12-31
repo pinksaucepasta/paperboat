@@ -12,6 +12,7 @@ import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { traceFrom } from "@/lib/error-reference"
+import { publicConfig } from "@/lib/runtime-config"
 import { maintenanceFrom } from "@/lib/maintenance"
 
 export async function GET(request: Request): Promise<Response> {
@@ -101,7 +102,7 @@ function ownSignIn(request: Request, returnTo: string | undefined): Response {
 }
 
 function failed(reference?: string): Response {
-  const url = new URL("/auth/failed", consoleOrigin())
+  const url = new URL(publicConfig().selfHosted ? "/login/failed" : "/auth/failed", consoleOrigin())
   if (reference) url.searchParams.set("ref", reference)
   return Response.redirect(url, 302)
 }

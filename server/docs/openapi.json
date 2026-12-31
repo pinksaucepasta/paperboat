@@ -54644,46 +54644,6 @@
         ]
       }
     },
-    "/v1/operator/email": {
-      "post": {
-        "operationId": "operator_email",
-        "summary": "Check operator email",
-        "responses": {
-          "200": {
-            "description": "Operator authentication step or session"
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Invalid credentials"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "password": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/operator/setup": {
       "post": {
         "operationId": "operator_setup",
@@ -54760,7 +54720,7 @@
                   },
                   "token": {
                     "type": "string",
-                    "description": "The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server."
+                    "description": "The setup token: from an admin's invitation, or for the first operator from the link that `paperboat-server admin operator-setup-token` prints on the server."
                   },
                   "name": {
                     "type": "string",
