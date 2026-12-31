@@ -412,7 +412,8 @@ async function visit(page, look) {
       const still = await tab
         .evaluate((since) => {
           const last = window.__frames?.at(-1);
-          const drawn = !document.querySelector("main") || last?.items.some((item) => item.page || item.dialog);
+          // The page left behind by a click stays in the document, not displayed.
+          const drawn = ![...document.querySelectorAll("main")].some((el) => el.checkVisibility()) || last?.items.some((item) => item.page || item.dialog);
           return drawn && last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
         }, since)
         .catch(() => false);
@@ -448,7 +449,7 @@ async function visit(page, look) {
       result.failed ??= "still loading after 12 s";
       result.notes.push(`not answered: ${[...asked].map((request) => new URL(request.url()).pathname).join(", ") || "nothing"}`, ...said);
     }
-    if (await tab.evaluate(() => document.querySelector("main") && !window.__frames.at(-1)?.items.some((item) => item.page || item.dialog)))
+    if (await tab.evaluate(() => [...document.querySelectorAll("main")].some((el) => el.checkVisibility()) && !window.__frames.at(-1)?.items.some((item) => item.page || item.dialog)))
       result.failed ??= "nothing of the page to see after 12 s";
     result.faults = faults(way, result);
     results.push(result);
