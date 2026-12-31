@@ -19,10 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main (purge_halfinstall_unix_test.go). F1-09 (a test Mac): a failed pair left a half-installed Mac
-// that uninstall could not clear. Here the install stopped before registering the launchd job: the binary, the
-// record, the state, a stale socket file and a running pb are there, no job. Uninstall clears all of it, stops only
-// the installed pb, and a second run over the clean machine is a no-op that still succeeds.
+// An install that stopped before registering the launchd job leaves binary, record, state, a stale
+// socket file and a running pb. Uninstall clears all of it, stops only the installed pb, and a second
+// run is a no-op that succeeds.
 func TestDarwinPurgeClearsAHalfInstallAndIsIdempotent(t *testing.T) {
 	h, commands := testHost(t, "darwin")
 	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")

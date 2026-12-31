@@ -25,14 +25,8 @@ func (eligibleSnapshotSource) Snapshot(context.Context) (localapi.Snapshot, erro
 	return localapi.Snapshot{}, nil
 }
 
-// Main 15fc66e584 TestAutomaticUpdateEligibleOnlyForARunningSignedInMachine
-// (updated/automatic_eligible_unix_test.go): the automatic updater acts only on a running, enabled,
-// signed-in machine (user decision 2026-12-07); a stopped, signed-out, revoked or never-paired, or
-// service-disabled machine is left alone. The tip folds main's probe states into paperboatd's
-// updateEligible (paperboatd.go:757): host child ready, service not disabled, and the host child's
-// identity signed in with a machine ID. There is no degraded/offline-from-server state on that
-// identity, so main's ready/degraded/offline true cases are the one true case here: a ready host
-// child reporting a signed-in machine.
+// The automatic updater acts only on a running, enabled, signed-in machine; a stopped, signed-out,
+// revoked, never-paired or service-disabled one is left alone.
 func TestAutomaticUpdateEligibleOnlyForARunningSignedInMachine(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, shorttemp.Dir(t))
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {

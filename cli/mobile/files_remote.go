@@ -328,9 +328,9 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 }
 
 // runDownload is one download: a slot, the stream, the size and disk checks, a hidden temp file in the Inbox, then
-// publish under a free name (inbox.Publish, as the laptop Inbox does). A failed attempt keeps the temp file and the
-// next one (Retry) asks the machine for the rest (Range with If-Range, as the laptop Inbox does, inbox.go:469); the
-// file goes when the download is published, cancelled or dropped (transfer.closeFiles).
+// publish under a free name (inbox.Publish). A failed attempt keeps the temp file and the next one (Retry) asks the
+// machine for the rest (Range with If-Range); the file goes when the download is published, cancelled or dropped
+// (transfer.closeFiles).
 func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	offset, etag := t.resumePoint()
 	t.mu.Lock()
@@ -802,9 +802,9 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	return requestRow(updated), nil
 }
 
-// teamInboxTransfers is the console's Transfers list (console/components/files/transfers.tsx:22-29): approved
-// requests the user sends or receives that are sending, paused, or failed and not yet expired, and files that a machine or
-// storage keeps until their computer is back ("paused", for the reason "waiting_...").
+// teamInboxTransfers is the console's Transfers list: approved requests the user sends or receives that are sending,
+// paused, or failed and not yet expired, and files that a machine or storage keeps until their computer is back
+// ("paused", for the reason "waiting_...").
 func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	s, err := c.currentSession()
 	if err != nil {

@@ -437,9 +437,8 @@ func machineError(c *collector, path string, x *index, name string) string {
 	return code
 }
 
-// reachTags is tags plus every well-formed tag a reach names that no machine carries yet: like a
-// tag declared in Tailscale's tagOwners before any node has it, it matches nothing until a
-// machine is tagged (a CI recipe's tag:ci may be created after the agent recipe that reaches it).
+// reachTags is tags plus every well-formed tag a reach names that no machine carries yet: it matches
+// nothing until a machine is tagged (a tag may be created after the recipe that reaches it).
 func reachTags(tags map[string][]string, dst []string) map[string][]string {
 	out := tags
 	for _, d := range dst {

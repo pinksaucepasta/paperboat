@@ -393,8 +393,8 @@ func wakeRoute(target netip.Addr, own []netip.Prefix) (netip.Addr, netip.Addr, e
 	return netip.Addr{}, netip.Addr{}, fmt.Errorf("no network of this machine holds %s; Wake-on-LAN only reaches the machine's own IPv4 subnets", target)
 }
 
-// Wake sends a magic packet for mac to the broadcast address of this machine's subnet that holds target, UDP port 9.
-// Prior art: tailscale feature/wakeonlan (source bound to the interface address, one packet per interface).
+// Wake sends a magic packet for mac to the broadcast address of this machine's subnet that holds target, UDP port 9,
+// from that interface's own address.
 func Wake(mac net.HardwareAddr, target netip.Addr) error {
 	conn, err := dialWake(target)
 	if err != nil {

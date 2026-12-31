@@ -31,7 +31,7 @@ func TestEnsureDarwinSystemTrustAddsOnceAndReusesExactRoot(t *testing.T) {
 	// is initially absent. Presence alone must trigger an explicit trust update.
 	trusted := false
 	adds := 0
-	// The dialog wait shows the installer's live step (G-33 macOS #2: 16 s with nothing new on the terminal).
+	// The dialog wait shows the installer's live step.
 	var steps []string
 	waiting := false
 	previous := TrustWaitStep

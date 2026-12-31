@@ -1,22 +1,19 @@
-// Package recipeenv is paperboatd's machine-wide recipe ENV (ARCH-SIMPLIFY 1.6; L9 contract P8, amendment A7/B8).
+// Package recipeenv is paperboatd's machine-wide recipe ENV.
 //
-// An administrator binds the machine to a recipe (`sudo pb pair pbr_…` -> admin op recipe-bind -> Bind): paperboatd
-// starts the recipe session from the token itself, hands the host child only that session and root's recipe key
-// (work socket POST /v1/local/recipe/enroll, answering machine id, identity public key, token id and machine public
-// key) and writes them plus the recipe key into root/recipe-binding.json. The pbr_ token never leaves root.
-// root/ is the only source of the recipe key; root never reads the user/ copy or any file inside user/.
+// An administrator binds the machine to a recipe (`sudo pb pair pbr_…`): paperboatd starts the recipe
+// session from the token itself, hands the host child only that session and root's recipe key, and
+// writes them into root/recipe-binding.json. The pbr_ token never leaves root, and root never reads
+// any file inside user/.
 //
-// paperboatd then fetches this machine's recipe itself over its own TLS client (POST /v1/machine-recipe) at start, on
-// a recipe event and every 5 minutes. The machine proof comes from `pb daemon __userdir machine-proof`, run as the
-// login user (UserSideMachineProof); paperboatd checks that the proof is signed by the bound identity key and covers
-// exactly its request before sending it. Values are applied with the systemenv backends only when the answer's token
-// id and machine id equal the binding's.
+// paperboatd fetches the machine's recipe over its own TLS client at start, on a recipe event and
+// every 5 minutes. The login user produces the machine proof (`pb daemon __userdir machine-proof`);
+// paperboatd checks that it is signed by the bound identity key and covers exactly its request.
 //
-// Trust: the binding comes only from root; the login user can only withhold a proof (like an outage). HPKE base mode
-// has no sender authentication, so a vault that opens proves nothing: the server-asserted token id and machine id are
-// compared with the root-held binding. A failed fetch, decrypt or check changes nothing; only the exact final answers
-// (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove the ENV, and only what
-// root/systemenv-applied.json records paperboatd applied.
+// Trust: the binding comes only from root; the login user can only withhold a proof. HPKE base mode
+// has no sender authentication, so the server-asserted token id and machine id are compared with the
+// root-held binding. A failed fetch, decrypt or check changes nothing; only the final answers
+// (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove the ENV that
+// paperboatd applied.
 package recipeenv
 
 import (

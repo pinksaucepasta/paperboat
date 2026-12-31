@@ -381,8 +381,8 @@ jobs:
         id: prior
         env:
           GH_TOKEN: ${{ github.token }}
-          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
-          # (zero users, zero compatibility). Delete it at launch (CHECKLIST.md "R. Release safety").
+          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, only while
+          # there are no users.
           SKEW_GATE: ${{ vars.PAPERBOAT_SKEW_GATE }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
@@ -1015,9 +1015,8 @@ jobs:
         timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
-          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
-          # (zero users, zero compatibility: old releases need not work with the new server). Delete it at launch
-          # (CHECKLIST.md "R. Release safety").
+          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, only while
+          # there are no users (old releases need not work with the new server).
           SKEW_GATE: ${{ vars.PAPERBOAT_SKEW_GATE }}
         shell: bash
         run: |
@@ -1342,10 +1341,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The checks above read through the token, which also sees drafts. On 2026-11-04 GitHub
-          # accepted `--draft=false` twice (2026.11.04.10, 2026.11.05.2) while the release stayed a
-          # draft, and TUF was signed for assets that answer 404 to every client. Sign nothing until
-          # an unauthenticated read sees the release published and every asset downloadable.
+          # The checks above read through the token, which also sees drafts. GitHub can accept `--draft=false` while
+          # the release stays a draft, so sign nothing until an unauthenticated read sees it published and every
+          # asset downloadable.
           release_api="https://api.github.com/repos/$PAPERBOAT_GITHUB_REPOSITORY/releases/tags/$RELEASE_VERSION"
           assets=$(python3 -c 'import json,sys; print(" ".join(a["name"] for a in json.load(open(sys.argv[1]))["assets"]))' "$RUNNER_TEMP/published-release.json")
           test -n "$assets"
@@ -1560,8 +1558,7 @@ jobs:
             printf 'Release **%s** published five qualified products, a signed SHA256SUMS and signed TUF metadata; Latest advanced after origin verification.\n' "$RELEASE_VERSION" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  # Every release also ships its service images and the signed self-host packages, no manual step
-  # (prior art: ~/ref/headscale/.github/workflows/release.yml publishes ghcr images in the tag's goreleaser run).
+  # Every release also ships its service images and the signed self-host packages, with no manual step.
   service-containers:
     name: Service images ${{ matrix.service }}
     # Ungated: the deploy needs these images before the CLI may publish. Only a tag push builds them; a dispatched

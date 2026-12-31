@@ -1,15 +1,7 @@
-// Browser check for F1-12 (Add machine dialog: the right command, live update when the machine
-// connects). Run on / (the machines list; there is no /machines page), signed in, Personal workspace. Opens the
-// Add machine dialog, checks the pairing command against what the server publishes
-// (GET /v1/machines/overview bootstrap_command) and against the enrollment it created
-// (GET /v1/machine-enrollments/{id}, waiting), switches to "Approve in browser instead" (the same
-// command without a token) and back, and closing the dialog cancels the unused enrollment.
-//
-// With `window.__connect = <loopback sink URL>` it keeps the dialog open after the first checks,
-// sends the pairing command (one-shot token inside) to that sink (a loopback listener that stores it for the machine to run; `pb pair
-// --enrollment-token-file`; the token is never printed or kept in the steps), and waits up to four
-// minutes (window.__connectWait) for the dialog to turn into "Machine connected" with an Open machine link, then checks
-// the machine exists on the server. `window.__machineId` holds its id for cleanup. Prints the steps.
+// Browser check of the Add machine dialog: the right command, and a live update when the machine connects. Run on /,
+// signed in, Personal workspace. With `window.__connect = <loopback sink URL>` it sends the one-shot pairing command
+// there and waits up to four minutes (window.__connectWait) for "Machine connected"; `window.__machineId` holds its id
+// for cleanup. The token is never printed. Prints the steps.
 ;(async () => {
   const sink = window.__connect
   // `window.__connectWindows = true` sends the Windows (PowerShell) command instead; `window.__connectWait` is the

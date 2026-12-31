@@ -292,10 +292,8 @@ function InstallReturn({ requested }: { requested: boolean }) {
 }
 
 /**
- * Where GitHub returns a connect started here or by `pb` (/github/callback?code=…&state=…, sent here
- * by the server's registered callback). The exchange is finished through the console, with its
- * session; the result shows here with the way back to where it started. A connect without
- * `return_to` came from `pb`.
+ * Where GitHub returns a connect started here or by `pb` (/github/callback). The exchange is finished through the
+ * console, with its session. A connect without `return_to` came from `pb`.
  */
 export function GitHubCallback() {
   const params = useSearchParams()

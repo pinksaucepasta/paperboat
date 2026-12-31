@@ -135,7 +135,7 @@ export function nameProblem(name: string) {
   return "Use only letters, numbers and dashes."
 }
 
-/** Starting points for the empty list: PLAN F26 "Three recipes". */
+/** Starting points for the empty list. */
 export const templates = [
   {
     id: "ci",

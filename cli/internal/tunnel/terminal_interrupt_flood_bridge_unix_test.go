@@ -16,9 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// X-24 on a real client: `pb connect` reads the daemon's terminal through the local stream (ServeLocalPeerConn) and its own queue, and the
-// console paints at a few hundred KB/s (a Windows ConPTY, measured 160 KB/s: 5-8 MB kept coming 30-50 s after Ctrl-C).
-// Whatever the local stream holds below the Ctrl-C cut is painted after it, so the bound is what the stream may hold.
+// `pb connect` reads the daemon's terminal through the local stream (ServeLocalPeerConn) and its own queue, and a
+// console paints at a few hundred KB/s. Whatever the local stream holds below the Ctrl-C cut is painted after it, so
+// the bound is what the stream may hold.
 func TestCtrlCUnderAFloodStopsThePaintThroughTheLocalStream(t *testing.T) {
 	host, authorizer, sessions, target := terminalReplayHost(t)
 	wire := newExecCanaryWire()
@@ -98,8 +98,9 @@ func TestCtrlCUnderAFloodStopsThePaintThroughTheLocalStream(t *testing.T) {
 	}
 }
 
-// N6: yes floods, a paste is stuck behind it, Ctrl-C: the window must keep showing output. The daemon's whole path is here
-// (cursor terminal, local stream with its committed cursor, the CLI's queue), because the cursor is what ended the output.
+// Yes floods, a paste is stuck behind it, Ctrl-C: the window must keep showing output. The daemon's whole path is here
+// (cursor terminal, local stream with its committed cursor, the CLI's queue), because the cursor is what ended the
+// output.
 func TestCtrlCWithAPasteInFlightKeepsTheWindowAlive(t *testing.T) {
 	host, authorizer, _, target := terminalReplayHost(t)
 	bridge := &LocalPeerCursorBridge{}

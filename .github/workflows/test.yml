@@ -12,7 +12,7 @@ name: Test
 on:
   push:
     branches: [main, 'batch/**', 'ci/**']
-    # Tracker and doc-only pushes start no CI (they queued behind each other, 2026-11-04).
+    # Tracker and doc-only pushes start no CI.
     paths-ignore: ['CHECKLIST.md', 'PLAN.md', 'WHITEBOARD.md', 'docs/**/*.md', '**/README.md']
   workflow_dispatch:
     inputs:
@@ -52,9 +52,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Tailscale's test.yml: a group per run, so no push or dispatch preempts another (a shared group per ref replaced queued
-  # main runs before they started, and with five worktrees pushing it cancelled every main run before it ended, 2026-11-09).
-  # A batch/** lane branch is the exception: only its newest push matters, so a push cancels the older run of the same branch.
+  # A group per run, so no push or dispatch preempts another (a shared group per ref replaces queued main
+  # runs before they start). A batch/** lane branch is the exception: only its newest push matters.
   group: ${{ github.workflow }}-${{ startsWith(github.ref, 'refs/heads/batch/') && github.ref || github.run_id }}
   cancel-in-progress: true
 
@@ -111,7 +110,7 @@ jobs:
     needs: changes
     # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
-    # GitHub-hosted machines. A macOS or Windows job GitHub finds none for (cancelled, "not acquired by Runner": capacity) runs on our second
+    # Tracker and doc-only pushes start no CI.
     # account; the `CI` job starts it there and reads its result (tools/ci_second_account.py).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -301,9 +300,9 @@ jobs:
           INPUTS_JSON: ${{ toJSON(inputs) }}
         run: python3 tools/ci_second_account.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --jobs "$SECOND_JOBS" --inputs "$INPUTS_JSON"
 
-  # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes and
-  # dispatches of the whole suite (no packages, no -run, count 1, race detector, shared) wait. Reuse is recorded here, so a whole-suite
-  # dispatch of a ci/ commit (a discovery run, 2026-12-18) leaves its green groups for the commits after it.
+  # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's
+  # verdict, so only pushes and whole-suite dispatches (no packages, no -run, count 1, race detector, shared)
+  # wait. Reuse is recorded here, so a whole-suite dispatch of a ci/ commit leaves its green groups for later commits.
   ci:
     name: CI
     needs: [changes, platform, s4u, macos-root, package, second]

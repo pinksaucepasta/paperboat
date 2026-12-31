@@ -1,15 +1,13 @@
-// Package devicedetect names the kind of machine the daemon runs on (a shared/devicetype id), so the console
-// and the app can draw the right icon without the user saying so. It never guesses: when the signals do not
-// settle it, the answer is "" and the server shows the machine as unknown (the user can override it there).
+// Package devicedetect names the kind of machine the daemon runs on (a shared/devicetype id), so the
+// console and the app can draw the right icon. It never guesses: when the signals do not settle it,
+// the answer is "" and the machine shows as unknown (the user can override it).
 //
-// The decisions are pure functions over file contents or command output (below, and in winprobe.go) so each OS
-// has fixture tests; detect_<os>.go only reads the host. No PowerShell/WMI and no console windows: Windows
-// uses syscalls and the registry only.
+// The decisions are pure functions over file contents or command output (below and in winprobe.go);
+// detect_<os>.go only reads the host. Windows uses syscalls and the registry only: no PowerShell or
+// WMI, and no console windows.
 //
-// Prior art, copied: ~/ref/t3code/apps/server/src/environment/ServerEnvironmentMachine.ts (DMI_CHASSIS_KINDS,
-// VIRTUALIZATION_MARKERS, machineKindFromAppleProductName, machineKindFromDmi, detectDarwinMachineKind,
-// detectLinuxMachineKind: same tables, same order). Added here: single-board computers from the devicetree
-// (tailscale hostinfo/hostinfo_linux.go deviceModelLinux reads the same file) and the Windows side.
+// The chassis, model and virtualization tables are adapted from T3 Code (MIT License,
+// Copyright (c) 2026 T3 Tools Inc.).
 package devicedetect
 
 import (

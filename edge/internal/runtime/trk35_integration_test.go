@@ -21,15 +21,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// TestTRK35IntegratedRouteLifecycleFaultHarness composes the edge route worker,
-// canonical matcher, durable admission authority, and a real yamux carrier.
-// The host side is an in-memory origin goroutine. The sequence intentionally
-// crosses process/control and data-plane boundaries instead of calling route
-// state transitions in isolation:
-//
-//	control outage -> reconnect -> lost ACK -> process/carrier restart/replay
-//	-> bounded overload -> failed replacement with old traffic retained
-//	-> replacement recovery -> exact empty snapshot and carrier cleanup.
+// TestTRK35IntegratedRouteLifecycleFaultHarness runs the route worker, matcher, durable admission
+// authority and a real yamux carrier with an in-memory origin, through: control outage, reconnect, lost
+// ACK, carrier restart and replay, bounded overload, failed replacement with old traffic retained,
+// recovery, then an empty snapshot and carrier cleanup.
 func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
 	oldAssignment := durableWorkerAssignment(publicKey, thumbprint, "route_trk35_integration", "assignment_trk35_old", route.TunnelHTTPSWSS)

@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro"
-/** Product moments on a three-column grid: terminals, private access, tunnels, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
+/** Product moments on a three-column grid: terminals, private access, tunnels, recipes, and a full-width comparison strip. */
 import { installerBase, localDomain, tunnelDomain } from "../site"
 const addresses = [
   `3000.studio.${localDomain}`,
@@ -12,14 +12,12 @@ const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
 ]
-// Tailscale and NetBird in their default setup (a TUN adapter) next to Paperboat, row by row.
+// Other products in their default setup (a TUN adapter) next to Paperboat, row by row.
 const fits = [
   ["Network adapter", "Adds one", "None"],
   ["Routes and DNS", "Changed", "Untouched"],
   ["Your company VPN", "Can clash", "Keeps running"],
-  // Without a TUN device: tailscale 1.107 cmd/containerboot/settings.go:111,259-272 (userspace by default, its
-  // destination settings refused) and docs "userspace networking"; netbird 752646a client/Dockerfile-rootless and docs
-  // "no outbound connections except via socks proxy".
+  // Without a TUN device: what their own docs say their userspace and rootless modes cannot do.
   ["In a container without extra rights", "Programs need a proxy to reach machines", "The same as on your laptop"],
   ["How you reach a machine", "Its 100.x address", `127.100.x.y, or *.${localDomain}`],
 ]

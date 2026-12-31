@@ -371,10 +371,9 @@ export async function grantRecordingKey(teamId: string, state: RecordingKeyState
 }
 
 /**
- * Replaces the recording key (generation N+1) from a member's own copy of generation N: the vault worker opens the copy,
- * makes the new key pair, signs it with generation N's signing key, seals the old bundle to the new key (older
- * recordings stay readable) and the new one to every viewer with a vault. Machines accept the new key only because
- * that signature verifies under the key they pinned. Only public keys, the signature and sealed copies reach the server.
+ * Replaces the recording key (generation N+1): the worker makes a new pair, signs it with generation N's signing key,
+ * and seals the old bundle to the new key so older recordings stay readable. Machines accept it only because that
+ * signature verifies under the key they pinned. Only public keys, the signature and sealed copies reach the server.
  */
 export async function rotateRecordingKey(
   teamId: string,
@@ -408,10 +407,8 @@ export async function rotateRecordingKey(
 export const keyHeld = (state: RecordingKeyState) => state.viewers.some((viewer) => viewer.has_grant)
 
 /**
- * Resets a recording key nobody holds (team owner only): the vault worker signs the next generation with this account's
- * ENV writer key, the identity the ENV team-vault reset uses, and seals it for every viewer with a vault. Machines accept
- * it only because that signature verifies under the reset key generation 1 pinned. There is no previous bundle, so every
- * recording made before becomes unreadable. Only public keys, the signature and sealed copies reach the server.
+ * Resets a recording key nobody holds (team owner only): signed with this account's ENV writer key, which machines
+ * verify against the reset key pinned at generation 1. Every earlier recording becomes unreadable.
  */
 export async function resetRecordingKey(
   teamId: string,

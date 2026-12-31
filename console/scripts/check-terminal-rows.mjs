@@ -1,9 +1,6 @@
-// Headless checks for the browser terminal rows F3-13 (hidden tab), F3-14 (two windows) and F3-19
-// (truthful errors) on a Linux machine. Run with playwright-core installed:
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> MACHINE=<machine id>
-//   ROW=<f307|f308|f313|f314|f319|w15> [MACHINE_SHELL=powershell]  (f308 also needs MEMBER_STATE and MEMBER_EMAIL: a second console account) [CHROME_ARG=<one extra Chromium flag>] [HIDDEN_MS=<frozen time, default 125000>] node check-terminal-rows.mjs
-// A row passes only when data-terminal-phase is "attached" and an echoed marker shows on screen.
-// Screenshots: /tmp/terminal-rows-<row>-*.png. The terminal it opens is closed at the end.
+// Headless checks of browser terminal behaviour on a Linux machine; a row passes only when attached and an echo shows.
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<origin> MACHINE=<id> ROW=<f307|f308|f313|f314|f319|w15>
+//   [MACHINE_SHELL=powershell] [MEMBER_STATE, MEMBER_EMAIL: for f308] [CHROME_ARG] [HIDDEN_MS=125000] node check-terminal-rows.mjs
 import { chromium } from "playwright-core"
 import { execSync } from "node:child_process"
 
@@ -213,7 +210,7 @@ const sttyCols = async (p) => {
   return NaN
 }
 
-// F3-07: open, type, resize, reconnect, close, from the console.
+// Open, type, resize, reconnect, close, from the console.
 async function f307() {
   const { p, id } = await open()
   // A failed echo is one failed step: the rest runs while the terminal is attached.
@@ -275,7 +272,7 @@ const peopleLack = (p, text, ms = 15000) =>
       () => false,
     )
 
-// F3-08: the sharing panel: real identities, join codes, guests with and without an account, presence.
+// The sharing panel: real identities, join codes, guests with and without an account, presence.
 async function f308() {
   const { p, id } = await open()
   // A failed echo is one failed step: the rest runs while the terminal is attached.
@@ -418,7 +415,7 @@ async function f314() {
     await shot(to, `${name}-other`)
     log(both, `${name}: both windows echo`)
   }
-  // The size rule (F3-17): the shell has the size of the typing window that was last active.
+  // The size rule: the shell has the size of the typing window that was last active.
   await b.setViewportSize({ width: 800, height: 520 })
   await a.bringToFront()
   await a.waitForTimeout(3000)

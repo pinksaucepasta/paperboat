@@ -99,8 +99,8 @@ type Claims struct {
 	ConnectorGeneration    uint64   `json:"connector_generation,omitempty"`
 	EdgePool               string   `json:"edge_pool,omitempty"`
 	EdgeNodeID             string   `json:"edge_node_id,omitempty"`
-	// TransferMode and MaxBytes bind a file_transfer credential to its mode (PLAN 3b, File transfer modes):
-	// "automatic" carries MaxBytes, the declared batch total (at most AutomaticTransferLimit); "unlimited" has none.
+	// TransferMode and MaxBytes bind a file_transfer credential to its mode: "automatic" carries
+	// MaxBytes, the declared batch total (at most AutomaticTransferLimit); "unlimited" has none.
 	TransferMode string `json:"transfer_mode,omitempty"`
 	// TransferDirection is "send" on a credential the server issues to an API-token session; the destination only checks it.
 	// "receive" is an app's collection of files held for it: it may download, never create a batch.
@@ -120,7 +120,7 @@ type Claims struct {
 	} `json:"cnf,omitempty"`
 }
 
-// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes (PLAN 3b, File transfer modes).
+// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes.
 const AutomaticTransferLimit = terminalprotocol.AutomaticTransferLimit
 
 type Policy struct {

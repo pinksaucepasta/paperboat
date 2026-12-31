@@ -21,7 +21,7 @@ import (
 // lease (machineservices.LeaseFor: longer than a host's gap between reports) is not renewed from here: a host renews it by announcing, a content-identical
 // renewal moves no topic, and a host that goes away leaves the inventory, which withdraws its
 // ports. Renewing before the earliest lease of every machine in the account cost one GET every
-// ~7 s per idle daemon (F21-19).
+// ~7 s per idle daemon.
 const (
 	// machineServicesIdleRefresh is the net under the topic (machineevents.DefaultFallbackInterval says why it is this long).
 	machineServicesIdleRefresh  = machineevents.DefaultFallbackInterval
@@ -31,8 +31,8 @@ const (
 	// machineServicesSpacing folds a burst of topic moves (a machine that starts announces its ports one after the
 	// other): the first is read at once, the rest together.
 	machineServicesSpacing = time.Second
-	// The machine-name service restarts with every update: until guardRestartGrace has passed that is no failure
-	// to show, and the retry stays short. Prior art: tailscale health.Warnable TimeToVisible.
+	// The machine-name service restarts with every update: until guardRestartGrace has passed that is no failure to show,
+	// and the retry stays short.
 	guardRestartGrace = time.Minute
 	guardRestartRetry = 3 * time.Second
 )

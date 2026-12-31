@@ -6,8 +6,7 @@ import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/sheets.dart';
 
-/// The web links found on the terminal's screen and in its scrollback, newest first (ConnectBot's URL scan,
-/// ui/components/UrlScanDialog.kt): tap one to open it, or copy it.
+/// The web links found on the terminal's screen and in its scrollback, newest first: tap one to open it, or copy it.
 Future<void> showTerminalLinks(
   BuildContext context,
   List<String> links,

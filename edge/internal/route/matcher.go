@@ -41,12 +41,9 @@ type GenerationRegistryOptions struct {
 	TelemetryClock func() time.Time
 }
 
-// RouteRule is the edge-owned representation of a route match and its
-// readiness projection. Hostname is used by exact routes; WildcardSuffix is
-// the suffix without the "*." prefix for one-label wildcards.
-//
-// Rules are deliberately self-contained. A generation can therefore be
-// validated and swapped atomically without consulting a mutable route map.
+// RouteRule is a route match and its readiness projection. Hostname is used by exact routes; WildcardSuffix
+// is the suffix without "*." for one-label wildcards. Rules are self-contained, so a generation is
+// validated and swapped atomically.
 type RouteRule struct {
 	ID         string
 	Revision   uint64
@@ -438,10 +435,9 @@ func (g *GenerationRegistry) ActivateGeneration(ctx context.Context, generation 
 	}
 }
 
-// forceDrain ends the streams the new generation no longer authorizes and returns how many it
-// cancelled. A stream on a route the new generation keeps (same route, same connector, same access
-// policy) outlives the drain timeout: any route change on the edge used to reset every download
-// older than the timeout, including those on routes that did not change.
+// forceDrain ends the streams the new generation no longer authorizes and returns how many it cancelled.
+// A stream on a route it keeps (same route, connector and access policy) outlives the drain timeout, so a
+// change elsewhere does not reset a long download.
 func (g *GenerationRegistry) forceDrain(old *generationState, next []RouteRule) int {
 	g.mu.Lock()
 	var cancelled []*StreamLease
@@ -628,8 +624,7 @@ func (g *GenerationRegistry) Acquire(ctx context.Context, host, requestPath stri
 	if err != nil {
 		return nil, RouteMatch{}, ErrNoMatch
 	}
-	// Choose the rule from the active generation's immutable rules and index under the read lock;
-	// the exclusive lock below only counts the stream (audit T7: no rule scan under it).
+	// Choose the rule under the read lock; the exclusive lock below only counts the stream.
 	g.mu.RLock()
 	chosen := g.active
 	if chosen == nil || !chosen.accepting {

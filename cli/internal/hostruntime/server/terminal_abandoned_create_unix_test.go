@@ -25,9 +25,8 @@ func (l gatedLauncher) Launch(ctx context.Context, request process.LaunchRequest
 	return l.SessionLauncher.Launch(ctx, request)
 }
 
-// F21-164: a slow create finished after its requester (the control plane's create call, or a client) had gone, and
-// the shell ran with no session record. A create whose answer cannot be delivered is closed again; a delivered one
-// stays even though nobody attached it (the control plane creates every session before its client attaches).
+// A create whose answer cannot be delivered is closed again; a delivered one stays even though nobody
+// attached it.
 func TestTerminalCreateClosedWhenItsAnswerCannotBeDelivered(t *testing.T) {
 	server := verticalServerCommand(t, []string{"-c", "exec sleep 60"})
 	dispatcher := server.config.Handler.(*Dispatcher)
@@ -74,5 +73,30 @@ func TestTerminalCreateClosedWhenItsAnswerCannotBeDelivered(t *testing.T) {
 	if got := state("ses_delivered"); got != session.Running {
 		snapshot, _ := sessions.Snapshot("ses_delivered")
 		t.Fatalf("delivered create with nobody attached: session %s (exit %+v, participants %d), want running", got, snapshot.Exit, len(snapshot.Participants))
+	}
+}
+
+// A shell someone attached to stays, although its create answer was lost; once they are gone it is closed.
+func TestAnUndeliveredStartSomeoneJoinedStaysOpen(t *testing.T) {
+	server := verticalServerCommand(t, []string{"-c", "exec sleep 60"})
+	dispatcher := server.config.Handler.(*Dispatcher)
+	sessions := dispatcher.config.Sessions
+	payload, _ := json.Marshal(map[string]any{"action": "create", "session_id": "ses_joined", "name": "joined", "columns": 80, "rows": 24})
+	if outcome := dispatcher.Handle(t.Context(), Authorization{TerminalRole: TerminalRoleOwner}, "terminal.v1", payload); outcome.ErrorCode != "" {
+		t.Fatalf("create: %s", outcome.ErrorCode)
+	}
+	if _, err := sessions.Attach("ses_joined", "att_1", 0); err != nil {
+		t.Fatal(err)
+	}
+	server.closeUndeliveredCreate("ses_joined")
+	if snapshot, err := sessions.Snapshot("ses_joined"); err != nil || snapshot.State != session.Running {
+		t.Fatalf("closed a terminal with someone in it: %s, %v", snapshot.State, err)
+	}
+	if err := sessions.Detach("ses_joined", "att_1"); err != nil {
+		t.Fatal(err)
+	}
+	server.closeUndeliveredCreate("ses_joined")
+	if snapshot, err := sessions.Snapshot("ses_joined"); err != nil || snapshot.State != session.Closed {
+		t.Fatalf("an unattended terminal stays %s, %v", snapshot.State, err)
 	}
 }

@@ -1,4 +1,4 @@
-// PQ-04 live console check: each list page shows the server's total and offers more only when the server has more.
+// Live console check: each list page shows the server's total and offers more only when the server has more.
 // Read-only except the relay pool switch, which is turned on and back off. Env: PW_MODULE, PW_CHROMIUM, ORIGIN, STATE.
 // Needs an account with more than 50 api tokens, policy versions and enrolled relays. Prints one JSON line per page.
 const { chromium } = await import(process.env.PW_MODULE)

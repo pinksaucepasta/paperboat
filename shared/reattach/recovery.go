@@ -74,10 +74,9 @@ func (r *Recovery) AfterFailure(ctx context.Context) (context.Context, context.C
 	return r.RequestContext(ctx)
 }
 
-// Progressed ends the current window once the connection carried application progress again (a chunk committed): a
-// later failure starts a new window, so a slow but healthy operation is not cut at the first failure plus Window. A
-// connection that keeps failing without progress stays bounded by its first window (prior art: tailscale
-// util/backoff resets on success).
+// Progressed ends the current window once the connection carried application progress again: a later
+// failure starts a new window, so a slow but healthy operation is not cut. One that keeps failing without
+// progress stays bounded by its first window.
 func (r *Recovery) Progressed() {
 	r.mu.Lock()
 	r.deadline = time.Time{}

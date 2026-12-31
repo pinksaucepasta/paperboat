@@ -7,9 +7,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// An elevated administrator who is not the login user used to write config and credentials under user\ with its
-// own SID, which locked the login user's pb out of them (win-diff-2 W2-2). It is refused by name for every command
-// that uses the login user's state; the login user's own elevated terminal and the exempt commands still run.
+// An elevated administrator who is not the login user would write files under user\ with its own SID and lock the
+// login user's pb out. It is refused by name for every command that uses the login user's state; the login user's own
+// elevated terminal and the exempt commands still run.
 func TestElevatedOtherAccountIsRefused(t *testing.T) {
 	originalPrivileged, originalRead, originalSID := privileged, readInstall, currentAccountSID
 	t.Cleanup(func() { privileged, readInstall, currentAccountSID = originalPrivileged, originalRead, originalSID })

@@ -4,9 +4,8 @@ package daemonrpc
 
 import "slices"
 
-// PeerUpdate is one machine of the signed-in account as the daemon's local access sees it: its name, its
-// local address and the ports it exports. It replaced the generated message of the deleted gRPC control sync
-// (F21-07); the getters are nil-safe like the generated ones.
+// PeerUpdate is one machine of the signed-in account as the daemon's local access sees it: its name,
+// its local address and the ports it exports. It keeps the generated messages' nil-safe getters.
 type PeerUpdate struct {
 	PeerId        string
 	Alias         string

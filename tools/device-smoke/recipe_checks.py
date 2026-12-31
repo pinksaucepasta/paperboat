@@ -334,8 +334,8 @@ class Check:
             done = device.pb('env', 'run', '--', *args, timeout=90)
             need(value not in done.text, 'the removed machine still reads the vault value')
             need(not done.out.strip(), 'the removed machine still prints a value: %s' % done.tail(120))
-            # Between the server's final answer and the daemon's wipe pb env run refuses on its own (L1 65f02466ef): exit != 0 and
-            # "recipe access ended"; after the wipe it runs and printenv finds nothing. Any other failure is not the removal.
+            # Between the server's final answer and the daemon's wipe, pb env run refuses on its own: exit != 0 and "recipe access
+            # ended"; after the wipe it runs and printenv finds nothing. Any other failure is not the removal.
             ended = 'recipe access ended' in done.text
             need(ended or done.code == (0 if device.os == 'windows' else 1) and not done.err.strip(),
                  'pb env run -- printenv RCP_SECRET exited %d, neither unset nor "recipe access ended": %s' % (done.code, done.tail(200)))
@@ -358,7 +358,6 @@ class Check:
         wait_for('pb exec %s refused' % name, probe, seconds)
 
 
-# ------------------------------------------------------------------ F26-01
 def lifecycle(check, creator, prefix=''):
     steps, name = check.steps, 'rcpl%s%s' % (creator.os[0], check.tag[3:])
     spec = {'tags': [name], 'max_machines': 3, 'expires': '1d'}
@@ -421,7 +420,6 @@ def check_lifecycle(check):
     lifecycle(check, check.s.creator)
 
 
-# ------------------------------------------------------------------ F26-07
 def check_errors(check):
     steps, s = check.steps, check.s
     creator = s.creator
@@ -483,14 +481,13 @@ def check_errors(check):
         check.gone(device['name'])
 
 
-# ------------------------------------------------------------------ F26-04
 def check_vaults(check):
     steps, s = check.steps, check.s
     creator = s.creator
     with steps.step('vault-setup'):
         s.vault_ready()
     with steps.step('missing-vault-named-then-created'):
-        # the console's "create the missing vault" offer went with its recipe editor (2026-11-21): the CLI names it
+        # the CLI names the missing vault
         missing, name = 'rcp-new-' + check.tag[3:], check.tag + 'm'
         spec = {'env': {'vaults': [missing]}, 'expires': '1d'}
         path = check.write(creator, name, spec)
@@ -557,7 +554,6 @@ def check_vaults(check):
         s.set_value('RCP_SECRET', s.marker)
 
 
-# ------------------------------------------------------------------ F26-06
 def check_lifetimes(check):
     steps = check.steps
     recipes, hosts, at = {}, {}, {}
@@ -617,7 +613,6 @@ def check_lifetimes(check):
         check.steps.notes.append('offline removal seen %d s after the stop' % (time.monotonic() - at['offline']))
 
 
-# ------------------------------------------------------------------ F26-08
 def check_api_tokens(check):
     steps, s = check.steps, check.s
     creator, label, got = s.creator, check.tag + 'at', {}
@@ -652,7 +647,6 @@ def check_api_tokens(check):
             wait_for('the revoked token session ending', lambda: need(other['device'].pb('recipe', 'list').code != 0, 'the session of the revoked token still works'), 120)
 
 
-# ------------------------------------------------------------------ F26-02, F26-03, X-47
 def target_device(check, platform):
     """(name, device) of the machine under test."""
     if platform == 'container':
@@ -851,7 +845,6 @@ def attach_refused(check, recipe, peer, ids):
         need('RESULT' in flat and 'no_session' not in flat and 'missing=' not in flat, 'cannot read the recipe session on the machine: %s' % flat[-200:])
         need('HTTP=409' in flat and 'recipe_session_used' in flat and SESSION_USED in flat, 'POST /v1/machines/setup, a new machine for a used session: %s' % flat[-300:])
 
-# ------------------------------------------------------------------ F26-05
 APPLY_SOURCE = """// Every section of a recipe in one commented file (PLAN F26).
 {
   /* what the paired machine gets */

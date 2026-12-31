@@ -204,7 +204,7 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		return r.forwardBySession(ctx, op, body)
 	case "Snapshot", "SnapshotAtGeneration":
 		return r.snapshot(ctx, op, body)
-	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "ShowParticipant", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
+	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "ShowParticipant", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "CloseUnattended", "StartRecording", "StopRecording":
 		return r.forwardBySession(ctx, op, body)
 	default:
 		return nil, session.ErrInvalidSession
@@ -350,8 +350,7 @@ func ownerUnavailable(reason string) error {
 	return fmt.Errorf("%w: %s", session.ErrOwnerUnavailable, reason)
 }
 
-// Bound the whole health/inventory exchange, like derphttp.Client.connect's
-// context deadline (ref/tailscale/derp/derphttp/derphttp_client.go).
+// Bound the whole health and inventory exchange with one deadline.
 const ownerInspectionTimeout = 2 * time.Second
 const ownerRetryInterval = 30 * time.Second
 const heldIDsTimeout = time.Second

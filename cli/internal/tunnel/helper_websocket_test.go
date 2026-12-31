@@ -654,7 +654,7 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 					writeHelperTestFrame(t, ws, helperFrame{Type: "error", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"code":"replay_gap","message":"operation failed","retryable":false,"details":{"requested_sequence":2,"earliest_sequence":10,"latest_sequence":18}}`)})
 					continue
 				}
-				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1}}},"replay":true}`)})
+				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1,"terminal_modes":{"mouse_sgr":true}}}},"replay":true}`)})
 				writeHelperTestBinary(t, ws, 10, 18, []byte("fresh\n"))
 				writeHelperTestFrame(t, ws, helperFrame{Type: "event", RequestID: "stream", Version: helperProtocolVersion, Capability: "terminal.v1", Payload: json.RawMessage(`{"event":"terminal_stream_end","session_id":"ses_gap","state":"exited","final_sequence":24,"exit":{"code":0}}`)})
 			}
@@ -678,6 +678,10 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "Earlier terminal output is unavailable") || !strings.HasSuffix(string(output), "fresh\n") {
 		t.Fatalf("output=%q", output)
+	}
+	// What the lost output did to the modes is unknown: they are set as the host has them.
+	if !strings.HasSuffix(string(output), terminalModesOff+"\x1b[?1006hfresh\n") {
+		t.Fatalf("modes after the gap: %q", output)
 	}
 	if boundary := <-attachFrom; boundary != 2 {
 		t.Fatalf("initial attach boundary=%d", boundary)
@@ -884,9 +888,8 @@ func TestHelperTerminalIgnoresEventsItDoesNotUse(t *testing.T) {
 	}
 }
 
-// Every keyed input gets a terminal_input_result from the host. They used to go into a 256-slot
-// channel nothing read, and the 257th closed the connection: a native terminal reconnected about
-// every 256 keystrokes. Results now only complete the input queue.
+// Every keyed input gets a terminal_input_result from the host. Results only complete the input queue: none may pile up
+// in a buffer nobody reads and close the connection.
 func TestManyInputResultsDoNotEndTheTerminal(t *testing.T) {
 	target := &resolver.TerminalTarget{SessionID: "ses_1", InputQueue: resolver.NewTerminalInputQueue(512)}
 	connection := newHelperTerminalConn(&capturedHelperMessageConnection{}, target, 1)
@@ -1002,8 +1005,8 @@ func (c *silentThenMessageConnection) ReadMessage(ctx context.Context) (helperMe
 	}
 }
 
-// F3-15: a host that goes silent (a black hole sends no reset) is reported as stalled without ending the link; the
-// next message reports it heard again.
+// A host that goes silent (a black hole sends no reset) is reported as stalled without ending the link; the next
+// message reports it heard again.
 func TestHelperTerminalSilentHostIsStalledNotLost(t *testing.T) {
 	previous := helperStallAfter
 	helperStallAfter = 50 * time.Millisecond
@@ -1063,9 +1066,8 @@ func TestHelperTerminalSilenceIgnoresTimeThisProcessWasFrozen(t *testing.T) {
 	}
 }
 
-// A host that does not know our input numbering is a new session or shell: unanswered keys could
-// type into the wrong shell, so (as EternalTerminal refuses such a recovery) nothing is resent and
-// the client is told once that its last keys may not have arrived.
+// A host that does not know our input numbering is a new session or shell: unanswered keys could type into the wrong
+// shell, so nothing is resent and the client is told once that its last keys may not have arrived.
 func TestReattachToHostWithoutOurNumberingResendsNothingAndSaysSo(t *testing.T) {
 	var notices [][]string
 	target := &resolver.TerminalTarget{SessionID: "ses_1", InputQueue: resolver.NewTerminalInputQueue(8),
@@ -1096,7 +1098,7 @@ func TestReattachToHostWithoutOurNumberingResendsNothingAndSaysSo(t *testing.T) 
 	}
 }
 
-// N6: Ctrl-C read together with the tail of a paste still reaches the host alone, so it overtakes the paste.
+// Ctrl-C read together with the tail of a paste still reaches the host alone, so it overtakes the paste.
 func TestHelperTerminalSendsCtrlCInARecordOfItsOwn(t *testing.T) {
 	message := &capturedHelperMessageConnection{}
 	connection := newHelperTerminalConn(message, &resolver.TerminalTarget{SessionID: "ses_1"}, 1)

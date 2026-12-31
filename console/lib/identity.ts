@@ -4,10 +4,8 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 
 /*
- * Team SSO and directory sync (F19, server/docs/teams-business.md). The shape is OpenAPI's
- * TeamIdentityStatus as the server sends it (teamidentity.Status): every list is present, possibly
- * empty. Owners and admins change it (`security.manage`);
- * auditors see it.
+ * Team SSO and directory sync (server/docs/teams-business.md): the server's TeamIdentityStatus; every list is present,
+ * possibly empty. Owners and admins change it (`security.manage`); auditors see it.
  */
 
 export type TeamIdentity = Schemas["TeamIdentityStatus"]

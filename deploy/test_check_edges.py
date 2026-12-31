@@ -1,5 +1,5 @@
-"""check-edges.sh fails on every user-visible failure during a deploy (prod 2026-11-05: 22 refused host
-carriers, a temporary-tunnel 503 and a machine_offline passed the old gate). Run: python3 deploy/test_check_edges.py"""
+"""check-edges.sh fails on every user-visible failure during a deploy.
+Run: python3 deploy/test_check_edges.py"""
 import os
 import pathlib
 import re
@@ -189,7 +189,7 @@ class CheckEdgesTest(unittest.TestCase):
         self.assertNotIn('machine_never_online', out)
 
     def test_fresh_or_blipping_machine_does_not_fail_the_gate(self):
-        # prod 2026-11-16 22:53: a worktree's container enrolled at 22:39 went offline in the window and blocked edge .30
+        # A worktree's container that enrolled during the window and went offline must not block the edge.
         code, out = self.run_gate(offline='machine_new\n')
         self.assertEqual(code, 0, out)
         self.assertIn('still offline after the deploy=0', out)

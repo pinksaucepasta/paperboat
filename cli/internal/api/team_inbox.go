@@ -203,8 +203,8 @@ func (c *Client) HeldFilesDescriptor(ctx context.Context, requestID, holder stri
 	return out, err
 }
 
-// TransferProgress is the sender's report on a transfer it started from an approved request (PLAN 3b File
-// transfer modes): its mode, state (sending, paused, done, failed), the pause reason and committed bytes.
+// TransferProgress is the sender's report on a transfer it started from an approved request: its
+// mode, state (sending, paused, done, failed), pause reason and committed bytes.
 type TransferProgress struct {
 	TransferMode   string `json:"transfer_mode"`
 	TransferState  string `json:"transfer_state"`

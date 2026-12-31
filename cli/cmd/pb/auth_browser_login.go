@@ -152,8 +152,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	if c.Bool("reauth") && c.Bool("change-account") {
 		return localArgumentError("choose either --reauth or --change-account")
 	}
-	// G-33: the install command showed nothing for 18 s between "Installed pb" and the sign-in link. A live step
-	// covers getting the link; it ends before any question and before the link is printed.
+	// A live step covers getting the sign-in link; it ends before any question and before the link is printed.
 	endPrepare := func(bool) {}
 	if !c.Bool("json") {
 		endPrepare = hostruntimecmd.StartWaitStep(c.ErrWriter, "Getting a sign-in link...")
@@ -183,7 +182,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		}
 		old, e := store.Load(issuer)
 		if e != nil && !errors.Is(e, config.ErrNoCredentials) {
-			// Unreadable since the store was opened: sign in as if signed out (user decision 12-07).
+			// Unreadable since the store was opened: sign in as if signed out.
 			if err := store.AbandonLocalSignIn(issuer); err != nil {
 				return err
 			}
@@ -307,15 +306,15 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 							state.Credential = nil
 							return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "This computer is signed in as " + current + ", but the approval came from " + approved + ". Approve with " + current + ", or run pb login --change-account to switch this computer to " + approved + "."})
 						}
-						// Otherwise the approver's account is adopted, as `tailscale login` does (user decision 12-07); the line is
-						// printed once the approval wait has ended, so its spinner does not erase it.
+						// Otherwise the approver's account is adopted; the line is printed once the approval wait has ended, so its spinner
+						// does not erase it.
 						switchedNotice = "Approved by " + approved + "; switching this computer from " + current + "."
 						state.ExpectedAccountID = ""
 					}
 					if joined := t.Enrollment; joined != nil {
 						// AccountID only here, where this process's own poll got the approval: it is never stored, so a
 						// login resumed from the saved state (which another process of this user could have written)
-						// pairs without it and the Windows pairing asks as before.
+						// pairs without it and the Windows pairing asks.
 						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt, AccountID: me.ID}
 					}
 					state.Profile = &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID, AccessExpiresAt: expires}
@@ -464,8 +463,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	}))
 }
 
-// loginInProgressFailure names a concurrent sign-in on this profile instead of a bare local_io failure (test-m
-// 2026-11-16: two logins at once ended one with only "could not finish the command").
+// loginInProgressFailure names a concurrent sign-in on this profile instead of a bare local_io failure.
 func loginInProgressFailure(err error) error {
 	if errors.Is(err, config.ErrLoginInProgress) {
 		return browserLoginFailure{message: "Another pb login is running for this profile. Finish or cancel it (Ctrl-C), then run pb login again.", cause: err}
@@ -515,12 +513,9 @@ func daemonRefreshFailureMessage(err error) string {
 	return "Sign-in is saved, but the installed daemon could not refresh. Run pb login again to finish, or pb doctor to check recovery."
 }
 
-// loginProfileStore opens the profile store a sign-in writes to. Sign-in never depends on old local state
-// and never stops to have the environment fixed (Tailscale model, user decision 12-07): when the system
-// keyring cannot be used here (locked over SSH, none on a headless host) the protected file store takes
-// over and one line says so; secrets left in the unusable keyring are abandoned, never read. A sign-in
-// that cannot be read or recovered (revoked, half reset, damaged or wrongly owned files) is forgotten,
-// so the caller asks for a new approval.
+// loginProfileStore opens the profile store a sign-in writes to. Sign-in never depends on old local state: when the
+// system keyring cannot be used (locked over SSH, none on a headless host) the protected file store takes over and one
+// line says so. A sign-in that cannot be read or recovered is forgotten, so the caller asks for a new approval.
 func loginProfileStore(ctx context.Context, w io.Writer, cfg *config.Config, issuer string) (config.ProfileStore, error) {
 	if !cfg.Auth.AllowFileFallback && !authDependenciesOf(ctx).credentialStoreAvailable() {
 		cfg.Auth.AllowFileFallback = true

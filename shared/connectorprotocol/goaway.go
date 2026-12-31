@@ -7,12 +7,9 @@ import (
 	"time"
 )
 
-// Goaway is the stream kind one side of a data carrier opens to say it is draining: the receiver
-// opens no new streams on that carrier and lets the open ones finish until the deadline. The
-// edge sends GoawayEdgeDraining, the host GoawayHostDraining. The stream carries one notice,
-// length-prefixed like the stream-open preface, and the receiver closes the stream once it has it.
-// Prior art: HTTP/2 GOAWAY; cloudflared UnregisterConnection then a grace period
-// (connection/control.go).
+// Goaway is the stream kind one side of a data carrier opens to say it is draining: the receiver opens no
+// new streams on it and lets the open ones finish until the deadline. The edge sends GoawayEdgeDraining,
+// the host GoawayHostDraining. The stream carries one length-prefixed notice and the receiver closes it.
 const (
 	Goaway             = "goaway"
 	GoawayEdgeDraining = "edge_draining"

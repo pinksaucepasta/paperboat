@@ -34,10 +34,9 @@ import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 
 /*
- * What New tunnel asks: what to share, from where, who can open it, at which address, and for how long. Only the port
- * has to be typed. What is typed as the address names the tunnel too; without it, its machine and port do. On your own machines it becomes a tunnel resource, with an expiry when it has a time limit; a
- * machine somebody shares with you cannot sign one, so a web app on it gets a temporary tunnel.
- * Opened on a published app or device, that is what it shares: only a device still has its port to choose.
+ * What New tunnel asks; only the port has to be typed. On your own machine it becomes a tunnel resource; a machine
+ * shared with you cannot sign one, so a web app there gets a temporary tunnel. Opened on a published app or device,
+ * that is what it shares.
  */
 
 /** How long it lasts, in hours; "0" is no limit. */

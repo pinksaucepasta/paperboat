@@ -238,7 +238,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandUsage, current)
 			continue
 		case *hostruntimecmd.CommandFailure:
-			// sudo refused or is missing (GO-4T reached through pb install): the user grants the rights.
+			// sudo refused or is missing: the user grants the rights.
 			if hostruntimecmd.SudoRefused(owner) {
 				set(commandRejected, current)
 				continue
@@ -323,8 +323,8 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandOperational, current)
 			continue
 		case commandPreparationFailure:
-			// A computer that was never added: the step is the answer and the missing record only shows it (GO-6G). Every
-			// other preparation step is classified by its cause.
+			// A computer that was never added: the step is the answer and the missing record only shows it. Every other
+			// preparation step is classified by its cause.
 			if owner.step == prepareMachineNotAdded || owner.step == prepareSignedInNotAdded || owner.step == prepareServiceStopped || owner.step == prepareInstallRunning {
 				set(commandRejected, current)
 				continue
@@ -358,7 +358,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case ErrAccessTunnelUnavailable, ErrAccessTunnelGone:
 			set(commandOperational, current)
 			continue
-		// The machine's disk, not a bug: GO-2S was one daemon on a read-only file system, 4,135 events in 11 hours.
+		// The machine's disk, such as a read-only file system, is not a bug.
 		case syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT:
 			set(commandOperational, current)
 			continue
@@ -399,8 +399,8 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				set(commandUnexpected, current)
 				continue
 			}
-			// A local daemon dial is joined with ErrTransportUnavailable; that sentinel already names a missing socket or
-			// pipe, so its ENOENT is not a second, unexplained failure (GO-Z, GO-3G).
+			// A local daemon dial is joined with ErrTransportUnavailable; that sentinel already names a missing socket or pipe, so
+			// its ENOENT is not a second, unexplained failure.
 			daemonUnreachable := slices.Contains(children, localapi.ErrTransportUnavailable)
 			// Windows says "not installed" with its own errno beside the sentinel (ERROR_SERVICE_DOES_NOT_EXIST).
 			unregistered := slices.Contains(children, localdaemon.ErrServiceNotInstalled)
@@ -420,7 +420,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			if errors.Is(pathErr.Err, syscall.EROFS) || errors.Is(pathErr.Err, syscall.ENOSPC) || errors.Is(pathErr.Err, syscall.EDQUOT) {
 				set(commandOperational, current)
 			} else if errors.Is(pathErr.Err, fs.ErrPermission) {
-				// The account may not use that file (GO-1M: preferences left root-owned): its owner fixes that, not pb.
+				// The account may not use that file (such as preferences left root-owned): its owner fixes that, not pb.
 				set(commandRejected, current)
 			} else {
 				set(commandUnexpected, current)
@@ -475,7 +475,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 }
 
 // connectionFailure reports a failed or lost connection. Winsock numbers its own errors, so a refused dial on Windows
-// is not syscall.ECONNREFUSED (GO-6F). Only for a bare errno: a wrapper's other causes are classified on their own.
+// is not syscall.ECONNREFUSED. Only for a bare errno: a wrapper's other causes are classified on their own.
 func connectionFailure(errno syscall.Errno) bool {
 	return neterr.Refused(errno) || neterr.Reset(errno) || neterr.Aborted(errno) || neterr.Timeout(errno) || neterr.Unreachable(errno)
 }

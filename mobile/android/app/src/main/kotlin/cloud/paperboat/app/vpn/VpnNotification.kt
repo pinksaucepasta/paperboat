@@ -12,10 +12,9 @@ import cloud.paperboat.app.notify.Notices
 
 /**
  * The ongoing notification of the VPN service, which Android requires of a foreground service: says the VPN is on, for
- * which workspace, and what is wrong (starting, reconnecting); tapping it opens the app; "Disconnect" stops the VPN through the
- * service's own stop action (the one the app's toggle uses). While the exit node carries nothing it says that instead,
- * and "Stop using it" gives the phone its own internet back. As tailscale-android's App.buildStatusNotification
- * (android/src/main/java/com/tailscale/ipn/App.kt:719-767).
+ * which workspace, and what is wrong; tapping it opens the app; "Disconnect" stops the VPN through the service's own
+ * stop action. While the exit node carries nothing it says that instead, and "Stop using it" gives the phone its own
+ * internet back.
  */
 object VpnNotification {
     /** The one VPN notification: the service's while on, the "off" one after (the next start replaces it). */
@@ -65,9 +64,8 @@ object VpnNotification {
     )
 
     /**
-     * After the VPN went off (Disconnect, the app, another VPN, the core): says so and offers Connect, silent and
-     * dismissible, as tailscale-android's "Not connected" (App.kt:208-210, 718-767). Connect starts the service
-     * directly while Android's VPN consent stands, else opens the app to ask for it (as the tile).
+     * After the VPN went off: says so and offers Connect, silent and dismissible. Connect starts the service directly
+     * while Android's VPN consent stands, else opens the app to ask for it.
      */
     fun buildOff(context: Context): Notification {
         val connect = if (VpnService.prepare(context) == null) {

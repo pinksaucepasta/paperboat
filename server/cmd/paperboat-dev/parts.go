@@ -151,6 +151,7 @@ func removeContainers(ctx context.Context, dir string) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return
 	}
+	removeServices(ctx, dir)
 	for _, name := range []string{"node", "database"} {
 		// Its only failure that matters, a container that stays, shows up as a taken port.
 		_ = exec.CommandContext(ctx, "docker", "rm", "-f", container(dir, name)).Run()

@@ -39,8 +39,7 @@ BOOLEAN_FLAGS = frozenset('a asan benchmem buildvcs c cover failfast fullpath i 
 # once with its own timeout, and must not overwrite the first run's profiles.
 RERUN_DROPS = frozenset('run count failfast shuffle coverprofile cpuprofile memprofile blockprofile mutexprofile '
                         'trace outputdir bench list timeout'.split())
-# Retry limits (Tailscale's testwrapper: maxRetries, minRetries, perTestBudget, maxRetryTime, perAttemptCap/Floor).
-# The environment overrides them for the wrapper's own tests.
+# Retry limits. The environment overrides them for the wrapper's own tests.
 MAX_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MAX_RETRIES', 10))
 MIN_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MIN_RETRIES', 2))
 MAX_EQUAL_FAILURES = 3                                                # stop retrying after this many equal failures (including the first)
@@ -48,8 +47,8 @@ RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds o
 RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
 ATTEMPT_FLOOR = 30                                                    # seconds: the least a retry's go test -timeout is, unless the caller's is smaller
 OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
-# Both lines mean a data race: the race detector's own report (a whole line, as Tailscale matches it, so a test printing captured
-# race output does not count) and what testing says of the test.
+# Both lines mean a data race: the race detector's own report (a whole line, so a test printing captured race output does
+# not count) and what testing says of the test.
 RACE_MARKERS = ('WARNING: DATA RACE\n', 'race detected during execution of test')
 
 

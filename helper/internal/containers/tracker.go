@@ -70,6 +70,17 @@ func (k TrackerKeys) DSN(host, project string) string {
 	return fmt.Sprintf("https://%s@%s/%d", k.Projects[project], host, slices.Index(TrackerProjects, project)+1)
 }
 
+// TrackerSettings are the settings with which the server of the same machine reports to the tracker and reads it for the admin panel.
+func TrackerSettings(host string, keys TrackerKeys) map[string]string {
+	var others []string
+	for _, project := range []string{"pb", "app", "relay", "edge"} { // the server passes their reports on
+		others = append(others, project+"="+keys.DSN(host, project))
+	}
+	return map[string]string{"PAPERBOAT_SENTRY_DSN": keys.DSN(host, "server"), "PAPERBOAT_SENTRY_PROJECT_DSNS": strings.Join(others, ","),
+		installation.TrackerHost: host, "PAPERBOAT_SENTRY_INTERNAL_ADDRESS": TrackerAddress, "PAPERBOAT_SENTRY_API_BASE_URL": "https://" + host,
+		"PAPERBOAT_SENTRY_ORGANIZATION": "paperboat", "PAPERBOAT_SENTRY_PROJECTS": strings.Join(TrackerProjects, ","), "PAPERBOAT_SENTRY_API_TOKEN": keys.Token}
+}
+
 func trackerFolder(dir string) string   { return filepath.Join(dir, "tracker") }
 func trackerKeysFile(dir string) string { return filepath.Join(trackerFolder(dir), "keys.json") }
 func trackerEnvFile(dir string) string  { return filepath.Join(trackerFolder(dir), "env") }
@@ -321,6 +332,9 @@ func trackerArgs(dir, owner, connection string, journald bool) []string {
 		"--mount", mountBind(trackerUploads(dir), "/code/uploads", false)}
 	if strings.Contains(connection, url.QueryEscape(trackerCAInContainer)) {
 		args = append(args, "--mount", mountBind(trackerCAFile(dir), trackerCAInContainer, true))
+	}
+	if userID() != 0 { // the files are not the image's own user's
+		args = append(args, "--user", fmt.Sprintf("%d:%d", userID(), groupID()))
 	}
 	args = append(args, ContainerLogging(journald, "tracker").dockerArgs()...)
 	return append(args, trackerImage)

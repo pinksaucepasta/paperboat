@@ -157,9 +157,8 @@ func sessionList(c *command.Context) error {
 	return w.Flush()
 }
 
-// sessionListAll lists every terminal session of the workspace, on all machines, from the server's catalog. Without a
-// machine, `pb session list` once showed the sessions of the machine this client last connected to, so the same
-// account saw a different list on each computer (X-25).
+// sessionListAll lists every terminal session of the workspace, on all machines, from the server's catalog, so every
+// computer of the account shows the same list.
 func sessionListAll(c *command.Context, client *api.Client, maxItems int) error {
 	sessions, total, err := client.SharedTerminalSessionsPage(c.Context, commandInventoryFilters(c), maxItems)
 	if err != nil {

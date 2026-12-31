@@ -486,10 +486,9 @@ func (a *serverWithheldAuthority) Unavailable(host string) bool {
 	return a.failed.Load() && host == a.host
 }
 
-// 2026-11-17 prod: a foreground temporary tunnel whose machine slept answered the branded 404 for 15 min instead of its
-// "machine offline" 503. The carrier was gone, so the route matcher no longer named the host and the offline grant
-// (inside the matcher gate) never ran. The server's offline list alone must reach the HTTPS handler; so must its
-// list of routes withheld for its own failure (their page is a 503, never the unknown-name 404).
+// A temporary tunnel whose machine sleeps has no carrier, so the route matcher no longer names the host:
+// the server's offline list alone must reach the HTTPS handler for the "machine offline" 503, and so must
+// its list of routes withheld for its own failure (never the unknown-name 404).
 func TestSharedTLSListedNameWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
 	withheld := &serverWithheldAuthority{}
 	stopped := &tunnelOfflineAuthority{}
@@ -543,9 +542,8 @@ func testListedNameReachesTheHTTPSHandler(t *testing.T, authority PublicTCPAutho
 	}
 }
 
-// 2026-11-04: a stopped temporary tunnel (no live decision, gone from the route matcher) dropped the TLS handshake.
-// With the unknown-name page configured the edge completes a real handshake for that name and answers the
-// branded 404 itself; the HTTPS handler (the path to an origin) is never reached.
+// A stopped temporary tunnel: with the unknown-name page configured the edge completes a real handshake
+// for that name and answers the branded 404 itself; the HTTPS handler is never reached.
 func TestSharedTLSUnknownNameCompletesTLSWithNotFoundPageOnly(t *testing.T) {
 	match, _ := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
@@ -649,8 +647,8 @@ func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	}
 }
 
-// Right after a handover takeover a host re-attaches its carrier late (the test host 2026-11-09: 404s for up to 6 s):
-// its name is held until admitted, and answered not-found only when the grace ends or nothing is held for it.
+// After a handover takeover a host re-attaches its carrier late: its name is held until admitted, and
+// answered not-found only when the grace ends or nothing is held for it.
 func TestSharedTLSNameAdmittedAfterTakeoverIsServedNotAnswered404(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -722,8 +720,8 @@ func (a *lateDecisionAuthority) ResolveDecision(_ context.Context, d connectorpr
 	return d, nil
 }
 
-// A public temporary tunnel is authorized by its ingress decision, not by HasAdmittedHTTPSHostname (restricted routes only):
-// the held name must be re-authorized the same way (the test host 2026-11-09: a name held 14 s after its route attached).
+// A public temporary tunnel is authorized by its ingress decision, not by HasAdmittedHTTPSHostname
+// (restricted routes only): the held name must be re-authorized the same way.
 func TestSharedTLSPublicLeaseDecisionAfterTakeoverIsServed(t *testing.T) {
 	match, _ := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)

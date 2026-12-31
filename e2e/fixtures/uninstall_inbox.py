@@ -1,4 +1,4 @@
-"""What `pb uninstall` has to do with the Paperboat Inbox (product rule of 2026-12-01; pb's own words: "The Paperboat
+"""What `pb uninstall` has to do with the Paperboat Inbox (pb's own words: "The Paperboat
 Inbox is kept if it holds files you received").
 
 The Inbox is ~/Downloads/Paperboat, on a Mac ~/Paperboat/Inbox (FOLDERS). It, and a Mac's ~/Paperboat with it, is removed
@@ -6,7 +6,7 @@ when it holds no user file. When it holds any, each is kept byte
 for byte and uninstall says where: "Kept your Paperboat Inbox at <path>: it holds files you received." or `inbox_kept`
 in its JSON. A copy from before and one from after are compared.
 
-What is NOT a user file (coordinator, 2026-12-01): empty folders, the operating system's own clutter (CLUTTER), and
+What is NOT a user file: empty folders, the operating system's own clutter (CLUTTER), and
 Paperboat's own files in the Inbox folder itself (MARKERS). An Inbox with nothing else has to be removed. Everything
 else is a user file, other dot files and links included; a link is never followed and has to stay as it was.
 
@@ -24,17 +24,17 @@ CLUTTER = ('.DS_Store', '.localized', 'Icon\r')  # and every AppleDouble `._name
 WINDOWS_CLUTTER = ('desktop.ini', 'thumbs.db')   # whatever the case
 # the names the product writes into the Inbox folder itself (cli/internal/inbox), each matched in full
 MARKERS = tuple(map(re.compile, (
-    r'\.paperboat-receipts\.json',                 # inbox.go:33 journalName
-    r'\.paperboat-receipts\.lock',                 # inbox.go:34 journalLockName
-    r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go:681, an unreadable journal put aside
+    r'\.paperboat-receipts\.json',                 # inbox.go journalName
+    r'\.paperboat-receipts\.lock',                 # inbox.go journalLockName
+    r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go, an unreadable journal put aside
     r'\.paperboat-links\.(?:json|lock)',            # paths.go linksName, linksLockName
     r'\.paperboat-ids\.key',                       # file_id.go idKeyName
-    r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go:33-37, 8 random bytes in hex
+    r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go, 8 random bytes in hex
     # inbox.go partial transfer, around a minted transfer id only (protocol.ValidFileTransferID): hostd's
     # transfer_<uuid v4, lowercase> or pb send's self_<16 hex>
     r'\.paperboat-transfer-(?:transfer_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|self_[0-9a-f]{16})\.part',
-    r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go:578, os.CreateTemp puts a number for the *
-    # what a crash can leave of a write of the journal (atomicfile/temporary_name.go:12-20 at 4fb1d94397); both
+    r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go, os.CreateTemp puts a number for the *
+    # what a crash can leave of a write of the journal (atomicfile/temporary_name.go); both
     # forms on every system, as there
     r'\.\.paperboat-(?:receipts\.json|links\.json|ids\.key)[0-9]+',  # Unix
     r'\.paperboat-[0-9a-f]{32}',                    # Windows

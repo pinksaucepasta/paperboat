@@ -46,7 +46,7 @@ import { useShellState } from "@/lib/use-shell-state"
 const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over 1 MB", "10000000": "Over 10 MB" }
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
-/** Requests: what reached a tunnel, live (PLAN F17). */
+/** Requests: what reached a tunnel, live. */
 export function InspectorPage({ id }: { /** Undefined in the static shell. */ id?: string }) {
   if (!id)
     return (

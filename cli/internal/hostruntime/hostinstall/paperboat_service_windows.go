@@ -121,9 +121,9 @@ func windowsServiceConfig(executable string) mgr.Config {
 	}
 }
 
-// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats the last
-// action, so it never gives up. paperboatd exits non-zero to restart itself after an update (rootupdate), so
-// non-crash failures count too. The ladder is tailscaled's (cmd/tailscaled/install_windows.go).
+// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats
+// the last action, so it never gives up. paperboatd exits non-zero to restart itself after an update
+// (rootupdate), so non-crash failures count too.
 func windowsServiceRecovery() []mgr.RecoveryAction {
 	var actions []mgr.RecoveryAction
 	for _, seconds := range []time.Duration{1, 2, 4, 9, 16, 25, 36, 49, 64} {
@@ -259,8 +259,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("reading the Paperboat service's registration: %w", err)
 	}
-	// Refused before anything is stopped or replaced (tailscaled's install refuses an existing service of its name,
-	// cmd/tailscaled/install_windows.go:44).
+	// Refused before anything is stopped or replaced.
 	if registered && !ownsWindowsService(previous.config, binary) {
 		return foreignServiceError(name, previous.config)
 	}
@@ -307,9 +306,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	}
 	sshdStopped := false
 	if staged != "" {
-		// PaperboatSshd's service runs pb.exe too: stopped before the image changes, setupWindowsSSHD starts it on the
-		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good). Its undo
-		// runs after pb.exe's, so it starts again on the restored image; a stop still pending finishes first.
+		// PaperboatSshd's service runs pb.exe too: it is stopped before the image changes and
+		// setupWindowsSSHD starts it on the new one (a healthy running one would otherwise keep the old
+		// image). Its undo runs after pb.exe's, so it starts again on the restored image.
 		sshdStopped, err = stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
 		if sshdStopped {
 			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(context.Context) error {
@@ -542,10 +541,9 @@ func deleteWindowsService(manager *mgr.Mgr, name string) error {
 	return nil
 }
 
-// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of automatic (manual:
-// not at boot, as a disabled systemd unit; or disabled), or 0 for a first install or an automatic service. A reinstall
-// starts the service on automatic (SCM refuses to start a disabled one), then puts this back; the running service
-// keeps running. Prior art: teleport lib/autoupdate/agent/process.go (IsEnabled read, never changed by an update).
+// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of
+// automatic (manual or disabled), or 0 for a first install or an automatic service. A reinstall starts
+// the service on automatic (SCM refuses to start a disabled one), then puts this back.
 func windowsOwnerStartType(manager *mgr.Mgr, name string) uint32 {
 	current, err := manager.OpenService(name)
 	if err != nil {
@@ -570,9 +568,9 @@ func ServiceDisabled(context.Context) bool {
 	return windowsOwnerStartType(manager, WindowsServiceName) != 0
 }
 
-// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe and exits for
-// the service manager's recovery restart, which it refuses for a disabled service (a manual one still restarts). The
-// update keeps the owner's start type (teleport lib/autoupdate/agent/process.go), so it names the change instead.
+// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe
+// and exits for the service manager's recovery restart, which it refuses for a disabled service. The
+// update keeps the owner's start type, so it names the change instead.
 func UpdateRestartBlocked(context.Context) error {
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -690,8 +688,8 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 		len(got.Dependencies) != 0 || !isWindowsSystemAccount(got.ServiceStartName) || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return fmt.Errorf("the Paperboat service did not keep its configuration (%+v): %w", got, err)
 	}
-	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
-	// window let crashes spread over a day exhaust it.
+	// A short reset period restarts the ladder after a minute of uptime, so crashes spread over a day do
+	// not exhaust it.
 	if err := current.SetRecoveryActions(windowsServiceRecovery(), service.WindowsRecoveryResetSeconds); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
@@ -1120,12 +1118,11 @@ func installedImageCandidates(processes []windowsProcess, self uint32, exe strin
 	return ids
 }
 
-// stopInstalledPrograms stops what runs the installed pb.exe: the Paperboat service, then PaperboatSshd through the
-// service manager (stopped and deleted), and only then every remaining pb.exe process (sessions owners outlive the
-// service). PaperboatSshd's wrapper is pb.exe too: terminated while its service ran, the service manager counted a
-// crash (event 7031, G-13 2026-12-14 03:07:53) and its recovery started it again 5 s later, in the middle of the
-// removal, holding pb.exe and ssh\logs\service.log open. sshdErr is PaperboatSshd's removal, which decides whether
-// pb.exe may go.
+// stopInstalledPrograms stops what runs the installed pb.exe: the Paperboat service, then
+// PaperboatSshd through the service manager (stopped and deleted), and only then every remaining
+// pb.exe process. PaperboatSshd's wrapper is pb.exe: killed while its service ran, the service manager
+// would count a crash and restart it mid-removal. sshdErr is PaperboatSshd's removal, which decides
+// whether pb.exe may go.
 func stopInstalledPrograms(stopPaperboat, removeSSHD, terminate func() error) (sshdErr, err error) {
 	err = stopPaperboat()
 	sshdErr = removeSSHD()

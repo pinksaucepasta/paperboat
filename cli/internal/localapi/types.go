@@ -80,8 +80,8 @@ type FileTransferRequest struct {
 	AccessSessionID   string    `json:"access_session_id"`
 	Deadline          time.Time `json:"deadline"`
 	MaximumBytes      uint64    `json:"maximum_bytes"`
-	// TransferMode "unlimited" restricts the transfer's streams to a direct or self-hosted relay path (PLAN 3b
-	// File transfer modes); "" and "automatic" use any path.
+	// TransferMode "unlimited" restricts the transfer's streams to a direct or self-hosted relay path; "" and
+	// "automatic" use any path.
 	TransferMode string `json:"transfer_mode,omitempty"`
 }
 
@@ -116,10 +116,9 @@ type PeerStreamRequest struct {
 	Deadline          time.Time       `json:"deadline"`
 	MaximumBytes      uint64          `json:"maximum_bytes"`
 	Payload           json.RawMessage `json:"payload,omitempty"`
-	// Deadline is the credential's expiry on the server clock; producers and validators use
-	// serverclock, so a skewed local clock neither expires it early nor stretches it (F21-02).
-	// Offline is set by the daemon when Paperboat could not be reached for a descriptor: the
-	// stream carries no credential and the host admits it from its own signed scopes (F21-11).
+	// Deadline is the credential's expiry on the server clock; producers and validators use serverclock, so a skewed
+	// local clock neither expires it early nor stretches it. Offline is set by the daemon when Paperboat could not be
+	// reached for a descriptor: the stream carries no credential and the host admits it from its own signed scopes.
 	Offline bool `json:"offline,omitempty"`
 	// Resume re-attaches a terminal this daemon held with the attachment's resume secret, which the daemon keeps per
 	// input owner: no credential, no server grant. The daemon answers resume_unavailable when it holds none.
@@ -427,9 +426,8 @@ type Snapshot struct {
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
-	// Account is the signed-in account as the daemon read it with its machine list, for the menu bar app: it shows
-	// this and asks the server nothing itself (as Tailscale's systray reads only LocalAPI). Absent on a computer
-	// without the app, while signed out, and before the first read.
+	// Account is the signed-in account as the daemon read it with its machine list, for the menu bar app, which asks
+	// the server nothing itself. Absent on a computer without the app, while signed out, and before the first read.
 	Account *AccountStatus `json:"account,omitempty"`
 }
 

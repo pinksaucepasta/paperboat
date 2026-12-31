@@ -1,9 +1,7 @@
-// Browser check for "Allow others" on a published service, against a real server: it opens Access with exactly the rule
-// for that service on that computer, nothing is saved until the person saves, and a member the rule does not name still
-// cannot reach the service. The workspace's policy is put back at the end. Needs a team with two members besides the
-// signed-in owner, and two host services of the owner on one of its machines.
-//   ORIGIN=<console origin> STATE=<owner's storage state, in the team> CHROME=<Chromium> SERVICE=<name> SECOND=<another host service there> MACHINE=<alias> \
-//   NAMED=<email the rule names> OTHER=<email of the other member> OTHER_REACH=<command, exits 0 when OTHER reaches it> \
+// Browser check of "Allow others" on a published service, against a real server; the workspace's policy is put back.
+// Needs a team with two members besides the signed-in owner, and two host services of the owner on one machine.
+//   ORIGIN=<console origin> STATE=<owner's storage state> CHROME=<Chromium> SERVICE=<name> SECOND=<other host service> MACHINE=<alias> \
+//   NAMED=<email the rule names> OTHER=<other member's email> OTHER_REACH=<command, exits 0 when OTHER reaches it> \
 //   [PW_MODULE=<playwright-core index.mjs>] node check-allow-others.mjs
 import { exec } from "node:child_process"
 

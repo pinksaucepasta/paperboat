@@ -26,10 +26,11 @@ box_state() { # what the container's ($1, or the first one's) Paperboat says of 
 } >&2
 
 join_box() { # container, name: a new container pairs with the owner's account
-  local add_host
+  local add_host s3
   browser token >.dev/check-token || fail "no enrollment token"
   add_host=$(grep -o 'api.localhost:[0-9.]* ' "$log" | head -n1)
-  docker run -d --name "$1" --hostname "$2" --add-host "${add_host% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
+  s3=s3.${add_host#api.}
+  docker run -d --name "$1" --hostname "$2" --add-host "${add_host% }" --add-host "${s3% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
     -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null || fail "no container"
   docker exec "$1" /opt/pb install || fail "pb install"
   docker exec "$1" sh -c "install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name $2 --json" || fail "pb pair"
@@ -67,7 +68,7 @@ stop() {
   pid=""
   echo "stopped in $((SECONDS - began)) s"
   ! pgrep -fl "$root/.dev/bin/|next dev|next-server" || fail "a part goes on running"
-  ! docker ps --format '{{.Names}}' 2>/dev/null | grep paperboat-dev || fail "a container goes on running"
+  ! docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'paperboat-(dev|pbh)' || fail "a container goes on running"
 }
 
 step "a taken port is named before anything starts"
@@ -108,6 +109,26 @@ if [ "$(uname)" = Linux ]; then
   ) || failed=1
 fi
 
+step "what a self-hosted server has beside it"
+(
+if docker version >/dev/null 2>&1; then
+  uploaded=$(docker exec "$box" pb bugreport --json 2>&1) || fail "pb bugreport: $uploaded"
+  grep -q '"uploaded": *true' <<<"$uploaded" || fail "nothing was stored: $uploaded"
+  echo "a file of pb is in the file storage"
+  browser services full || fail "file storage, error tracker or watcher"
+  # Its daily and size limits are set once a minute: a tracker that takes nothing takes errors again.
+  tracker_sql() { docker exec "$(docker ps --format '{{.Names}}' | grep 'paperboat-dev-.*-database')" psql -U postgres -Atc "$1" paperboat_glitchtip; }
+  tracker_sql "update organizations_ext_organization set is_accepting_events=false" >/dev/null
+  accepts() { [ "$(tracker_sql 'select bool_and(is_accepting_events) from organizations_ext_organization')" = t ]; }
+  until_true 150 accepts || fail "nothing holds the error tracker to its limits: $(grep 'error tracker has a problem' "$log")"
+  echo "the error tracker is held to its limits"
+else
+  grep -q 'no file storage and no error tracker' "$log" || fail "make dev does not say what is missing without Docker"
+  browser services || fail "watcher"
+fi
+until_true 60 grep -q 'services .*there is no mail server' "$log" || fail "the watcher does not say that it cannot mail"
+) || failed=1
+
 changed() { answer | grep -q 'CHANGED panel'; }
 step "a change of the server"
 answer() { curl -s -X POST -H 'Origin: https://elsewhere.example.test' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8080/v1/operator/login; }
@@ -142,7 +163,7 @@ step "start over"
 ! make dev-reset >/dev/null 2>&1 || fail "make dev-reset ran beside make dev"
 stop
 make dev-reset
-[ ! -e .dev/accounts.json ] && [ ! -e .dev/database ] && [ ! -e .dev/server ] || fail "data is left: $(ls .dev)"
+[ ! -e .dev/accounts.json ] && [ ! -e .dev/database ] && [ ! -e .dev/server ] && [ ! -e .dev/services ] || fail "data is left: $(ls .dev)"
 [ -e .dev/certificates/ca.pem ] || fail "the certificate authority is gone"
 start "start after make dev-reset"
 ( browser signin || fail "sign-in after the reset" ) || failed=1

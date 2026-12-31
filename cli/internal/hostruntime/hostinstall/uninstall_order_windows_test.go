@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// G-13 2026-12-14: uninstall terminated every pb.exe before removing PaperboatSshd, whose wrapper is pb.exe, so the
-// service manager logged "Paperboat OpenSSH Server service terminated unexpectedly" and restarted it 5 s later in the
-// middle of the removal. PaperboatSshd now stops through the service manager before any process is terminated.
+// PaperboatSshd's wrapper is pb.exe, so it stops through the service manager before any process is
+// terminated; otherwise the service manager counts a crash and restarts it mid-removal.
 func TestUninstallStopsPaperboatSshdBeforeTerminatingProcesses(t *testing.T) {
 	var order []string
 	step := func(name string, err error) func() error {

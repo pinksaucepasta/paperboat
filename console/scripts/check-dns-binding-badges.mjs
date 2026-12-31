@@ -1,14 +1,7 @@
-// Browser check that a lasting and a temporary tunnel's own domain show the same DNS badge as its entry in the Domains list: the entry
-// with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
-// It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with six states:
-// healthy, wrong address (a stray value in DNS), missing (routing CNAME absent from DNS), own (own-edge workspace CNAMEs),
-// ownwaiting (own edges not reachable yet: routing_note, no routing records), and not added (no list entry).
-// usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// Exits 1 when a step fails.
-// LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
-// one tunnel bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
-// WorkOS password) [EXPECT_HEALTH=healthy] node scripts/check-dns-binding-badges.mjs. It reads the domain's badge in the Domains list, then
-// the badge on every tunnel page that the domain's "Used by" list names, and requires them to agree.
+// Browser check that a tunnel's own domain shows the same DNS badge as its entry in the Domains list.
+// usage: [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-dns-binding-badges.mjs
+// Read-only live mode: ORIGIN=<console> DOMAIN=<test domain with a bound tunnel> STATE=<storage state>
+// (or EMAIL + PASSWORD_FILE) [EXPECT_HEALTH=healthy]. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { spawn } from "node:child_process"

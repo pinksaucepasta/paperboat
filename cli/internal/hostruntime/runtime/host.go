@@ -249,7 +249,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 				if environmentErr != nil {
 					return nil, environmentErr
 				}
-				return adapter.Start(command)
+				return process.StartTerminal(command, func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) })
 			},
 			Random: random, HistoryBytes: resources.HistoryBytes,
 			AttachmentBytes: config.Runtime.Limits.PendingOutputBytes,
@@ -376,7 +376,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
+		InboxPath: config.InboxPath, InboxSums: filepath.Join(config.Runtime.StateRoot, "inbox-sums"), SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
 	})
 	if err != nil {
 		return nil, err

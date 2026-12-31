@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: a private tunnel binding carries the server's expiry. With the host's clock 10 min ahead,
-// a binding with a minute left was refused before the target dial; 10 min behind, an expired one was let in.
+// A private tunnel binding carries the server's expiry, so a skewed host clock must neither refuse a
+// live binding nor let in an expired one.
 func TestNativePrivateBindingIsJudgedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, hostAhead := range map[string]time.Duration{"host 10 min ahead": 10 * time.Minute, "host 10 min behind": -10 * time.Minute} {

@@ -1,9 +1,6 @@
-// Browser check for F8-02 (a tunnel hostname under a workspace domain: pick -> served with TLS ->
-// remove). Paste into the console of a signed-in tab on a tunnel page (/tunnels/<id>, Personal
-// workspace) whose service is up, with `window.__domain` set to a new hostname one level under a
-// verified workspace domain (Domains page). The routing record for that one name is published in
-// `window.__dnsRecords` ([{type, name, value}]) for a caller whose DNS cannot hold the domain's
-// wildcard; the script waits for `window.__dnsReady = true`. Prints the steps (window.__checkSteps).
+// Browser check of a tunnel hostname under a workspace domain: pick, served with TLS, remove. Paste into a signed-in tab
+// on a tunnel page whose service is up, with `window.__domain` set to a new name under a verified domain. It puts the
+// record to publish in `window.__dnsRecords` and waits for `window.__dnsReady = true`. Prints the steps.
 ;(async () => {
   const domain = window.__domain
   delete window.__domain

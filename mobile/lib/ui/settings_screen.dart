@@ -316,8 +316,7 @@ class _ThemePicker extends StatelessWidget {
   }
 }
 
-/// Where received files are saved: the folder's name (Downloads/Paperboat until one is chosen), Choose, and Reset
-/// (Tailscale's Taildrop folder setting).
+/// Where received files are saved: the folder's name (Downloads/Paperboat until one is chosen), Choose, and Reset.
 class _SaveFolderRow extends StatefulWidget {
   const _SaveFolderRow();
 

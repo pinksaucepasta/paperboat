@@ -18,10 +18,9 @@ import {
 import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 
 /*
- * A workspace's own servers (`/v1/selfhost/...`), each in a region the owner names (servers of one region back each other up).
- * An install line made here adds a Linux server, and the owner chooses what it runs: tunnels, a relay or both. Pools say which
- * servers to use: relays choose global and own, only own, or only global (account-only); tunnels are served by Paperboat's
- * regions or only by yours, per workspace. Pools name a server's two roles as installations.
+ * A workspace's own servers (`/v1/selfhost/...`), grouped in named regions; each Linux server runs tunnels, a relay or
+ * both. Pools choose relays (global and own, only own, or only global) and whether tunnels use Paperboat's regions or
+ * only yours.
  */
 
 export type Capability = "relay" | "tunnel"
@@ -266,31 +265,33 @@ export function liveOf(error: unknown): { count: number; items: LiveItem[] } | u
   return { count: Number(details.count ?? items.length), items }
 }
 
-/** Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried; the first failure is thrown after. */
-async function stopLive(items: LiveItem[]) {
+/**
+ * Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried and what
+ * ended goes into `stopped`; the first failure is thrown after.
+ */
+async function stopLive(items: LiveItem[], stopped: LiveItem[]) {
   const results = await Promise.allSettled(
     items.map((item) => (item.temporary ? stopTunnel(item.id) : pauseTunnelById(item.id))),
   )
+  for (const [index, item] of items.entries())
+    if (results[index].status === "fulfilled" && !stopped.some((one) => one.id === item.id)) stopped.push(item)
   const failed = results.find((result) => result.status === "rejected")
   if (failed) throw failed.reason
 }
 
 /**
  * Switches the pair, stopping whatever the server names as running first and asking again. The server names at
- * most 50 at a time, so a larger workspace takes a few rounds; the stopped items come back so the dialog can
- * say what to start again.
+ * most 50 at a time, so a larger workspace takes a few rounds. What stopped is added to `stopped`, also when a later
+ * round fails: the caller keeps it for the next try, so that it can say everything there is to start again.
  */
-export async function switchEdgesStoppingLive(workspace: string, choice: PairChoice) {
-  const stopped: LiveItem[] = []
+export async function switchEdgesStoppingLive(workspace: string, choice: PairChoice, stopped: LiveItem[]) {
   for (let round = 0; ; round++) {
     try {
-      return { pair: await saveEdgePair(workspace, choice), stopped }
+      return await saveEdgePair(workspace, choice)
     } catch (error) {
       const live = liveOf(error)
       if (!live || live.items.length === 0 || round >= 10) throw error
-      // shortcut: items stopped before a failed round are not remembered for the cutover text, only what a later round stops.
-      await stopLive(live.items)
-      stopped.push(...live.items)
+      await stopLive(live.items, stopped)
     }
   }
 }

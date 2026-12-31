@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -41,42 +42,43 @@ func (s *Service) TunnelEndpointsServed() (bool, <-chan struct{}) {
 	return s.tunnelsServed, s.tunnelsChanged
 }
 
-// FetchEngineTunnels returns the active configuration of each of this machine's tunnels that the
-// server serves on the endpoint engine (PLAN 3a step 4).
-func (s *Service) FetchEngineTunnels(ctx context.Context) (out []runtimewire.EngineTunnel, returnErr error) {
+// FetchEngineTunnels returns the active configuration of each of this machine's tunnels served on the
+// endpoint engine, and which of the captured routes are gone.
+func (s *Service) FetchEngineTunnels(ctx context.Context, captured []string) (out []runtimewire.EngineTunnel, gone []string, returnErr error) {
 	op, err := randomID("operation")
 	if err != nil {
-		return nil, controlFailure(err)
+		return nil, nil, controlFailure(err)
 	}
-	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op})
+	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op, Captured: captured})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if closeErr := res.Body.Close(); closeErr != nil && returnErr == nil {
-			out, returnErr = nil, controlFailure(closeErr)
+			out, gone, returnErr = nil, nil, controlFailure(closeErr)
 		}
 	}()
 	if res.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		return nil, controlFailure(errorreport.HTTPStatusFailure(res))
+		return nil, nil, controlFailure(errorreport.HTTPStatusFailure(res))
 	}
 	var envelope struct {
 		Data struct {
-			Tunnels []runtimewire.EngineTunnel `json:"tunnels"`
+			Tunnels    []runtimewire.EngineTunnel `json:"tunnels"`
+			GoneRoutes []string                   `json:"gone_routes"`
 		} `json:"data"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if envelope.Data.Tunnels == nil {
-		return nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
+		return nil, nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 	}
-	return envelope.Data.Tunnels, nil
+	return envelope.Data.Tunnels, envelope.Data.GoneRoutes, nil
 }
 
 // ReportOriginHealth tells the server whether one engine tunnel's route origins are reachable.
@@ -101,10 +103,9 @@ func (s *Service) ReportOriginHealth(ctx context.Context, report tunnelmanager.O
 	return nil
 }
 
-// EngineTunnels serves this machine's tunnels that ride on its runtime carriers (PLAN 3a step 4):
-// each active route is registered on every carrier hub and forwarded to its origin, as the
-// tunnel's own connector did. Served tells the tunnel manager, which reconciles every few seconds,
-// which tunnels no longer run a connector.
+// EngineTunnels serves this machine's tunnels that ride on its runtime carriers: each active route is
+// registered on every carrier hub and forwarded to its origin. Served tells the tunnel manager which
+// tunnels no longer run a connector.
 type EngineTunnels struct {
 	Service   *Service
 	Forwarder tunnelmanager.OriginStreamForwarder
@@ -206,8 +207,7 @@ func (e *EngineTunnels) Start(ctx context.Context) error {
 	if e.done != nil {
 		return errors.New("engine tunnels already started")
 	}
-	// Without an origin transport every route would be refused at serve time and no tunnel served
-	// (dev-099c1c94, 2026-10-26: step 5 dropped the wiring); fail at startup instead.
+	// Without an origin transport every route would be refused at serve time; fail at startup instead.
 	if e.Prober == nil || e.Keeper == nil {
 		return errors.New("engine tunnels need an origin prober and a keeper of temporary tunnels")
 	}
@@ -335,11 +335,9 @@ func (e *EngineTunnels) labelFailures() {
 	}
 }
 
-// engineFetch decides when a round fetches the engine tunnel set: first, after a tunnels event or
-// the poll, after the served flag changed since the last good fetch, and after a failed one. The flag
-// is compared, not taken from its wake: when it changed together with the hubs (a worker taking over
-// at an update), the select took the hub wake, the served wake was lost, and the new worker served
-// none of its tunnels until the 5-minute poll (prod 2026-11-17: durable tunnels 502 for minutes).
+// engineFetch decides when a round fetches the engine tunnel set: first, after a tunnels event or the
+// poll, after the served flag changed, and after a failed fetch. The flag is compared, not taken from
+// its wake: the select may take the hub wake when both change at once, losing the served wake.
 type engineFetch struct {
 	fetched, asked, served bool
 }
@@ -354,11 +352,22 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 	undecodable := false
 	if served {
 		fetchCtx, cancel := context.WithTimeout(ctx, attachmentCheckTimeout)
-		list, err := e.Service.FetchEngineTunnels(fetchCtx)
+		var captured []string
+		if e.Forwarder.Inspector != nil {
+			captured = e.Forwarder.Inspector.Captured()
+		}
+		list, gone, err := e.Service.FetchEngineTunnels(fetchCtx, captured)
 		cancel()
 		if err != nil {
 			e.fail(ctx, "control_request", err)
 			return false
+		}
+		for _, route := range gone {
+			if slices.Contains(captured, route) {
+				if err := e.Forwarder.Inspector.Forget(route); err != nil {
+					slog.Warn("inspector policy file was not rewritten for a deleted tunnel", "route", route, "error", err)
+				}
+			}
 		}
 		for _, item := range list {
 			tunnel, err := decodeEngineTunnel(item)
@@ -558,9 +567,9 @@ func (e *EngineTunnels) serve(ctx context.Context, hub *tunnellease.DataCarrierL
 	if err != nil {
 		return nil, err
 	}
-	// The edge confirms an engine route with a connector_ready stream before it serves it; a
-	// viewer's stream on a team or private route carries the edge's browser decision, re-checked
-	// with the server before the origin is reached (PLAN 3a 4.4).
+	// The edge confirms an engine route with a connector_ready stream before serving it; a viewer's stream
+	// on a team or private route carries the edge's browser decision, re-checked with the server before
+	// the origin is reached.
 	forwarder := e.Forwarder
 	forwarder.EngineRoutes = true
 	forwarder.UDP = &e.udp

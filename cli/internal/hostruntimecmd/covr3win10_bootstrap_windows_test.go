@@ -20,11 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 )
 
-// Mutation: bootstrap_windows.go:332-334 falling through from
-// runtimeEnrollmentReuse to enroll/renew instead of returning nil must fail
-// (the unused control URL is never contacted on the reuse path, and the file
-// must stay byte-identical); runtime_enrollment.go:44-45 dropping the reuse
-// refusal must fail the second half.
+// Falling through from runtimeEnrollmentReuse to enroll or renew must fail (the unused control URL is
+// never contacted and the file stays byte-identical); dropping the reuse refusal fails the second half.
 func TestCovR3Win10EnsureWindowsRuntimeEnrollmentReusesMatchingIdentityAndRefusesReuseMismatch(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "runtime")
 	store, err := identity.Open(identity.Config{StateRoot: root})
@@ -78,10 +75,8 @@ func TestCovR3Win10EnsureWindowsRuntimeEnrollmentReusesMatchingIdentityAndRefuse
 	}
 }
 
-// Mutation: bootstrap_windows.go:375-379 ignoring the NewSource error, or
-// returning nil instead of the EnsureInitial error, must fail below; minting
-// instead of reusing the stored credential must rewrite machine-control.json
-// (and is unreachable here: the control URL is never contacted).
+// Ignoring the NewSource error, or returning nil instead of the EnsureInitial error, fails below;
+// minting instead of reusing the stored credential would rewrite machine-control.json.
 func TestCovR3Win10EnsureWindowsMachineControlKeepsStoredCredentialAndRefusesBadURL(t *testing.T) {
 	now := time.Now().UTC()
 	root := filepath.Join(t.TempDir(), "runtime")
@@ -142,9 +137,8 @@ func TestCovR3Win10EnsureWindowsMachineControlKeepsStoredCredentialAndRefusesBad
 	}
 }
 
-// Mutation: bootstrap_windows.go:391 dropping filepath.Base must fail the
-// DOMAIN\alice case (and the backslash check); :392-394 dropping the
-// Paperboat fallback must fail the empty/dot/separator cases.
+// Dropping filepath.Base fails the DOMAIN\alice case; dropping the Paperboat fallback fails the empty,
+// dot and separator cases.
 func TestCovR3Win10WindowsAccountNameStripsDomainAndDefaults(t *testing.T) {
 	cases := map[string]string{
 		`DOMAIN\alice`: "alice",

@@ -96,7 +96,8 @@ func TestWindowsInstallNamesAFirewallFailure(t *testing.T) {
 	}
 }
 
-// D3: Uninstall waits until SCM no longer lists the services it deleted, and never reports success while one remains.
+// Uninstall waits until SCM no longer lists the services it deleted, and never reports success while
+// one remains.
 func TestWaitWindowsServicesGone(t *testing.T) {
 	polls := 0
 	present := func() []string {

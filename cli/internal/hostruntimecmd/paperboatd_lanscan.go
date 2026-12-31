@@ -71,9 +71,9 @@ func sweepOwnSubnet(ctx context.Context, sweep adminapi.LANSweep) (adminapi.LANS
 	return adminapi.LANScan{Open: open, Tempo: &tempo}, nil
 }
 
-// LANScan is OpLANScan, on a Mac only: macOS 27 gives a program below ours an empty neighbour table without an error,
-// and keeps the local network from it until the person allows it. A root launchd daemon is exempt from both (Apple
-// TN3179); tailscaled and ZeroTier run as one too. Everywhere else the worker scans by itself.
+// LANScan is OpLANScan, Mac only: macOS gives a program below ours an empty neighbour table without an
+// error and keeps the local network from it until allowed; a root launchd daemon is exempt (Apple
+// TN3179). Elsewhere the worker scans itself.
 func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (adminapi.LANScan, error) {
 	if runtime.GOOS != "darwin" || !d.platform.Root() {
 		return adminapi.LANScan{}, adminapi.ErrNotRoot
@@ -96,8 +96,9 @@ func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (ad
 // lanOpenTCP, lanOpenUDP and lanOpenWake are lanscan's (test seams).
 var lanOpenTCP, lanOpenUDP, lanOpenWake = lanscan.OpenTCP, lanscan.OpenUDP, lanscan.OpenWake
 
-// LANOpen is OpLANOpen, on a Mac only, for the same reason as LANScan. Who may reach the host was decided by the server and
-// the worker's dialer before this; paperboatd repeats the address checks, opens the socket and never sees the traffic.
+// LANOpen is OpLANOpen, Mac only, for the same reason. The server and the worker's dialer already
+// decided who may reach the host; paperboatd repeats the address checks, opens the socket and never
+// sees the traffic.
 func (d *paperboatd) LANOpen(args adminapi.LANOpenArgs) (*os.File, error) {
 	if runtime.GOOS != "darwin" || !d.platform.Root() {
 		return nil, adminapi.ErrNotRoot

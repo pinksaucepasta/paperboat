@@ -121,8 +121,8 @@ def recent_file_rollbacks(local, remote, main):
         return versions
 
     def taken(path, blob, changed_by, parents):
-        # A merge takes this version from a parent that already contains main's change: the commit that undid it there
-        # is judged itself, so its later merges are not (a file deleted on purpose, 2026-12-23).
+        # A merge takes this version from a parent that already contains main's change: the commit that undid it there is judged
+        # itself, so its later merges are not.
         return len(parents) > 1 and any(
             (git("rev-parse", "--verify", "--quiet", f"{parent}:{path}", check=False).strip() or ZERO) == blob
             and git("merge-base", changed_by, parent, check=False).strip() == changed_by for parent in parents)
@@ -130,8 +130,8 @@ def recent_file_rollbacks(local, remote, main):
     exclude = [f"^{main}"]
     if remote != ZERO and git("rev-parse", "--verify", f"{remote}^{{commit}}", check=False):
         exclude.append(f"^{remote}")
-    # Commits already on an origin branch were checked when they were pushed there; judged again against a main that
-    # moved since, a lane's old merge reads as a rollback although the pushed tree keeps main's change (2026-12-17).
+    # Commits already on an origin branch were checked when pushed there; judged again against a main that moved since, an
+    # old merge would read as a rollback although the pushed tree keeps main's change.
     exclude += ["--not", "--remotes=origin"]
     failures = []
     for revision in git("rev-list", "--parents", local, *exclude).splitlines():

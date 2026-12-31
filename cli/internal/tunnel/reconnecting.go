@@ -324,8 +324,8 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		code, err := conn.Wait()
 		c.recordOldLink(connection, "supervise", "wait_returned", err)
 		if err == nil && silent.Load() && c.ctx.Err() == nil {
-			// A shell exit is heard before it is reported, and hearing the host clears the stall; a clean end of a
-			// link still flagged silent is the daemon tearing it down (F3-15 N4), not the terminal ending.
+			// A shell exit is heard before it is reported, and hearing the host clears the stall; a clean end of a link
+			// still flagged silent is the daemon tearing it down, not the terminal ending.
 			err = ErrTransportLost
 		}
 		cleanupCtx := diagnostics.WithReconnect(c.ctx, "old-link", "supervise", connection)
@@ -397,10 +397,8 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		c.setUnavailable(conn)
 		c.reason.Store(reconnectReason(err, requested))
 		c.notify(ReconnectStarted)
-		// A link that stayed up reattachRefillAfter gets a fresh budget, like EternalTerminal's per-disconnect
-		// pollReconnect loop (~/ref/EternalTerminal/src/base/ClientConnection.cpp:210), so a held terminal outlives
-		// many peer restarts; a link that dies right after each reattach keeps spending one budget (51db8129).
-		// ET dials immediately on loss, then sleeps only after a failed attempt; links that keep dying at once wait too.
+		// A link that stayed up reattachRefillAfter gets a fresh budget, so a held terminal outlives many peer
+		// restarts; a link that dies right after each reattach keeps spending one budget, and waits between dials.
 		if requested || time.Since(attachedAt) >= shortLink {
 			shortLinks = 0
 		} else {
@@ -722,9 +720,8 @@ const probeAttemptTimeout = 2 * time.Minute
 type probedLink struct{ stalled, conn Conn }
 
 // probeStalled dials, with backoff, while a link is silent, keeping the silent link: a machine whose carrier restarted
-// leaves it dead until TCP gives up (~2 min), while a network that comes back resumes it. A fresh link replaces
-// it; the daemon carries unanswered input to it by input owner. ET does the same on keepalive loss
-// (~/ref/EternalTerminal/src/base/ClientConnection.cpp:210).
+// leaves it dead until TCP gives up, while a network that comes back resumes it. A fresh link replaces it; the daemon
+// carries unanswered input to it by input owner.
 func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, connection string) {
 	if c.reconnect == nil || c.maxRetries <= 0 || !c.probing.TryLock() {
 		return
@@ -748,10 +745,9 @@ func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, conne
 		cancel()
 		var stop stopReconnectError
 		if errors.As(err, &stop) {
-			// Revoked access ends the terminal now; keeping the silent link only delayed it until the transport
-			// gave up, about 150 s of silence (F3-15 N13). Any other permanent refusal (pb wraps every dial error
-			// that is not retryable, such as the open timeout while the network is down) stops probing and keeps
-			// the link, which the normal reconnect replaces once it is lost (F3-15 N4).
+			// Revoked access ends the terminal now instead of when the silent link's transport gives up. Any other
+			// permanent refusal (pb wraps every dial error that is not retryable, such as the open timeout while the
+			// network is down) stops probing and keeps the link, which the normal reconnect replaces once it is lost.
 			var revoked revokedError
 			if errors.As(err, &revoked) && still() {
 				c.refused.Store(&err)
@@ -760,9 +756,9 @@ func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, conne
 			return
 		}
 		if err == nil && next != nil {
-			// An attached probe has the terminal: the host hands it over from the old link, whose last message
-			// clears its stall before the host ends it. Discarding the probe then left no link at all and the
-			// terminal silent (F3-15 N4/N13, probe_discarded). Like ET and mosh, the newest attachment wins.
+			// An attached probe has the terminal: the host hands it over from the old link, whose last message clears
+			// its stall before the host ends it. Discarding the probe would leave no link at all, so the newest
+			// attachment wins.
 			if !current() {
 				c.recordOldLink(connection, "probeStalled", "probe_discarded", nil)
 				_ = next.Close()

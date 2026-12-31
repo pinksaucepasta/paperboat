@@ -45,7 +45,7 @@ export class PolicyError extends ApiError {
   }
 }
 
-/** The server answers 404 (or 401 for an unknown path, NOTES.md) until the policy API is deployed. */
+/** The server answers 404 (or 401 for an unknown path) until the policy API is deployed. */
 export const notOnServer = "policy_unavailable"
 
 const sentences: Record<string, string> = {
@@ -105,7 +105,7 @@ export const policyQuery = (workspace: string) =>
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 
-/** Machine tags in the console (the tag API, server 2026.10.23.44). */
+/** Machine tags in the console (the tag API). */
 export const tagsLive = true
 
 export type WorkspaceTags = Schemas["WorkspaceTags"]

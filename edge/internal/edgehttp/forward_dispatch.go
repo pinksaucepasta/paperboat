@@ -277,10 +277,9 @@ func (l *SharedTLSListener) Admit(host string) error {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
 	adm, ok := l.resolveHost(l.ctx, host)
-	// The route is here without a decision: ask the server once more, because the route can arrive first. A decision, or no
-	// answer in time, takes the visitor (dispatch waits on, awaitAdmission); refusing on a slow answer gave the forwarding
-	// node's 503 (12-03 anvit 17:36Z). An answer without a decision refuses, so the forwarder tries the next holder now
-	// and the visitor is not held here for carrierAuthorityWait.
+	// The route is here without a decision (it can arrive first): ask the server once more. A decision, or no
+	// answer in time, takes the visitor. An answer without a decision refuses, so the forwarder tries the
+	// next holder now instead of holding the visitor for carrierAuthorityWait.
 	if again, asks := l.authority.(refreshingAuthority); asks && ok && adm.https && !adm.authorizedHTTPS && !adm.infrastructureHTTPS {
 		ctx, cancel := context.WithTimeout(l.ctx, admitLookupWait)
 		defer cancel()

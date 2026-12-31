@@ -1,14 +1,7 @@
-// Browser check of the per-record DNS status on a custom domain's panel (Network page > Domains). It runs the console from this
-// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks the domain states:
-//   healthy (every record verified), wrong (DNS answers something other than the target), missing (routing CNAME missing),
-//   checking (nothing looked up yet), own (workspace with own edges: CNAME/ALIAS to own-<hex>.<base> plus a region CNAME, no A/AAAA),
-//   and own-waiting (own edges not reachable yet: routing_note, no routing records). The optional root-domain record is
-//   `not_checked` in the first four and `own`: it shows as optional.
-// usage: node scripts/check-dns-status.mjs          PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// It starts `next dev` on a free port with PAPERBOAT_SERVER_URL pointing at the stub. Exits 1 when a step fails.
-// LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain>
-// STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored WorkOS password) [EXPECT_HEALTH=healthy]
-// node scripts/check-dns-status.mjs. It opens the domain's panel on the Network page and checks the real badges; see scripts/dns-live.mjs.
+// Browser check of the per-record DNS status on a custom domain's panel, walking the domain states on a stub control plane.
+// usage: [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-dns-status.mjs
+// Read-only live mode (see dns-live.mjs): ORIGIN=<console> DOMAIN=<test domain> STATE=<storage state>
+// (or EMAIL + PASSWORD_FILE) [EXPECT_HEALTH=healthy]. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"

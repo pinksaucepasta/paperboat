@@ -800,7 +800,7 @@ type execChunkReader struct {
 	index  int
 }
 
-// F5-09: a host's refusal line becomes pb's own error and never reaches OpenSSH; a banner passes through.
+// A host's refusal line becomes pb's own error and never reaches OpenSSH; a banner passes through.
 func TestCopySSHProxyPrintsAHostRefusal(t *testing.T) {
 	for _, remoteSays := range []string{"PAPERBOAT-REFUSED not_set_up\r\n", "SSH-2.0-OpenSSH_9.6\r\n"} {
 		proxy, remote := net.Pipe()

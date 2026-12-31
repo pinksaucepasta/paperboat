@@ -16,9 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// settingsPath is the one settings file (prior art: Headscale's one config file whose secrets are a value or a file
-// path, ~/ref/headscale/docs/ref/configuration-options.md "Secrets"; NetBird's one setup.env,
-// ~/ref/netbird/infrastructure_files/setup.env.example). Tests use their own.
+// settingsPath is the one settings file. Tests use their own.
 var settingsPath = installation.SettingsFile
 
 // loadSettings reads the settings file for a command that needs it.

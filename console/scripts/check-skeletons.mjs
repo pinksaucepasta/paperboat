@@ -1,24 +1,8 @@
-// Loading states must look like the page they stand in for. For each route it captures three states
-// at the same viewport and compares them with the loaded page:
-//   - shell: the static shell that paints before the streamed, server-filled page arrives (what a slow
-//     load shows first): its HTML and inline scripts, without the bundles or the swap to that page;
-//   - loading: JavaScript on, every browser /api/v1 read held;
-//   - loaded: the reads released.
-// It fails a route when, in the shell or the loading state:
-//   - something on the loaded page (a text, an icon, a field, above the fold) has no element or
-//     placeholder at its position (coverage below 90%), or a placeholder sits where nothing loads;
-//   - a text is a literal "…" stand-in or a date in another format than the loaded one;
-//   - a placeholder sits where fixed text loads: a label, title, header or button text written in
-//     the source outside a conditional, which the loading state can show as it is;
-//   - after the reads are released, anything shifts (CLS > 0) or a button, field, tab, heading or
-//     column header moves by more than 2 px.
-// usage: ORIGIN=<console origin> STATE=<playwright storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core
-//        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>] [REGION=<region slug>]
-//        [WARM=1: visit each route once first, as a returning visitor whose lists remember their row counts]
-//        [FAILED=1: the reads are refused instead of released (with STATE of the pages stub's "failing" account the server's
-//        reads fail too), and only what moves counts: an error keeps the room of what it stands in for]
-//        node check-skeletons.mjs [route…]
-// Read only: it only navigates. Exits 1 when a route fails.
+// Loading states must match the loaded page: for the static shell and the held-reads state, placeholders cover what loads,
+// fixed text shows as itself, and nothing shifts after release. Read only; exits 1 when a route fails.
+// usage: ORIGIN=<origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE] [OUT=<dir>] [VIEWPORT=1440x900|390x844]
+//        [SCHEME=light|dark] [MACHINE=<id>] [REGION=<slug>] [WARM=1: visit once first]
+//        [FAILED=1: refuse the reads instead; only movement counts] node check-skeletons.mjs [route...]
 import { mkdirSync, readdirSync, readFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

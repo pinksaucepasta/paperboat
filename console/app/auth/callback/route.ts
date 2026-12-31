@@ -52,7 +52,7 @@ export async function GET(request: Request): Promise<Response> {
   if (callback.status >= 500 && !refusal?.reference && !refusal?.requestId) reportOutage("auth-callback", null)
   else outageOver("auth-callback")
 
-  // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
+  // The rate limit runs before the code is exchanged, so the same code can be tried again.
   if (callback.status === 429) {
     const retry = callbackRetry(new URL(request.url), callback.headers.get("retry-after"))
     if (retry) {

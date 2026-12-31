@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 )
 
-// The check made before a tunnel's first visitor must present the name visitors will: an app that picks its site by
-// SNI refuses a nameless handshake (F7-08: the start probe sent no SNI).
+// The check before a tunnel's first visitor must present the name visitors will: an app that picks its
+// site by SNI refuses a nameless handshake.
 func TestOriginProbeSendsThePublicNameAsSNI(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -379,14 +380,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	}
 	_ = windows.Close(info.Thread)
 	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), sessions: make(chan struct{}, 1), pipe: pipe, ownJob: spec.OwnJob}
-	if spec.Breakaway {
-		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
-		// unloaded by paperboatd: one profile reference per sessions start, released when paperboatd exits. Upgrade
-		// when the sessions child loads its own profile.
-		profile = nil
-	} else {
-		child.profile, profile = profile, nil // loaded while the child runs
-	}
+	child.profile, profile = profile, nil // loaded while the child runs
 	if spec.Stdin != nil {
 		stdin := os.NewFile(uintptr(cio.stdinWrite), "stdin")
 		cio.stdinWrite = 0
@@ -640,13 +634,25 @@ func (c *UserChild) Retire() error {
 }
 
 // Release closes paperboatd's handles without ending a broken-away child (the sessions child) or one that holds its
-// own job (OwnJob).
+// own job (OwnJob). The child's profile stays loaded until it exits, or paperboatd does.
 func (c *UserChild) Release() error {
 	c.mu.Lock()
 	inJob := c.job != 0 && !c.ownJob
+	var profile *loadedOwnerProfile
+	if !inJob {
+		profile, c.profile = c.profile, nil
+	}
 	c.mu.Unlock()
 	if inJob {
 		return errors.New("a child in a kill-on-close job cannot be released")
+	}
+	if profile != nil {
+		go func() {
+			<-c.done
+			if err := profile.Close(); err != nil {
+				slog.Warn("unload the user profile of an ended child", "error", err.Error())
+			}
+		}()
 	}
 	c.closePipe()
 	return c.closeHandles()

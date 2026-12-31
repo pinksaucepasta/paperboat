@@ -1,4 +1,4 @@
-// Browser check for F13-06. Paste into the console of a signed-in console tab on /billing for the
+// Browser check for the Billing page's bandwidth. Paste into the console of a signed-in console tab on /billing for the
 // workspace to check (cookie pb-workspace). Prints the API values and the page text; the dates
 // and totals must agree (dates shown in the browser's time zone).
 ;(async () => {

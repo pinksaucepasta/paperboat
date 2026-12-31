@@ -9,8 +9,8 @@ import (
 const Schema = "paperboat.runtime-carrier/v1"
 const RouteKind = "runtime_https_wss"
 
-// Capabilities (PLAN 3a). An agent advertises them in Request.Capabilities and an edge in EdgeRequest.Capabilities; the
-// server sends tunnel routes to an edge only when both did.
+// Capabilities. An agent advertises them in Request.Capabilities and an edge in EdgeRequest.Capabilities;
+// the server sends tunnel routes to an edge only when both did.
 const (
 	// CapabilityEndpoints: the agent serves its tunnels' routes on its runtime carriers.
 	CapabilityEndpoints = "endpoints"
@@ -21,10 +21,9 @@ const (
 	CapabilityTunnelEndpoints = "tunnel_endpoints"
 )
 
-// DrainLimit bounds how long a retiring generation (pb update) keeps serving what it already holds, as
-// nginx's worker_shutdown_timeout bounds a graceful shutdown. For browser terminals on its runtime carriers:
-// the host closes its carriers at it and the edge holds the replaced runtime admission no longer; each
-// browser still on it then reconnects at once to the new generation (terminalend.Moved).
+// DrainLimit bounds how long a retiring generation (machine update) keeps serving what it already holds.
+// The host closes its runtime carriers at it and the edge drops the replaced admission; each browser
+// terminal still on it then reconnects to the new generation (terminalend.Moved).
 const DrainLimit = 6 * time.Hour
 const MaximumEdgeCandidates = 32
 
@@ -41,7 +40,7 @@ const MaximumCarriers = MaximumRegionCarriers + MaximumManagedTerminalCarriers +
 
 // MaximumTunnelTeams is how many teams, besides the workspace it is in, one machine runs tunnels for: each adds up to
 // MaximumRegionCarriers carriers to the team's nodes. Six teams are 30 carriers at most, about 3 MB of memory and one keepalive a second.
-// The same number is in migration 1239 (machine_tunnel_teams_v1).
+// The database holds the same number (machine_tunnel_teams_v1).
 const MaximumTunnelTeams = 6
 
 const HostPath = "/v1/runtime/carrier-attachment"
@@ -82,7 +81,12 @@ type OriginHealthRequest struct {
 // TunnelsRequest asks for the calling machine's engine tunnels; the machine proof binds it.
 type TunnelsRequest struct {
 	OperationID string `json:"operation_id"`
+	// Captured are the routes the machine keeps a capture setting for; the answer names those that are gone.
+	Captured []string `json:"captured,omitempty"`
 }
+
+// MaximumCapturedRoutes bounds TunnelsRequest.Captured.
+const MaximumCapturedRoutes = 2000
 
 // EngineTunnel is one tunnel the agent serves on its runtime carriers.
 type EngineTunnel struct {

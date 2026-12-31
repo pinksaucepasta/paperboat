@@ -130,7 +130,7 @@ func publicRoutePort(route api.TunnelRoute) string {
 	return ""
 }
 
-// The name is optional: a terminal is asked (with a generated name ready), a script gets a generated name, as ngrok does.
+// The name is optional: a terminal is asked (with a generated name ready), a script gets a generated name.
 func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
 	if len(args) <= 2 {
 		return nil

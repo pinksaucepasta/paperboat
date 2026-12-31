@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// docker exec pb login has no supervisor environment: container mode comes from a running paperboatd's admin
-// socket, probed without creating anything.
+// docker exec pb login has no supervisor environment: container mode comes from a running paperboatd's
+// admin socket, probed without creating anything.
 func TestContainerModeFollowsTheAdminSocket(t *testing.T) {
 	t.Setenv(usermode.Env, "")
 	t.Setenv(localtestroot.EnvName, t.TempDir())

@@ -152,8 +152,8 @@ func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
 
 type exitCodeError struct{ code int }
 
-// ExitCodeError lets pb's final classifier see that a runtime command's exit status already had its owner: the
-// failure was printed and reported where it happened (GO-N: this type was unknown to it, so every one was sent again).
+// ExitCodeError lets pb's final classifier see that a runtime command's exit status already had its owner: the failure
+// was printed and reported where it happened.
 type ExitCodeError = exitCodeError
 
 func (e exitCodeError) Error() string                            { return "" }
@@ -421,7 +421,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		inboxEvents := events.hub.Subscribe(machineevents.TopicTeamInbox) // the menu bar app's Inbox counts
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
-		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too (migration 373)
+		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too
 		go func() {
 			defer safego.Report()
 			for {

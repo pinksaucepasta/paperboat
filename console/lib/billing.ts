@@ -45,10 +45,9 @@ export const formatAllowance = (billing: BillingWorkspace) =>
 export const formatSpeed = (mbit: number) => (mbit < 1 ? `${Math.round(mbit * 1000)} kbit/s` : `${mbit} Mbit/s`)
 
 /**
- * Traffic through Paperboat's edges and relays (tunnels, relayed connections; files uploaded through a browser terminal; its typing and output are not counted) is ONE pool, included up
- * to an amount a month; past it speed (edges and relays alike) is reduced to `mbit` Mbit/s until the period ends, never cut off or billed extra. The amount is the plan's plus
- * what support granted and what was topped up. `ownEdges`: the workspace runs its own edges, so nothing is counted or limited.
- * Undefined when the workspace has no included amount.
+ * Traffic through Paperboat's edges and relays is one monthly pool (the plan's amount, support grants and top-ups);
+ * past it speed drops to `mbit` Mbit/s until the period ends, never cut off or billed. Browser-terminal typing and
+ * output are not counted. `ownEdges`: nothing is counted. Undefined when the workspace has no included amount.
  */
 export function fairUse(billing: BillingWorkspace) {
   const ownEdges = Boolean(billing.limits?.publications.self_hosted)
@@ -89,7 +88,7 @@ export type BillingInterval = "month" | "year"
 
 /**
  * Billing features whose endpoints the console may call. An unknown /v1 path answers 401, which
- * signs the user out (NOTES.md), so the UI for a feature is built but disabled until its endpoint
+ * signs the user out, so the UI for a feature is built but disabled until its endpoint
  * is deployed. Flip one when logs the deploy.
  */
 export const billingLive = {
@@ -337,7 +336,7 @@ export const setSaml = (workspace: Workspace, on: boolean) =>
   })
 
 /**
- * Top-up size rules (user decision 2026-10-18): multiples of 100 GB, at most 10,000 GB per
+ * Top-up size rules: multiples of 100 GB, at most 10,000 GB per
  * purchase. The server enforces them and publishes them on the top-up product as `unit_bytes`
  * and `max_quantity`; these values only shape the form until that product is served.
  */

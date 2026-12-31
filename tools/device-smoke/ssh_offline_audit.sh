@@ -1,5 +1,5 @@
 #!/bin/bash
-# ssh_offline_audit.sh HOST BINARY  (check id: ssh-offline-audit, CHECKLIST F5-12 offline half)
+# ssh_offline_audit.sh HOST BINARY  (check id: ssh-offline-audit, the offline half)
 #
 # Managed SSH sessions started while Paperboat was unreachable appear in the workspace audit log with
 # origin 'offline' once the control plane is reachable again. Pairs two FRESH throwaway containers on HOST

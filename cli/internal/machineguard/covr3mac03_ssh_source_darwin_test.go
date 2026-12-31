@@ -8,13 +8,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// TestCovR3Mac03SSHSourceAddress pins which addresses managed SSH
-// may ask for: exactly the LoopbackSources pool (127.0.<0-63>.200) is
-// accepted, neighbours outside the pool are refused.
-//
-// Mutation: replacing the pool membership test at protection_darwin.go:297
-// with a last-octet-only check accepts 127.0.64.200 and 127.100.0.200-style
-// addresses this test demands refused.
+// TestCovR3Mac03SSHSourceAddress pins which addresses managed SSH may ask for: exactly the LoopbackSources pool
+// (127.0.<0-63>.200) is accepted, neighbours outside the pool are refused.
 func TestCovR3Mac03SSHSourceAddress(t *testing.T) {
 	for _, covR3mac03Source := range wire.LoopbackSources() {
 		if !sshSourceAddress(covR3mac03Source.String()) {

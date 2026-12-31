@@ -79,8 +79,8 @@ func TestHTTP01HandlerPassesOtherPathsToRedirect(t *testing.T) {
 	}
 }
 
-// An ACME validation for a name the edge holds no response for is a server behind the tunnel asking for its own
-// certificate: it reaches the handler that explains why, not a bare 404 (F8-12).
+// An ACME validation for a name the edge holds no response for is a server behind the tunnel asking for
+// its own certificate: it reaches the handler that explains why, not a bare 404.
 func TestHTTP01HandlerPassesUnknownChallengesToTheExplanation(t *testing.T) {
 	authority := &IngressAuthority{}
 	handler := authority.HTTP01Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

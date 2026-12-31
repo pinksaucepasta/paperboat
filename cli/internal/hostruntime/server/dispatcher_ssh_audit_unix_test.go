@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-// F5-12: an SSH stream served through the dispatcher is audited with who opened it, the target generation and
-// the bytes each way, from the same host that serves every other path.
+// An SSH stream served through the dispatcher is audited with who opened it, the target generation and
+// the bytes each way.
 func TestSSHDispatcherAuditsTheSessionWithBytes(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

@@ -1,11 +1,7 @@
-// Package nodemesh is the wire contract for the links between Paperboat's own managed nodes: edge nodes
-// forwarding a visitor to the edge that holds the carrier, and relay nodes forwarding packets to the relay
-// that holds the destination peer.
-//
-// Trust: a node authenticates another node by the SPKI pin the server published for it in the peer
-// directory (tls.go), the same anchor the relay uses for clients (relay/nodetls). The package defines no
-// PKI. Prior art: tailscale derp mesh (derp/derpserver `clientsMesh`, `AddPacketForwarder`), teleport proxy
-// peering (lib/proxy/peer, `FromPeerProxy` = hop limit 1).
+// Package nodemesh is the wire contract for the links between Paperboat's managed nodes: edges forwarding a
+// visitor to the edge that holds the carrier, and relays forwarding packets to the relay that holds the
+// destination peer. A node authenticates another by the SPKI pin the server published for it in the peer
+// directory (tls.go), the same anchor the relay uses for clients (relay/nodetls); there is no PKI.
 package nodemesh
 
 import (

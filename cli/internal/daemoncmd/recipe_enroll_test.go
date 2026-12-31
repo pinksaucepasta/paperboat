@@ -82,8 +82,8 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 }
 
-// L13: binding again on a machine whose sign-in the server rejects (removed since: recipe revoked, lifetime,
-// offline) answers how to start over, as the server's refusal, and stores nothing; any other probe failure binds.
+// Binding again on a machine whose sign-in the server rejects answers how to start over, as the server's refusal, and
+// stores nothing; any other probe failure binds.
 func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}
@@ -114,7 +114,7 @@ func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 	}
 }
 
-// L14: the setup child gets the pairing's machine name as one argument, only when one was given.
+// The setup child gets the pairing's machine name as one argument, only when one was given.
 func TestRecipeSetupArgs(t *testing.T) {
 	if got := strings.Join(recipeSetupArgs("/state/runtime", ""), " "); got != "setup --enroll-only --state-root /state/runtime" {
 		t.Fatalf("args = %q", got)

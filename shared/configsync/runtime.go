@@ -45,9 +45,9 @@ type RepositoryBinding struct {
 	URL          string `json:"url"`
 }
 
-// RuntimePolicy is the sync tuning the server hands a machine. The two exclusion-root lists are filled by the
-// machine from its own runtime layout and are never serialized (json:"-").
-// shortcut: local-only fields live on the wire type so the machine's descriptor.Policy.* call sites stay one type, split if the server ever needs its own.
+// RuntimePolicy is the sync tuning the server hands a machine. The two exclusion-root lists are filled by
+// the machine from its own runtime layout and never serialized (json:"-"); they sit on the wire type so
+// callers have one type.
 type RuntimePolicy struct {
 	Format                        string        `json:"format"`
 	Revision                      string        `json:"revision"`

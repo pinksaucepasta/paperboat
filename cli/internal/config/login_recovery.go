@@ -14,9 +14,8 @@ func (s ProfileStore) browserLoginRef(normalizedIssuer string) string {
 }
 
 // AbandonLocalSignIn forgets this issuer's local sign-in, pending approval and staged changes without
-// reading any secret (Tailscale model, user decision 12-07): `pb login` and `pb pair` then start from a
-// clean state whatever was left (revoked or expired session, half reset, unreadable or locked store).
-// Secrets in a store that cannot be reached right now are abandoned, not a precondition.
+// reading any secret, so `pb login` and `pb pair` start clean whatever was left. Secrets in a store
+// that cannot be reached now are abandoned, not a precondition.
 func (s ProfileStore) AbandonLocalSignIn(issuer string) error {
 	normalized, err := NormalizeIssuer(issuer)
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// F3-06/N10: a session shared with you is listed and joined without knowing which workspace it is in:
+// A session shared with you is listed and joined without knowing which workspace it is in:
 // the account's every workspace is asked, and a session two workspaces answer for is refused with both.
 func TestSharedSessionsAreFoundInEveryWorkspace(t *testing.T) {
 	root := commandRuntimeTestRoot(t)

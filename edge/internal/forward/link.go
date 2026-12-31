@@ -223,14 +223,11 @@ func (m *Mesh) accept(ctx context.Context, raw net.Conn) error {
 	return nil
 }
 
-// install makes l the link to its peer's process, if the peer is still in the current directory with the pin, address
-// and process epoch l was made with: the check runs under the lock applyPeers also takes, so a handshake that began
-// before a peer was removed or rekeyed cannot install after.
-//
-// Links are kept per process instance: during an edge swap the old and the new process of a node each keep their own
-// link and announce their own holdings, and neither refuses the other, as Tailscale's DERP server keeps every
-// connection of a key (derpserver.go dupClientSet, registerClient). Only two links to the same instance, dialled from
-// both sides at once, are a duplicate: the link the lower node id dialled wins on both sides.
+// install makes l the link to its peer's process if the peer is still in the directory with the same pin,
+// address and process epoch, checked under applyPeers' lock so an old handshake cannot install late.
+// Links are kept per process instance: during an edge swap the old and new process of a node each keep
+// their own. Two links to one instance, dialled from both sides at once, are a duplicate: the one the
+// lower node id dialled wins on both sides.
 func (m *Mesh) install(l *link) (*link, bool) {
 	key := Source{Node: l.peer.NodeID, Instance: l.instance}
 	m.mu.Lock()
@@ -334,11 +331,9 @@ func probeLink(l *link) {
 	}
 }
 
-// drainLink closes a losing duplicate once no visitor forwarded over it in either direction has been open for
-// duplicateQuiet, at most
-// duplicateDrain, at once when the mesh stops or its peer leaves the directory or changes. It is never current, so
-// nothing new is forwarded over it from this side; the peer moves to the kept link when it installs it.
-// Prior art: Tailscale DERP keeps a replaced connection of a key serving until it closes (derpserver.go dupClientSet).
+// drainLink closes a losing duplicate once no visitor forwarded over it has been open for duplicateQuiet,
+// at most duplicateDrain, and at once when the mesh stops or its peer leaves or changes. Nothing new is
+// forwarded over it from this side; the peer moves to the kept link when it installs it.
 func (m *Mesh) drainLink(ctx context.Context, l *link) {
 	deadline := time.NewTimer(duplicateDrain)
 	defer deadline.Stop()

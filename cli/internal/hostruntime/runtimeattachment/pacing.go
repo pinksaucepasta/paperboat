@@ -20,13 +20,10 @@ const edgesChangedSpread = 2 * time.Minute
 // maxUnsettledRecheck caps the wait after rounds the server answered that still leave the machine without a publisher.
 const maxUnsettledRecheck = 32 * time.Second
 
-// roundPacer decides which poll ticks run a full attachment round. While the carriers are healthy a round runs every
-// healthyRecheck, or sooner when half of the admission's remaining life has passed; a carrier that is lost runs one at
-// once. A round that could not connect a carrier is followed when that carrier may be dialed again: asking the server
-// every tick until then told it nothing new, 3,600 requests an hour from one machine whose edge did not answer. After a
-// failed request the next tick is due, as the admission poll's own backoff paces those (Retry-After honoured). Prior
-// art: tailscale waits out one backoff per failed map poll (control/controlclient/auto.go mapRoutine), cloudflared one
-// per failed connection (retry/backoffhandler.go); neither asks its control plane in between.
+// roundPacer decides which poll ticks run a full attachment round. While carriers are healthy a round
+// runs every healthyRecheck, or at half the admission's remaining life; a lost carrier runs one at
+// once. A round that could not connect is followed when that carrier may be dialed again. After a
+// failed request the next tick is due: the admission poll's backoff (Retry-After) paces those.
 type roundPacer struct {
 	next      time.Time // zero: the next tick
 	unsettled int

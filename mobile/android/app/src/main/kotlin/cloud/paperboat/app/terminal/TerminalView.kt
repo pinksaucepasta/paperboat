@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -22,10 +24,14 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import cloud.paperboat.app.R
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+private val searcher = Executors.newSingleThreadExecutor { Thread(it, "terminal-search").apply { isDaemon = true } }
+private val mainThread = Handler(Looper.getMainLooper())
 
 // Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalView.kt
 // Changes: a plain FrameLayout over a TerminalModel (no Expo props/events), hardware keyboard through
@@ -91,6 +97,7 @@ internal class TerminalView(
   }
   private val frameHold = FrameHold()
   private val heldRender = Runnable { render() }
+  private val sizeCheck = Runnable { model.settleSize() }
 
   // The keyboard covers the lower part of this view, which keeps its size: resizing a platform view on every frame
   // lags behind the keyboard, so the prompt hid under it and jumped at the end. While the keyboard moves, the canvas
@@ -143,6 +150,7 @@ internal class TerminalView(
     model.detach(this)
     removeCallbacks(renderRunnable)
     removeCallbacks(heldRender)
+    removeCallbacks(sizeCheck)
     removeCallbacks(settled)
     super.onDetachedFromWindow()
   }
@@ -198,10 +206,13 @@ internal class TerminalView(
     model.label = label
   }
 
-  fun search(text: String, step: Int): Map<String, Int> {
-    val found = model.search(text, step)
-    render()
-    return mapOf("total" to found[0], "index" to found[1])
+  /** Searches beside the UI thread, one after another; [done] is called on it. */
+  fun search(text: String, step: Int, done: (Map<String, Int>) -> Unit) {
+    model.wantSearch(text)
+    searcher.execute {
+      val found = model.search(text, step)
+      mainThread.post { done(mapOf("total" to found[0], "index" to found[1])) }
+    }
   }
 
   /** The web links on the screen and in its scrollback, newest first. */
@@ -231,6 +242,8 @@ internal class TerminalView(
     }
     val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
     val hosted = model.hosted()
+    removeCallbacks(sizeCheck)
+    model.sizeDoubt().let { if (it > 0) postDelayed(sizeCheck, it) }
     canvas.hosted = hosted
     hostedHint.visibility = if (hosted) View.VISIBLE else View.GONE
     canvas.setFrame(frame)
@@ -301,7 +314,7 @@ internal class TerminalView(
     inputView.alpha = 0.01f
     inputView.isFocusableInTouchMode = true
     inputView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    // Termux: IME_FLAG_NO_FULLSCREEN and no action (TerminalView.java:339-341), so the key is Enter, not Send.
+    // No fullscreen editor and no action, so the key is Enter, not Send.
     inputView.imeOptions = TerminalImeOptions.plainEnter(
       EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
     )

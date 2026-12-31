@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -726,6 +727,9 @@ func validateExecutable(path string) (string, error) {
 		return "", ErrInvalidCommand
 	}
 	resolved, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrPermission) { // nobody may list the folder of the Store's programs, though they may be started
+		resolved, err = filepath.Clean(path), nil
+	}
 	if err != nil {
 		return "", ErrInvalidCommand
 	}

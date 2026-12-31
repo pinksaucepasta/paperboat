@@ -9,8 +9,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
-// A policy this machine cannot fetch (recordings follow a stale policy) or whose key does not follow the pinned one
-// (this machine does not record) is reported once per failure streak, its end once; both used to be log lines only.
+// A policy this machine cannot fetch, or whose key does not follow the pinned one, is reported once
+// per failure streak, and its end once.
 func TestRecordingPolicyFailuresAreReportedOncePerStreak(t *testing.T) {
 	var failed, recovered int
 	t.Cleanup(errorreport.Install(nil))

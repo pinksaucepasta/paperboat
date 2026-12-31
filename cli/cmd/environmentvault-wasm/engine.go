@@ -74,7 +74,7 @@ type request struct {
 	SecretSealed   string           `json:"secret_sealed"`  // recording-share-secret, recording-name-seal: a share's secret
 	Secret         string           `json:"secret"`         // recording-share-open: the secret behind the link's "#"
 
-	// Named vaults (PLAN F26), byte fields standard base64 as the server sends them.
+	// Named vaults, byte fields standard base64 as the server sends them.
 	VaultWraps      []env.NamedVaultWrap `json:"vault_wraps"`
 	RecipePublicKey []byte               `json:"recipe_public_key"`
 	TokenID         string               `json:"token_id"`

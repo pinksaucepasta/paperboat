@@ -246,9 +246,8 @@ func TestHTTPServicePanicAbortPrivacyAndRecovery(t *testing.T) {
 	}
 }
 
-// An edge holds every machine's carriers at once and counts none of them against a limit: capacity is watched
-// by resource alerts, not a carrier cap (prod 2026-10-23: a cap sized by the accept queue depth, 16, refused
-// the 17th carrier with 503 and new machines could not connect or serve temporary tunnels).
+// An edge holds every machine's carriers at once with no carrier limit (capacity is watched by resource
+// alerts): the accept queue depth must not cap them.
 func TestHTTPServiceHoldsMoreCarriersThanItsQueueDepth(t *testing.T) {
 	clientTLS, serverTLS, _ := testEndpointCertificates(t)
 	identity := testCarrierIdentity()
@@ -301,9 +300,8 @@ func TestHTTPServiceHoldsMoreCarriersThanItsQueueDepth(t *testing.T) {
 	}
 }
 
-// A live carrier is closed once no admission names its machine key (the machine was removed), not left idle until
-// an edge handover cuts it and its redial is refused there (gated edge deploy 2026-11-12 22:06Z). A miss that still
-// knows the key (here: no live admission, as during a control outage) keeps it.
+// A live carrier is closed once no admission names its machine key (the machine was removed). A miss that
+// still knows the key (no live admission, as in a control outage) keeps it.
 func TestHTTPServiceClosesACarrierWhoseMachineKeyIsNoLongerAdmitted(t *testing.T) {
 	clientTLS, serverTLS, _ := testEndpointCertificates(t)
 	identity := testCarrierIdentity()

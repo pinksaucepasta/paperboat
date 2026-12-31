@@ -128,14 +128,14 @@ func loadEnvironmentHook(ctx context.Context, command *cobra.Command, record env
 	return withRecipeVaults(ctx, command, loadFromRuntime(ctx, command, record, runtime.ShellEnvironmentPath))
 }
 
-// withRecipeVaults: a machine paired from a recipe also gets the values of the vaults the recipe reads (F26).
+// withRecipeVaults: a machine paired from a recipe also gets the values of the vaults the recipe reads.
 func withRecipeVaults(ctx context.Context, command *cobra.Command, result envHookResult) envHookResult {
 	if result.quiet || result.reason != "" {
 		return result
 	}
 	values, err := withRecipeVaultValues(ctx, command, result.values)
 	if err != nil {
-		return envHookResult{reason: err.Error(), err: recipeFetchError{err}} // pb env run tells a final refusal from an outage (P-21)
+		return envHookResult{reason: err.Error(), err: recipeFetchError{err}} // pb env run tells a final refusal from an outage
 	}
 	result.values = values
 	return result
@@ -274,9 +274,8 @@ func powerShellSingleQuote(value string) string {
 		"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b", "\r", "' + [char]13 + '", "\n", "' + [char]10 + '").Replace(value) + "'"
 }
 
-// powerShellValueLiteral is a value as ASCII only: PowerShell decodes the native output of the hook line with the console's
-// OEM code page (437 over ssh), which turned 'emoji \U0001F680' into mojibake in a plain ssh session on Windows (X-11).
-// Non-ASCII characters therefore travel as code points, line breaks as [char] joins (see powerShellSingleQuote).
+// powerShellValueLiteral is a value as ASCII only: PowerShell decodes the native output of the hook line with the
+// console's OEM code page (437 over ssh). Non-ASCII characters travel as code points, line breaks as [char] joins.
 func powerShellValueLiteral(value string) string {
 	var out strings.Builder
 	out.WriteByte('\'')

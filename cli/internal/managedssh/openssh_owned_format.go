@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -61,6 +60,10 @@ type ownedOpenSSH struct {
 	// the certificate itself and skips it (certificateHelperSkip).
 	CertificateCommand string
 }
+
+// maxOpenSSHConfigSize bounds each file pb reads in ~/.ssh. A thousand machines are about 2 MB, and the transaction journal
+// holds the fragment twice, encoded.
+const maxOpenSSHConfigSize = 32 << 20
 
 // CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
 // certificate helper again, a whole pb process per connection (P-15: 0.7-1.4 s); Tailscale turns it off for its own
@@ -136,25 +139,28 @@ func validCertificateCommand(command string) bool {
 }
 
 // matchUserPattern is the `Match user` pattern list for a registered account: the account as registered and, for an
-// AnyCaseUser target, its lowercase, uppercase and capitalized spellings (the ones people type). shortcut: a mixed
-// spelling such as "tester" is not covered; OpenSSH has no case-insensitive pattern, upgrade only if one appears.
+// AnyCaseUser target, its lowercase and uppercase spellings and those with a capital first letter and at most one more
+// ("Tester", "JohnSmith"): OpenSSH has no case-insensitive pattern, and "?" for each letter would take other accounts of
+// the same length. Two capitals anywhere would be 210 spellings of a long name, 9 KB for each machine.
 func matchUserPattern(target OpenSSHAliasTarget) string {
 	patterns := []string{target.User}
 	if target.AnyCaseUser {
 		lower := strings.ToLower(target.User)
-		for _, spelling := range []string{lower, strings.ToUpper(target.User), capitalized(lower)} {
+		add := func(spelling string) {
 			if !slices.Contains(patterns, spelling) {
 				patterns = append(patterns, spelling)
 			}
 		}
+		add(lower)
+		add(strings.ToUpper(target.User))
+		letters := []rune(lower)
+		for second := range letters {
+			spelling := slices.Clone(letters)
+			spelling[0], spelling[second] = unicode.ToUpper(spelling[0]), unicode.ToUpper(spelling[second])
+			add(string(spelling))
+		}
 	}
 	return strings.Join(patterns, ",")
-}
-
-// capitalized upper-cases the first letter, not the first byte: a name can start with a multi-byte letter.
-func capitalized(value string) string {
-	first, size := utf8.DecodeRuneInString(value)
-	return string(unicode.ToUpper(first)) + value[size:]
 }
 
 // prefixed puts prefix before every ending, for a Host line.

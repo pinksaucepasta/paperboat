@@ -204,8 +204,7 @@ func TestNativeRelayLifecycleRevokesConnectedCarrier(t *testing.T) {
 	if err = replayed.Connect(ctx); err == nil {
 		t.Fatal("revoked grant readmitted")
 	}
-	// A lease that ran out is renewed, not a reason to stop: only an explicit refusal fences the relay (F21-01,
-	// TestRelayKeepsServingWhileControlDoesNotAnswer).
+	// A lease that ran out is renewed, not a reason to stop: only an explicit refusal fences the relay.
 	c.lease.ExpiresAt = time.Now().Unix()
 	running, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()

@@ -143,9 +143,9 @@ func awaitStopped(ctx context.Context, done <-chan error) error {
 	}
 }
 
-// parkedReason names why the supervisor waits for the config topic instead of retrying: no eligible assignment, or
-// a repository the server says is gone. Neither is fixed by asking again every Retry (540 of 572 machines asked for
-// a credential every 30 s and were refused, E2E 2026-12-08); both end with an owner action that moves the topic.
+// parkedReason names why the supervisor waits for the config topic instead of retrying: no eligible
+// assignment, or a repository the server says is gone. Both end only with an owner action that moves
+// the topic.
 func parkedReason(err error) bool {
 	return errors.Is(err, ErrNotAssigned) || errors.Is(err, ErrRepositoryUnreachable)
 }

@@ -61,9 +61,8 @@ func fakeMacTrust(t *testing.T, sudoErr *error) *[]*exec.Cmd {
 	return &ran
 }
 
-// A fresh Mac install (2026.12.17.1) never showed the certificate prompt and then said "the certificate wasn't
-// approved": the guard's start only checks trust, and `pb login`'s pairing only printed the warning. Pairing at the
-// Mac now runs `sudo -- <pb> trust` (the prompt `pb trust` shows), with its output on stderr.
+// The guard's start only checks certificate trust, so pairing at the Mac runs `sudo -- <pb> trust` (the prompt
+// `pb trust` shows), with its output on stderr.
 func TestLoginPairingAsksForTheMacCertificateApproval(t *testing.T) {
 	stateRoot := covEnrollPairState(t)
 	var sudoErr error

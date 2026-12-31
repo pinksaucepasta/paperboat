@@ -111,10 +111,13 @@ func readStorageKeys(dir string) (StorageKeys, error) {
 	return k, nil
 }
 
+// userID and groupID are who runs pbh, which is root. Only make dev runs these containers as somebody else, whose files they use.
+var userID, groupID = os.Geteuid, os.Getegid
+
 func storageArgs(dir, owner string, journald bool) []string {
 	folder := StorageFolder(dir)
 	args := []string{"run", "-d", "--name", serverContainer(owner, "storage"), "--label", ownerLabel + "=" + owner,
-		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--network", "host", "--user", fmt.Sprintf("%d:%d", userID(), groupID()), "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--memory", storageMemory,
 		"--stop-timeout", strconv.Itoa(serverStopSeconds), "--env-file", storageKeysFile(dir),
 		"--mount", mountBind(storageConfigFile(dir), "/etc/garage.toml", true),

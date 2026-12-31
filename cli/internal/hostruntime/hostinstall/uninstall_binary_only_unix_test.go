@@ -15,11 +15,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// golden 2026.12.17.1, every box cell (G-03, CELL-pair-box, CELL-team-box, ...): a container without systemd has
-// only the pb that pb install copied to /usr/local/bin (installBinaryOnly), and pb daemon --foreground recorded the
-// install. Root's pb uninstall ran the login user's home cleanup with /usr/lib/paperboat/pb, which such a machine
-// never has: it failed "... is missing", kept /usr/local/bin/pb and the empty Inbox. That copy is the installation:
-// uninstall runs the cleanup with it and removes it, and leaves the shared command folder.
+// A container without systemd has only the pb that pb install copied to /usr/local/bin. That copy is
+// the installation: uninstall runs the home cleanup with it, removes it, and leaves the shared command
+// folder.
 func TestUninstallOfABinaryOnlyInstallRunsAndRemovesTheCommandCopy(t *testing.T) {
 	account, err := lookupLoginAccount(statedir.Install{LoginUser: mustCurrentUser(t), UID: os.Getuid(), GID: os.Getgid()})
 	if err != nil {

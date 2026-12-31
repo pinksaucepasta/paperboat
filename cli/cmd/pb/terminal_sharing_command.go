@@ -340,10 +340,9 @@ func sharedRoleNotice(viewOnly bool) string {
 	return "Your role on this shared terminal is now interactive; typing reaches the shared shell."
 }
 
-// reconnectResolveError ends a reconnecting terminal when Paperboat refuses the new grant: a 403 or 404 is a
-// definite answer (the machine was revoked, unshared, the grant or membership removed, or the team's plan
-// suspended), so retrying for minutes only kept a revoked member's terminal open (X-21). The terminal ends with the
-// reason in words. Any other error stays retryable.
+// reconnectResolveError ends a reconnecting terminal when Paperboat refuses the new grant: a 403 or 404 is definite
+// (machine revoked or unshared, grant or membership removed, team plan suspended). The terminal ends with the reason in
+// words; any other error stays retryable.
 func reconnectResolveError(err error) error {
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusForbidden || apiErr.Status == http.StatusNotFound) {

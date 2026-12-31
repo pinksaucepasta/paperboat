@@ -13,10 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 )
 
-// P-14: pb daemon start and pb doctor --repair start the installed unit an administrator stopped (systemctl stop,
-// launchctl bootout, Stop-Service) and then ask paperboatd again. Only an unanswered request starts anything; starting
-// as a non-root user escalates; a missing unit names the install; a container (nothing to start) keeps the refusal.
-// Before, the unanswered request was the end: "an administrator can start it with sudo systemctl start paperboatd".
+// pb daemon start and pb doctor --repair start the installed unit an administrator stopped and then ask paperboatd
+// again. Only an unanswered request starts anything; starting as a non-root user escalates; a missing unit names the
+// install; a container keeps the refusal.
 func TestAdminDoStartingStartsOnlyAStoppedService(t *testing.T) {
 	originalDo, originalCall, originalStart, originalElevated := adminDo, adminCall, startStoppedUnit, runElevated
 	t.Cleanup(func() {

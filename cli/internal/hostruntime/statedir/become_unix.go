@@ -41,17 +41,8 @@ func BecomeLoginUser() error {
 	if record.UID < 0 || record.GID < 0 {
 		return fmt.Errorf("the install record has no account id for %s", record.LoginUser)
 	}
-	if err := setLoginGroups(record); err != nil {
-		return fmt.Errorf("pb could not take the groups of %s: %w", record.LoginUser, err)
-	}
-	if err := syscall.Setgid(record.GID); err != nil {
-		return fmt.Errorf("pb could not take the group of %s: %w", record.LoginUser, err)
-	}
-	if err := syscall.Setuid(record.UID); err != nil {
-		return fmt.Errorf("pb could not continue as %s: %w", record.LoginUser, err)
-	}
-	if os.Geteuid() == 0 || os.Getuid() == 0 {
-		return fmt.Errorf("pb could not leave root to continue as %s", record.LoginUser)
+	if err := leaveRoot(record); err != nil {
+		return err
 	}
 	for _, entry := range os.Environ() {
 		if name, _, _ := strings.Cut(entry, "="); rootVariable(name) {
@@ -71,6 +62,69 @@ func BecomeLoginUser() error {
 	_ = os.Setenv("LOGNAME", record.LoginUser)
 	xdg.Reload()
 	return nil
+}
+
+// leaveRoot gives this process the login user's groups, gid and uid, in that order, so root cannot be regained.
+func leaveRoot(record Install) error {
+	if err := setLoginGroups(record); err != nil {
+		return fmt.Errorf("pb could not take the groups of %s: %w", record.LoginUser, err)
+	}
+	if err := syscall.Setgid(record.GID); err != nil {
+		return fmt.Errorf("pb could not take the group of %s: %w", record.LoginUser, err)
+	}
+	if err := syscall.Setuid(record.UID); err != nil {
+		return fmt.Errorf("pb could not continue as %s: %w", record.LoginUser, err)
+	}
+	if os.Geteuid() == 0 || os.Getuid() == 0 {
+		return fmt.Errorf("pb could not leave root to continue as %s", record.LoginUser)
+	}
+	return nil
+}
+
+// startAsVariable names the account a pb that paperboatd started as root becomes at once: "uid:gid:name".
+const startAsVariable = "PAPERBOAT_START_AS"
+
+// StartAs is the environment entry that has a pb started as root become this account (StartAsLoginUser), or "" when a
+// syscall.Credential can carry all its groups. Only a Mac account in more than 16 groups needs it: setgroups(2) there
+// takes no more, and initgroups(3) cannot run between fork and exec.
+func StartAs(uid, gid uint32, name string, groups []uint32) string {
+	if len(groups) <= maxCredentialGroups {
+		return ""
+	}
+	return fmt.Sprintf("%s=%d:%d:%s", startAsVariable, uid, gid, name)
+}
+
+// StartAsLoginUser is a pb's first step: started as root with StartAs, it leaves root and starts again as that account
+// in its home (same process id and open files; macOS marks a process that changed its uid until it does). Otherwise it
+// does nothing.
+func StartAsLoginUser() error {
+	value := os.Getenv(startAsVariable)
+	if value == "" || os.Geteuid() != 0 {
+		return nil
+	}
+	parts := strings.SplitN(value, ":", 3)
+	if len(parts) != 3 || parts[2] == "" {
+		return errors.New("the account to start as is not valid")
+	}
+	uid, uidErr := strconv.ParseUint(parts[0], 10, 31)
+	gid, gidErr := strconv.ParseUint(parts[1], 10, 31)
+	if err := errors.Join(uidErr, gidErr); err != nil || uid == 0 {
+		return errors.Join(errors.New("the account to start as is not valid"), err)
+	}
+	if err := leaveRoot(Install{LoginUser: parts[2], UID: int(uid), GID: int(gid)}); err != nil {
+		return err
+	}
+	if err := os.Chdir(os.Getenv("HOME")); err != nil {
+		return fmt.Errorf("pb could not enter the home folder of %s: %w", parts[2], err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.Unsetenv(startAsVariable); err != nil {
+		return err
+	}
+	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
 // rootVariable names what the root caller's environment must not hand the login user: sudo's own variables, root's

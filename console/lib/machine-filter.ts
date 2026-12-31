@@ -1,7 +1,6 @@
 /**
- * The machines search box is the one source of truth for filtering, as in Tailscale: typed
- * `key:value` tokens filter, everything else is free text, and the Filter menu and its chips
- * only add, change and remove tokens in that text.
+ * The machines search box is the one source of truth for filtering: `key:value` tokens filter, the rest is free text,
+ * and the Filter menu and chips only edit tokens in that text.
  */
 export const filterKeys = {
   /** The server leaves revoked machines out unless this asks for them. */

@@ -46,10 +46,8 @@ export function useKeepAwake(machine: Machine) {
 }
 
 /**
- * A machine's menu: only what its row cannot do itself (opening and tabs live on the row);
- * copying the address and IP is here too, so right-clicking anywhere on the row reaches them. Defined once, shown both as the "…" menu and on
- * right-click, sharing the same dialogs. A phone hosts nothing: it has "Send files" in place of what a computer's starts
- * with, and no Keep awake.
+ * A machine's menu: what its row cannot do itself, plus copying the address and IP. Shown both as the "…" menu and on
+ * right-click, sharing the same dialogs. A phone hosts nothing: it has "Send files" and no Keep awake.
  */
 function useMachineMenu(machine: Machine) {
   const [dialog, setDialog] = useShellState<"send" | "edit" | "remove" | null>(

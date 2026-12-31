@@ -48,8 +48,8 @@ func (c SystemdController) Enable(ctx context.Context, _ string) error {
 		return err
 	}
 	defer cancel()
-	// enable reloads the manager itself (no --no-reload), which loads the unit file just written; a separate
-	// daemon-reload before it doubled the reloads of every install, ~70 ms each (ptp-base-5, 2026-11-26).
+	// enable reloads the manager itself (no --no-reload), loading the unit file just written, so no
+	// separate daemon-reload is needed.
 	return c.Runner.Run(operationCtx, "systemctl", "enable", c.unit())
 }
 

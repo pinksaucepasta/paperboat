@@ -309,9 +309,9 @@ func TestWindowsUninstallRequiresConfirmedDaemonStopBeforeProductRemoval(t *test
 	}
 }
 
-// Security review, 2026-11-10: the elevated helper registered its directory, which the user can swap for a
-// junction, for deletion at restart; Windows deletes those paths as LocalSystem. The removal is now a command in
-// the user's own registry that runs as the user at the next sign-in, and nothing is left for the restart.
+// The uninstall helper's directory, which the user can swap for a junction, must not be registered for deletion at
+// restart (Windows deletes those paths as LocalSystem). The removal is a command in the user's own registry that runs
+// as the user at the next sign-in.
 func TestWindowsUninstallHelperDirectoryRemovalIsTheUsersNotARestartDelete(t *testing.T) {
 	runOnceKey := `Software\Paperboat Test\RunOnce ` + strconv.Itoa(os.Getpid())
 	t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, runOnceKey) })

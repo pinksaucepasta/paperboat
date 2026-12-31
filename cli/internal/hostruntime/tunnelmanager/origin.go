@@ -233,7 +233,7 @@ func (p NetworkOriginProber) originTLSConfig(ctx context.Context, route hoststat
 		return nil, ErrInvalidConfig
 	}
 	if route.TLSCA != nil {
-		// The route's own CA, stored with it (cloudflared's caPool, tlsconfig/origin_ca.go): only it is trusted.
+		// The route's own CA, stored with it: only it is trusted.
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(*route.TLSCA)) {
 			return nil, errors.Join(ErrInvalidConfig, errors.New("the route's CA contains no certificates"))

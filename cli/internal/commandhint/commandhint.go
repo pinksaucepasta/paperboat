@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// Rewrite rewrites "Run `pb ...`" style hints to the absolute path of this
-// executable when `pb` on PATH does not resolve to it (a downloaded copy, or a shell
-// whose PATH lacks the installed one); telling the user to run `pb bugreport` there only
-// yields "command not found" (Tailscale and NetBird installers likewise name a working command).
+// Rewrite rewrites "Run `pb ...`" hints to the absolute path of this executable when `pb` on PATH
+// does not resolve to it, where the plain name would only yield "command not found".
 func Rewrite(message string) string {
 	self := invokedExecutable()
 	if !namedPB(self) || pbOnPathIs(self, exec.LookPath) {

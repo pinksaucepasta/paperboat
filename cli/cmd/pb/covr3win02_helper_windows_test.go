@@ -19,19 +19,9 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// covR3win02HelperRun is one runWindowsUninstallHelper fixture: a protected
-// helper directory under a short temp root, a plan naming a dead parent pid,
-// Administrators-owned user state in the owner's profile, and a credential
-// directory redirected through LOCALAPPDATA (the real purge at
-// uninstall_product_windows.go:604, config.PurgeCredentialStore, resolves
-// <LOCALAPPDATA>\Paperboat\credentials and removes only owned entries
-// there: the 64-hex-char *.dpapi names dpapiSecretPath creates, so the
-// fixture credential file below uses exactly that shape). The user-state
-// file is likewise named from the owned set the helper removes at a
-// Paperboat root (ownedpaths app tree: config.json): removePathPreserving
-// (uninstall_command.go) deletes only owned entries and removes the root
-// itself only when nothing is left in it, so a name owned only deeper in
-// the tree (state.db) would correctly be kept with its directory.
+// covR3win02HelperRun is one runWindowsUninstallHelper fixture: a protected helper directory, a plan naming a dead
+// parent pid, Administrators-owned user state, and credentials redirected through LOCALAPPDATA. The fixture file names
+// must be ones the helper owns, since it deletes only owned entries.
 type covR3win02HelperRun struct {
 	ctx           context.Context
 	planPath      string

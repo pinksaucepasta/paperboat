@@ -1,8 +1,8 @@
-// Package offlineaudit records the sessions a host starts or refuses while Paperboat is
-// unreachable (F21-11) and uploads them on reconnect. Audit fails closed: an event is on disk
-// before the session starts, and a full backlog refuses new offline sessions. It also queues the
-// start, refusal and end of every managed SSH session, online or offline (F5-12), because SSH has
-// no server-side admission; the host's upload cadence is bounded (Uploader.MinInterval).
+// Package offlineaudit records the sessions a host starts or refuses while Paperboat is unreachable
+// and uploads them on reconnect. Audit fails closed: an event is on disk before the session starts,
+// and a full backlog refuses new offline sessions. It also queues the start, refusal and end of every
+// managed SSH session, online or offline, because SSH has no server-side admission; the upload cadence
+// is bounded (Uploader.MinInterval).
 package offlineaudit
 
 import (
@@ -23,8 +23,7 @@ import (
 )
 
 const (
-	// MaxEvents and MaxAge bound the backlog (PLAN 3b "Offline-capable authority" point 5); the
-	// server accepts events up to MaxAge old.
+	// MaxEvents and MaxAge bound the backlog; the server accepts events up to MaxAge old.
 	MaxEvents = 10_000
 	MaxAge    = 7 * 24 * time.Hour
 

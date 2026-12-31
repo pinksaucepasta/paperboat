@@ -365,7 +365,7 @@ func TestENVNotSetUpIsNamedNotAuthentication(t *testing.T) {
 	}
 }
 
-// F21-170: the byte after 256 KiB is a definite refusal that says the scope is full and what to do,
+// The byte after 256 KiB is a definite refusal that says the scope is full and what to do,
 // not a publication of unknown outcome.
 func TestENVScopeLimitRefusalIsClear(t *testing.T) {
 	err := safeEnvironmentVariableCommandError(t.Context(), &api.APIError{Status: 409, Code: "record_capacity_exceeded"})

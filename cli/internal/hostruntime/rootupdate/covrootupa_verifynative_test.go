@@ -9,15 +9,9 @@ import (
 	"time"
 )
 
-// verifyNative (the stage default) must forward the release's platform,
-// architecture and Authenticode mark to the native verifier and collapse any
-// verifier refusal to ErrInvalidRelease: dropping the mark would silently
-// skip the Windows signature check, and returning the raw error would break
-// the caller's ErrInvalidRelease contract. The darwin and marked-windows
-// cases run the real codesign/powershell.exe where the host has them; where
-// the tool is absent the verifier still refuses, so the collapsed error is
-// the same either way (the verifier's own parsing is tested in
-// nativesignature with a fake runner).
+// verifyNative must forward the release's platform, architecture and Authenticode mark to the native
+// verifier and collapse any refusal to ErrInvalidRelease: dropping the mark would silently skip the
+// Windows signature check. The darwin and marked-windows cases run the real tool where the host has it.
 func TestCovRootUpAVerifyNativeForwardsMarkAndCollapsesError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(path, []byte("unsigned candidate\n"), 0o755); err != nil {

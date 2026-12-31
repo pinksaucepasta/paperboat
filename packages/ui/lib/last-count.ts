@@ -21,10 +21,13 @@ const subscribeNothing = () => () => {}
  * The counts as an app's own server read them from its cookie, so that its first HTML has them too. The admin panel does this;
  * the console, whose first HTML is made before it knows the visitor, keeps them in the browser (ShellRowCount).
  */
-export const CountsFromCookie = createContext<{ counts: Map<string, number>; path: string } | null>(null)
+export const CountsFromCookie = createContext<{ counts: Map<string, Count>; path: string } | null>(null)
+
+/** One count, or the counts of a list's rows with a dot between them ("41.59"). */
+export type Count = number | string
 
 /** Puts one count in the cookie, which holds 4 KB: the oldest ones go. */
-function keep(counts: Map<string, number>, key: string, count: number) {
+function keep(counts: Map<string, Count>, key: string, count: Count) {
   counts.delete(key)
   counts.set(key, count)
   let kept = [...counts]
@@ -54,16 +57,15 @@ export function fillKey(key: string): string {
   return key.replace(/\{(\w+)\}/g, (_, name: string) => values[name])
 }
 
-function read(key: string): number | undefined {
+function read(key: string): string | undefined {
   try {
-    const value = localStorage.getItem(prefix + fillKey(key))
-    return value === null ? undefined : Number(value)
+    return localStorage.getItem(prefix + fillKey(key)) ?? undefined
   } catch {
     return undefined
   }
 }
 
-function store(key: string, count: number) {
+function store(key: string, count: Count) {
   try {
     localStorage.setItem(prefix + fillKey(key), String(count))
   } catch {
@@ -75,7 +77,7 @@ function store(key: string, count: number) {
 export function useKeepCount() {
   const cookie = useContext(CountsFromCookie)
   return useCallback(
-    (key: string, count: number) => {
+    (key: string, count: Count) => {
       if (cookie) keep(cookie.counts, key.replace("{path}", cookie.path), count)
       else store(key, count)
     },
@@ -83,16 +85,16 @@ export function useKeepCount() {
   )
 }
 
-/** The count stored under `key`, in which `{path}` is the open page (undefined on the server and on a first visit); stores `current` once known. */
-export function useLastCount(key: string, current: number | undefined): number | undefined {
+/** What is stored under `key`, in which `{path}` is the open page (undefined on the server and on a first visit); stores `current` once known. */
+function useStored(key: string, current: Count | undefined): string | undefined {
   const cookie = useContext(CountsFromCookie)
   const counts = cookie?.counts
   const inCookie = cookie ? key.replace("{path}", cookie.path) : key
   // Without the cookie the server can't know it, so hydration renders without it and the stored count follows.
   const stored = useSyncExternalStore(
     subscribeNothing,
-    () => (counts ? counts.get(inCookie) : read(key)),
-    () => counts?.get(inCookie),
+    () => (counts ? counts.get(inCookie)?.toString() : read(key)),
+    () => counts?.get(inCookie)?.toString(),
   )
   // A page opened by a click is drawn a moment before the address is its own: look again before it is painted.
   const [, again] = useReducer((times: number) => times + 1, 0)
@@ -105,6 +107,17 @@ export function useLastCount(key: string, current: number | undefined): number |
     else store(key, current)
   }, [counts, inCookie, key, current])
   return stored
+}
+
+/** The count stored under `key` (see `useStored`); stores `current` once known. */
+export function useLastCount(key: string, current: number | undefined): number | undefined {
+  const stored = useStored(key, current)
+  return stored === undefined ? undefined : Number(stored)
+}
+
+/** The same for a count of each row of a list. */
+export function useLastCounts(key: string, current: number[] | undefined): number[] | undefined {
+  return useStored(key, current?.join("."))?.split(".").map(Number)
 }
 
 /**

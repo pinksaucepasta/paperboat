@@ -35,13 +35,13 @@ List<String> ids(TerminalPrefs prefs) => [
 
 void main() {
   group('extra keys', () {
-    test('the default rows are Termux\'s two rows', () {
+    test('the default keys are two rows', () {
       List<String> labels(List<ExtraKeyDef> r) => [for (final k in r) k.label];
       final rows = extraKeyRows(defaultExtraKeys);
       expect(rows.length, 2);
       expect(labels(rows[0]), ['Esc', '/', '-', 'Home', '↑', 'End', 'PgUp']);
       expect(labels(rows[1]), ['Tab', 'Ctrl', 'Alt', '←', '↓', '→', 'PgDn']);
-      // Termux's swipe-up key on the dash, and the tilde the old row had on the slash.
+      // The swipe-up key on the dash, and the tilde on the slash.
       expect(rows[0][2].popup!.label, '|');
       expect(rows[0][1].popup!.label, '~');
     });

@@ -493,9 +493,8 @@ func confirmRevocationAfter(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { revocationConfirmation = old })
 }
 
-// A server swap or rollback refuses a valid machine for a while (2026-11-12 canary-b: the attachment ended at the
-// first 401 and never came back). Refusals shorter than the confirmation keep the carrier and the attachment
-// recovers when the server answers again.
+// Refusals shorter than the confirmation (a server swap) keep the carrier, and the attachment recovers
+// when the server answers again.
 func TestRuntimeAttachmentSurvivesRefusalsDuringAServerSwap(t *testing.T) {
 	confirmRevocationAfter(t, 10*time.Second)
 	var refuse atomic.Bool
@@ -541,8 +540,8 @@ func TestRuntimeAttachmentSurvivesRefusalsDuringAServerSwap(t *testing.T) {
 	}
 }
 
-// The control plane fails (5xx) while the carrier drops, as in a server rollback: the host keeps asking with bounded
-// backoff and attaches again once the server answers, with no daemon restart (2026-11-12 canary-b).
+// The control plane fails (5xx) while the carrier drops: the host keeps asking with bounded backoff and
+// attaches again, with no daemon restart.
 func TestRuntimeAttachmentReattachesAfterServerErrorsWithoutRestart(t *testing.T) {
 	var fail atomic.Bool
 	var failed, succeeded atomic.Int32
@@ -589,9 +588,7 @@ func TestRuntimeAttachmentReattachesAfterServerErrorsWithoutRestart(t *testing.T
 	}
 }
 
-// Every machine POSTed its carrier attachment once per second even while healthy (2026-10-22: ~21/s
-// fleet-wide, the main writer of runtime_carrier_attachments during the storm). A healthy carrier
-// with a long admission asks again only after healthyRecheck.
+// A healthy carrier with a long admission asks again only after healthyRecheck, not every second.
 func TestHealthyRuntimeCarrierDoesNotAskForItsAttachmentEverySecond(t *testing.T) {
 	var calls atomic.Int32
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -687,8 +684,7 @@ func TestRoundPacerRechecksHealthyCarriersAndRunsAtOnceWhenOneDrops(t *testing.T
 	}
 }
 
-// A machine whose edge cannot be reached asked the server for its attachment every second (3,606 times in an hour,
-// 2026-12-22): each tick between two dials fetched the same answer again. It now asks once per dial.
+// A machine whose edge cannot be reached asks for its attachment once per dial, not once per tick.
 func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var document admission
@@ -733,9 +729,7 @@ func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 	})
 }
 
-// Edge restart (12:30Z incident): one placement candidate is unresponsive while
-// another is healthy. The unresponsive probe must not keep the healthy edge
-// from being admitted.
+// One unresponsive placement candidate must not keep a healthy edge from being admitted.
 func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testing.T) {
 	var document admission
 	var requestsMu sync.Mutex
@@ -964,8 +958,8 @@ func TestRuntimeCarrierReportsMeasureOnlyCandidateWithoutPreferringIt(t *testing
 	}
 }
 
-// PLAN 3a: the agent advertises that it serves endpoint routes on its runtime carriers, and uses
-// the engine for its tunnels only when the server says every edge of the attachment admits them.
+// The agent advertises that it serves endpoint routes on its runtime carriers, and uses the engine for
+// its tunnels only when the server says every edge of the attachment admits them.
 func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *testing.T) {
 	var sent struct {
 		Capabilities []string `json:"capabilities"`
@@ -1180,10 +1174,8 @@ func TestRetiringWorkerKeepsItsCarrierForHeldBrowserTerminals(t *testing.T) {
 	}
 }
 
-// a test VM vm1-1a6479a4-124638: the held browser terminal ended at 12:51:13.7, so the drain returned and
-// Shutdown closed the old carriers at once, while the edge still had the tunnel route on the old carrier
-// until 20.86: a request hung 5 s and failed. Shutdown keeps serving until the edge has opened no stream
-// for handoverQuiet, never longer than carrierDrainGrace.
+// The held browser terminal can end while the edge still has a route on the old carrier: Shutdown keeps
+// serving until the edge has opened no stream for handoverQuiet, at most carrierDrainGrace.
 func TestShutdownAfterTheHandoverServesWhileTheEdgeStillSendsRequests(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -1251,9 +1243,8 @@ func TestShutdownAfterTheHandoverServesWhileTheEdgeStillSendsRequests(t *testing
 	}
 }
 
-// a test VM update check: a browser terminal held by the retiring worker stayed attached to silence for 19-25 s (the
-// page never left "attached"): the drain waited for it to leave while the worker could no longer serve it. After the
-// goaways the worker ends the terminals it holds, so the edge moves each browser to the successor at once.
+// The retiring worker can no longer serve a browser terminal it holds: after the goaways it ends them,
+// so the edge moves each browser to the successor at once.
 func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

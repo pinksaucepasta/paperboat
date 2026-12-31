@@ -14,10 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// Main 15fc66e584 TestASecondInstallSaysAnotherInstallIsRunning (hostruntimecmd/install_slow_step_unix_test.go:128),
-// root side. Two root installs, or an install and an uninstall (or paperboatd's updater), both replaced pb, the
-// install record and the unit. While another holds the install lock (TestMain's file), install and uninstall refuse with installlock.ErrBusy and change nothing; each releases the lock
-// when it ends. Mutation that fails it: removing installlock.Try from unixHost.install or unixHost.uninstall.
+// While another install holds the install lock, install and uninstall refuse with installlock.ErrBusy
+// and change nothing; each releases the lock when it ends.
 func TestASecondInstallOrUninstallRefusesWhileAnotherRuns(t *testing.T) {
 	t.Setenv(usermode.Env, "") // a root install: user mode has no root install or updater to race
 	h, commands := testHost(t, "linux")

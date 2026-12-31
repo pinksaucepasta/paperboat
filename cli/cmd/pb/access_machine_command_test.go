@@ -270,7 +270,7 @@ func TestMachineServiceWaitReturnsOncetheDaemonPublishesTheExactPort(t *testing.
 }
 
 // A team grant made a moment ago: the server lists the target but the daemon's inventory has not refreshed yet, so
-// its first answer is NotFound. pb access waits for the daemon instead of failing (X-19 L>W).
+// its first answer is NotFound. pb access waits for the daemon instead of failing.
 func TestMachineServiceWaitWaitsForAMachineTheDaemonHasNotListedYet(t *testing.T) {
 	locator := &fakeMachineLocator{answers: []func() (*daemonpb.MachineAddress, error){
 		func() (*daemonpb.MachineAddress, error) {
@@ -371,8 +371,7 @@ func TestTeamMemberIsToldWhyASharedMachinePortIsNotOffered(t *testing.T) {
 	}
 }
 
-// Round 29, test-r1: a port with no service ended "while reading the machine from the local Paperboat
-// service: DeadlineExceeded" when the daemon call hit the same deadline; it is the wait for the port.
+// A port with no service must end as the wait for the port, even when the daemon call hits the same deadline.
 func TestMachineServiceWaitNamesTheWaitWhenTheDaemonCallTimesOut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()

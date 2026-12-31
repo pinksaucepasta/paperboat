@@ -83,7 +83,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			*name = machinename.FromHostname(detected)
 		}
 	}
-	// Any hostname or typed name becomes a valid machine name (Tailscale rules).
+	// Any hostname or typed name becomes a valid machine name.
 	*name = machinename.Sanitize(*name)
 	if !*enrollOnly {
 		// Pairing installs the one service (elevated) and hands it the token; the host child enrolls as this user.

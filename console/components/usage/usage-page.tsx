@@ -28,13 +28,8 @@ import { KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 /*
- * How much traffic Paperboat carried and which way it went: directly between machines, through a
- * relay, or through an edge (tunnels). From `GET /v1/usage`; these are measurements,
- * not a bill. Top to bottom: what is left of this month's allowance (workspace-wide only), then, under one
- * period selector, the traffic by path over time and who used it (per machine; per resource on a machine's tab).
- * Layout after Vercel's Usage (allowance with its reset on top, one period for everything below, a ranked table),
- * Cloudflare's analytics (one time range over a stacked chart and its top-N table) and Fly's usage (a plain
- * figure per kind of traffic).
+ * How much traffic Paperboat carried and which way: directly, through a relay, or through an edge. From `GET /v1/usage`;
+ * measurements, not a bill. This month's allowance, then traffic by path and by user over one selected period.
  */
 
 /** The machine page's Usage tab. */

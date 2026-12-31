@@ -376,7 +376,7 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 }
 
 // The child serving the local API never gets PAPERBOAT_RUNTIME_STATE_ROOT, so the probe must not resolve the unit's
-// value: it dialed <root>/run/pb.sock, which nothing serves (container pair, 2026-12-14).
+// value: it dialed <root>/run/pb.sock, which nothing serves.
 func TestCovLocalDmnAProbeIgnoresDeclaredRoot(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, "") // a shipped pb
 	environ := servedEnvironment(map[string]string{"PAPERBOAT_RUNTIME_STATE_ROOT": "/declared", "XDG_RUNTIME_DIR": "/run/user/1000"})

@@ -199,7 +199,7 @@ def t_rotation(ctl, devices):
             assert until(ctl, dev, {name: value}) == {name: value}, '%s never received the value before the revoke' % dev.name
             before[dev.name] = fence(host(ctl, dev.alias))
         revoke(ctl, machine_id)
-        # A removal never withholds ENV from the others (bbb8f2bb2): delivery stays published and applied at the same fence.
+        # A removal never withholds ENV from the others: delivery stays published and applied at the same fence.
         time.sleep(10)
         for dev in devices.values():
             ctl.pb('exec', dev.alias, '--', *true_argv(dev), timeout=120)
