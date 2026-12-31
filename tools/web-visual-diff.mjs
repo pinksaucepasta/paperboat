@@ -24,14 +24,7 @@ const wideTitles = [
   "tunnels-ended-menu-lasting",
   "tunnels-ended-menu-temporary",
 ];
-const extraNetworkLooks = [
-  "light-1024",
-  "dark-1024",
-  "light-1440",
-  "dark-1440",
-  "light-390",
-  "dark-390",
-];
+const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
 const takes = ["before", "again", "after"];
 
 async function compare(before, after, out) {
@@ -39,15 +32,12 @@ async function compare(before, after, out) {
   const now = String(Date.now());
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
   const activeLooks =
-    only &&
-    extraNetworkLooks.some((look) =>
+    only && extraNetworkLooks.some((look) =>
       wideTitles.some((title) => only.test(`console-${title}-${look}`)),
     )
       ? [...looks, ...extraNetworkLooks]
       : looks;
-  const jobs = activeLooks.flatMap((look) =>
-    takes.map((take) => ({ look, take })),
-  );
+  const jobs = activeLooks.flatMap((look) => takes.map((take) => ({ look, take })));
   const failed = [];
   // Two looks at a time: the three takes of a look run side by side, under the same load.
   const run = ({ look, take }, slot) =>
@@ -411,9 +401,7 @@ async function shoot(tree, look, out, port) {
     workspace,
     server,
     scenario = "rows",
-  ] of onlyNetwork
-    ? consolePages.filter(([t]) => wideTitles.includes(t))
-    : consolePages)
+  ] of onlyNetwork ? consolePages.filter(([t]) => wideTitles.includes(t)) : consolePages)
     await photograph(`console-${title}`, {
       origin: origins.console,
       path,
@@ -507,19 +495,13 @@ const agentMenu = (name) => async (page) => {
 };
 const connectAgent = (then) => async (page) => {
   await page.getByRole("button", { name: "Connect agent" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Codex" })
-    .waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Codex" }).waitFor();
   await then?.(page.getByRole("dialog"), page);
 };
 
 /** A machine row's "…" menu, and what `name` in it opens. */
 const rowMenu = (alias, name) => async (page) => {
-  await page
-    .getByRole("button", { name: `Actions for ${alias}` })
-    .first()
-    .click();
+  await page.getByRole("button", { name: `Actions for ${alias}` }).first().click();
   if (!name) return page.getByRole("menu").waitFor();
   await page.getByRole("menuitem", { name }).click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
@@ -532,13 +514,7 @@ const removeFromPage = async (page) => {
 /** Opens the config sync form of a machine's page; a commit without the button is photographed as it is. */
 const syncForm = (name, dialog) => async (page) => {
   const button = page.getByRole("button", { name, exact: true });
-  if (
-    !(await button.waitFor({ timeout: 5000 }).then(
-      () => true,
-      () => false,
-    ))
-  )
-    return;
+  if (!(await button.waitFor({ timeout: 5000 }).then(() => true, () => false))) return;
   await button.click();
   if (dialog) await page.getByRole("dialog").waitFor();
 };
@@ -558,32 +534,18 @@ const lists = [
       ["menu", "/", rowMenu("Pixel 9")],
       ["menu-remove", "/", rowMenu("Pixel 9", "Remove machine")],
       ["page-remove", "/machines/m5", removeFromPage],
-    ].map(([name, path, act]) => [
-      `phone-${state}-${name}`,
-      path,
-      act,
-      false,
-      "personal",
-      "",
-      state,
-    ]),
+    ].map(([name, path, act]) => [`phone-${state}-${name}`, path, act, false, "personal", "", state]),
   ),
   // The machine with a real length of name and ID, and the dialogs that carry it.
   ["long-machine", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"],
-  [
-    "long-config",
-    "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/config",
-  ],
+  ["long-config", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/config"],
   ["long-logs", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/logs"],
   [
     "long-device",
     "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/services",
     async (page) => {
       await opened("New service")(page);
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Device" })
-        .click();
+      await page.getByRole("dialog").getByRole("button", { name: "Device" }).click();
     },
   ],
   ["long-terminals-closed", "/terminals", click("tab", /^Closed/)],
@@ -622,11 +584,7 @@ const lists = [
   ["tunnel-ended-lasting", "/tunnels/tunnel_e_lasting"],
   ["tunnel-ended-temporary", "/tunnels/tunnel_e0"],
   ["tunnels-ended-menu-lasting", "/tunnels?state=ended", rowMenu("ended-docs")],
-  [
-    "tunnels-ended-menu-temporary",
-    "/tunnels?state=ended",
-    rowMenu("ended-reef-0"),
-  ],
+  ["tunnels-ended-menu-temporary", "/tunnels?state=ended", rowMenu("ended-reef-0")],
   ["tunnel-add-hostname", "/tunnels/tunnel_t1", opened("Add")],
   [
     "tunnel-add-hostname-path",
@@ -667,33 +625,9 @@ const lists = [
   ["files", "/files"],
   ["files-machine", "/files?machine=m1"],
   ["files-many", "/files", undefined, false, "personal", "", "many"],
-  [
-    "config-start",
-    "/machines/m1/config",
-    undefined,
-    false,
-    "personal",
-    "",
-    "unsynced",
-  ],
-  [
-    "config-start-terms",
-    "/machines/m1/config",
-    syncForm("Review and start", true),
-    false,
-    "personal",
-    "",
-    "unsynced",
-  ],
-  [
-    "config-start-command",
-    "/machines/m1/config",
-    syncForm("Use the command instead"),
-    false,
-    "personal",
-    "",
-    "unsynced",
-  ],
+  ["config-start", "/machines/m1/config", undefined, false, "personal", "", "unsynced"],
+  ["config-start-terms", "/machines/m1/config", syncForm("Review and start", true), false, "personal", "", "unsynced"],
+  ["config-start-command", "/machines/m1/config", syncForm("Use the command instead"), false, "personal", "", "unsynced"],
   ["config-start-offline", "/machines/m4/config"],
   ["config-change", "/machines/m1/config", syncForm("Change")],
   ["config-request", "/machines/m2/config"],
@@ -731,15 +665,7 @@ const lists = [
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],
   ["agents", "/settings/agents"],
-  [
-    "agents-empty",
-    "/settings/agents",
-    undefined,
-    false,
-    "personal",
-    "",
-    "empty",
-  ],
+  ["agents-empty", "/settings/agents", undefined, false, "personal", "", "empty"],
   ["agents-menu", "/settings/agents", agentMenu()],
   ["agents-disconnect", "/settings/agents", agentMenu("Disconnect")],
   [
@@ -1000,27 +926,24 @@ async function consoleStub() {
     [
       /^activity$/,
       (_, params) => ({
-        items:
-          params.get("area") === "agents"
-            ? agentEvents
-            : [
-                event(1, "machine.renamed", "machines", "Renamed a machine"),
-                event(2, "terminal.opened", "sessions", "Opened a terminal"),
-                event(
-                  3,
-                  "access.denied",
-                  "network",
-                  "Tried to open a private service",
-                  { result: "denied", reason: "policy_denied" },
-                ),
-                event(4, "tunnel.created", "network", "Created a tunnel", {
-                  target: { kind: "tunnel", id: "tunnel_t1", name: "grafana" },
-                }),
-                event(30, "account.signed_in", "account", "Signed in", {
-                  target: { kind: "account", id: ana.id, name: ana.email },
-                  machine: undefined,
-                }),
-              ],
+        items: params.get("area") === "agents" ? agentEvents : [
+          event(1, "machine.renamed", "machines", "Renamed a machine"),
+          event(2, "terminal.opened", "sessions", "Opened a terminal"),
+          event(
+            3,
+            "access.denied",
+            "network",
+            "Tried to open a private service",
+            { result: "denied", reason: "policy_denied" },
+          ),
+          event(4, "tunnel.created", "network", "Created a tunnel", {
+            target: { kind: "tunnel", id: "tunnel_t1", name: "grafana" },
+          }),
+          event(30, "account.signed_in", "account", "Signed in", {
+            target: { kind: "account", id: ana.id, name: ana.email },
+            machine: undefined,
+          }),
+        ],
         retention_days: 30,
       }),
     ],
@@ -1054,47 +977,12 @@ async function consoleStub() {
           }),
           flow(9, "file_transfer", { count: 12 }),
           // One row of each kind: a named device counted, the exit node, the console's files, a phone's refusal.
-          flow(10, "private_tcp", {
-            count: 12345,
-            bytes_up: 99_900_000,
-            bytes_down: 99_900_000,
-            destination: {
-              machine_id: "m1",
-              machine_name: "homelab",
-              target: "nas:445",
-            },
-          }),
-          flow(11, "exit_node", {
-            count: 48,
-            bytes_up: 1_062_204_000,
-            bytes_down: 1_062_204_000,
-            path: {
-              mode: "relay",
-              node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c",
-              node_name: "Mumbai",
-            },
-          }),
-          flow(12, "files", {
-            source: {
-              account_id: ana.id,
-              email: ana.email,
-              machine_id: "",
-              machine_name: "Console",
-            },
-            path: { mode: "edge", node_id: "" },
-          }),
+          flow(10, "private_tcp", { count: 12345, bytes_up: 99_900_000, bytes_down: 99_900_000, destination: { machine_id: "m1", machine_name: "homelab", target: "nas:445" } }),
+          flow(11, "exit_node", { count: 48, bytes_up: 1_062_204_000, bytes_down: 1_062_204_000, path: { mode: "relay", node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c", node_name: "Mumbai" } }),
+          flow(12, "files", { source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "Console" }, path: { mode: "edge", node_id: "" } }),
           flow(13, "private_tcp", {
-            source: {
-              account_id: ana.id,
-              email: ana.email,
-              machine_id: "",
-              machine_name: "App",
-            },
-            destination: {
-              machine_id: "m1",
-              machine_name: "homelab",
-              target: "web:3000",
-            },
+            source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "App" },
+            destination: { machine_id: "m1", machine_name: "homelab", target: "web:3000" },
             path: { mode: "server", node_id: "" },
             outcome: "denied",
             reason: "port_not_allowed",
