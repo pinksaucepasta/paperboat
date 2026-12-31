@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -214,6 +215,52 @@ func TestPostgresRecorderWritesOncePerHourAndKnowsWhoIsHere(t *testing.T) {
 	if _, err = reader.Site(t.Context(), 7); !errors.Is(err, posthogquery.ErrNotConfigured) {
 		t.Fatalf("the website: %v", err)
 	}
+}
+
+func TestPostgresNothingIsCountedWhilePostHogIsConnected(t *testing.T) {
+	store, exec := testStore(t)
+	store.SetEncryptionKey("a key")
+	unset := func() { exec(`DELETE FROM installation_settings WHERE name='analytics'`) }
+	unset()
+	t.Cleanup(unset)
+	exec(newUser, "pu_a", "active", 3)
+	sources := analytics.Sources{PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}}
+	r := NewRecorder(store)
+	count := func(want string) {
+		t.Helper()
+		if err := r.Count(t.Context(), keep, sources.CountsOwn); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := store.Pool().QueryRow(t.Context(), `SELECT coalesce(string_agg(DISTINCT feature,' ' ORDER BY feature),'') FROM product_usage_days`).Scan(&got); err != nil || got != want {
+			t.Fatalf("counted %q, want %q (%v)", got, want, err)
+		}
+	}
+	r.Mark("pu_a", "terminal")
+	count("active terminal")
+
+	if _, err := analytics.Save(t.Context(), store, "pu_admin", analytics.Input{PersonalKey: "phx_1",
+		Settings: analytics.Settings{Host: "https://ph.example.test", ProjectID: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.Mark("pu_a", "exec") // before the server has seen the change
+	count("active terminal")
+	r.Mark("pu_a", "exec")
+	if len(r.pending) != 0 {
+		t.Fatalf("%d uses are noted with PostHog connected", len(r.pending))
+	}
+	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata,created_at,result)
+ VALUES('pu_tunnel','pu_a','user','tunnel.started','test','','{}',now()-interval '1 hour','success')`)
+	count("active terminal")
+	store.SetEncryptionKey("another key") // a lost key is not a removed PostHog
+	count("active terminal")
+
+	if err := analytics.Remove(t.Context(), store, "pu_admin"); err != nil {
+		t.Fatal(err)
+	}
+	count("active terminal tunnel") // from the audit log
+	r.Mark("pu_a", "exec")
+	count("active exec terminal tunnel")
 }
 
 func TestPostgresAnEmptyServerHasEmptyNumbers(t *testing.T) {

@@ -126,7 +126,10 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   written every 30 seconds, cached for five minutes, pruned after
   `retention.product_usage`, 200 days) and `/site` answers
   `analytics_not_configured`: only PostHog has the website's visits. The
-  counters run with PostHog too, so removing it needs nothing else.
+  counters stop within 30 seconds while a PostHog project is set to be read, also
+  when it is down or its key is refused. When it is removed they start again and
+  catch up from the audit log as far as that is kept; visits to the console and
+  terminal, exec, transfer and ssh use of that time are not in it.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the

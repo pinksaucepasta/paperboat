@@ -35,7 +35,7 @@ export function Analytics() {
                 key: "remove",
                 label: "Remove",
                 destructive: true,
-                dialog: (control) => <RemoveDialog {...control} />,
+                dialog: (control) => <RemoveDialog {...control} saved={saved} />,
               },
             ]}
           />
@@ -142,11 +142,13 @@ function EditDialog({ saved, ...control }: DialogControl & { saved: Saved }) {
   )
 }
 
-const RemoveDialog = (control: DialogControl) => (
+const RemoveDialog = ({ saved, ...control }: DialogControl & { saved: Saved }) => (
   <ActionDialog
     {...control}
     title="Remove PostHog?"
-    description="No more events are sent, and the Analytics page shows this server’s own numbers."
+    description={`No more events are sent, and the Analytics page shows this server’s own numbers.${
+      saved.host ? " The days PostHog was connected can show lower numbers." : ""
+    }`}
     target={target}
     destructive
     submitLabel="Remove"

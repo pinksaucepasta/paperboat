@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -49,6 +50,7 @@ type Recorder struct {
 	pending map[use]time.Time
 	hour    int64
 	written map[use]bool // in this hour: the same use every minute is one write
+	off     bool         // the page's numbers come from PostHog
 }
 
 func NewRecorder(store *db.DB) *Recorder {
@@ -64,6 +66,9 @@ func (r *Recorder) Mark(account, feature string) {
 	u := useAt(account, feature, at)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.off {
+		return
+	}
 	if u.hour > r.hour {
 		r.hour = u.hour
 		clear(r.written)
@@ -76,6 +81,24 @@ func (r *Recorder) Mark(account, feature string) {
 	if at.After(last) {
 		r.pending[u] = at
 	}
+}
+
+// Count writes what was noted and counts the audit log while own says that the page shows these counters. Otherwise nothing is
+// noted or written; the first call after that goes on in the audit log where the last one stopped.
+func (r *Recorder) Count(ctx context.Context, keep time.Duration, own func(context.Context) (bool, error)) error {
+	on, err := own(ctx)
+	if err != nil {
+		return fmt.Errorf("read where the Analytics page's numbers come from: %w", err)
+	}
+	r.mu.Lock()
+	if r.off = !on; r.off {
+		clear(r.pending)
+	}
+	r.mu.Unlock()
+	if !on {
+		return nil
+	}
+	return errors.Join(r.Flush(ctx), Follow(ctx, r.store, keep))
 }
 
 // Flush writes what was noted; what cannot be written waits for the next time.

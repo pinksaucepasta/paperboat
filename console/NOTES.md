@@ -581,8 +581,8 @@ Analytics page (Website / Console) reads these through `server/internal/posthogq
 
 Without PostHog the page has the server's own numbers (`server/internal/productusage`): one row per person, UTC day and
 feature, from the same audit log and usage reports. For them the console says `POST /v1/me/activity` with an event, at
-most once a minute and under the same switches; it holds no page and nothing else. It is sent with PostHog too, so that
-the numbers are there when PostHog goes. This is why the Settings switch is there on every server.
+most once a minute and under the same switches; it holds no page and nothing else. The server ignores it
+while the page reads PostHog. This is why the Settings switch is there on every server.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
 tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,

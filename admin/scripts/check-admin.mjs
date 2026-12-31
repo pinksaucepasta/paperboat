@@ -1646,6 +1646,12 @@ try {
         await block.scrollIntoViewIfNeeded()
         await shot(`analytics-block-${state}`)
       }
+      await block.getByRole("button", { name: "Analytics actions" }).click()
+      await p.getByRole("menuitem", { name: "Remove" }).click()
+      await dialog().getByText("The days PostHog was connected can show lower numbers.").waitFor()
+      await shot("analytics-remove")
+      await p.keyboard.press("Escape")
+      await dialog().waitFor({ state: "detached" })
     } finally {
       Object.assign(saved, before)
     }

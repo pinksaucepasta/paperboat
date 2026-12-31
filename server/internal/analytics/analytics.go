@@ -41,6 +41,16 @@ func (s Sources) Current(ctx context.Context) (Source, error) {
 	return s.Own, nil
 }
 
+// CountsOwn is whether the page shows this server's own counters, so that they must count. A PostHog that is down, or whose key
+// is refused or lost, is still the source: only an admin takes it away.
+func (s Sources) CountsOwn(ctx context.Context) (bool, error) {
+	service, err := s.PostHog.Service(ctx)
+	if errors.Is(err, ErrKeyLost) {
+		return false, nil
+	}
+	return err == nil && !service.Configured(), err
+}
+
 // ErrKeyNeeded means: the stored personal API key must not go to another host.
 var ErrKeyNeeded = errors.New("another PostHog needs its personal API key")
 

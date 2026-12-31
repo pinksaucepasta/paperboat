@@ -785,6 +785,8 @@ func New(opts Options) (*App, error) {
 	resourceUsageService := resourceusage.New(store)
 	resourceUsageService.Analytics = analyticsCapture
 	productUses := productusage.NewRecorder(store)
+	analyticsSources := analytics.Sources{Own: productusage.NewReader(store),
+		PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}}
 	resourceUsageService.Uses = productUses
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
@@ -943,8 +945,7 @@ func New(opts Options) (*App, error) {
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
-		OperatorAnalytics: analytics.Sources{Own: productusage.NewReader(store),
-			PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}},
+		OperatorAnalytics:        analyticsSources,
 		ProductUsage:             productUses,
 		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
@@ -1088,9 +1089,9 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
-	// The Analytics page's own numbers are counted whether or not PostHog is connected, so that they are there when it goes.
+	// The Analytics page's own numbers are counted only while the page shows them: nothing is counted twice with a PostHog connected.
 	countUses := periodicTunnelWorker(productusage.Every, func(ctx context.Context) error {
-		return errors.Join(productUses.Flush(ctx), productusage.Follow(ctx, store, opts.Config.Retention.ProductUsage))
+		return productUses.Count(ctx, opts.Config.Retention.ProductUsage, analyticsSources.CountsOwn)
 	})
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_product_usage", func(ctx context.Context) error {
 		return errors.Join(countUses(ctx), productUses.FlushLast(ctx))
