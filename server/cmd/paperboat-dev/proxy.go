@@ -42,7 +42,7 @@ func (s *settings) proxy(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		leaf, err := ca.Leaf([]string{s.name("api"), s.name("app"), s.name("admin")})
+		leaf, err := ca.Leaf(s.names())
 		if err != nil {
 			return err
 		}
@@ -53,6 +53,9 @@ func (s *settings) proxy(ctx context.Context) error {
 		certificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &pair, nil }
 	}
 	targets := map[string]string{s.name("api"): serverAddress}
+	if s.docker {
+		targets[s.name("s3")], targets[s.name("errors")] = storageAddress, trackerAddress
+	}
 	if !s.local() { // the .localhost console and admin panel are plain http
 		targets[s.name("app")], targets[s.name("admin")] = consoleAddress, adminAddress
 	}
@@ -74,11 +77,24 @@ func (s *settings) proxy(ctx context.Context) error {
 				http.NotFound(w, r)
 				return
 			}
+			if r.Host == s.name("errors") { // as pbh's proxy (helper/internal/containers/web.go)
+				if trackerSignUp(r.URL.Path) {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, 40<<20)
+			}
 			pass.ServeHTTP(w, r)
 		})}
 	context.AfterFunc(ctx, func() { _ = server.Close() })
 	go func() { defer safego.Report(); _ = server.ServeTLS(visitors{listener}, "", "") }()
 	return nil
+}
+
+// trackerSignUp are the paths with which a stranger would make an account in the error tracker.
+func trackerSignUp(path string) bool {
+	rest, found := strings.CutPrefix(path, "/_allauth/browser/v1/auth/")
+	return found && (strings.HasPrefix(rest, "signup") || strings.HasSuffix(rest, "/signup"))
 }
 
 // developersOnly are the paths of next dev that show or change what only a developer should: files, an editor or an inspector on

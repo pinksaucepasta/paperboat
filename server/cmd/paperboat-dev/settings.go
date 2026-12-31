@@ -43,6 +43,7 @@ type settings struct {
 	address   netip.Addr // where the server and the machines reach the node
 	behind    netip.Addr // this computer's own address, when address is a public one that leads to it (a cloud's NAT); else none
 	lowPorts  bool       // this user may open ports 80 and 443
+	docker    bool       // Docker answers; without it, no file storage and no error tracker
 }
 
 func (s *settings) local() bool              { return s.domain == localDomain }
@@ -89,10 +90,9 @@ func load(ctx context.Context, root, dir string) (*settings, error) {
 			missing = append(missing, tool+" is missing: install it from "+where)
 		}
 	}
-	if s.database == "" || !s.lowPorts {
-		if out, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}}").CombinedOutput(); err != nil {
-			missing = append(missing, "Docker does not answer: install and start it, and let this user use it ("+strings.TrimSpace(cmp.Or(string(out), err.Error()))+")")
-		}
+	out, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}}").CombinedOutput()
+	if s.docker = err == nil; !s.docker && (s.database == "" || !s.lowPorts) {
+		missing = append(missing, "Docker does not answer: install and start it, and let this user use it ("+strings.TrimSpace(cmp.Or(string(out), err.Error()))+")")
 	}
 	if missing != nil {
 		slices.Sort(missing)
@@ -235,6 +235,9 @@ func (s *settings) ports() []port {
 	}
 	if s.database == "" {
 		list = append(list, port{"tcp", loopback, 5442, "database"})
+	}
+	if s.docker {
+		list = append(list, port{"tcp", loopback, 3900, "file storage"}, port{"tcp", loopback, 3901, "file storage"}, port{"tcp", loopback, 3910, "error tracker"})
 	}
 	return list
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -177,18 +178,10 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 			return nil, withMessage("the error tracker could not be set up: "+err.Error(), err)
 		}
 	}
-	extra[sentryDSN] = keys.DSN(host, "server")
-	var others []string
-	for _, project := range []string{"pb", "app", "relay", "edge"} { // the server passes their reports on
-		others = append(others, project+"="+keys.DSN(host, project))
+	maps.Copy(extra, containers.TrackerSettings(host, keys))
+	if away != nil {
+		delete(extra, "PAPERBOAT_SENTRY_INTERNAL_ADDRESS")
 	}
-	extra["PAPERBOAT_SENTRY_PROJECT_DSNS"] = strings.Join(others, ",")
-	extra[installation.TrackerHost] = host
-	if away == nil {
-		extra["PAPERBOAT_SENTRY_INTERNAL_ADDRESS"] = containers.TrackerAddress
-	}
-	extra["PAPERBOAT_SENTRY_API_BASE_URL"], extra["PAPERBOAT_SENTRY_ORGANIZATION"] = "https://"+host, "paperboat"
-	extra["PAPERBOAT_SENTRY_PROJECTS"], extra["PAPERBOAT_SENTRY_API_TOKEN"] = strings.Join(containers.TrackerProjects, ","), keys.Token
 	return &keys, nil
 }
 
