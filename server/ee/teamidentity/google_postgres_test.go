@@ -261,7 +261,12 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 
 	// One suspended: out at the next read. Back: in again.
 	users[0]["suspended"] = true
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) SELECT 'google_'||u.id,u.team_id,u.email,$2,now()+interval '1 day','member' FROM paperboat.team_scim_users u WHERE u.team_id=$1 AND u.id IN ('p1','p2')`, f.team, f.owner)
 	f.read()
+	if n := f.count(`SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND invitation_id IN ('google_p1','google_p2') AND cancelled_at IS NULL`, f.team); n != 1 {
+		t.Fatalf("%d of two invitations are open after one was suspended", n)
+	}
+	f.exec(`DELETE FROM paperboat.team_invitations WHERE team_id=$1 AND invitation_id LIKE 'google_%'`, f.team)
 	if f.brought() != 5 || f.role("p1"+f.x) != "" {
 		t.Fatalf("%d people after one was suspended", f.brought())
 	}

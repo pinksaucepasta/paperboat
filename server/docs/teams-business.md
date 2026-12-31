@@ -142,20 +142,22 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   key.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
   Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. Who was
-  in the team before the provider listed them keeps their role until a mapped group gives them one. With
+  in the team before the provider listed them keeps their role until a mapped group gives them one. A role that no mapped group gives is changed by hand, like any member's. With
   "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
   mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
   the owner too, because they decide who is in the group.
 - **Groups in the access policy:** a rule names a group of the provider as `group:<name>@<domain>`
   ([shared/policy/README.md](../../shared/policy/README.md)), also one that gives no role here. Of a Google Workspace only groups
   that are mapped or named in the policy are read; one that is named for the first time has its people within a minute.
-- These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
+- These members are **managed by the company**: their membership, and a role that a
+  mapped group gives, change only there (`409 directory_managed`
   otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
   themselves, and are not added again until the provider lists them anew.
 - **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
   when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
   groups count within seconds. The owner is never removed or changed by the provider.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+  Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
   once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving
   still works.

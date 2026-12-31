@@ -88,7 +88,7 @@ func (s *Service) Members(ctx context.Context, account, team, q string, active b
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $3)`, team, q, active).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=t.owner_account THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt
+		rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=t.owner_account THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,`+directoryRoleSQL+`,m.sso_exempt
  FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND (m.active OR NOT $5) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q, active)
 		if err != nil {
 			return err
@@ -96,7 +96,7 @@ func (s *Service) Members(ctx context.Context, account, team, q string, active b
 		defer rows.Close()
 		for rows.Next() {
 			var m Member
-			if err := rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.SSOExempt); err != nil {
+			if err := rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.DirectoryRole, &m.SSOExempt); err != nil {
 				return err
 			}
 			out.Items = append(out.Items, m)

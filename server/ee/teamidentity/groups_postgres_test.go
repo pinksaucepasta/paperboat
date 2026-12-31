@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // comes signs somebody in whose provider sends these groups (nil: no groups claim).
@@ -150,6 +151,24 @@ func TestPostgresGroupMappingChanges(t *testing.T) {
 	if _, err := c.UpdateSSO(c.ctx, c.owner, c.team, SSOSettings{JIT: &jit}); err != nil {
 		t.Fatal(err)
 	}
+	c.in("bob", nil)
+	c.has(bob, "member")
+	// Their role is then the team's to give, until a mapped group names them.
+	people := teams.NewService(c.db)
+	current, err := people.Get(c.ctx, c.owner, c.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = people.Mutate(c.ctx, c.owner, c.team, teams.MutationRequest{OperationID: "op_hand_" + c.x, ExpectedGeneration: current.Generation, Action: "role", AccountID: bob, Role: "auditor"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.syncGroups(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.in("bob", nil)
+	c.has(bob, "auditor")
+	c.in("bob", []string{"IT"})
+	c.has(bob, "billing")
 	c.in("bob", nil)
 	c.has(bob, "member")
 

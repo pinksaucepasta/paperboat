@@ -18,7 +18,7 @@ import (
 // sessions of a removed member end at once.
 
 var (
-	// ErrDirectoryManaged: the member's role and membership are owned by the team's directory.
+	// ErrDirectoryManaged: the member's membership, or the role a group gives them, is owned by the team's directory.
 	ErrDirectoryManaged = errors.New("this member is managed by your company directory; change them there")
 	// ErrSSORequired: the team requires a recent SSO sign-in and the account has none.
 	ErrSSORequired = errors.New("this team requires signing in through your company's SSO")
@@ -42,7 +42,7 @@ func directoryAudit(ctx context.Context, tx *db.Tx, actor, team, action string, 
 // set (directory sync) or unmanaged (JIT). actor is empty for the directory. An existing member
 // keeps their membership; only a directory-managed role is updated. From a directory role may be empty: no group gives one.
 // Then whoever was in the team before the directory listed them keeps theirs (directory_role_kept), until a group gives one;
-// everybody else is an ordinary member. It reports whether anything changed.
+// everybody else is an ordinary member, or has the role the team gives them by hand. It reports whether anything changed.
 func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, directoryUser, actor string) (bool, error) {
 	mapped := role != ""
 	if !mapped && directoryUser != "" {
@@ -134,6 +134,22 @@ func FollowGroupTx(ctx context.Context, tx *db.Tx, team, account, role string) (
 		return false, err
 	}
 	return false, advance(ctx, tx, team)
+}
+
+// EndInvitationsTx cancels the open invitations of people whom the directory turned off, by these addresses, however they were
+// written; one that is written later is a new decision. An address that the directory lists as active too is left alone.
+func EndInvitationsTx(ctx context.Context, tx *db.Tx, team string, emails []string, reason string) error {
+	tag, err := tx.Exec(ctx, `WITH off AS (SELECT lower(e) AS email FROM unnest($2::text[]) e WHERE e<>'' AND NOT EXISTS(SELECT 1 FROM team_scim_users s WHERE s.team_id=$1 AND s.active AND s.email=lower(e)))
+ UPDATE team_invitations i SET cancelled_at=now() WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL
+ AND (paperboat.canonical_email_address(i.recipient_email) IN (SELECT paperboat.canonical_email_address(email) FROM off)
+  OR i.recipient_account IN (SELECT u.id FROM users u JOIN off ON lower(u.primary_email)=off.email WHERE u.email_verified UNION SELECT c.account_id FROM team_company_identities c JOIN off ON lower(c.email)=off.email WHERE c.team_id=$1))`, team, emails)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if err = directoryAudit(ctx, tx, "", team, "invitation.cancelled", map[string]any{"reason": reason}); err != nil {
+		return err
+	}
+	return advance(ctx, tx, team)
 }
 
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory

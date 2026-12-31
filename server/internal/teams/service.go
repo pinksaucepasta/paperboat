@@ -314,7 +314,7 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if !found || !mayManageMember(actor.Role, target.Role) || !mayGrantRole(actor.Role, r.Role) {
 				return ErrForbidden
 			}
-			if target.DirectoryManaged {
+			if target.DirectoryRole {
 				return ErrDirectoryManaged
 			}
 			if !Allowed(r.Role, PermissionMembersManage) {
@@ -322,7 +322,7 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 					return err
 				}
 			}
-			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3 WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
+			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3,directory_role_kept=directory_user_id IS NOT NULL WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
 			return err
 		case "remove":
 			if !found || !mayManageMember(actor.Role, target.Role) {

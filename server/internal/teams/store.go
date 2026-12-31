@@ -555,9 +555,13 @@ func pruneInvitationsTx(ctx context.Context, tx *db.Tx, team string) error {
 	return err
 }
 
+// directoryRoleSQL: a mapped group gives the member m their role, one of the directory or one named at their last sign-in.
+const directoryRoleSQL = `(EXISTS(SELECT 1 FROM team_scim_members g JOIN team_directory_group_roles r ON r.team_id=g.team_id AND r.group_id=g.group_id WHERE g.team_id=m.team_id AND g.user_id=m.directory_user_id)
+ OR m.directory_user_id='grp:'||m.account_id AND EXISTS(SELECT 1 FROM team_company_identities i JOIN team_directory_group_roles r ON r.team_id=i.team_id AND r.group_id=ANY(i.groups) WHERE i.team_id=m.team_id AND i.account_id=m.account_id))`
+
 // readMembersAndGrantsTx reads every member row, or only accounts' when accounts is not nil.
 func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts []string, out *Team) error {
-	query, args := `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1`, []any{id, out.OwnerAccount}
+	query, args := `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,`+directoryRoleSQL+`,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1`, []any{id, out.OwnerAccount}
 	if accounts != nil {
 		query, args = query+` AND m.account_id=ANY($3::text[])`, append(args, accounts)
 	}
@@ -567,7 +571,7 @@ func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts 
 	}
 	for rows.Next() {
 		var m Member
-		if err = rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.SSOExempt); err != nil {
+		if err = rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.DirectoryRole, &m.SSOExempt); err != nil {
 			rows.Close()
 			return err
 		}

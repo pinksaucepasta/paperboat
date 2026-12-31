@@ -285,6 +285,14 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if err != nil {
 			return err
 		}
+		rows, err := tx.Query(ctx, `SELECT email FROM team_scim_users WHERE team_id=$1 AND active AND email<>'' AND id NOT IN (SELECT id FROM unnest($2::text[],$3::boolean[]) r(id,active) WHERE active)`, team, users, active)
+		if err != nil {
+			return err
+		}
+		off, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
 		// An address can move from one group to another between two reads, so names go before they come.
 		for _, change := range []struct {
 			query string
@@ -314,6 +322,9 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 			return errGoogleHeld
 		}
 		if _, err = tx.Exec(ctx, `UPDATE team_google_directory SET read_at=$2,read_error=NULL,held=0,confirmed=false WHERE team_id=$1`, team, began); err != nil {
+			return err
+		}
+		if err = teams.EndInvitationsTx(ctx, tx, team, off, reasonDeactivated); err != nil {
 			return err
 		}
 		if err = changedSCIMTx(ctx, tx, team); err != nil {
