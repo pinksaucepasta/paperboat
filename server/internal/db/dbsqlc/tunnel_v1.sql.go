@@ -13,10 +13,11 @@ import (
 
 const countRunningTunnelsV1 = `-- name: CountRunningTunnelsV1 :one
 SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
-       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+       count(*) FILTER (WHERE c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now())) AS paused
 FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
   $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
  AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
+  AND ($9::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$9::text AND r.deleted_at IS NULL))
 `
 
 type CountRunningTunnelsV1Params struct {
@@ -28,6 +29,7 @@ type CountRunningTunnelsV1Params struct {
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
+	ServiceID       string
 }
 
 type CountRunningTunnelsV1Row struct {
@@ -46,6 +48,7 @@ func (q *Queries) CountRunningTunnelsV1(ctx context.Context, arg CountRunningTun
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
+		arg.ServiceID,
 	)
 	var i CountRunningTunnelsV1Row
 	err := row.Scan(&i.Live, &i.Paused)
@@ -117,7 +120,7 @@ func (q *Queries) HasActivePrivateTCPRouteV1(ctx context.Context, tunnelID strin
 }
 
 const listExpiredTunnelsV1 = `-- name: ListExpiredTunnelsV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 FROM tunnels
 WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id)
   AND expires_at IS NOT NULL
@@ -164,6 +167,7 @@ func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunne
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.PausedByPlan,
 		); err != nil {
 			return nil, err
 		}
@@ -178,20 +182,21 @@ func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunne
 const listTunnelPageV1 = `-- name: ListTunnelPageV1 :one
 
 WITH seen AS MATERIALIZED (
- SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AND (c.expires_at IS NULL OR c.expires_at>now()) AS paused,
   c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
  FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
    $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
    $7::text, $8::text, NULL, NULL, NULL))
   AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
+  AND ($10::text='' OR EXISTS (SELECT 1 FROM tunnel_routes AS r WHERE r.tunnel_id=c.id AND r.service_id=$10::text AND r.deleted_at IS NULL))
 ), wanted AS MATERIALIZED (
  SELECT s.id, s.account_id, s.created_at, $5::text='current' AND s.paused AS later FROM seen AS s
  WHERE CASE $5::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
 ), page AS MATERIALIZED (
  SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
- WHERE $10::text IS NULL OR w.later>$11::boolean
-  OR (w.later=$11::boolean AND (w.created_at, w.id)<($12::timestamptz, $10::text))
- ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $13
+ WHERE $11::text IS NULL OR w.later>$12::boolean
+  OR (w.later=$12::boolean AND (w.created_at, w.id)<($13::timestamptz, $11::text))
+ ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $14
 )
 SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
  (SELECT count(*) FROM wanted)::bigint AS total,
@@ -208,6 +213,7 @@ type ListTunnelPageV1Params struct {
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
+	ServiceID       string
 	AfterID         sql.NullString
 	AfterPaused     bool
 	AfterCreatedAt  sql.NullTime
@@ -237,6 +243,7 @@ func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Para
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
+		arg.ServiceID,
 		arg.AfterID,
 		arg.AfterPaused,
 		arg.AfterCreatedAt,
@@ -254,7 +261,7 @@ func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Para
 }
 
 const listTunnelsByIDV1 = `-- name: ListTunnelsByIDV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[]) ORDER BY array_position($1::text[], id)
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan FROM tunnels WHERE id = ANY($1::text[]) ORDER BY array_position($1::text[], id)
 `
 
 func (q *Queries) ListTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
@@ -286,6 +293,7 @@ func (q *Queries) ListTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.PausedByPlan,
 		); err != nil {
 			return nil, err
 		}
@@ -300,9 +308,9 @@ func (q *Queries) ListTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel
 const makeTunnelLastingV1 = `-- name: MakeTunnelLastingV1 :one
 UPDATE tunnels
 SET name = CASE WHEN $1::text = '' THEN name ELSE $1::text END, expires_at = NULL,
-    summary_code = 'pending', summary_transitioned_at = $2, generation = generation + 1, updated_at = $2
-WHERE id = $3 AND desired_state = 'active'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+    summary_code = CASE WHEN desired_state = 'paused' THEN 'paused' ELSE 'pending' END, summary_transitioned_at = $2, generation = generation + 1, updated_at = $2
+WHERE id = $3 AND desired_state <> 'deleted'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type MakeTunnelLastingV1Params struct {
@@ -334,6 +342,7 @@ func (q *Queries) MakeTunnelLastingV1(ctx context.Context, arg MakeTunnelLasting
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -347,7 +356,7 @@ WHERE id = $2
   AND expires_at <= $1
   AND desired_state <> 'deleted'
   AND summary_code <> 'expired'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type MarkExpiredTunnelV1Params struct {
@@ -379,6 +388,7 @@ func (q *Queries) MarkExpiredTunnelV1(ctx context.Context, arg MarkExpiredTunnel
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -397,27 +407,13 @@ SET name = CASE
       WHEN $5::boolean THEN $6::timestamptz
       ELSE expires_at
     END,
-    summary_code = CASE
-      WHEN $5::boolean
-        AND summary_code = 'expired'
-        AND ($6::timestamptz IS NULL OR $6::timestamptz > $7::timestamptz)
-        THEN 'pending'
-      ELSE summary_code
-    END,
-    summary_transitioned_at = CASE
-      WHEN $5::boolean
-        AND summary_code = 'expired'
-        AND ($6::timestamptz IS NULL OR $6::timestamptz > $7::timestamptz)
-        THEN $7::timestamptz
-      ELSE summary_transitioned_at
-    END,
     generation = generation + 1,
     updated_at = $7
 WHERE id = $8
   AND account_id = $9
   AND generation = $10
   AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type UpdateTunnelFieldsV1Params struct {
@@ -467,6 +463,7 @@ func (q *Queries) UpdateTunnelFieldsV1(ctx context.Context, arg UpdateTunnelFiel
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }

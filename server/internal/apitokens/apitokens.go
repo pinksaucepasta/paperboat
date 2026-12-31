@@ -69,6 +69,8 @@ type Token struct {
 	RevokedAt     *time.Time
 	Scope         []policy.ScopeEntry
 	Permissions   auth.TokenPermissions
+	// NeedsApproval: the team requires its company sign-in and the token's person has not approved it after one.
+	NeedsApproval bool
 }
 
 // Principal is an authenticated token: requests act as User in Workspace only. A Limited token may do only what its

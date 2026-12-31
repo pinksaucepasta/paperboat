@@ -39,6 +39,7 @@ func TestTunnelErrorPureTypedDomainOutcomes(t *testing.T) {
 		{name: "idempotency conflict", err: tunnelv1.ErrIdempotencyConflict, status: http.StatusConflict, code: "idempotency_conflict", outcome: "unchanged", repairAction: "retry_with_new_idempotency_key"},
 		{name: "conflict", err: tunnelv1.ErrConflict, status: http.StatusConflict, code: "tunnel_conflict", outcome: "unchanged", repairAction: "refresh_and_retry"},
 		{name: "name conflict", err: tunnelv1.ErrNameConflict, status: http.StatusConflict, code: "tunnel_name_conflict", outcome: "unchanged", repairAction: "choose_another_name"},
+		{name: "ended", err: tunnelv1.ErrEnded, status: http.StatusConflict, code: "tunnel_ended", outcome: "unchanged", repairAction: "create_new_tunnel"},
 		{name: "terminal state", err: tunnelv1.ErrTerminalState, status: http.StatusConflict, code: "tunnel_deleted", outcome: "unchanged", repairAction: "create_new_tunnel"},
 		{name: "operation in progress", err: tunnelv1.ErrOperationInProgress, status: http.StatusConflict, code: "operation_in_progress", outcome: "uncertain", retryable: true, repairAction: "inspect_operation"},
 		{name: "invalid input", err: tunnelv1.ErrInvalidInput, status: http.StatusBadRequest, code: "invalid_request", outcome: "unchanged", repairAction: "fix_request"},
@@ -70,7 +71,7 @@ func TestTunnelErrorKeepsPureWorkspaceDenialAndReportsMixedFailure(t *testing.T)
 	}
 
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	_, targetErr := publicationdns.Target("https://operator:"+privateCanary+"@bad host.example/tunnel", "")
+	_, targetErr := publicationdns.Target("https://operator:" + privateCanary + "@bad host.example/tunnel")
 	if targetErr == nil {
 		t.Fatal("malformed publication endpoint was accepted")
 	}

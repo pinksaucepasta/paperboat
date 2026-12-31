@@ -84,7 +84,7 @@ function PublicNames({ domain }: { domain: Domain }) {
         {inUse(domain) ? (
           <ul className="flex flex-col divide-y divide-divider border-y border-divider">
             {domain.used_by.map((use) => (
-              <li key={`${use.kind}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
+              <li key={`${use.kind}-${use.id}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-mono text-code">{use.hostname}</span>
                 <Link
                   href={`/tunnels/${encodeURIComponent(use.id)}`}

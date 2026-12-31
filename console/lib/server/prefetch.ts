@@ -10,6 +10,9 @@ import { checkResponse } from "@/lib/api-validate"
 import { maintenanceFrom, type Maintenance } from "@/lib/maintenance"
 import { controlPlaneFetch } from "@/lib/server/control-plane"
 
+/** What this server has, as its last answer said (it changes only with a restart): no page asks for billing without it. */
+let served: string[] | undefined
+
 const workspacePattern = /^[a-z0-9-]{1,63}$/
 
 /**
@@ -28,6 +31,7 @@ const request = cache(async () => {
   const state: { ended: boolean; maintenance?: Maintenance } = { ended: false }
 
   const get = async <T>(path: string): Promise<T | undefined> => {
+    if (path.startsWith("billing/") && served && !served.includes("billing")) return
     try {
       const response = await controlPlaneFetch(`/v1/${path}`, {
         headers: { accept: "application/json", cookie },
@@ -94,15 +98,25 @@ export const billingPath = (workspace: string) =>
 const session = cache(async (): Promise<Session & { workspace: string }> => {
   const { workspace, get, inApp, bare } = await request()
   if (inApp) return { workspace }
-  // The client configuration names the machines' domain, which every address shows.
+  // The client configuration names the machines' domain and which features this server has.
+  const configRead = get<{ features?: string[] }>("client-configuration")
+  const billingFor = (features?: string[]) =>
+    !bare && features?.includes("billing") ? get(billingPath(workspace)) : undefined
   const [me, workspaces, billing, clientConfig, announcements] = await Promise.all([
     get("me"),
     get<NonNullable<Session["workspaces"]>>("workspaces"),
-    bare ? undefined : get(billingPath(workspace)),
-    get("client-configuration"),
+    // On a cold start, wait for client-configuration so a server without billing is never asked for it.
+    served === undefined
+      ? configRead.then((config) => {
+          if (config?.features) served = config.features
+          return billingFor(config?.features)
+        })
+      : billingFor(served),
+    configRead,
     // Optional: the banner and the bell ride with the session, so no page asks for them again.
     bare ? undefined : get("announcements"),
   ])
+  served = clientConfig?.features ?? served
   const confirmed = workspaces?.items.some((item) => item.id === workspace)
   return confirmed
     ? { workspace, me, workspaces, billing, clientConfig, announcements }

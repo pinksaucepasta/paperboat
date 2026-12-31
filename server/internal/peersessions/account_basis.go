@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"slices"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // accountBasis is the part of a peer policy document that does not depend on the endpoint asking. One account change
@@ -71,7 +73,8 @@ func (s *NetworkService) sharedDoc(ctx context.Context, key string, now time.Tim
 // teamHosts is teamHostPeers for the account, shared by its CLI endpoints. The hosts are other accounts' machines, so
 // the account's own mesh signal does not cover them: the signals and notifications of their accounts do too.
 func (s *NetworkService) teamHosts(ctx context.Context, conn dbConn, account string, entitlement, now time.Time) (*policyDoc, error) {
-	return s.sharedDoc(ctx, "hosts:"+account, now, func(d *policyDoc) bool { return s.current(ctx, conn, d) }, func() (*policyDoc, error) {
+	// A request with an API token sees the hosts its approval opens, not those of its person's sign-in.
+	return s.sharedDoc(ctx, "hosts:"+account+db.Credential(ctx), now, func(d *policyDoc) bool { return s.current(ctx, conn, d) }, func() (*policyDoc, error) {
 		tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return nil, err

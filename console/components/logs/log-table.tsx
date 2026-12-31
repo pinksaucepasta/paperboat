@@ -1,9 +1,10 @@
 "use client"
 
-import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
+import { ClockCounterClockwiseIcon, CopyIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { copyWithToast } from "@/lib/clipboard"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { Table, type Column } from "@/components/data-table"
@@ -76,6 +77,9 @@ export function LogTable<Page, Row extends { id: string }>({
   )
 }
 
+/** The fields that say why, read whole; every other value is one line. */
+const sentences = ["Result", "Reason"]
+
 /** A row's details, from the right: every field as label and value, then the row's actions. */
 export function LogDrawer({
   open,
@@ -83,6 +87,7 @@ export function LogDrawer({
   rowId,
   title,
   fields,
+  json,
   children,
 }: {
   open: boolean
@@ -91,6 +96,8 @@ export function LogDrawer({
   rowId: string
   title: string
   fields: [label: string, value: React.ReactNode][]
+  /** What the row is made from, to copy. */
+  json?: object
   /** Actions, under the fields. */
   children: React.ReactNode
 }) {
@@ -104,19 +111,38 @@ export function LogDrawer({
         }
       >
         <SheetHeader>
-          <SheetTitle className="pr-6 text-base">{title}</SheetTitle>
+          {/* The whole event, on as many lines as it takes. */}
+          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere whitespace-normal!" data-sentence>
+            {title}
+          </SheetTitle>
         </SheetHeader>
-        <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 px-6">
+        <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
-            .filter(([, value]) => value !== undefined && value !== null && value !== "")
+            .filter(([, value]) => value !== undefined && value !== null && value !== "" && value !== false)
             .map(([label, value]) => (
               <div key={label} className="col-span-2 grid grid-cols-subgrid border-b border-divider py-2">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="min-w-0 break-words">{value}</dd>
+                {sentences.includes(label) ? (
+                  <dd className="min-w-0 break-words" data-sentence>
+                    {value}
+                  </dd>
+                ) : (
+                  <dd className="min-w-0 truncate" title={typeof value === "string" ? value : undefined}>
+                    {value}
+                  </dd>
+                )}
               </div>
             ))}
         </dl>
-        <div className="flex flex-wrap gap-2 p-6">{children}</div>
+        <div className="flex flex-wrap gap-2 p-6 *:grow">
+          {children}
+          {json && (
+            <Button variant="outline" onClick={() => void copyWithToast(JSON.stringify(json, null, 2), "JSON")}>
+              <CopyIcon data-icon="inline-start" />
+              Copy JSON
+            </Button>
+          )}
+        </div>
       </SheetContent>
     </Sheet>
   )

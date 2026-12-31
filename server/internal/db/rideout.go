@@ -169,6 +169,13 @@ func (p *Pool) rideOut(ctx context.Context, step string, replayable bool, attemp
 }
 
 func (p *Pool) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.CommandTag, err error) {
+	if Credential(ctx) != "" {
+		err = p.asCredential(ctx, func(tx pgx.Tx) error {
+			tag, err = tx.Exec(ctx, sql, args...)
+			return err
+		})
+		return tag, err
+	}
 	err = p.rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
 		tag, err = p.Pool.Exec(ctx, sql, args...)
 		return err
@@ -177,6 +184,9 @@ func (p *Pool) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.Co
 }
 
 func (p *Pool) Query(ctx context.Context, sql string, args ...any) (rows pgx.Rows, err error) {
+	if Credential(ctx) != "" {
+		return p.queryAsCredential(ctx, sql, args)
+	}
 	err = p.rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
 		rows, err = p.Pool.Query(ctx, sql, args...)
 		return err
@@ -195,6 +205,12 @@ func (p *Pool) BeginTx(ctx context.Context, options pgx.TxOptions) (tx pgx.Tx, e
 		tx, err = p.Pool.BeginTx(ctx, options)
 		return err
 	})
+	if setup := credentialSetup(ctx); err == nil && setup != "" && options.BeginQuery == "" { // runInTxOn's has it already
+		if _, err = tx.Exec(ctx, setup); err != nil {
+			_ = rollbackFailedTx(tx)
+			return nil, err
+		}
+	}
 	return tx, err
 }
 
@@ -207,6 +223,9 @@ type retriedRow struct {
 
 // Scan reruns the query only after a failed connect, so dest is untouched by the failed attempt.
 func (r retriedRow) Scan(dest ...any) error {
+	if Credential(r.ctx) != "" {
+		return r.pool.asCredential(r.ctx, func(tx pgx.Tx) error { return tx.QueryRow(r.ctx, r.sql, r.args...).Scan(dest...) })
+	}
 	return r.pool.rideOut(r.ctx, statementStep(r.sql), false, func(ctx context.Context) error {
 		return r.pool.Pool.QueryRow(ctx, r.sql, r.args...).Scan(dest...)
 	})
@@ -250,15 +269,40 @@ type sentOnceConn struct{ *stdlib.Conn }
 
 func (c sentOnceConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	open := !c.Conn.Conn().IsClosed()
+	setup := credentialSetup(ctx)
+	own := open && setup != "" && c.alone()
+	if own {
+		if err := c.begin(ctx, setup); err != nil {
+			return nil, sentOnce(ctx, open, err)
+		}
+	}
 	result, err := c.Conn.ExecContext(ctx, query, args)
+	if own {
+		if ended := c.end(ctx); err == nil {
+			err = ended
+		}
+	}
 	return result, sentOnce(ctx, open, err)
 }
 
 func (c sentOnceConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	open := !c.Conn.Conn().IsClosed()
+	setup := credentialSetup(ctx)
+	own := open && setup != "" && c.alone()
+	if own {
+		if err := c.begin(ctx, setup); err != nil {
+			return nil, sentOnce(ctx, open, err)
+		}
+	}
 	rows, err := c.Conn.QueryContext(ctx, query, args)
 	if err != nil {
+		if own {
+			_ = c.end(ctx)
+		}
 		return nil, sentOnce(ctx, open, err)
+	}
+	if own {
+		return credentialDriverRows{Rows: rows.(*stdlib.Rows), end: func() error { return c.end(ctx) }}, nil
 	}
 	return rows, nil
 }

@@ -106,6 +106,7 @@ const nextConfig: NextConfig = {
           // Never the path or query; the origin stays, because the edge's sign-in callback checks it.
           { key: "Referrer-Policy", value: "strict-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          ...(release ? [{ key: "X-Paperboat-Build", value: release }] : []),
         ],
       },
       // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.

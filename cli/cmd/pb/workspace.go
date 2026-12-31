@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -42,7 +43,7 @@ func workspaceSwitchCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "switch [workspace]",
 		Short: "Switch the active Personal or team workspace",
-		Long:  "Choose an available workspace for resource discovery and new operations. Running operations and this machine's enrollment remain unchanged. Use Personal for personally owned resources or a team slug for team resources; switching never changes the machine selected for enrollment. The selected workspace is saved for this account and server. --workspace overrides PAPERBOAT_WORKSPACE, which overrides the saved default; without either, Personal is active.",
+		Long:  "Choose an available workspace for resource discovery and new operations. Running operations and this machine's enrollment remain unchanged. Use Personal for personally owned resources or a team slug for team resources; switching never changes the machine selected for enrollment. The selected workspace is saved for this account and server. A team that needs company sign-in asks first, opens the sign-in page in the browser, or shows its link, and waits until you are signed in; without a terminal it ends with an error instead. --workspace overrides PAPERBOAT_WORKSPACE, which overrides the saved default; without either, Personal is active.",
 		Args:  commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			return actionSwitchWorkspace(command, args)
@@ -70,6 +71,7 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 		return false, err
 	}
 	client := api.New(cfg.ServerURL, credential, serverHTTPClient(ctx.Context))
+	client.SetCredentialSource(source) // waiting for a company sign-in can outlast the credential
 	var workspaces []clientapi.Workspace
 	list := func(listCtx context.Context) error {
 		page, err := client.ListWorkspaces(listCtx)
@@ -84,9 +86,20 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	if err != nil {
 		return false, friendlyCommandError(err)
 	}
-	if len(args) == 1 {
-		err := saveSelectedWorkspace(command, cfg, profile.Account.ID, args[0], workspaces)
+	use := func(id string) (bool, error) {
+		if index := slices.IndexFunc(workspaces, func(item clientapi.Workspace) bool { return item.ID == id }); index >= 0 && workspaces[index].NeedsSignIn() {
+			if err := tokenNeedsApproval(profile); err != nil {
+				return false, err
+			}
+			if err := companySignIn(command, client, profile.Account.Email, workspaces[index]); err != nil {
+				return false, err
+			}
+		}
+		err := saveSelectedWorkspace(command, cfg, profile.Account.ID, id, workspaces)
 		return err == nil, err
+	}
+	if len(args) == 1 {
+		return use(strings.TrimSpace(args[0]))
 	}
 	selectedWorkspace, err := effectiveWorkspace(command)
 	if err != nil {
@@ -108,6 +121,9 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 		if workspace.ID == selectedWorkspace {
 			description += " · current"
 		}
+		if workspace.NeedsSignIn() {
+			description += " · needs company sign-in"
+		}
 		items = append(items, selector.Item{ID: workspace.ID, Title: workspace.Name, Description: description, Search: workspace.ID + " " + workspace.Name})
 	}
 	selection, err := workspaceDependenciesOf(command.Context()).choose(selector.Options{
@@ -121,8 +137,7 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 		}
 		return false, err
 	}
-	err = saveSelectedWorkspace(command, cfg, profile.Account.ID, selection.ID, workspaces)
-	return err == nil, err
+	return use(selection.ID)
 }
 
 func saveSelectedWorkspace(command *cobra.Command, cfg *config.Config, accountID, selector string, available []clientapi.Workspace) error {

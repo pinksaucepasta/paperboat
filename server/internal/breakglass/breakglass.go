@@ -7,8 +7,8 @@
 // The run row is the whole state. A worker (Step) advances the current stage one bounded step at a time, so a
 // crashed server resumes where it stopped, and every stage is idempotent against the database. Keys held in
 // server configuration (mint signing keys, the encryption key ring, session keys) are deployed ahead by the
-// operator, as for any rotation (server/docs/runbooks/control-plane-credential-rotation.md); Start refuses until
-// they are, and the preview says which are missing.
+// operator, as for any rotation (server/docs/runbooks/control-plane-credential-rotation.md), or made by a server that
+// made the ones before (OwnKeys); Start refuses until they are there, and the preview says which are missing.
 //
 // Prior art: ~/ref/teleport lib/auth/rotate.go (a CA rotates through init, update_clients, update_servers and
 // standby phases and holds old and new keys in between; this run is those phases with a pickup check between them).
@@ -110,7 +110,9 @@ type Config struct {
 	Batch int
 	// Credentials are the third-party credentials the preview lists (ThirdParty and the build's own).
 	Credentials []Provider
-	Now         func() time.Time
+	// OwnKeys is nil when the server was given its keys.
+	OwnKeys *OwnKeys
+	Now     func() time.Time
 }
 
 type Service struct {
@@ -164,6 +166,7 @@ type Preview struct {
 	SessionKeys         []string       `json:"session_key_ids"`
 	FloorNow            string         `json:"client_update_floor_now"`
 	Checks              []Check        `json:"checks"`
+	OwnKeys             bool           `json:"own_keys"` // the server makes the next keys itself (AddKeys)
 	ThirdParty          []Provider     `json:"third_party_checklist"`
 }
 
@@ -178,7 +181,7 @@ func (p Preview) Ready() bool {
 }
 
 func (s *Service) Preview(ctx context.Context, keepSessionHash []byte) (Preview, error) {
-	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: s.cfg.Credentials}
+	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: s.cfg.Credentials, OwnKeys: s.cfg.OwnKeys != nil}
 	count := func(query string, args ...any) (n int, err error) {
 		err = s.cfg.Store.Pool().QueryRow(ctx, query, args...).Scan(&n)
 		return n, err

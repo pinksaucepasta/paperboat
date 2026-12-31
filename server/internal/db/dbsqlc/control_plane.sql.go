@@ -2009,11 +2009,14 @@ WHERE a.environment_id = $1 AND m.id = $2
   AND a.repository_id IS NOT NULL
   AND a.revoked_at IS NULL AND a.consent_state = 'accepted' AND a.configuration_revision <> ''
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
-  AND u.status = 'active'
+  AND (u.status = 'active' OR m.owner_team_id IS NOT NULL)
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+  AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
+  AND (a.source <> 'team_policy' OR m.owner_team_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM team_config_syncs answer WHERE answer.machine_id=m.id AND answer.accepted AND answer.owner_account=m.user_id
+      AND answer.repository_id=a.repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2064,11 +2067,14 @@ WHERE a.machine_id = $1 AND a.environment_id = $2
   AND a.repository_id IS NOT NULL
   AND a.revoked_at IS NULL AND a.consent_state = 'accepted' AND a.configuration_revision <> ''
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
-  AND u.status = 'active'
+  AND (u.status = 'active' OR m.owner_team_id IS NOT NULL)
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+  AND (a.adopted_team_id IS NULL OR paperboat.config_sync_bound(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
     SELECT 1 FROM team_config_repositories connected
     WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
+  AND (a.source <> 'team_policy' OR m.owner_team_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM team_config_syncs answer WHERE answer.machine_id=m.id AND answer.accepted AND answer.owner_account=m.user_id
+      AND answer.repository_id=a.repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2197,14 +2203,15 @@ JOIN control_config_sync_statuses status
  AND status.assignment_id=assignment.id
  AND status.repository_id=repository.id
 WHERE environment.id=$1
-  AND environment.owner_user_id=$2
+  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.environment_id=environment.id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+    AND paperboat.machine_management_allowed($2::text, m.id))
   AND environment.desired_state='active'
   AND repository.state='active'
 `
 
 type GetOwnedControlConfigConflictContextParams struct {
 	EnvironmentID string
-	OwnerUserID   sql.NullString
+	OwnerUserID   string
 }
 
 type GetOwnedControlConfigConflictContextRow struct {
@@ -3112,7 +3119,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
-       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN paperboat.edge_entry_v1(node.id, t.account_id, t.owner_team_id, t.entry_region) ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -3135,6 +3142,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            SELECT 'mv' || substr(md5(h.hostname), 1, 24), h.hostname, 'exact', tr.generation
            FROM tunnel_address_holds AS h
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
+             AND tr.match_hostname = substring(t.stable_endpoint from 9)
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
        EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,
@@ -3179,10 +3187,9 @@ WHERE x.edge_node_id = $1
   AND node.registry_expires_at > $4
   AND node.roles @> ARRAY['edge']::text[]
   AND (node.drain_deadline IS NULL OR node.drain_deadline > $4)
- -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
+ -- A managed-only account eligible on this edge is node_route_eligible by
  -- its definition; anything else takes the full check.
- AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
-   AND NOT EXISTS(SELECT 1 FROM selfhost_placements sp WHERE sp.resource_kind='tunnel' AND sp.resource_id=t.id))
+ AND (EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
   OR paperboat.node_route_eligible(node.id,t.account_id,tr.id))
 ORDER BY x.route_id, x.generation
 `

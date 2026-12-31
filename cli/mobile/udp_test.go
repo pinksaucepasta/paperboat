@@ -94,17 +94,6 @@ func ask(conn *gonet.UDPConn, text string, wait time.Duration) (string, error) {
 	return string(buffer[:n]), err
 }
 
-// The app lists a machine's UDP ports by number, once each, and none of another machine.
-func TestInventoryListsUDPPorts(t *testing.T) {
-	x := newUDPTest(t, 27015, 53, 27015)
-	if got := x.c.inventory.udpPorts("mch_1"); !slices.Equal(got, []int{53, 27015}) {
-		t.Fatalf("ports %v", got)
-	}
-	if got := x.c.inventory.udpPorts("mch_2"); len(got) != 0 {
-		t.Fatalf("another machine lists %v", got)
-	}
-}
-
 // Sockets of an app to one port share one channel, each getting its own answers; another port gets another. The channel
 // ends with the last socket.
 func TestVPNCarriesUDPToAMachine(t *testing.T) {
@@ -166,13 +155,13 @@ func TestVPNPublicUDPNeedsTheExitNode(t *testing.T) {
 	public := netip.MustParseAddr("93.184.216.34")
 	set := func(online bool) {
 		x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: online, AssignedIP: "127.100.1.7"}},
-			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true}}, "example.test")
+			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true, ExitWorkspaces: []string{"personal"}}}, "example.test")
 	}
 	set(true)
 	if _, _, _, ok := x.v.openUDPTarget(x.c, public, 443); ok {
 		t.Fatal("public UDP was taken without an exit node")
 	}
-	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", SelectedAt: time.Now()}); err != nil {
+	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", Workspace: "personal", SelectedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	key, owner, _, ok := x.v.openUDPTarget(x.c, public, 443)

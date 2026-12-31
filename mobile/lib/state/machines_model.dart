@@ -10,12 +10,15 @@ enum LoadState { loading, ready, failed }
 
 /// The machine list. Silent refreshes keep what is on screen.
 class MachinesModel extends ChangeNotifier {
-  MachinesModel(this._core, this._workspace);
+  MachinesModel(this._core, this._workspace, this._account);
 
   final Core _core;
 
   /// The id of the workspace the app shows, null when it is not known.
   final String? Function() _workspace;
+
+  /// The signed-in account's id, null when it is not known: who owns a machine is judged against it.
+  final String? Function() _account;
   LoadState state = LoadState.loading;
 
   /// Every machine, phones included, in the server's order: online first, then by name.
@@ -42,9 +45,16 @@ class MachinesModel extends ChangeNotifier {
     state = LoadState.ready;
   }
 
-  /// One of the person's own machines is online and takes files: it can take what is for a phone or an offline computer.
-  bool get canHold =>
-      machines.any((m) => m.filesReady && !m.shared && !m.teamOwned);
+  /// One of the person's own machines is online and takes files: it can take what is for a phone.
+  /// Own is not shared with you and not a team's: the person's own machine shared into a team still holds.
+  bool get canHold => machines.any(
+    (m) => m.filesReady && !m.sharedWithYou(_account()) && !m.teamOwned,
+  );
+
+  /// A machine can take what is for an offline computer: one of the person's own, or a team's they manage.
+  bool get canCarry =>
+      canHold ||
+      machines.any((m) => m.filesReady && m.teamOwned && m.canManage);
 
   Machine? byId(String id) {
     for (final m in all) {
@@ -56,14 +66,29 @@ class MachinesModel extends ChangeNotifier {
   /// Counts [clear]s: an answer, or a failure, of a load that began before one belongs to a workspace no longer shown.
   int _epoch = 0;
 
+  /// A load was asked for while one ran: it may have read before the change that asked.
+  bool _again = false;
+
   Future<void> load({bool silent = false}) {
     final running = _inFlight;
-    if (running != null) return running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
     late final Future<void> started;
-    started = _load(silent).whenComplete(() {
+    started = _loadUpToDate(silent).whenComplete(() {
       if (identical(_inFlight, started)) _inFlight = null;
     });
     return _inFlight = started;
+  }
+
+  Future<void> _loadUpToDate(bool silent) async {
+    final epoch = _epoch;
+    do {
+      _again = false;
+      await _load(silent);
+      silent = true;
+    } while (_again && epoch == _epoch);
   }
 
   Future<void> _load(bool silent) async {

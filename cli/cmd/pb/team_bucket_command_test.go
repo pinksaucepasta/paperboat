@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -42,11 +44,34 @@ func TestBucketInputTakesTheSecretFromStandardInputAndChecksTheRest(t *testing.T
 
 func TestPrintBucketNeverCarriesASecret(t *testing.T) {
 	var out bytes.Buffer
-	if err := printBucket(&out, teambucket.Config{Endpoint: "https://s3.example.test", Region: "r", Bucket: "team-bucket", AccessKeyID: "AKIAEXAMPLE"}, false); err != nil {
+	if err := printBucket(&out, &teambucket.Config{Endpoint: "https://s3.example.test", Region: "r", Bucket: "team-bucket", AccessKeyID: "AKIAEXAMPLE"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "(bucket root)") || strings.Contains(strings.ToLower(out.String()), "secret") {
 		t.Fatalf("%q", out.String())
+	}
+	out.Reset()
+	if err := printBucket(&out, nil, false); err != nil || !strings.Contains(out.String(), "No bucket") {
+		t.Fatalf("nil text = %q, %v", out.String(), err)
+	}
+	out.Reset()
+	if err := printBucket(&out, nil, true); err != nil || strings.TrimSpace(out.String()) != "null" {
+		t.Fatalf("nil json = %q, %v", out.String(), err)
+	}
+}
+
+func TestBucketReadsDecodeNullAsNoBucket(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":null}`))
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "tok"}, server.Client())
+	if got, err := client.TeamBucket(t.Context(), "team_1"); err != nil || got != nil {
+		t.Fatalf("TeamBucket = %+v, %v", got, err)
+	}
+	if got, err := client.PersonalBucket(t.Context()); err != nil || got != nil {
+		t.Fatalf("PersonalBucket = %+v, %v", got, err)
 	}
 }
 
@@ -68,7 +93,7 @@ func TestDownloadSegmentChecksStatusAndSize(t *testing.T) {
 	if data, err := get("/ok"); err != nil || string(data) != "segment bytes" {
 		t.Fatalf("%q %v", data, err)
 	}
-	if _, err := get("/denied"); err == nil || !strings.Contains(err.Error(), "403") {
+	if _, err := get("/denied"); err == nil || !strings.Contains(err.Error(), "Could not download the recording from the bucket") || !strings.Contains(err.Error(), "(HTTP 403)") {
 		t.Fatalf("denied = %v", err)
 	}
 	if _, err := get("/big"); err == nil {

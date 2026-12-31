@@ -288,7 +288,7 @@ func writeState(ctx context.Context, tx *db.Tx, team string, state OrganizationS
 		team, domains, connections, directory, groups, len(state.Users)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM team_sso_domains WHERE team_id=$1`, team); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM team_sso_domains WHERE team_id=$1 AND source='workos'`, team); err != nil {
 		return err
 	}
 	for _, d := range state.Domains {
@@ -500,16 +500,17 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
 	return departed, nil
 }
 
+type joinRequest struct{ team, account, owner string }
+
 // processJIT adds people who signed in through a team's SSO (JIT on, verified domain) as members.
 func (s *Service) processJIT(ctx context.Context) error {
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT j.team_id,j.account_id,t.owner_account FROM paperboat.team_jit_requests j JOIN paperboat.teams t USING(team_id) ORDER BY j.created_at LIMIT 20`)
 	if err != nil {
 		return err
 	}
-	type request struct{ team, account, owner string }
-	var requests []request
+	var requests []joinRequest
 	for rows.Next() {
-		var r request
+		var r joinRequest
 		if err := rows.Scan(&r.team, &r.account, &r.owner); err == nil {
 			requests = append(requests, r)
 		}
@@ -517,32 +518,35 @@ func (s *Service) processJIT(ctx context.Context) error {
 	rows.Close()
 	var errs []error
 	for _, r := range requests {
-		var used int
-		if err := s.db.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active)+(SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now())`, r.team).Scan(&used); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if s.seats != nil {
-			if err := s.seats.EnsureSeats(ctx, r.owner, r.team, used+1, "jit-seat-"+r.team+"-"+r.account); err != nil {
-				errs = append(errs, fmt.Errorf("JIT seat for team %s: %w", r.team, err))
-				continue
-			}
-		}
-		errs = append(errs, s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			if err := teams.LockFor(ctx, tx, r.team); err != nil {
-				return err
-			}
-			if _, err := teams.ProvisionMemberTx(ctx, tx, r.team, r.account, "member", "", r.account); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
-				return err
-			}
-			return teams.AdvanceTx(ctx, tx, r.team)
-		}))
+		errs = append(errs, s.join(ctx, r))
 	}
 	return errors.Join(errs...)
+}
+
+// join buys the seat and makes the person a member.
+func (s *Service) join(ctx context.Context, r joinRequest) error {
+	var used int
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active)+(SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now())`, r.team).Scan(&used); err != nil {
+		return err
+	}
+	if s.seats != nil {
+		if err := s.seats.EnsureSeats(ctx, r.owner, r.team, used+1, "jit-seat-"+r.team+"-"+r.account); err != nil {
+			return fmt.Errorf("JIT seat for team %s: %w", r.team, err)
+		}
+	}
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, r.team); err != nil {
+			return err
+		}
+		if _, err := teams.ProvisionMemberTx(ctx, tx, r.team, r.account, "member", "", r.account); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
+			return err
+		}
+		return teams.AdvanceTx(ctx, tx, r.team)
+	})
 }

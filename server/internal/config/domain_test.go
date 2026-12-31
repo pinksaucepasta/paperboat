@@ -25,8 +25,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
 		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
-		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
-		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
+		{cfg.Mail.SiteURL, ""},      // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.Mail.SupportEmail, ""}, // published to clients: never invented
 		{cfg.RuntimeBaseDomain, "runtime.example.com"},
 		{cfg.LocalAccessBaseDomain, "local.example.com"},
@@ -59,7 +58,16 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("official image, setting %q: local access %q, ssh endings %q", own, official.LocalAccessBaseDomain, official.PublishedSSHEndings())
 		}
 	}
-	DefaultLocalAccessBaseDomain = ""
+	// It brings its SSH endings too, and no setting takes them away: the operator's own come before them.
+	DefaultSSHEndings = "box.test,exampleboat"
+	defer func() { DefaultSSHEndings = "" }()
+	for own, want := range map[string][]string{"": {"box.test", "exampleboat", "shared-local.test"}, "own.test": {"own.test", "box.test", "exampleboat", "shared-local.test"}, "exampleboat": {"exampleboat", "box.test", "shared-local.test"}} {
+		official := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_SSH_ENDINGS": own})
+		if got := official.PublishedSSHEndings(); !slices.Equal(got, want) {
+			t.Errorf("official image, setting %q: ssh endings %q, want %q", own, got, want)
+		}
+	}
+	DefaultLocalAccessBaseDomain, DefaultSSHEndings = "", ""
 	// Production's shape: the API and console on other domains; runtime and local access follow the API's domain.
 	over := load(map[string]string{
 		"PAPERBOAT_DOMAIN": "example-apps.net", "PAPERBOAT_PUBLIC_BASE_URL": "https://api.example.com",
@@ -110,8 +118,8 @@ func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(cfg.HTTP.AllowedOrigins, "https://co.uk") || cfg.Mail.SiteURL != "" || strings.Contains(cfg.Mail.From, "@mail.co.uk") {
-		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q, from %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL, cfg.Mail.From)
+	if slices.Contains(cfg.HTTP.AllowedOrigins, "https://co.uk") || cfg.Mail.SiteURL != "" {
+		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL)
 	}
 }
 

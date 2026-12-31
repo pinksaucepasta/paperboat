@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -265,6 +266,7 @@ const (
 	readbackRequiredDetail = "provider changes require independent readback"
 	notConvergedDetail     = "provider records have not converged"
 	resolverWaitDetail     = "authoritative address results have not converged"
+	lookupFailedDetail     = "authoritative address lookup failed"
 )
 
 // maxPublishPasses covers replacing every record of a full set (one provider mutation per pass) plus the readback passes.
@@ -277,7 +279,8 @@ func WaitingForDNS(err error) bool {
 	if !errors.As(err, &typed) || typed.Kind != AddressPublicationPending {
 		return false
 	}
-	return typed.Detail == readbackRequiredDetail || typed.Detail == notConvergedDetail || typed.Detail == resolverWaitDetail
+	return typed.Detail == readbackRequiredDetail || typed.Detail == notConvergedDetail || typed.Detail == resolverWaitDetail ||
+		typed.Detail == lookupFailedDetail && slices.ContainsFunc(typed.Unwrap(), isDNSNotFound)
 }
 
 // Publish writes the desired records to the provider and returns once the provider holds exactly
@@ -436,7 +439,7 @@ func (r *AddressReconciler) applyAddressStep(ctx context.Context, desired Desire
 func (r *AddressReconciler) verifyAddressResolution(ctx context.Context, host string, wanted map[string]struct{}) error {
 	resolved, lookupErr := r.resolver.LookupHost(ctx, addressLookupHostname(host))
 	if lookupErr != nil && !(len(wanted) == 0 && isDNSNotFound(lookupErr)) {
-		return addressErrorWithCauses(AddressPublicationPending, "authoritative address lookup failed", 0, lookupErr)
+		return addressErrorWithCauses(AddressPublicationPending, lookupFailedDetail, 0, lookupErr)
 	}
 	if !resolvedAddressesMatch(resolved, wanted) {
 		// Provider readback above proved that the exact A/AAAA records are gone.

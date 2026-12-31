@@ -165,7 +165,10 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
 - `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
-- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`
+- `PAPERBOAT_SSH_ENDINGS`: more endings for `ssh`, the one to show first. They are only for SSH, never for browsers. The
+  local access domain and the endings of an official image (`config.DefaultSSHEndings`, from the repository variable
+  `PAPERBOAT_DEFAULT_SSH_ENDINGS`) always work beside them.
 - `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`: where machines open on people's own computers. An official image uses `ppr.boats`
   (`config.DefaultLocalAccessBaseDomain`, from the repository variable `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`), which
   leads every name to the computer that asks. For a name under the server's own domain the server makes the DNS record;
@@ -178,21 +181,20 @@ Overrides, only where a deployment differs from the derived names:
   "Hosted MCP" below); unset or empty, the endpoint and its metadata are off and the server starts as before.
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
-- `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
+- `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
 - `PAPERBOAT_LOG_LEVEL` (default `info`): `debug` also logs every answered request; by default only failed requests and
   those over 1 s are logged
 
 Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe outside production (its two
 secrets above) and its extras (`PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
-`PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), mail
-(`PAPERBOAT_SMTP_*`, `PAPERBOAT_MAIL_*`, see "Transactional mail" below), the GitHub App
+`PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), the GitHub App
 (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`; with `PAPERBOAT_GITHUB_APP_PRIVATE_KEY`
 teams can connect repositories of their own),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, several server regions
-(`PAPERBOAT_REGIONAL_*`, `server/ee` only), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
+(`PAPERBOAT_REGIONAL_*`, `server/ee` only) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
 
 How long a server without plans keeps its logs: `PAPERBOAT_AUDIT_LOG_DAYS` (365 when unset, at least 30) and
@@ -287,21 +289,19 @@ an existing provider operation.
 Invitations expire after 30 days (`mail.invitation_lifetime_seconds`), the single policy
 used for initial invitations and resends. Every mail goes over SMTP to one mail server:
 
-- `PAPERBOAT_SMTP_HOST`: its host name. Unset, mail is off: nothing is queued, the server logs a warning at startup
-  and the operator status answers `mail_mode` `off`.
-- `PAPERBOAT_SMTP_PORT`: 587 (the default, STARTTLS) or 465 (TLS from the first byte). Mail never goes without TLS and a
-  trusted certificate.
-- `PAPERBOAT_SMTP_USERNAME`, and `PAPERBOAT_SMTP_PASSWORD` or `PAPERBOAT_SMTP_PASSWORD_FILE`
-- `PAPERBOAT_SMTP_IDEMPOTENCY_HEADER`: optional, the header by which the mail service drops a mail it already took
+- An admin sets it in the admin panel under Settings, Server: host, port 587 (STARTTLS) or 465 (TLS from the first byte), user
+  name, password and sender. It is the row `mail_server` of `installation_settings`, its password sealed with `PAPERBOAT_ENCRYPTION_KEY`, read at every
+  use, so every server process follows a change at once. Mail never goes without TLS and a trusted certificate.
+- Without one mail is off: nothing is queued and the operator status answers `mail_mode` `off`. Removing it drops the mail that
+  still waits.
+- `PAPERBOAT_SMTP_IDEMPOTENCY_HEADER`: optional, in the environment, the header by which the mail service drops a mail it
+  already took
 
 For [Resend](https://resend.com/docs/send-with-smtp): host `smtp.resend.com`, user `resend`, the API key as password and
 `Resend-Idempotency-Key` as the header.
 
-The sender defaults to `Paperboat <noreply@mail.<site>>`
-(`PAPERBOAT_MAIL_FROM` overrides it with another verified sender) and the console origin is the
-primary browser login origin. The link is always
+The console origin is the primary browser login origin. The link is always
 that origin plus `/team`; signing in must preserve that destination.
-The deployment mounts the password file from its existing secrets volume; never put the password in source or a command line.
 
 A test server uses a mail catcher (a mail server that keeps every mail and delivers none, such as Mailpit) as its mail
 server: test runs invite and delete invented accounts, and mail to addresses that do not exist costs the sender its
@@ -331,7 +331,7 @@ A recipient the server does not know (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1)
 While the server is away, refuses the sign-in or refuses the
 sender, the queue waits, no mail loses an attempt, and the worker reports one problem. Any other refusal is
 tried again, a 5xx to the content too: mail services answer it to every mail until the sender's domain is
-verified. The sender is the current `PAPERBOAT_MAIL_FROM`, also for mail that was queued under another one.
+verified. The sender is the current one, also for mail that was queued under another one.
 A send that timed out may already have been taken: the retry is the same mail byte for byte, with the same
 `Message-ID`, `Date` and idempotency header (mail services remember it for about a day, hence the horizon).
 Without such a header a server can deliver that mail twice. The operator sees failed mails and can queue one
@@ -377,27 +377,23 @@ Authorization: Bearer pbat_…
 The token is what it is on the API. Each request a tool makes goes through the API's own token check again
 (`mcpTokenRoutes`), so its workspace, scope, expiry and revocation decide, per request, and never more is allowed than
 with the same token on `/v1`. Routes that take only a browser session stay closed. The toolset switches below belong to a
-sign-in and do not apply. A call that needs the person's approval is refused (`approval_needs_sign_in`), because a token
-has nobody to ask. That refusal holds on `/v1/mcp` only: whoever holds the token can call `/v1` directly, where nothing asks
-for approval, so give it only the machines and permissions the agent needs. Activity names the token, and revoking it ends the agent's access with the next request.
+sign-in and do not apply, so give the token only the machines and permissions the agent needs. Activity names the token, and revoking it ends the agent's access with the next request.
 
 ### What an agent may do
 
 - **Machines, tunnels, services, teams and policies** can be read once connected, exactly as far as the person
   sees them. Everything else, including reading activity and recipes, is **off when an agent connects**: a tool that names
-  a scope needs its toolset (`hostedToolsets`) turned on by the person for that ONE authorization in the console
-  (`PATCH /v1/mcp-clients/{id}`). That route and `GET`/approve/deny of an approval take the person's browser session with
-  CSRF only: an MCP token, CLI login or API token is refused, so an agent can never grant itself anything or approve its
-  own call. The grant is read on every call. Only the tool's own scope is added to the replayed requests, for that call.
-- **Calls that let more people in or lose something for good** (the tool's `Ask` in the catalog) also need the person's
-  approval of the exact call: the first call creates a pending `mcp_approvals` row and returns
-  `<console>/settings/agents/approvals/<id>`; once approved there, the same tool with the same arguments (canonical JSON
-  hash) runs once. Approvals are bound to the authorization, expire after `mcp.approval_ttl` (10 minutes: long enough to
-  notice the agent's request, too short to leave a standing permission), a denial refuses the call until it expires, and
-  an account has at most `mcp.max_pending_approvals` waiting.
+  a scope needs its toolset (`hostedToolsets`) turned on by the person for that ONE authorization: on the console's
+  sign-in page of a server with its own accounts (`agent_consents.write_toolsets`), or later in the console
+  (`PATCH /v1/mcp-clients/{id}`). Both take the person's browser session with CSRF only: an MCP token, CLI login or API
+  token is refused, so an agent can never grant itself anything. The grant is read on every call. Only the tool's own
+  scope is added to the replayed requests, for that call, and the routes check the person's own rights, the workspace and
+  the team's rules as they do for the person.
+- **Nothing asks per call.** The toolset is the person's yes. The AI app asks them by the tool's MCP hints
+  (`readOnlyHint`, `destructiveHint`, `openWorldHint`), which come from the tool's `Kind` in the catalog.
 - **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
   WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
 - `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
 - **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `agent.tool_called` in
   the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
-  output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).
+  output; so are connect, expiry, disconnect and toolset changes.

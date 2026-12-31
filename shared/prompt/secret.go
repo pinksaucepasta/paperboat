@@ -50,7 +50,7 @@ func Secret(options SecretOptions) ([]byte, error) {
 	if err := selector.RequireTerminal(options.Stdin); err != nil {
 		return nil, err
 	}
-	if err := canceledBeforeRun(options.Context, "run hidden input failed"); err != nil {
+	if err := canceledBeforeRun(options.Context, "could not read the hidden input; run this in an interactive terminal"); err != nil {
 		return nil, err
 	}
 	if options.Output == nil {
@@ -82,7 +82,7 @@ func Secret(options SecretOptions) ([]byte, error) {
 	}
 	final, err := selector.RunScreen(options.Stdin, options.Output, model, programOptions...)
 	if err != nil {
-		return nil, runFailure(options.Context, err, "run hidden input failed")
+		return nil, runFailure(options.Context, err, "could not read the hidden input; run this in an interactive terminal")
 	}
 	result := final.(secretModel)
 	if result.interrupted {
@@ -118,7 +118,7 @@ func (m secretModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			value := []byte(m.input.Value())
 			if len(value) > m.options.MaxBytes {
 				clear(value)
-				m.err = fmt.Errorf("value exceeds %d bytes", m.options.MaxBytes)
+				m.err = fmt.Errorf("this value is too long (at most %d bytes)", m.options.MaxBytes)
 				return m, nil
 			}
 			m.input.SetValue("")

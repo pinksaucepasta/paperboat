@@ -5,13 +5,9 @@ import { toast } from "sonner"
 import { ApiError, useApiQuery, useMachine } from "@/lib/api"
 import { saveViewerPolicy, viewerPolicyQuery, type Tunnel, type ViewerPolicy } from "@/lib/tunnels"
 import { savedViewers, viewerListProblem, viewerMutation, viewerSaveMessage } from "@/lib/viewer-access"
-import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
-import { AccessList } from "@/components/access-list"
-import { Button } from "@/components/button"
-import { FieldError } from "@/components/ui/field"
+import { AccessList, type AccessChange } from "@/components/access-list"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * The people who can open a web tunnel besides its owner: email addresses and *@domain, one list for all its hostnames.
@@ -34,20 +30,15 @@ export function ViewerAccess({ tunnel, onSaved }: { tunnel: Tunnel; onSaved: () 
       loading
     )
   }
-  // A saved policy remounts the form, so its draft starts from what the server holds.
-  return <ViewerForm key={query.data.generation} tunnel={tunnel} policy={query.data} onSaved={onSaved} />
+  return <ViewerList tunnel={tunnel} policy={query.data} onSaved={onSaved} />
 }
 
-function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: ViewerPolicy; onSaved: () => void }) {
+function ViewerList({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: ViewerPolicy; onSaved: () => void }) {
   const queryClient = useQueryClient()
   // A team's machine brings the team's rules too, also for a tunnel that is not the team's.
   const machine = useMachine(tunnel.created_by_host_id).data
-  const saved = savedViewers(policy)
-  const [draft, setDraft] = useShellState<string[]>(`tunnels/viewer-access.tsx:${tunnel.id}:draft`, saved)
-  // A team audience (set outside the console) has no list; saving replaces it.
+  // A team audience (set outside the console) has no list; adding someone replaces it.
   const teamAudience = policy.configured && policy.audience === "team"
-  const dirty = teamAudience || JSON.stringify(draft) !== JSON.stringify(saved)
-  const problem = viewerListProblem(draft)
   // The link says who can open it by this list, on its page and in the list of tunnels.
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
@@ -55,7 +46,15 @@ function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
   }
   const save = useMutation({
     mutationKey: ["viewers", tunnel.id],
-    mutationFn: (mutation: Parameters<typeof saveViewerPolicy>[1]) => saveViewerPolicy(tunnel.id, mutation),
+    // One after the other, each made to what the server holds by then.
+    scope: { id: `viewers:${tunnel.id}` },
+    mutationFn: (change: AccessChange) => {
+      const now = queryClient.getQueryData(viewerPolicyQuery(tunnel.id).queryKey) ?? policy
+      const list = change(savedViewers(now))
+      const problem = viewerListProblem(list)
+      if (problem) throw new Error(problem)
+      return saveViewerPolicy(tunnel.id, { ...viewerMutation(list), expected_generation: now.generation })
+    },
     onSuccess: async () => {
       await refresh()
       toast.success("Saved who can open it")
@@ -63,40 +62,27 @@ function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
     },
     // Someone else saved first: show their list.
     onError: (error) => {
-      if (error instanceof ApiError && error.code === "viewer_policy_conflict") void refresh()
+      if (error instanceof ApiError && error.code === "viewer_policy_conflict") return refresh()
     },
   })
   return (
     <div className="flex flex-col gap-3 border-b border-divider py-3" data-viewer-access={tunnel.id}>
       {teamAudience && (
-        <p className="text-sm text-muted-foreground">A team can open this now. Saving replaces it with this list.</p>
+        <p className="text-sm text-muted-foreground">
+          A team can open this now. Adding someone replaces it with this list.
+        </p>
       )}
       <AccessList
-        entries={draft}
-        disabled={save.isPending}
-        onChange={setDraft}
+        entries={savedViewers(policy)}
+        disabled={false}
+        save={(change) => save.mutateAsync(change)}
+        describe={viewerSaveMessage}
         hint={
           (tunnel.owner_team_id || machine?.owner_team_id) && tunnel.access_mode === "private"
             ? "They sign in with a verified email, and also need the team’s access. Its owner can always open it."
             : "They sign in with a verified email. With nobody listed, only its owner can open it."
         }
       />
-      {problem && <FieldError>{problem}</FieldError>}
-      {save.isError && (
-        <FieldError>
-          <ErrorMessage error={save.error} message={viewerSaveMessage(save.error) ?? undefined} />
-        </FieldError>
-      )}
-      {dirty && (
-        <Button
-          size="lg"
-          className="self-start"
-          disabled={Boolean(problem) || save.isPending}
-          onClick={() => save.mutate({ ...viewerMutation(draft), expected_generation: policy.generation })}
-        >
-          {save.isPending ? "Saving…" : "Save"}
-        </Button>
-      )}
     </div>
   )
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -50,7 +51,7 @@ func SignInCallback(service *auth.Service) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := service.ValidateBrowserRequest(r); err != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		var body request
@@ -59,7 +60,7 @@ func SignInCallback(service *auth.Service) http.HandlerFunc {
 			return
 		}
 		if err := service.ValidateOAuthState(r, body.State); err != nil {
-			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "OAuth state validation failed.")
+			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "This sign-in expired or didn’t start in this browser. Start signing in again.")
 			return
 		}
 		user, session, err := service.VerifyCallback(r.Context(), auth.CallbackInput{
@@ -101,7 +102,7 @@ func writeSignInFailure(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	if errors.As(err, &verification) {
-		writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "Authentication provider is temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "The sign-in provider is unavailable right now. Try again in a moment.", err)
 		return
 	}
 	writeError(w, r, http.StatusInternalServerError, "auth_callback_failed", "Authentication callback could not be completed.", err)
@@ -110,7 +111,7 @@ func writeSignInFailure(w http.ResponseWriter, r *http.Request, err error) {
 func logout(service *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := service.ValidateBrowserRequest(r); err != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		if unsafeMethod(r.Method) {
@@ -182,7 +183,7 @@ func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 		}
 		if unsafeMethod(r.Method) {
 			if err := service.ValidateBrowserRequest(r); err != nil {
-				writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+				writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 				return
 			}
 		}
@@ -192,7 +193,7 @@ func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 			return
 		}
 		if errors.Is(err, auth.ErrSignInUnavailable) {
-			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "Authentication provider is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "The sign-in provider is unavailable right now. Try again in a moment.", err)
 			return
 		}
 		if err != nil {
@@ -209,7 +210,7 @@ func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 			service.SetSessionCookies(w, session)
 		}
 		bindSupportOwner(r.Context(), user.ID)
-		ctx := context.WithValue(r.Context(), authContextKey{}, principal{User: user, Session: session})
+		ctx := context.WithValue(auth.WithRequestSource(r.Context(), ""), authContextKey{}, principal{User: user, Session: session})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -300,7 +301,7 @@ func writeDeviceAuthenticationError(w http.ResponseWriter, r *http.Request, err 
 		writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 		return
 	}
-	writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Client authentication is temporarily unavailable. Please retry.", err)
+	writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Client sign-in is unavailable right now. Try again in a moment.", err)
 }
 
 func requireScope(scope string, next http.Handler) http.Handler {
@@ -316,7 +317,7 @@ func requireAnyScope(scopes []string, next http.Handler) http.Handler {
 			return
 		}
 		if p.Client != nil && !slices.ContainsFunc(scopes, p.Client.HasScope) {
-			writeError(w, r, http.StatusForbidden, "insufficient_scope", "The client is not authorized for this operation.")
+			writeError(w, r, http.StatusForbidden, "insufficient_scope", "You don’t have permission to do that. Sign in with an account or token that has access.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -346,10 +347,10 @@ func requireCSRF(service *auth.Service, next http.Handler) http.Handler {
 
 func writeCSRFValidationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, auth.ErrCSRF) {
-		writeError(w, r, http.StatusForbidden, "csrf_failed", "CSRF validation failed.")
+		writeError(w, r, http.StatusForbidden, "csrf_failed", "This page is out of date. Reload it and try again.")
 		return
 	}
-	writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "CSRF verification is temporarily unavailable. Please retry.", err)
+	writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t verify this request right now. Try again in a moment.", err)
 }
 
 func bearerToken(r *http.Request) (string, bool) {
@@ -380,16 +381,18 @@ func unsafeMethod(method string) bool {
 // from an API token has the token's workspace selected, as the token itself (apiTokenAuth).
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
-		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
 		pin := teamOrPersonal(client.APITokenTeamID)
+		ctx = db.WithCredential(ctx, client.User.ID, client.APITokenID)
+		ctx = auth.WithAPIToken(audit.WithWorkspace(audit.WithAPIToken(ctx, client.APITokenID), activityWorkspace(client.User.ID, pin)), client.APITokenID)
 		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {
 			ctx = auth.WithScopedToken(ctx, client.APITokenID)
 		}
 	}
 	if client.RecipeID != "" {
-		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)
-		ctx = workspace.WithPin(ctx, teamOrPersonal(client.RecipeTeamID))
+		pin := teamOrPersonal(client.RecipeTeamID)
+		ctx = auth.WithRecipe(audit.WithWorkspace(audit.WithRecipe(ctx, client.RecipeID), activityWorkspace(client.User.ID, pin)), client.RecipeID, client.MachineID)
+		ctx = workspace.WithPin(ctx, pin)
 	}
-	return context.WithValue(ctx, authContextKey{}, principal{User: client.User, Client: &client})
+	return context.WithValue(auth.WithRequestSource(ctx, client.SessionID), authContextKey{}, principal{User: client.User, Client: &client})
 }

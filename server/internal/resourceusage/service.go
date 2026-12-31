@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 const MaxWindow = config.ResourceBandwidthWindow
@@ -31,22 +32,6 @@ type Query struct {
 	RouteID, MachineID                      *string
 	Limit, Offset, PathLimit, PathOffset    int
 }
-type Pagination struct {
-	Limit      int   `json:"limit"`
-	Offset     int   `json:"offset"`
-	Total      int64 `json:"total"`
-	NextOffset *int  `json:"next_offset"`
-}
-
-func page(limit, offset int, total int64) Pagination {
-	p := Pagination{Limit: limit, Offset: offset, Total: total}
-	if int64(offset)+int64(limit) < total {
-		n := offset + limit
-		p.NextOffset = &n
-	}
-	return p
-}
-
 type Bytes struct {
 	Upload   int64 `json:"upload_bytes"`
 	Download int64 `json:"download_bytes"`
@@ -66,8 +51,8 @@ type Resource struct {
 	MachineID   string `json:"machine_id"`
 	MachineName string `json:"machine_name"`
 	Bytes
-	Paths          []Path     `json:"paths"`
-	PathPagination Pagination `json:"path_pagination"`
+	Paths          []Path            `json:"paths"`
+	PathPagination paging.Pagination `json:"path_pagination"`
 }
 type PathTotal struct {
 	Mode    string `json:"mode"`
@@ -88,14 +73,15 @@ type Coverage struct {
 	Note   string `json:"note"`
 }
 type Result struct {
-	Start      time.Time  `json:"start"`
-	End        time.Time  `json:"end"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	Coverage   Coverage   `json:"coverage"`
-	Totals     Totals     `json:"totals"`
-	Resources  []Resource `json:"resources"`
-	Series     []Point    `json:"series"`
-	Pagination Pagination `json:"pagination"`
+	Start      time.Time         `json:"start"`
+	End        time.Time         `json:"end"`
+	UpdatedAt  time.Time         `json:"updated_at"`
+	Coverage   Coverage          `json:"coverage"`
+	Totals     Totals            `json:"totals"`
+	Resources  []Resource        `json:"items"`
+	Series     []Point           `json:"series"`
+	Pagination paging.Pagination `json:"pagination"`
+	Total      int               `json:"total"`
 }
 
 // BandwidthDebiter charges hosted relay bytes to the workspace's pool (the same allowance as edge traffic) inside the transaction that
@@ -214,7 +200,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			return err
 		}
 		out.Coverage.Edge = !q.Start.Before(now.Add(-MaxWindow))
-		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && reported > 0 && reported >= expected && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
+		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
 		if !out.Coverage.Native {
 			out.Coverage.Note += fmt.Sprintf(" Reporting %d of %d machines; %d bytes were not recorded and %d bytes expired before reporting.", reported, expected, unrecorded, expired)
 			if incomplete {
@@ -273,13 +259,17 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			if !found {
 				continue
 			}
+			// Legacy unmatched route rows stored route_<uuid> in resource_name; never expose a route id.
+			if r.Kind == "route" {
+				r.Name = ""
+			}
 			key := r.Kind + "\x00" + r.ID + "\x00" + r.RouteID + "\x00" + r.MachineID
 			index, ok := indexes[key]
 			if !ok {
 				index = len(out.Resources)
 				indexes[key] = index
 				r.Paths = []Path{}
-				r.PathPagination = page(q.PathLimit, q.PathOffset, totalPaths)
+				r.PathPagination = *paging.Offsets(q.PathLimit, q.PathOffset, q.PathLimit, int(totalPaths))
 				out.Resources = append(out.Resources, r)
 			}
 			if mode.Valid {
@@ -291,7 +281,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err != nil {
 			return err
 		}
-		out.Pagination = page(q.Limit, q.Offset, total)
+		out.Pagination, out.Total = *paging.Offsets(q.Limit, q.Offset, q.Limit, int(total)), int(total)
 		return nil
 	})
 	return out, err

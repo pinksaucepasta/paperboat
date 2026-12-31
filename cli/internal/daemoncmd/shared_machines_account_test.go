@@ -3,6 +3,7 @@ package daemoncmd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -38,7 +39,7 @@ func accountServer(t *testing.T) (*httptest.Server, func() int) {
 			inboxReads++
 			mu.Unlock()
 			waiting := append([]map[string]string{}, requests[workspace]...) // [] for none, as the server sends
-			body, _ := json.Marshal(map[string]any{"data": map[string]any{"requests": waiting, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(waiting), "next_offset": nil}}})
+			body, _ := json.Marshal(map[string]any{"data": map[string]any{"items": waiting, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(waiting), "next_offset": nil}}})
 			_, _ = w.Write(body)
 		default:
 			t.Errorf("unexpected request %s", r.URL.RequestURI())
@@ -99,6 +100,74 @@ func TestAccountWithoutAnInboxForAScopedToken(t *testing.T) {
 	})
 	if err != nil || account == nil || account.Workspaces[0].Machines["machine_own"] != "laptop" || account.Workspaces[0].Inbox != 0 {
 		t.Fatalf("account %+v: %v", account, err)
+	}
+}
+
+// A team whose company sign-in is due is marked and asked for nothing, and the other teams keep working.
+func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
+	due := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":%t},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`, !due)
+		case due && r.URL.Query().Get("workspace") == "team-a":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
+		case r.URL.Path == "/v1/machines":
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_%[1]s","alias":"box"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, r.URL.Query().Get("workspace"))
+		default:
+			_, _ = w.Write([]byte(`{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	scoped := func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	}
+	lookup := &teamSharedMachines{}
+	for _, due = range []bool{true, false, true} { // a pass that asks for no workspaces still sees the change
+		if _, err := lookup.join(t.Context(), nil, scoped, false); err != nil {
+			t.Fatal(err)
+		}
+		account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped)
+		if err != nil || len(account.Workspaces) != 3 {
+			t.Fatalf("due %t: account %+v: %v", due, account, err)
+		}
+		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
+			t.Fatalf("due %t: team-a %+v, team-b %+v", due, a, b)
+		}
+		if lookup.answers("team-a") == due || !lookup.answers("team-b") {
+			t.Fatalf("due %t: a switch into team-a must read it again only after the sign-in", due)
+		}
+	}
+}
+
+// The sign-in can run out between the list of workspaces and the reads of the team.
+func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/workspaces" {
+			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":true}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
+	}))
+	t.Cleanup(server.Close)
+	scoped := func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	}
+	lookup := &teamSharedMachines{}
+	if _, err := lookup.join(t.Context(), nil, scoped, true); err != nil {
+		t.Fatal(err)
+	}
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || account.Workspaces[0].NeedsSignIn {
+		t.Fatalf("account %+v: %v", account, err)
+	}
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
+		t.Fatalf("the mark is lost with the next pass: %+v: %v", account, err)
 	}
 }
 

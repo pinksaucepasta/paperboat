@@ -76,7 +76,7 @@ func TestPaidTeamCreationRequiresAuthoritativePayment(t *testing.T) {
 	}))
 	defer provider.Close()
 	s := billing.NewWorkspaceService(store, billing.HTTPStripeClient{BaseURL: provider.URL, APIKey: "sk_test_fixture", Client: provider.Client()}, "paid-team-encryption-key")
-	in := billing.TeamCreationInput{OperationID: key, TeamID: team, Seats: 3, Interval: "month", SuccessURL: "https://console.example.test/team?created=" + team, CancelURL: "https://console.example.test/team"}
+	in := billing.TeamCreationInput{OperationID: key, TeamID: team, Name: "Paid Team Inc", Seats: 3, Interval: "month", SuccessURL: "https://console.example.test/team?created=" + team, CancelURL: "https://console.example.test/team"}
 	assertAbsent := func() {
 		t.Helper()
 		var n int
@@ -158,7 +158,7 @@ func TestPaidTeamCreationRequiresAuthoritativePayment(t *testing.T) {
 	}
 	var owner string
 	var seats, members int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT t.owner_account,w.quantity,(SELECT count(*) FROM paperboat.team_members m WHERE m.team_id=t.team_id AND m.account_id=t.owner_account AND m.active) FROM paperboat.teams t JOIN paperboat.billing_workspaces w USING(team_id) WHERE t.team_id=$1 AND w.provider_subscription_id=$2 AND w.provider_customer_id=$3`, team, subscription, customer).Scan(&owner, &seats, &members); err != nil || owner != actor || seats != 3 || members != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT t.owner_account,w.quantity,(SELECT count(*) FROM paperboat.team_members m WHERE m.team_id=t.team_id AND m.account_id=t.owner_account AND m.active) FROM paperboat.teams t JOIN paperboat.billing_workspaces w USING(team_id) WHERE t.team_id=$1 AND t.display_name='Paid Team Inc' AND w.provider_subscription_id=$2 AND w.provider_customer_id=$3`, team, subscription, customer).Scan(&owner, &seats, &members); err != nil || owner != actor || seats != 3 || members != 1 {
 		t.Fatalf("atomic materialization owner/seats/member=%s/%d/%d err=%v", owner, seats, members, err)
 	}
 	// G-23: the console loads the new team's billing page several times while Stripe's subscription events for it

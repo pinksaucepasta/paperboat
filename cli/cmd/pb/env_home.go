@@ -211,8 +211,8 @@ func envVaultLockedHere(err error) bool {
 // openEnvVault offers what makes the variables usable on this computer, instead of naming commands to run.
 func openEnvVault(command *cobra.Command) error {
 	choice, err := chooseHomeActionIn(command, "Environment variables", "They are encrypted and not open on this computer yet.", []selector.Item{
-		{ID: "unlock", Title: "Unlock", Description: "I already have variables: enter my vault password"},
-		{ID: "init", Title: "Set up", Description: "First time: choose a vault password"},
+		{ID: "unlock", Title: "Unlock", Description: "I already have variables: enter my environment password"},
+		{ID: "init", Title: "Set up", Description: "First time: choose an environment password"},
 	})
 	if err != nil {
 		return err

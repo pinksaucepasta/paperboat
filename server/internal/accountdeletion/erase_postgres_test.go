@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -49,7 +50,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}
+	t.Cleanup(mailtest.On(t, store))
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -107,6 +109,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	testutil.LeasedTunnel{ID: "lease_" + u.ID, Host: "temporary-" + uuidFor(u.ID) + ".example.test", Account: u.ID, Machine: machine, Ready: true}.Insert(f.t, f.store.SQL())
 	f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
 		VALUES($1,$2,'docs',$3,'https://tunnel-'||md5($1)||'.example.test',$4,$2)`, "tun_"+u.ID, u.ID, "endpoint_"+uuidFor(u.ID), machine)
+	f.exec(`SELECT claim_managed_hostname('tunnel-'||md5($1)||'.example.test','tunnel',$1)`, "tun_"+u.ID)
 	f.exec(`INSERT INTO billing_workspaces(id,user_id,provider_subscription_id,state) VALUES($1,$2,$3,'active')`, "bw_"+u.ID, u.ID, "sub_"+u.ID)
 	f.exec(`INSERT INTO peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,signer_public_key,issued_at,expires_at,key_id)
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
@@ -206,6 +209,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"personal ENV removed":             {`SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`, 0},
 		"temporary tunnels ended":          {`SELECT count(*) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id WHERE t.account_id=$1 AND l.end_reason IS NULL`, 0},
 		"tunnels deleted":                  {`SELECT count(*) FROM tunnels WHERE account_id=$1 AND deleted_at IS NULL`, 0},
+		"names free for anyone":            {`SELECT count(*) FROM managed_hostnames WHERE resource_kind='tunnel' AND resource_id IN ('tun_'||$1,'lease_'||$1)`, 0},
 		"single-member team deleted":       {`SELECT count(*) FROM teams WHERE team_id=$1 AND deleted_at IS NULL`, 0},
 		"membership of other team removed": {`SELECT count(*) FROM team_members WHERE team_id=$1 AND account_id=$2 AND active`, 0},
 		"subscription kept for invoices":   {`SELECT count(*) FROM billing_workspaces WHERE user_id=$1 AND provider_subscription_id IS NOT NULL`, 1},
@@ -230,6 +234,29 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	}
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")
+	}
+	delRows, err := f.store.SQL().QueryContext(t.Context(), `SELECT actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,''),coalesce(changes::text,''),coalesce(targets::text,''),coalesce(client_ip,''),coalesce(user_agent,'')
+ FROM audit_events WHERE event_type='account.deleted' AND resource_id=$1`, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer delRows.Close()
+	delCount := 0
+	for delRows.Next() {
+		var actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawMeta, rawChanges, rawTargets, clientIP, userAgent string
+		if err := delRows.Scan(&actorType, &actorUserID, &actorEmail, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges, &rawTargets, &clientIP, &userAgent); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "deleted_user" || actorUserID != "" || actorEmail != "" || actorID != "" || result != "success" || resourceType != "account" || targetName != "" || rawChanges != "" || rawTargets != "" || clientIP != "" || userAgent != "" {
+			t.Fatalf("account.deleted = actor_type=%q actor_user_id=%q actor_email=%q actor_id=%q result=%q resource_type=%q target=%q changes=%q targets=%q ip=%q ua=%q", actorType, actorUserID, actorEmail, actorID, result, resourceType, targetName, rawChanges, rawTargets, clientIP, userAgent)
+		}
+		if strings.Contains(rawMeta, u.PrimaryEmail) || strings.Contains(rawMeta, u.ProviderSubject) || strings.Contains(rawMeta, "@") {
+			t.Fatalf("account.deleted metadata kept personal data: %s", rawMeta)
+		}
+		delCount++
+	}
+	if delRows.Err() != nil || delCount != 1 {
+		t.Fatalf("account.deleted count = %d, want 1 (%v)", delCount, delRows.Err())
 	}
 	if n := f.count(`SELECT count(*) FROM sign_in_links WHERE email=$1`, tagged); n != 0 {
 		t.Error("a sign-in link to another form of the address is still there")
@@ -471,5 +498,28 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	// The same change is refused outside a deletion.
 	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {
 		t.Fatal("a chunk was changed")
+	}
+}
+
+// A machine a team owns goes on when who added it deletes their account: its environment is what routes it.
+func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
+	f := newFixture(t)
+	u, owner := f.user("erase_adder"), f.user("erase_team_owner")
+	team := f.seedTeam(owner, "Machine team", u.ID)
+	owned, own := f.id("owned"), f.id("own")
+	for _, id := range []string{owned, own} {
+		f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,'workspace_'||$1,$2)`, id, u.ID)
+	}
+	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'team-machine','linux','amd64','/workspace','online','occupied',true,1,$3)`, owned, u.ID, team)
+	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'own-machine','linux','amd64','/workspace','online','occupied',true,1)`, own, u.ID)
+	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
+		t.Fatal(err)
+	}
+	const running = `SELECT count(*) FROM control_environments WHERE id=$1 AND desired_state='active' AND revoked_at IS NULL`
+	if n := f.count(running, owned); n != 1 {
+		t.Error("the team's machine was cut off")
+	}
+	if n := f.count(running, own); n != 0 {
+		t.Error("the person's own machine goes on")
 	}
 }

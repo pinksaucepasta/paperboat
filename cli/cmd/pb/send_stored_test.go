@@ -309,7 +309,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"error":{"code":"team_sso_required","message":"sign in"}}`)
+		_, _ = io.WriteString(w, `{"error":{"code":"team_sso_required","message":"sign in","details":{"team_id":"acme"}}}`)
 		return true
 	}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +343,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.sendQueuePoll = time.Millisecond })
 	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
 		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
-	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "pb login") {
+	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "`pb switch acme`") {
 		t.Fatalf("%v after %d uploads\n%s%s", err, puts, out.String(), stderr.String())
 	}
 }

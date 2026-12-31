@@ -55,7 +55,7 @@ func TestAccountCredentialFailureKeepsPurposeAndIndependentCauses(t *testing.T) 
 			if test.name == "missing account token and IO" && !errors.Is(test.err, syscall.EIO) {
 				t.Fatal("original IO cause lost")
 			}
-			if test.name == "private pairing token" && !strings.Contains(message, "not paired for private transport") {
+			if test.name == "private pairing token" && !strings.Contains(message, "not paired yet") {
 				t.Fatal("private custody guidance changed")
 			}
 		})

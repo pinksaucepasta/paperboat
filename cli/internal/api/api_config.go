@@ -56,22 +56,21 @@ type ConfigMachineRule struct {
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
+	// Sync: the team's policy starts config sync here; applying it on one's own machine accepts that.
+	Sync string `json:"sync"`
 }
 
 type ConfigWarningFacts struct {
-	Revision             string `json:"revision"`
-	MachineName          string `json:"machine_name"`
-	RepositoryName       string `json:"repository_name"`
-	CanonicalScope       string `json:"canonical_scope"`
-	Mode                 string `json:"mode"`
-	ManifestScope        string `json:"manifest_scope"`
-	RepositoryVisibility string `json:"repository_visibility"`
-	HistoryRetention     string `json:"history_retention"`
-	ConflictBehavior     string `json:"conflict_behavior"`
-	ForceBehavior        string `json:"force_behavior"`
-	DisableAction        string `json:"disable_action"`
-	OfflineBehavior      string `json:"offline_behavior"`
-	AccessConsequence    string `json:"access_consequence"`
+	Revision string `json:"revision"`
+	Text     string `json:"text"`
+	// SyncsFrom is what runs on the machine now; nil for nothing.
+	SyncsFrom *ConfigSyncSource `json:"syncs_from"`
+}
+
+type ConfigSyncSource struct {
+	RepositoryID string `json:"repository_id"`
+	Name         string `json:"name"`
+	Branch       string `json:"branch"`
 }
 
 type Favorite struct {
@@ -93,12 +92,12 @@ func (c *Client) SetFavorite(ctx context.Context, kind, resourceID string, favor
 }
 
 func (c *Client) ListConfigRepositories(ctx context.Context) ([]ConfigRepository, error) {
-	return collectOffsetInventory[ConfigRepository](ctx, c, "/v1/config-repositories", "items", nil)
+	return collectOffsetInventory[ConfigRepository](ctx, c, "/v1/config-repositories", nil)
 }
 
 // ListConfigRepositoriesPage reads at most maxItems repositories and the server's total (PQ-04).
 func (c *Client) ListConfigRepositoriesPage(ctx context.Context, filters url.Values, maxItems int) ([]ConfigRepository, int, error) {
-	return collectOffsetInventoryPage[ConfigRepository](ctx, c, "/v1/config-repositories", "items", filters, maxItems)
+	return collectOffsetInventoryPage[ConfigRepository](ctx, c, "/v1/config-repositories", filters, maxItems)
 }
 
 type ConfigRepositoryCandidate struct {
@@ -199,7 +198,7 @@ func (c *Client) AcceptConfigConsent(ctx context.Context, machineID, warningRevi
 // details when rendering its local status line.
 type ConfigSyncStatus struct {
 	State        string                       `json:"state"`
-	Environments []ConfigSyncEnvironmentState `json:"environments"`
+	Environments []ConfigSyncEnvironmentState `json:"items"`
 }
 
 type ConfigSyncEnvironmentState struct {
@@ -221,6 +220,17 @@ type ConfigSyncEnvironmentState struct {
 	Review                []ConfigSyncPathSummary `json:"review"`
 	ErrorCode             string                  `json:"error_code,omitempty"`
 	RecoveryActions       []string                `json:"recovery_actions,omitempty"`
+	TeamRequest           *ConfigTeamRequest      `json:"team_request,omitempty"`
+	TeamFailure           string                  `json:"team_failure,omitempty"`
+}
+
+// ConfigTeamRequest is a team that wants to sync its config to its member's own machine.
+type ConfigTeamRequest struct {
+	TeamName       string `json:"team_name"`
+	RepositoryName string `json:"repository_name"`
+	Branch         string `json:"branch"`
+	// Replaces is what the machine syncs from now and no longer will.
+	Replaces *ConfigSyncSource `json:"replaces"`
 }
 
 type ConfigSyncPathSummary struct {

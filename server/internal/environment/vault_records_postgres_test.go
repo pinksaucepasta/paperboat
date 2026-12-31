@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -104,6 +105,33 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 	}
 	if replay, err := put("record_first_", []uint64{0, 0}, []uint64{1, 1}, []bool{false, false}); err != nil || replay.Sequence != first.Sequence {
 		t.Fatal("lost-ACK exact replay failed", err)
+	}
+	envRows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,'{}'),coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='environment.changed' AND resource_id=$1 AND idempotency_key=$2`, account, account+":records:record_first_"+account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer envRows.Close()
+	envCount := 0
+	for envRows.Next() {
+		var actorType, actorID, result, resourceType, targetName, rawMeta, rawChanges string
+		if err := envRows.Scan(&actorType, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges); err != nil {
+			t.Fatal(err)
+		}
+		var meta map[string]any
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != account || result != "success" || resourceType != "user" || targetName != "" || rawChanges != "[]" || meta["count"] != float64(2) {
+			t.Fatalf("environment.changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q target=%q meta=%v changes=%s", actorType, actorID, result, resourceType, targetName, meta, rawChanges)
+		}
+		if strings.Contains(rawMeta, ids[0]) || strings.Contains(rawMeta, ids[1]) {
+			t.Fatalf("environment.changed leaked record id: %s", rawMeta)
+		}
+		envCount++
+	}
+	if envRows.Err() != nil || envCount != 1 {
+		t.Fatalf("environment.changed count = %d, want 1 (%v)", envCount, envRows.Err())
 	}
 	frozen, err := service.ListVaultRecords(ctx, account, c, VaultRecordsQuery{Limit: 1})
 	if err != nil || frozen.NextCursor == "" {
@@ -352,7 +380,7 @@ func TestPostgresVaultRecordsCurrentInventoryAndHistoryBudgets(t *testing.T) {
 // pages, without a removed variable, a removed machine's values or another account's.
 func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, service *Service, account, live string) {
 	t.Helper()
-	list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "")
+	list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "", 200)
 	if err != nil || len(list.Records) != 1 || list.Records[0].RecordID != live || list.Records[0].Revision != 2 || list.NextCursor != "" {
 		t.Fatalf("workspace list = %d records, cursor %q, err %v; want the one live record", len(list.Records), list.NextCursor, err)
 	}
@@ -396,7 +424,7 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 		seen := map[string]bool{}
 		cursor := ""
 		for page := 0; page == 0 || cursor != ""; page++ {
-			list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
+			list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor, 200)
 			if err != nil || page > 10 {
 				t.Fatalf("page %d: %v", page, err)
 			}
@@ -422,13 +450,13 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Fatalf("the list holds a removed machine's record %q", record)
 		}
 	}
-	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); err != nil || len(foreign.Records) != 0 {
+	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", "", 200); err != nil || len(foreign.Records) != 0 {
 		t.Fatalf("another account was given %d records, err %v", len(foreign.Records), err)
 	}
-	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", ""); err == nil {
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", "", 200); err == nil {
 		t.Fatal("a workspace the account is not in got a list")
 	}
-	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "not a cursor"); !errors.Is(err, ErrProtocolInvalid) {
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "not a cursor", 200); !errors.Is(err, ErrProtocolInvalid) {
 		t.Fatal("a malformed cursor was accepted", err)
 	}
 }

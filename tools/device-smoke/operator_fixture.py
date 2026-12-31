@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Operator-side smoke fixture: the retained paid team keeps a running paid plan and the SSO and SCIM add-ons.
+"""Operator-side smoke fixture: the retained paid team keeps a running paid plan and the SAML add-on.
 
 usage: operator_fixture.py status|ensure [--team TEAM] [--cred FILE] [--api URL] [--days N]
        operator_fixture.py public-links --account ACCOUNT_ID
 The operator credential file is forward_live.py's (line 1 email, 2 password, 3 authenticator key; mode 600;
 default ~/.config/paperboat-dev/operator-cred). `ensure` is idempotent: it comps a team plan (the admin plan grant, longest 366 days)
-when the team has none running or it ends within --renew-days, and turns the SSO and SCIM entitlements on (no end date) when they are not.
+when the team has none running or it ends within --renew-days, and turns the SAML entitlement on (no end date) when it is not.
 `public-links` opens the public links of one Free account to anyone (entitlement public_browser, no end date), so a smoke script or a canary
 reaches them with a plain request; the account stays on the Free plan. The account ID is `account.id` of `pb auth status --json`.
 A Stripe subscription is never touched (the grant is refused while one is live). Prints facts, never a secret.
@@ -63,7 +63,7 @@ def running(plan, days):
 
 
 def addons_on(grants):
-    return {g['kind'] for g in grants if g.get('running') and g['kind'] in ('sso', 'scim')}
+    return {g['kind'] for g in grants if g.get('running') and g['kind'] == 'saml'}
 
 
 def public_links(op, account):
@@ -112,21 +112,20 @@ def main(argv=None):
     state = {'state': plan.get('state'), 'ends': plan.get('period_end'), 'seats': plan.get('quantity'), 'addons': sorted(addons_on(grants))}
     print(json.dumps(state))
     if args.action == 'status':
-        return 0 if running(plan, args.renew_days) and addons_on(grants) == {'sso', 'scim'} else 1
+        return 0 if running(plan, args.renew_days) and addons_on(grants) else 1
     target = f'team:{args.team}'
     if not running(plan, args.renew_days):
         status, answer = op.write('POST', f'/v1/admin/billing/workspaces/{target}/grant',
                                   {'revision': plan['revision'], 'product_code': PLAN, 'days': args.days, 'quantity': SEATS}, target)
         if status != 200:
             raise forward_live.Fail(f'granting the {PLAN} plan to {target} failed (HTTP {status}): {str(answer)[:200]}')
-    for kind in ('sso', 'scim'):
-        if kind not in addons_on(grants):
-            status, answer = op.write('POST', f'/v1/admin/billing/workspaces/{target}/entitlements', {'entitlement': kind, 'amount': 1}, target)
-            if status not in (200, 201):
-                raise forward_live.Fail(f'granting {kind} to {target} failed (HTTP {status}): {str(answer)[:200]}')
+    if not addons_on(grants):
+        status, answer = op.write('POST', f'/v1/admin/billing/workspaces/{target}/entitlements', {'entitlement': 'saml', 'amount': 1}, target)
+        if status not in (200, 201):
+            raise forward_live.Fail(f'granting saml to {target} failed (HTTP {status}): {str(answer)[:200]}')
     plan, grants = facts(op, args.team)
     print(json.dumps({'state': plan.get('state'), 'ends': plan.get('period_end'), 'seats': plan.get('quantity'), 'addons': sorted(addons_on(grants))}))
-    return 0 if running(plan, args.renew_days) and addons_on(grants) == {'sso', 'scim'} else 1
+    return 0 if running(plan, args.renew_days) and addons_on(grants) else 1
 
 
 if __name__ == '__main__':

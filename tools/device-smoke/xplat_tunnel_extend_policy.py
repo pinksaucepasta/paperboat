@@ -3,9 +3,10 @@
 
   xplat_tunnel_extend_policy.py [--devices L,M,W] [--only extend,policy]
 
-extend: a durable tunnel to an origin on the device is created with a short --ttl, reached, left to expire (the public URL
-stops serving the marker), extended with `pb tunnel extend NAME --ttl 1h` and reached again; `tunnel show` must report an
-expiry about an hour away. policy: `pb tunnel policy allow <this machine> <port> --expires 90s` returns a policy ID and
+extend: a durable tunnel to an origin on the device is created with --ttl 10m, reached, extended while running with
+`pb tunnel extend NAME --ttl 1h` (json + human output, `tunnel show` expiry about an hour away, no-ttl refused) and
+deleted; then a second tunnel with --ttl TTL is left to expire (the public URL stops serving the marker), and extending it
+after it ended must be refused with "This tunnel has ended". policy: `pb tunnel policy allow <this machine> <port> --expires 90s` returns a policy ID and
 generation, `policy list` shows that ID with that generation, and after the policy expired it is re-approved by ID
 (`allow ... --id ID --generation G --expires 1h`): same ID, a higher generation, an expiry about an hour away; it is then revoked.
 Results: tools/device-smoke/results/xplat-tunnel-extend-policy-<stamp>.json (`C304:L`, `C305:M`...). Needs a client at or after
@@ -79,31 +80,43 @@ def serving(url, marker):
 
 def t_extend(dev):
     port = 33000 + sum(map(ord, dev.name)) % 2000
-    marker, name = 'c304-' + dev.os, 'c304-' + uuid.uuid4().hex[:8]
+    marker, suffix = 'c304-' + dev.os, uuid.uuid4().hex[:8]
+    name, expired_name = 'c304-' + suffix, 'c304-end-' + suffix
     threading.Thread(target=lambda: dev.run([xt.py(dev), '-c', xt.ORIGIN, '127.0.0.1', str(port), marker], timeout=900), daemon=True).start()
     assert dev.run([xt.py(dev), '-c', xt.WAIT_ORIGIN, '127.0.0.1', str(port)], timeout=180).rc == 0, 'origin never answered'
-    created = pbj(dev, 'tunnel', 'create', name, '--port', str(port), '--ttl', TTL, '--wait', timeout=240)
+    created = pbj(dev, 'tunnel', 'create', name, '--port', str(port), '--ttl', '10m', '--wait', timeout=240)
     try:
-        url = xt.endpoint(created)
-        assert serving(url, marker), 'new tunnel does not serve the marker'
-        first = find(created, 'expires_at')
-        wait('the tunnel to expire (public URL stops serving)', lambda: not serving(url, marker), 420, every=10)
-        gone = xt.curl(url + '/', '--http1.1', timeout=20).stdout.decode(errors='replace').replace('\n', ' ')[:80]
-        done = dev.pb('tunnel', 'extend', name, '--ttl', '1h', '--json', timeout=120)
-        assert done.rc == 0, 'extend failed: ' + (done.text + done.errtext)[-300:]
-        stamp = find(unwrap(done.text), 'expires_at')
-        assert stamp and 50 < minutes_from_now(stamp) < 70, 'extend result expiry %r is not about 1h away' % stamp
-        back = wait('the extended tunnel to serve again', lambda: serving(url, marker), 180, every=6)
-        shown = find(pbj(dev, 'tunnel', 'show', name), 'expires_at')
-        assert shown and 50 < minutes_from_now(shown) < 70, 'tunnel show expiry %r is not about 1h away' % shown
-        human = dev.pb('tunnel', 'extend', name, '--ttl', '2h', timeout=120)
-        assert human.rc == 0 and 'now expires' in human.text, 'human extend output: ' + human.text[-200:]
-        refused = dev.pb('tunnel', 'extend', name, timeout=60)
-        assert refused.rc != 0, 'extend without --ttl was accepted'
-        xt.curl(url + '/__stop', '--http1.1')
-        return 'created with --ttl %s (expiry %s); expired -> %r; extend 1h -> expiry %s, serving again, show %s; human output ok; no-ttl refused' % (TTL, first, gone, stamp, shown)
+        try:
+            url = xt.endpoint(created)
+            assert serving(url, marker), 'new tunnel does not serve the marker'
+            first = find(created, 'expires_at')
+            done = dev.pb('tunnel', 'extend', name, '--ttl', '1h', '--json', timeout=120)
+            assert done.rc == 0, 'extend failed: ' + (done.text + done.errtext)[-300:]
+            stamp = find(unwrap(done.text), 'expires_at')
+            assert stamp and 50 < minutes_from_now(stamp) < 70, 'extend result expiry %r is not about 1h away' % stamp
+            assert serving(url, marker), 'extended tunnel stopped serving'
+            shown = find(pbj(dev, 'tunnel', 'show', name), 'expires_at')
+            assert shown and 50 < minutes_from_now(shown) < 70, 'tunnel show expiry %r is not about 1h away' % shown
+            human = dev.pb('tunnel', 'extend', name, '--ttl', '2h', timeout=120)
+            assert human.rc == 0 and 'now expires' in human.text, 'human extend output: ' + human.text[-200:]
+            refused = dev.pb('tunnel', 'extend', name, timeout=60)
+            assert refused.rc != 0, 'extend without --ttl was accepted'
+        finally:
+            xt.confirm_delete(dev, name)
+        expiring = pbj(dev, 'tunnel', 'create', expired_name, '--port', str(port), '--ttl', TTL, '--wait', timeout=240)
+        try:
+            expired_url = xt.endpoint(expiring)
+            assert serving(expired_url, marker), 'expiring tunnel does not serve the marker'
+            wait('the tunnel to expire (public URL stops serving)', lambda: not serving(expired_url, marker), 420, every=10)
+            gone = xt.curl(expired_url + '/', '--http1.1', timeout=20).stdout.decode(errors='replace').replace('\n', ' ')[:80]
+            refused_ended = dev.pb('tunnel', 'extend', expired_name, '--ttl', '1h', timeout=120)
+            ended_out = (refused_ended.text + refused_ended.errtext)[-300:]
+            assert refused_ended.rc != 0 and 'This tunnel has ended' in ended_out, 'extend of ended tunnel: rc=%d %s' % (refused_ended.rc, ended_out)
+            return 'running create --ttl 10m (expiry %s), extend 1h -> %s, show %s, human output ok, no-ttl refused; expired (--ttl %s) -> %r, extend refused' % (first, stamp, shown, TTL, gone)
+        finally:
+            xt.confirm_delete(dev, expired_name)
     finally:
-        xt.confirm_delete(dev, name)
+        dev.run([xt.py(dev), '-c', 'import socket; c=socket.create_connection(("127.0.0.1",%d),5); c.sendall(b"GET /__stop HTTP/1.0\\r\\n\\r\\n"); c.recv(64); c.close()' % port], timeout=30)
 
 
 def t_policy(dev):

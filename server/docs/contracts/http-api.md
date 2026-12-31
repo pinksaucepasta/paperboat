@@ -206,8 +206,7 @@ assignment, approval, and runtime API bodies remain JSON.
 - `GET /v1/config-sync/status` requires an authenticated account (Personal workspace unless
   another is selected) and returns the authoritative policy plus bounded environment, assignment, consent, helper,
   repository, revision, conflict, and recovery state. Stale helper observations are `offline`;
-  unassigned environments are `disabled`. Policy reports the server rollout mode
-  (`disabled`, `read_only`, or `leased_writes`) for every machine.
+  unassigned environments are `disabled`.
 - `PUT /v1/machines/{machine_id}/config-assignment` accepts independent
   `pull_repository_id` and `push_repository_id` targets plus explicit `automatic_updates`,
   `path_rules` and `repository_bindings` as defined in [config-sync.md](config-sync.md).
@@ -225,6 +224,16 @@ assignment, approval, and runtime API bodies remain JSON.
   that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
   stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
   With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
+- A `config_sync` rule with `"sync": "pull_only"` is started by the server (`controlplane/config_team_sync.go`, every
+  15 s): it sends an online machine the same signed single-use `POST /v1/config-plans` as the console's start, with
+  `team_policy`, and saves the answer with source `team_policy`. A machine the team owns needs no answer and no member. A
+  member's own machine needs its owner's: `GET /v1/config-sync/team-requests` lists what waits, and
+  `PUT /v1/machines/{machine_id}/config-assignment/team-request` (`repository_id`, `accept`) answers; agents and API tokens
+  get `403`. Consent on an assignment with that source, and removing it, are the same answers. What no longer holds (the
+  rule, the plan, the machine's place in the team, the answer) is refused at the next repository access and then ended.
+  A machine syncs from one place: another team's rule only asks while something syncs, `replaces` in its request (and
+  `syncs_from` beside the consent warning) names that, and accepting one team ends the acceptance of another. Assigning
+  another repository by hand takes an acceptance back.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same
@@ -259,8 +268,7 @@ assignment, approval, and runtime API bodies remain JSON.
 ### Signed Updates and Maintenance
 
 - The native installation and signed-release matrix is exactly macOS (`darwin`) ARM64 and
-  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors, release indexes, and
-  release-authority requests are rejected.
+  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors and release indexes are rejected.
 - First installation and update decisions use a TUF-verified
   `paperboat.release-index/v1` target. The signed index carries the artifact digest and length,
   platform and architecture, worker/supervisor compatibility bounds, minimum version, revocation,
@@ -278,7 +286,7 @@ assignment, approval, and runtime API bodies remain JSON.
   status and reported by stable code in the accepted response's `auxiliary_rejections` list; it
   never makes a live runtime appear offline.
 - `GET /v1/machines/{machine_id}/update-status` returns the latest durable update observation.
-- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
+- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. A report with an empty list says that no relay answers the machine; `GET` then carries `relays_silent_since` and no relay times until a report has one. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
 - `GET /v1/machines/update-summary` returns a fleet page for the selected `workspace` (Personal by default) and complete filtered state counts. It accepts `limit` (1–200, default 50), `offset`, literal case-insensitive `q`, and update `state` (including `not_reporting`); `pagination` supplies `total` and nullable `next_offset`. Team selection uses current membership and the same machine management/capability visibility as machine inventory; Personal excludes team-owned and foreign machines. Machines that have
   not reported update state are explicitly counted as `not_reporting`; they are never folded into
   healthy or idle results.
@@ -287,7 +295,7 @@ assignment, approval, and runtime API bodies remain JSON.
   action, and expire within 24 hours. `POST .../{approval_id}/approve` and `/reject` are
   optimistic, audited state transitions. Approval never bypasses TUF verification or local
   compatibility checks.
-  GET accepts `limit` (1–200, default 50), `offset`, literal `q`, and `state` (pending/approved/rejected/expired/consumed). The response includes `approvals` and `pagination` with complete filtered `total` and nullable `next_offset`, ordered by creation time and ID descending. Due pending approvals expire before counts and page reads; exact machine management authority is checked before this transition.
+  GET accepts `limit` (1–200, default 50), `offset`, literal `q`, and `state` (pending/approved/rejected/expired/consumed). The response includes `items` and `pagination` with complete filtered `total` and nullable `next_offset`, ordered by creation time and ID descending. Due pending approvals expire before counts and page reads; exact machine management authority is checked before this transition.
 
 ### GitHub
 
@@ -691,19 +699,17 @@ workday, with an explicit 24-hour maximum rather than permanent guest authority.
 
 ## Discovery pages and filters
 
-Customer inventories select only authorized resources in the selected workspace, apply
-filters before limiting the page, and use a stable ID tie-break. Offset collections accept
-`limit` (default 50, maximum 200) and `offset` (default 0), and return
-`pagination: {limit, offset, total, next_offset}`. `next_offset` is null at the end.
-Machines and per-machine terminal sessions return `items`; the global terminal catalog
-retains `sessions`, Team Inbox retains `requests`, config repositories retain `items`,
-and config sync status retains `environments`. Config sync summary state covers the full
-filtered inventory. Operator release-authority collections retain `requests` or `bundles`
-and now include the same pagination object. Admission-bounded teams, workspaces, favorites,
-and environment scope documents remain complete snapshots.
+Every list answers one shape (`shared/paging`): the rows in `items`; `total` where the server counts the list; for a
+list read by cursor `next_cursor` (absent on the last page), for a list with page numbers
+`pagination: {limit, offset, total, next_offset}` (`next_offset` null at the end). `limit` is 1–200 (default 50);
+`cursor` is opaque, bound to the list and its owner, and refused elsewhere. Customer inventories select only authorized
+resources in the selected workspace, apply filters before limiting the page, and use a stable ID tie-break. Config
+sync summary state covers the full filtered inventory. Admission-bounded teams, workspaces, favorites, and environment
+scope documents remain complete snapshots.
 
 Text `q`, one domain `state`, and `owner=mine|shared|<account_id>` select within current
-resource authority, never expand it. Terminal inventories also support `closed=true|false`.
+resource authority, never expand it. Team Inbox also takes `state=transfer`: the files on their way or kept for an
+offline computer. Terminal inventories also support `closed=true|false`.
 Inbox `owner=mine` means recipient and `owner=shared` means sender. Machine and terminal
 inventories interpret `mine` as owned and `shared` as granted; exact account IDs remain
 subject to the same authorization predicate. Invalid values and repeated parameters fail
@@ -722,7 +728,7 @@ allocation or reconnect remains active. Tunnel state
 filters use desired state `active`, `paused`, `deleted`. Temporary tunnel reads include `lease.route_id`
 when a current ready carrier route is available.
 GitHub repositories and config repository candidates use `items,next_cursor`, with default
-limit 50 and maximum 100. Candidates filter private repositories at the provider before
+limit 50 and maximum 200. Candidates filter private repositories at the provider before
 paging; their opaque cursor binds account, limit, and private visibility. Provider access is
 checked on every page and immutable repository reads use the provider ID directly.
 
@@ -737,9 +743,8 @@ Team creation accepts an optional bounded `name`; rename uses the existing team 
 with `{operation_id,expected_generation,action:"rename",name}`. Existing unnamed teams
 project their slug as their name.
 
-Self-hosted installation discovery uses `GET /v1/selfhost/installations`. The response keeps
-`data.installations` and requires `data.pagination` with `limit`, `offset`, `total`,
-and nullable `next_offset`, plus `data.counts` with complete filtered `ready`,
+Self-hosted installation discovery uses `GET /v1/selfhost/installations`: `data.items`, `data.pagination` with `limit`,
+`offset`, `total` and nullable `next_offset`, `data.next_cursor`, and `data.counts` with complete filtered `ready`,
 `enrolled`, and `pending` totals. Limit defaults to 50, maximum 200; offset is
 0–2147483647. Exact `scope_kind`/`scope_id` authorize discovery; omission lists all
 currently visible installations. `workspace` is not accepted. Optional filters
@@ -761,6 +766,12 @@ A workspace's own server is one machine with both roles, each an installation: `
 region is renamed. The command's token is stored as a hash, is for one server and one hour, and
 `GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
 checked again. All but the last need a browser session.
+
+One server can serve several accounts and teams. `POST /v1/selfhost/servers/{serverID}/share-code` makes a code that works once,
+`POST /v1/selfhost/share-codes/inspect` says whether a workspace can use it, and `POST /v1/selfhost/shared-servers` with `code`,
+`region`, `node_id` and `name` gives the workspace that server in `region`, one of its own regions. Name, region, ID,
+`created_at` (when the workspace added it), `tunnels`, `relay` and removing it are each workspace's own, and none learns the
+others'; address, ports, version, updates and whether it is online are the server's.
 
 The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
 `operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names

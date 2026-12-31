@@ -181,7 +181,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		}
 		for first := 0; first < len(prepared.Parts); first += teambucket.MaxSegmentsPerBatch {
 			count := min(teambucket.MaxSegmentsPerBatch, len(prepared.Parts)-first)
-			uploads, err := afterSSOSignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
+			uploads, err := afterCompanySignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
 			if err != nil {
 				return friendlyCommandError(err)
 			}
@@ -217,7 +217,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		}
 		return uploadErr
 	}
-	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
+	if _, err := afterCompanySignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
 		return friendlyCommandError(err)
 	}
 	kept = true
@@ -233,10 +233,10 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	return printSend(command, jsonOutput, sendWaiting, data, done)
 }
 
-// afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender
+// afterCompanySignIn runs call again while the team's company sign-in is due, so an upload it ran out in goes on after the sender
 // signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait. A lost answer
 // is asked for again too.
-func afterSSOSignIn[T any](ctx context.Context, waiting func(string), call func() (T, error)) (T, error) {
+func afterCompanySignIn[T any](ctx context.Context, waiting func(string), call func() (T, error)) (T, error) {
 	timings, said := timingsOf(ctx), false
 	return retryWhile(withTimings(ctx, func(t *commandTimings) { t.machineBlipInterval = timings.sendQueuePoll }), timings.sendQueueWait, func(err error) bool {
 		var lost *api.ResponseLostError
@@ -247,7 +247,7 @@ func afterSSOSignIn[T any](ctx context.Context, waiting func(string), call func(
 		due := errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
 		if due && !said {
 			said = true
-			waiting("The upload waits: this team requires single sign-on again. Run `pb login` in another terminal and sign in through your company's identity provider; then it goes on.")
+			waiting(refused.Error() + " The upload waits: sign in from another terminal and it goes on.")
 		}
 		return due
 	}, call)

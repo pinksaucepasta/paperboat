@@ -10,9 +10,8 @@ import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
  * auditors see it.
  */
 
-/** `type` is WorkOS's connection type, e.g. OktaSAML, AzureSAML, GoogleOAuth, GenericOIDC. */
 export type TeamIdentity = Schemas["TeamIdentityStatus"]
-export type SsoConnection = TeamIdentity["sso"]["connections"][number]
+export type OidcKind = NonNullable<TeamIdentity["sso"]["oidc"]>["kind"]
 export type SsoDomain = TeamIdentity["sso"]["domains"][number]
 /** `role` "" means the group gives no role. */
 export type DirectoryGroup = TeamIdentity["directory"]["groups"][number]
@@ -38,7 +37,39 @@ export const openPortal = (team: string, intent: PortalIntent) =>
     body: JSON.stringify({ intent }),
   })
 
-export type SsoChange = { required?: boolean; confirm?: string; session_seconds?: number; jit?: boolean }
+export type SsoChange = {
+  required?: boolean
+  confirm?: string
+  session_seconds?: number
+  jit?: boolean
+  allow_private_accounts?: boolean
+}
+
+const change = <T = TeamIdentity>(team: string, method: "PUT" | "POST" | "DELETE", at: string, body?: object) =>
+  api<T>(`${path(team)}/${at}`, {
+    method,
+    headers: { ...json, "idempotency-key": idempotencyKey() },
+    ...(body && { body: JSON.stringify(body) }),
+  })
+
+export type OidcSettings = { kind: OidcKind; address?: string; client_id: string; client_secret?: string }
+
+export const saveOidc = (team: string, settings: OidcSettings) => change(team, "PUT", "oidc", settings)
+export const removeOidc = (team: string) => change(team, "DELETE", "oidc")
+/** The address of the provider's page, for a test sign-in that comes back to /login/team/<team>/callback. */
+export const startOidcTest = (team: string) => change<{ url: string }>(team, "POST", "oidc/test")
+
+const domainPath = (domain: string) => `domains/${encodeURIComponent(domain)}`
+export const addDomain = (team: string, domain: string) => change(team, "POST", "domains", { domain })
+export const verifyDomain = (team: string, domain: string) => change(team, "POST", `${domainPath(domain)}/verify`)
+export const removeDomain = (team: string, domain: string) => change(team, "DELETE", domainPath(domain))
+
+export const oidcNames: Record<OidcKind, string> = {
+  okta: "Okta",
+  microsoft: "Microsoft Entra ID",
+  google: "Google Workspace",
+  other: "OpenID Connect",
+}
 
 export const updateSso = (team: string, change: SsoChange) =>
   api<TeamIdentity>(`${path(team)}/sso`, {
@@ -61,8 +92,15 @@ export const updateDirectory = (team: string, groupRoles: Record<string, string>
     body: JSON.stringify({ group_roles: groupRoles, mapped_only: mappedOnly }),
   })
 
-/** Members who would lose access when SSO becomes required (409 sso_review_required details). */
-export type SsoReview = { members: { account_id: string; email: string }[]; digest: string }
+/**
+ * Who would lose access when company sign-in becomes required, or private accounts are no longer allowed (409
+ * sso_review_required details); `access` are the API tokens and AI agents that wait for their person's approval then.
+ */
+export type SsoReview = {
+  members: { account_id: string; email: string }[]
+  access: { kind: "token" | "agent"; id: string; name: string; account_id: string; email: string }[]
+  digest: string
+}
 
 /** WorkOS type names as people know them: "OktaSAML" → "Okta SAML", "GenericOIDC" → "OIDC". */
 export function providerName(type: string): string {

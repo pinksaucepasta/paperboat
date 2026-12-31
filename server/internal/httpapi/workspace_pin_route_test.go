@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
@@ -70,7 +71,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			teamInvitationAPI
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
 		Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{},
-		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{},
+		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, MCPAgents: &mcpauth.Authorizer{},
 	})
 	answer := func(route, id string, pin workspace.Scope) (out string) {
 		defer func() {

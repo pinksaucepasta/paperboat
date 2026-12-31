@@ -41,7 +41,7 @@ func TestScopedTokenConfigurationNamesOnlyItsPeersOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3),($1,'machine',$4,$5)`, team, host, other, machine(4), user)
 	teamstest.SetMachineAccess(t, store, team, host, user, "terminal", "exec")
 	service := "pn_" + s
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine','web',8080,$2,$3)`, service, machine(2), user)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,port,machine_id,created_by) VALUES($1,'machine',$3,'web',8080,$2,$3)`, service, machine(2), user)
 
 	network, err := NewNetworkService(store, meshTestSigner{}, "https://issuer.example.test")
 	if err != nil {

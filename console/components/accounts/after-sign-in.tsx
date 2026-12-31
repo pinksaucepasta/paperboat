@@ -66,9 +66,9 @@ function SecondFactor({ accept }: { accept: (result: SignInResult) => void }) {
         <CodeField recovery autoFocus value={code} onChange={setCode} error={verify.error} />
         <Failed error={verify.error} />
         <Button type="submit" size="lg" disabled={verify.isPending}>
-          Sign in
+          {verify.isPending ? "Signing in…" : "Sign in"}
         </Button>
-        <Button type="button" variant="ghost" size="lg" onClick={() => window.location.assign("/login")}>
+        <Button type="button" variant="outline" size="lg" onClick={() => window.location.assign("/login")}>
           Start again
         </Button>
       </form>

@@ -34,6 +34,10 @@ type Compiled struct {
 	AllowPrivateAccess bool
 	// ApproveNewMachines and RecordingAdminsOnly are the team's approve_new_machines and recording_start.
 	ApproveNewMachines, RecordingAdminsOnly bool
+	// addedBy are the machines of each added-by: target the file names, by the target's stored form (addedByKey);
+	// approveExcept are the accounts whose machines do not wait.
+	addedBy       map[string][]string
+	approveExcept []string
 	// Scopes holds each scoped API token's scope, keyed by token ID, with Account empty.
 	// A scope entry whose names no longer resolve matches nothing.
 	Scopes map[string][]Grant
@@ -69,7 +73,12 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	c := &collector{}
 	x := newIndex(inv)
 	checkLimits(c, d, limits)
-	groups := compileGroups(c, d, x)
+	groups := map[string][]string{}
+	if inv.Team {
+		groups = compileGroups(c, d, x)
+	} else if d.Groups != nil {
+		c.add("/groups", "team_only", "groups are a team setting; in a personal workspace there is only you")
+	}
 	tags := compileTags(c, d, x)
 	if d.AllowPrivateAccess != nil && !inv.Team {
 		c.add("/allow_private_access", "team_only", "allow_private_access is a team setting; in a personal workspace it is always on")
@@ -87,12 +96,21 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 		if r.AllowOtherRepository != nil && !inv.Team {
 			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
 		}
+		if r.Sync != "" && !inv.Team {
+			c.add(pointer("/config_sync", i, "sync"), "team_only", "sync is a team setting; on your own machines you start config sync yourself")
+		}
+	}
+	var except []string
+	if d.ApproveNewMachines != nil {
+		for i, e := range d.ApproveNewMachines.Except {
+			except = append(except, people(c, x, groups, pointer("/approve_new_machines/except", i), e)...)
+		}
 	}
 	allow, deny := newBuilder(), newBuilder()
 	for i, r := range d.Rules {
 		compileRule(c, allow, deny, x, groups, tags, pointer("/rules", i), i, r)
 	}
-	compileConfigSync(c, d, tags)
+	compileConfigSync(c, d, x, groups, tags)
 	if len(c.errs) > 0 {
 		return Compiled{x: x}, c.errs.sorted()
 	}
@@ -103,7 +121,8 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	sortRows(rows)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
 		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
-		ApproveNewMachines: d.ApproveNewMachines == nil || *d.ApproveNewMachines, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins}
+		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins,
+		addedBy: addedByTargets(d, x, groups), approveExcept: except}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
 	for _, t := range inv.Tokens {
@@ -149,7 +168,7 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		if reach {
 			tags = reachTags(c.tags, s.Dst)
 		}
-		family, targets := ruleTargets(e, c.x, tags, pointer(p, "dst"), s.Dst, false)
+		family, targets := ruleTargets(e, c.x, nil, tags, pointer(p, "dst"), s.Dst, false)
 		actions := ruleActions(e, c.x.inv.Team, family, pointer(p, "allow"), s.Allow, false)
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {
@@ -182,6 +201,12 @@ func checkLimits(c *collector, d Document, l Limits) {
 	over("/groups", len(d.Groups), l.MaxGroups, "groups")
 	over("/tests", len(d.Tests), l.MaxTests, "tests")
 	over("/config_sync", len(d.ConfigSync), l.MaxRules, "config_sync rules")
+	if d.ApproveNewMachines != nil {
+		over("/approve_new_machines/except", len(d.ApproveNewMachines.Except), l.MaxEntriesPerList, "entries")
+	}
+	for i, r := range d.ConfigSync {
+		over(pointer("/config_sync", i, "dst"), len(r.Dst), l.MaxEntriesPerList, "entries")
+	}
 	for name, entries := range d.Groups {
 		over(pointer("/groups", name), len(entries), l.MaxEntriesPerList, "entries")
 	}
@@ -231,11 +256,14 @@ func compileTags(c *collector, d Document, x *index) map[string][]string {
 				c.add(ep, "not_allowed_in_tag", "a tag holds machine:<alias> entries, not %q", e)
 				continue
 			}
-			if code := machineError(c, ep, x, alias); code != "" {
-				continue
+			switch m, code := x.tagged(alias); code {
+			case "":
+				machines = append(machines, m.ID)
+			case "ambiguous_app":
+				c.add(ep, "ambiguous_machine", "two apps are called %q; write machine:<app ID> (`pb ls --wide` shows the IDs)", alias)
+			default:
+				machineError(c, ep, x, alias)
 			}
-			m, _ := x.machine(alias)
-			machines = append(machines, m.ID)
 		}
 		out[name] = machines
 	}
@@ -290,35 +318,47 @@ func (b *builder) list() []Grant {
 }
 
 func grantLess(a, b Grant) bool {
-	ka := [...]string{a.Account, a.Target.Kind, a.Target.ID, a.Action}
-	kb := [...]string{b.Account, b.Target.Kind, b.Target.ID, b.Action}
+	ka := [...]string{a.Account, a.Target.Kind, a.Target.ID, a.Action, a.Target.Range}
+	kb := [...]string{b.Account, b.Target.Kind, b.Target.ID, b.Action, b.Target.Range}
 	return slices.Compare(ka[:], kb[:]) < 0
 }
 
-func findGrant(gs []Grant, account string, t Target, action string) (Grant, bool) {
-	want := Grant{Account: account, Target: t, Action: action}
-	i := sort.Search(len(gs), func(i int) bool { return !grantLess(gs[i], want) })
-	if i < len(gs) && gs[i].Account == account && gs[i].Target == t && gs[i].Action == action {
-		return gs[i], true
+// findGrants are the grants on t's machine, tunnel, service or ENV, whichever addresses of a network they name.
+func findGrants(gs []Grant, account string, t Target, action string) []Grant {
+	want := Grant{Account: account, Target: Target{Kind: t.Kind, ID: t.ID}, Action: action}
+	from := sort.Search(len(gs), func(i int) bool { return !grantLess(gs[i], want) })
+	to := from
+	for to < len(gs) && gs[to].Account == account && gs[to].Target.Kind == t.Kind && gs[to].Target.ID == t.ID && gs[to].Action == action {
+		to++
 	}
-	return Grant{}, false
+	return gs[from:to]
+}
+
+// covering are the grants that hold for all of t: those naming no addresses, or a range t's are in.
+func covering(gs []Grant, account string, t Target, action string) (out []Grant) {
+	for _, g := range findGrants(gs, account, t, action) {
+		if g.Target.Range == "" || rangeHolds(g.Target.Range, t.Range) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // subtract removes denied access from allowed access: a whole grant, or for private_access
-// the denied ports.
+// the denied ports. An allow of some addresses of a network that a wider one gives anyway is left out.
 func subtract(allows, denies []Grant) []Grant {
 	out := make([]Grant, 0, len(allows))
 	for _, g := range allows {
-		d, denied := findGrant(denies, g.Account, g.Target, g.Action)
-		if !denied {
-			out = append(out, g)
-			continue
-		}
+		denied := covering(denies, g.Account, g.Target, g.Action)
 		if g.Action != ActionPrivateAccess {
+			if len(denied) == 0 {
+				out = append(out, g)
+			}
 			continue
 		}
-		g.Ports = subtractPorts(g.Ports, d.Ports)
-		if len(g.Ports) > 0 {
+		wider := slices.DeleteFunc(covering(allows, g.Account, g.Target, g.Action), func(w Grant) bool { return w.Target == g.Target })
+		g.Ports = subtractPorts(g.Ports, ports(denied))
+		if len(subtractPorts(g.Ports, ports(wider))) > 0 {
 			out = append(out, g)
 		}
 	}
@@ -400,17 +440,19 @@ func reachTags(tags map[string][]string, dst []string) map[string][]string {
 
 var configSyncBranch = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 
-// compileConfigSync checks config_sync targets (machine:* or a defined tag) and the repository
+// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and the repository
 // shape. The URL is matched against connected repositories when a machine applies config sync.
-func compileConfigSync(c *collector, d Document, tags map[string][]string) {
+func compileConfigSync(c *collector, d Document, x *index, groups, tags map[string][]string) {
 	for i, r := range d.ConfigSync {
 		p := pointer("/config_sync", i)
 		if len(r.Dst) == 0 {
 			c.add(pointer(p, "dst"), "required", "a config_sync rule needs at least one target")
 		}
 		for j, t := range r.Dst {
-			if _, ok := tags[t]; t != "machine:*" && !ok {
-				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:* or a tag defined in \"tags\", not %q", t)
+			if who, ok := strings.CutPrefix(t, addedBy); ok {
+				machinesAddedBy(c, x, groups, pointer(p, "dst", j), who)
+			} else if _, ok := tags[t]; t != "machine:*" && !ok {
+				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:*, a tag defined in \"tags\", added-by:user:<email> or added-by:group:<name>, not %q", t)
 			}
 		}
 		u := r.Repository
@@ -422,4 +464,23 @@ func compileConfigSync(c *collector, d Document, tags map[string][]string) {
 			c.add(pointer(p, "branch"), "invalid_branch", "branch is a Git branch name")
 		}
 	}
+}
+
+// addedByTargets are the machines of every added-by: target of the rules and config_sync, by addedByKey.
+func addedByTargets(d Document, x *index, groups map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	add := func(dst []string) {
+		for _, t := range dst {
+			if who, ok := strings.CutPrefix(t, addedBy); ok {
+				out[addedByKey(x, t)] = machinesAddedBy(&collector{}, x, groups, "", who)
+			}
+		}
+	}
+	for _, r := range d.Rules {
+		add(r.Dst)
+	}
+	for _, r := range d.ConfigSync {
+		add(r.Dst)
+	}
+	return out
 }

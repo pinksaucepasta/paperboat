@@ -729,6 +729,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/auth/device/requests/{user_code}/deny":            {"post"},
 		"/v1/auth/token/refresh":                               {"post"},
 		"/v1/auth/token/revoke":                                {"post"},
+		"/v1/github/accounts":                                  {"post"},
 		"/v1/auth/cli-client-sessions":                         {"get"},
 		"/v1/auth/cli-client-sessions/{cli_client_session_id}": {"delete"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout": {"post"},

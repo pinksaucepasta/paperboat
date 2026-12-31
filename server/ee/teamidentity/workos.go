@@ -48,6 +48,10 @@ type OrganizationState struct {
 type Domain struct {
 	Domain string `json:"domain"`
 	State  string `json:"state"`
+	// Source is dns for a domain this server checks itself, by the TXT record named; empty for one at WorkOS.
+	Source      string `json:"source,omitempty"`
+	RecordName  string `json:"record_name,omitempty"`
+	RecordValue string `json:"record_value,omitempty"`
 }
 
 type Connection struct {

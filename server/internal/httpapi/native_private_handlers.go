@@ -23,6 +23,7 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 		// machine_lan_service: the published service and the LAN host:port inside it; machine_exit: the destination.
 		ServiceID     string `json:"service_id,omitempty"`
 		TargetAddress string `json:"target_address,omitempty"`
+		Workspace     string `json:"workspace,omitempty"` // machine_exit: whose offer is used
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -41,7 +42,7 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			return
 		}
 		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: body.ResourceID})
-		grant, err := service.Issue(r.Context(), nativeprivateaccess.Request{AccountID: p.User.ID, UserID: p.User.ID, CLIClientSessionID: p.Client.SessionID, OperationID: body.OperationID, ResourceKind: body.ResourceKind, ResourceID: body.ResourceID, RouteID: body.RouteID, Protocol: body.Protocol, ServiceID: body.ServiceID, TargetAddress: body.TargetAddress})
+		grant, err := service.Issue(r.Context(), nativeprivateaccess.Request{AccountID: p.User.ID, UserID: p.User.ID, CLIClientSessionID: p.Client.SessionID, OperationID: body.OperationID, ResourceKind: body.ResourceKind, ResourceID: body.ResourceID, RouteID: body.RouteID, Protocol: body.Protocol, ServiceID: body.ServiceID, TargetAddress: body.TargetAddress, Workspace: body.Workspace})
 		if writeSDKLimitError(w, r, err) {
 			return
 		}
