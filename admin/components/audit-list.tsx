@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { ListTable } from "@/components/list-table"
 import { useCan, type Data, type Schemas } from "@/lib/api"
 import { capital } from "@/lib/format"
-import { useCursorList } from "@/lib/paging"
+import { pageIn, useCursorList } from "@/lib/paging"
 
 export type AuditEvent = Schemas["OperatorAuditEvent"]
 type Target = AuditEvent["target"]
@@ -107,7 +107,7 @@ function TargetName({ target }: { target: Target }) {
 
 /** The audit log, or the part of it that is about one record: a sentence a row, and everything else in the open row. */
 export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record<string, string>; empty?: string }) {
-  const page1 = !(useSearchParams().get("after") ?? "").split(",").some(Boolean)
+  const page1 = pageIn(useSearchParams()).page === 1
   const [open, setOpen] = useState<AuditEvent>()
   const list = useCursorList<Data<"/v1/admin/audit">>("/v1/admin/audit", filters, {
     refetchMs: page1 && !open ? 30_000 : undefined,
