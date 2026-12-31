@@ -1,5 +1,7 @@
 "use client"
 
+import { useLastCount } from "@/lib/last-count"
+import { TextSkeleton } from "@/components/skeletons"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { GithubLogoIcon } from "@phosphor-icons/react"
@@ -27,6 +29,12 @@ function accountState(account: GitHubAccount) {
 
 const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm"
 
+const ownAccount = (
+  <p className="border-b border-divider py-2 text-sm text-muted-foreground">
+    In a team, your own account only picks which repositories you connect. The team keeps them if you leave.
+  </p>
+)
+
 /**
  * The GitHub accounts you connected: your private repositories on any of them can be picked under Repositories. Each
  * stands alone, so one that GitHub refuses is repaired or removed without the others noticing.
@@ -38,6 +46,7 @@ export function GitHubConnection() {
   const [disconnecting, setDisconnecting] = useState<GitHubAccount | null>(null)
   const connect = useConnectGitHub("/config")
   const { leaving } = connect
+  const last = useLastCount("github-accounts", status.data?.accounts.length)
   if (!githubLive) return null
   if (!status.data) {
     const loading = (
@@ -50,10 +59,20 @@ export function GitHubConnection() {
           </Button>
         }
       >
-        <div className={row}>
-          <Skeleton className="size-6 shrink-0 rounded-full" />
-          <Skeleton className="h-3 w-28" />
-        </div>
+        {team && ownAccount}
+        {last === 0 ? (
+          <div className={row}>
+            <TextSkeleton className="w-64" />
+          </div>
+        ) : (
+          Array.from({ length: last ?? 1 }, (_, index) => (
+            <div key={index} className={row}>
+              <Skeleton className="size-6 shrink-0 rounded-full" />
+              <TextSkeleton className="w-28" />
+              <Skeleton className="ml-auto h-8 w-20" />
+            </div>
+          ))
+        )}
       </Section>
     )
     return status.isError ? (
@@ -73,11 +92,7 @@ export function GitHubConnection() {
         </Button>
       }
     >
-      {team && (
-        <p className="border-b border-divider py-2 text-sm text-muted-foreground">
-          In a team, your own account only picks which repositories you connect. The team keeps them if you leave.
-        </p>
-      )}
+      {team && ownAccount}
       {accounts.some((account) => account.sign_in_changed) && (
         <SignInChanged byToken={Boolean(byToken)}>
           Connect your account again to go on syncing. Your repositories and the files on your machines stay.

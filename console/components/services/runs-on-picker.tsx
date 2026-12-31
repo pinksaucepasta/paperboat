@@ -17,7 +17,7 @@ import { suggestMachines } from "@/components/machine-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { Popover, PopoverContent } from "@/components/ui/popover"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** Another device an app runs on, as the API takes it: a published device, or an address in a published network. */
 export type Place = { on: string; target?: string }
@@ -168,7 +168,7 @@ export function RunsOnPicker({
           place.target || selectedDevice ? (
             <span className="truncate-x min-w-0 text-foreground trim-cap">{place.target ?? selectedDevice?.name}</span>
           ) : (
-            <Skeleton className="my-0.5 h-3.5 w-20" />
+            <TextSkeleton className="w-20" />
           )
         ) : machine ? (
           <WithDot dot={<StatusDot online={machine.online} />}>

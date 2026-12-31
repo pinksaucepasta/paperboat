@@ -1,5 +1,6 @@
 "use client"
 
+import { KeptPart } from "@/components/kept"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, optionsOf, TextField } from "@/components/fields"
@@ -23,29 +24,32 @@ const subscriptions = { keep: "Leave as they are", period_end: "End after the pa
 
 /** The addresses they signed in from lately, each of which can be blocked with the ban. */
 function Addresses({ id, chosen, onChange }: { id: string; chosen: string[]; onChange: (next: string[]) => void }) {
-  const list =
-    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(
-      ["account-ips", id],
-      `/v1/admin/accounts/${encodeURIComponent(id)}/ips`,
-    ).data?.ips ?? []
+  const read = useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(
+    ["account-ips", id],
+    `/v1/admin/accounts/${encodeURIComponent(id)}/ips`,
+  )
+  const list = read.data?.ips ?? []
+  if (read.isPending) return <KeptPart name="addresses" />
   if (list.length === 0) return null
   return (
-    <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="mb-2 text-xs font-medium">Also block these addresses</legend>
-      {list.map((v) => (
-        <Label key={v.ip} className="flex items-center gap-2">
-          <Checkbox
-            checked={v.blocked || chosen.includes(v.ip)}
-            disabled={v.blocked}
-            onCheckedChange={(on) => onChange(on === true ? [...chosen, v.ip] : chosen.filter((x) => x !== v.ip))}
-          />
-          <span className="font-mono text-code">{v.ip}</span>
-          <span className="text-muted-foreground">
-            {v.blocked ? "Already blocked" : count(v.count, "sign-in", "sign-ins")}
-          </span>
-        </Label>
-      ))}
-    </fieldset>
+    <KeptPart name="addresses">
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="mb-2 text-xs font-medium">Also block these addresses</legend>
+        {list.map((v) => (
+          <Label key={v.ip} className="flex items-center gap-2">
+            <Checkbox
+              checked={v.blocked || chosen.includes(v.ip)}
+              disabled={v.blocked}
+              onCheckedChange={(on) => onChange(on === true ? [...chosen, v.ip] : chosen.filter((x) => x !== v.ip))}
+            />
+            <span className="font-mono text-code">{v.ip}</span>
+            <span className="text-muted-foreground">
+              {v.blocked ? "Already blocked" : count(v.count, "sign-in", "sign-ins")}
+            </span>
+          </Label>
+        ))}
+      </fieldset>
+    </KeptPart>
   )
 }
 

@@ -257,17 +257,17 @@ export function formatPrice(product: BillingProduct) {
  * How much less a year of a plan costs than twelve months of it, in whole percent (rounded as the marketing site does).
  * Undefined without both verified prices, or when a year saves nothing.
  */
+/** What paying by the year saves in percent, 0 for nothing; undefined while the products load. */
 export function yearlySaving(
   products: BillingProduct[] | undefined,
   type: "personal_subscription" | "team_subscription",
 ) {
+  if (!products) return undefined
   const price = (interval: BillingInterval) =>
-    products?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
+    products.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
   const month = price("month")
   const year = price("year")
-  if (!month || !year) return undefined
-  const off = Math.round((1 - year / (12 * month)) * 100)
-  return off > 0 ? off : undefined
+  return month && year ? Math.max(0, Math.round((1 - year / (12 * month)) * 100)) : 0
 }
 
 /** The rows of a plan card, the same on every card. */

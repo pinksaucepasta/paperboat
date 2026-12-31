@@ -16,6 +16,7 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
@@ -129,22 +130,27 @@ function VariableList({
     <section className="flex flex-col gap-3" data-variables>
       {list.isError && !list.data ? (
         <LoadError what="your variables" error={list.error} retry={() => list.refetch()} instead={table} />
-      ) : list.data && rows.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <KeyIcon />
-            </EmptyMedia>
-            <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
-            <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
-          </EmptyHeader>
-          <div className="flex flex-wrap justify-center gap-2">
-            {lock}
-            {actions}
-          </div>
-        </Empty>
       ) : (
-        table
+        <ListOrEmpty
+          isEmpty={list.data && rows.length === 0}
+          empty={
+            <Empty className="py-16">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <KeyIcon />
+                </EmptyMedia>
+                <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
+                <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
+              </EmptyHeader>
+              <div className="flex flex-wrap justify-center gap-2">
+                {lock}
+                {actions}
+              </div>
+            </Empty>
+          }
+        >
+          {table}
+        </ListOrEmpty>
       )}
       {list.data?.teamKeyMissing && (
         <p className="text-sm text-muted-foreground">

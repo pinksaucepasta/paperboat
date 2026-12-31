@@ -24,7 +24,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { cleanInput } from "@/lib/lowercase"
 
@@ -114,6 +114,10 @@ export function DomainList({
   const uses = domains.purposes.length > 1
   const isDefault = ({ domain }: Row) =>
     Boolean(server && (domain ? domain.default : !list.data?.some((each) => each.default)))
+  const worded = useCount(
+    "worded",
+    rows && Number(rows.some((row) => isDefault(row) || statusOf(row.domain).tone !== "ok")),
+  )
 
   return (
     <section id="domains" className="flex flex-col gap-3">
@@ -143,6 +147,7 @@ export function DomainList({
               header: "Domain",
               className: uses ? "lg:w-[30%]" : undefined,
               bar: "w-40",
+              second: worded ? "w-24 lg:hidden" : undefined,
               cell: (row) => {
                 const { hostname, domain } = row
                 const name = "min-w-0 truncate-x trim-cap text-left font-mono text-code font-medium"

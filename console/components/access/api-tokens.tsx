@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -71,64 +72,68 @@ export function ApiTokens() {
       </Empty>
     )
   }
-  if (workspace && counts && !q && !active.isPlaceholderData && counts.total + counts.ended_total === 0)
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <KeyIcon />
-          </EmptyMedia>
-          <EmptyTitle>No API tokens yet</EmptyTitle>
-          <EmptyDescription>
-            A token lets a script or agent act as you in {workspace.name}, limited to what you allow.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>{create}</EmptyContent>
-      </Empty>
-    )
+  const none = (
+    <Empty className="py-16">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <KeyIcon />
+        </EmptyMedia>
+        <EmptyTitle>No API tokens yet</EmptyTitle>
+        <EmptyDescription>
+          A token lets a script or agent act as you in {workspace?.name ?? "this workspace"}, limited to what you allow.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>{create}</EmptyContent>
+    </Empty>
+  )
   const query = state === "active" ? active : ended
   const tokens = query.data?.pages.flatMap((page) => page.items) ?? []
   const total = state === "active" ? counts?.total : counts?.ended_total
   return (
     <>
-      <div className="flex flex-col gap-3">
-        <ListToolbar
-          search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}
-          filters={[
-            {
-              key: "status",
-              label: "Status",
-              value: status || undefined,
-              options: { ended: "Revoked and expired" },
-              onChange: (value) => setStatus(value ?? ""),
-            },
-          ]}
-        >
-          {create}
-        </ListToolbar>
-        {query.isError ? (
-          <LoadError what="these tokens" error={query.error} retry={() => query.refetch()} />
-        ) : (
-          <TokenTable
-            tokens={query.isPending ? undefined : tokens}
-            state={state}
-            searching={q !== ""}
-            team={workspace?.kind === "team"}
-            onRevoke={setRevoking}
-          />
-        )}
-        {query.hasNextPage && (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span>
-              {tokens.length} of {total} loaded
-            </span>
-            <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-              {query.isFetchingNextPage ? "Loading…" : "Load more"}
-            </Button>
-            {query.isFetchNextPageError && <span className="text-destructive">Couldn’t load more. Try again.</span>}
-          </div>
-        )}
-      </div>
+      <ListOrEmpty
+        isEmpty={q || active.isPlaceholderData ? false : counts && counts.total + counts.ended_total === 0}
+        empty={none}
+      >
+        <div className="flex flex-col gap-3">
+          <ListToolbar
+            search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}
+            filters={[
+              {
+                key: "status",
+                label: "Status",
+                value: status || undefined,
+                options: { ended: "Revoked and expired" },
+                onChange: (value) => setStatus(value ?? ""),
+              },
+            ]}
+          >
+            {create}
+          </ListToolbar>
+          {query.isError ? (
+            <LoadError what="these tokens" error={query.error} retry={() => query.refetch()} />
+          ) : (
+            <TokenTable
+              tokens={query.isPending ? undefined : tokens}
+              state={state}
+              searching={q !== ""}
+              team={workspace?.kind === "team"}
+              onRevoke={setRevoking}
+            />
+          )}
+          {query.hasNextPage && (
+            <div className="flex items-center gap-3 text-sm text-muted-foreground">
+              <span>
+                {tokens.length} of {total} loaded
+              </span>
+              <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+                {query.isFetchingNextPage ? "Loading…" : "Load more"}
+              </Button>
+              {query.isFetchNextPageError && <span className="text-destructive">Couldn’t load more. Try again.</span>}
+            </div>
+          )}
+        </div>
+      </ListOrEmpty>
       {workspace && revoking && (
         <RevokeToken workspace={workspace.id} token={revoking} onClose={() => setRevoking(null)} />
       )}

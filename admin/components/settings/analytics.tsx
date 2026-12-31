@@ -5,10 +5,11 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { TextField } from "@/components/fields"
-import { Facts, NeedsAttention, Panel } from "@/components/page"
+import { Facts, FactSkeleton, NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useCount } from "@/lib/last-count"
 import { useEditing } from "@/lib/use-editing"
 
 type Saved = Schemas["Analytics"]
@@ -21,40 +22,44 @@ export function Analytics() {
   const query = useApiQuery<Saved>(["analytics-project"], path)
   const [editing, setEditing] = useEditing(query)
   const saved = query.data
+  const connected = useCount("posthog", saved && Number(Boolean(saved.events_host || saved.host))) > 0
   return (
     <Panel
       title="Analytics"
       action={
-        saved &&
-        (saved.events_host || saved.host ? (
-          <ActionMenu
-            label="Analytics actions"
-            actions={[
-              { key: "change", label: "Change", onSelect: () => setEditing(true) },
-              {
-                key: "remove",
-                label: "Remove",
-                destructive: true,
-                dialog: (control) => <RemoveDialog {...control} saved={saved} />,
-              },
-            ]}
-          />
+        connected ? (
+          !saved ? (
+            <Skeleton className="size-8" />
+          ) : (
+            <ActionMenu
+              label="Analytics actions"
+              actions={[
+                { key: "change", label: "Change", onSelect: () => setEditing(true) },
+                {
+                  key: "remove",
+                  label: "Remove",
+                  destructive: true,
+                  dialog: (control) => <RemoveDialog {...control} saved={saved} />,
+                },
+              ]}
+            />
+          )
         ) : (
-          <Button size="lg" onClick={() => setEditing(true)}>
+          <Button size="lg" disabled={!saved} onClick={() => setEditing(true)}>
             Connect PostHog
           </Button>
-        ))
+        )
       }
     >
       {query.isError && !saved ? (
         <ErrorBlock what="the analytics settings" error={query.error} retry={() => query.refetch()} />
-      ) : !saved ? (
-        <Skeleton className="h-20 w-full" />
       ) : (
         <>
           <NeedsAttention
+            name="analytics-key"
+            ready={Boolean(saved)}
             items={[
-              saved.key_lost && {
+              saved?.key_lost && {
                 key: "key",
                 title: "The saved personal API key can no longer be read",
                 detail: "The Analytics page has no numbers until you enter it again or remove PostHog.",
@@ -69,8 +74,17 @@ export function Analytics() {
           <Facts
             single
             rows={[
-              ["Events go to", saved.events_host || "Not set"],
-              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "This server"],
+              ["Events go to", saved ? saved.events_host || "Not set" : <FactSkeleton key="to" />],
+              [
+                "Numbers come from",
+                !saved ? (
+                  <FactSkeleton key="from" />
+                ) : saved.host ? (
+                  `${saved.host}, project ${saved.project_id}`
+                ) : (
+                  "This server"
+                ),
+              ],
             ]}
           />
         </>

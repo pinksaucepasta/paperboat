@@ -35,7 +35,7 @@ func (s *Service) SlowRequests(ctx context.Context, cursor string, limit int) (S
 		P50, P95           float64
 		LastSeen           time.Time
 	}
-	ours, next, err := s.ofProjects(ctx, "transaction-groups", url.Values{"sort": {"-avg_duration"}}, cursor, limit, &groups)
+	ours, next, err := s.ofProjects(ctx, s.Projects, "transaction-groups", url.Values{"sort": {"-avg_duration"}}, cursor, limit, &groups)
 	if errors.Is(err, ErrNotFound) {
 		return page, nil
 	}

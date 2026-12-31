@@ -39,11 +39,14 @@ export function MachinesList({
   owned,
   empty = "No machines.",
 }: {
-  filters: Record<string, string>
+  /** Null while they are not known. */
+  filters: Record<string, string> | null
   owned?: boolean
   empty?: string
 }) {
-  const list = useCursorList<Data<"/v1/admin/machines">>("/v1/admin/machines", filters, { refetchMs: 30_000 })
+  const list = useCursorList<Data<"/v1/admin/machines">>(filters && "/v1/admin/machines", filters ?? {}, {
+    refetchMs: 30_000,
+  })
   return (
     <CursorTable
       what="machines"

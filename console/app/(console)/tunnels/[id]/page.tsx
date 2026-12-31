@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Tunnel" }
 
 export default function Page({ params }: PageProps<"/tunnels/[id]">) {
   return (
-    <Suspense>
+    <Suspense fallback={<TunnelPage />}>
       <Tunnel params={params} />
     </Suspense>
   )

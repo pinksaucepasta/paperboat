@@ -724,6 +724,7 @@ billing_portal_uncertain_depth
 billing_reason
 billing_reconciliation_required
 billing_state
+billing_team_orders
 billing_unavailable
 billing_url
 billing_workspace
@@ -3762,6 +3763,7 @@ key
 key_alg
 key_authorization
 key_authorization_required
+key_cipher
 key_compromise
 key_count
 key_epoch

@@ -23,6 +23,8 @@
 #   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
 #   platform                              macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet;
 #                                         PACKAGES, RACE, NATIVE as in .github/workflows/test.yml
+#   console, admin                        RUN=loading: only tools/web-loading.mjs, what pages show while they load (PACKAGES=<pattern of page
+#                                         names> narrows it); RUN=loading-report: in every look, with pictures, and it never fails
 #   macos-root                            macOS: the cli tests that need root, under sudo (tools/cli-root-tests.sh); RUN narrows it
 # Shard jobs of .circleci/config.yml set SHARD/SHARDS (1-based shard and shard count): cli and server shards test
 # their packages, e2e shards run their update-matrix cells. The same split tools/ci-shard-circle.py dispatches by
@@ -87,7 +89,8 @@ company_providers() { # the providers a team signs in at in server/ee/teamidenti
   mkdir -p "$PAPERBOAT_TEST_EMULATE_DIR"
   docker pull -q "$PAPERBOAT_TEST_DEX_IMAGE" & local dex=$!
   docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PAPERBOAT_TEST_EMULATE_DIR:/app" -w /app "$PAPERBOAT_TEST_NODE_IMAGE" \
-    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0 && wait $dex
+    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0
+  [ $? = 0 ] && wait $dex
 }
 # start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
 start_garage() {
@@ -338,12 +341,24 @@ install_bun() { # DIR: the bun its package.json names, on CircleCI's bare machin
 bun_module() { # console and admin
   install_bun "$job"; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
   step "bun install" && check bun install --frozen-lockfile
+  if [[ $RUN == loading* ]]; then # -run loading: only what pages look like while they load, or loading-report: all looks, with pictures
+    step "build $job" && (cd "$job" && bun run build) >/tmp/ci-output/build.log 2>&1 || { tail -n 60 /tmp/ci-output/build.log; failed=1; return 0; }
+    install_chromium; loading_check; return 0
+  fi
   step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
   step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "$job in a browser" && install_chromium
+  loading_check
   mkdir -p /tmp/ci-output/shots
   if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+}
+
+loading_check() { # what the built console or admin shows while it loads, against the loaded page (tools/web-loading.mjs)
+  step "$job while it loads"
+  local all=(); [ "$RUN" != loading-report ] || all=(REPORT=1 PICTURES=1 LOOKS=light-1280,dark-1280,light-360,dark-360)
+  check env ONLY="$PACKAGES" "${all[@]}" node tools/web-loading.mjs "$job" /tmp/ci-output/loading
+  tar -czf /tmp/ci-output/loading.tgz -C /tmp/ci-output loading; rm -rf /tmp/ci-output/loading/pictures
 }
 
 install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_CHROMIUM

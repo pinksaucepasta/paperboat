@@ -11,7 +11,7 @@ export function Detail({
   tip,
   children,
 }: {
-  label: string
+  label: React.ReactNode
   /** An ⓘ after the label. */
   tip?: React.ReactNode
   mono?: boolean

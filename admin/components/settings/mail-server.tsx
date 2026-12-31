@@ -7,10 +7,11 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { Failed } from "@/components/error-reference"
 import { ChoiceField, TextField } from "@/components/fields"
-import { Facts, NeedsAttention, Panel } from "@/components/page"
+import { Facts, FactSkeleton, NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { act, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useCount } from "@/lib/last-count"
 import { useEditing } from "@/lib/use-editing"
 
 type Settings = Schemas["MailServer"]
@@ -28,49 +29,53 @@ export function MailServer() {
   const [editing, setEditing] = useEditing(query)
   const test = useMutation({ mutationFn: () => act<{ sent_to: string }>("POST", `${path}/test`, target) })
   const mail = query.data
+  const on = useCount("mail", mail && Number(mail.on), 1) > 0
   return (
     <Panel
       title="Mail"
       action={
-        mail &&
-        (mail.on ? (
+        on ? (
           <div className="flex items-center gap-2">
-            <Button size="lg" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+            <Button size="lg" variant="outline" disabled={!mail || test.isPending} onClick={() => test.mutate()}>
               {test.isPending ? "Sending…" : "Send test mail"}
             </Button>
-            <ActionMenu
-              label="Mail server actions"
-              actions={[
-                { key: "change", label: "Change", onSelect: () => setEditing(true) },
-                {
-                  key: "remove",
-                  label: "Remove",
-                  destructive: true,
-                  dialog: (control) => <RemoveDialog {...control} onDone={test.reset} />,
-                },
-              ]}
-            />
+            {!mail ? (
+              <Skeleton className="size-8" />
+            ) : (
+              <ActionMenu
+                label="Mail server actions"
+                actions={[
+                  { key: "change", label: "Change", onSelect: () => setEditing(true) },
+                  {
+                    key: "remove",
+                    label: "Remove",
+                    destructive: true,
+                    dialog: (control) => <RemoveDialog {...control} onDone={test.reset} />,
+                  },
+                ]}
+              />
+            )}
           </div>
         ) : (
-          <Button size="lg" onClick={() => setEditing(true)}>
+          <Button size="lg" disabled={!mail} onClick={() => setEditing(true)}>
             Set mail server
           </Button>
-        ))
+        )
       }
     >
       {query.isError && !mail ? (
         <ErrorBlock what="the mail server" error={query.error} retry={() => query.refetch()} />
-      ) : !mail ? (
-        <Skeleton className="h-32 w-full" />
-      ) : !mail.on ? (
+      ) : !on ? (
         <p className="text-sm text-muted-foreground">
           This server sends no mail. Invitations and notices show only in Paperboat until you set a mail server.
         </p>
       ) : (
         <>
           <NeedsAttention
+            name="mail-password"
+            ready={Boolean(mail)}
             items={[
-              mail.password_lost && {
+              mail?.password_lost && {
                 key: "password",
                 title: "The saved password can no longer be read",
                 detail: "No mail goes out until you enter it again.",
@@ -85,9 +90,9 @@ export function MailServer() {
           <Facts
             single
             rows={[
-              ["Mail server", `${mail.host}, port ${mail.port}`],
-              ["User name", mail.username],
-              ["Sender", mail.sender],
+              ["Mail server", mail ? `${mail.host}, port ${mail.port}` : <FactSkeleton key="h" />],
+              ["User name", mail ? mail.username : <FactSkeleton key="u" />],
+              ["Sender", mail ? mail.sender : <FactSkeleton key="s" />],
             ]}
           />
         </>

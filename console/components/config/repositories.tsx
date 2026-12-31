@@ -14,7 +14,7 @@ import {
   type RepositoryCandidate,
 } from "@/lib/config-sync"
 import { githubStatusQuery } from "@/lib/github"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
 import { useConnectGitHub } from "@/components/github/github-token"
 import { FieldName } from "@/components/fields"
@@ -28,10 +28,11 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { KeptPart } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The Git repositories your machines can sync config with: connect one, disconnect one. */
 export function ConfigRepositories() {
@@ -42,11 +43,18 @@ export function ConfigRepositories() {
   const [removing, setRemoving] = useState<ConfigRepository | null>(null)
   const items = query.data?.items ?? []
   const lastRows = useLastCount("config-repositories", query.data?.items.length)
-  const loading = Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
-    <div key={row} className="flex min-h-12 items-center border-b border-divider">
-      <Skeleton className="h-4 w-48" />
-    </div>
-  ))
+  const loading =
+    lastRows === 0 ? (
+      <div className="border-b border-divider py-3">
+        <TextSkeleton className="w-48" />
+      </div>
+    ) : (
+      Array.from({ length: lastRows ?? 1 }, (_, row) => (
+        <div key={row} className="flex min-h-12 items-center border-b border-divider">
+          <TextSkeleton className="w-48" />
+        </div>
+      ))
+    )
   return (
     <Section
       title="Repositories"
@@ -132,7 +140,9 @@ const usedBy = (count: number) =>
 export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; url?: string; branch?: string }) {
   const queryClient = useQueryClient()
   // GitHub repositories can be picked once a GitHub account is connected; any Git URL always works.
-  const linked = (useApiQuery(githubStatusQuery).data?.accounts.length ?? 0) > 0
+  const accounts = useApiQuery(githubStatusQuery).data?.accounts.length
+  const last = useLastCount("github-accounts", accounts)
+  const linked = (accounts ?? last ?? 0) > 0
   const [chosen, setSource] = useShellState<"github" | "git">("config/repositories.tsx:chosen", "github")
   const source = url || !linked ? "git" : chosen
   const done = () => {
@@ -206,6 +216,7 @@ export function GitHubPicker({
   const items = [
     ...new Map(pages.flatMap((page) => page.data?.items ?? []).map((item) => [item.external_id, item])).values(),
   ]
+  const found = useCount("github-repositories", pages[0].data && Math.min(items.length, 20), 5)
   const missing = pages.flatMap((page) => page.data?.failed_accounts ?? [])
   if (failed?.error instanceof ApiError && failed.error.code === "github_required")
     return <ConnectGitHubPrompt message={failed.error.message} />
@@ -215,7 +226,24 @@ export function GitHubPicker({
         <ErrorMessage error={failed.error} />
       </p>
     )
-  if (!pages[0].data) return <Skeleton className="my-3 h-4 w-48" />
+  if (!pages[0].data)
+    return (
+      <div className="flex min-h-0 flex-col gap-3" inert>
+        <KeptPart name="github-failed" />
+        <Command className="rounded-md bg-surface">
+          <CommandInput placeholder="Search repositories" />
+          <CommandList className="max-h-72">
+            <CommandGroup>
+              {Array.from({ length: found }, (_, row) => (
+                <CommandItem key={row} value={String(row)} className={pickerOption}>
+                  <TextSkeleton line="" className="w-40" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </div>
+    )
   if (items.length === 0)
     return missing.length > 0 ? (
       <FailedAccounts accounts={missing} />
@@ -224,7 +252,7 @@ export function GitHubPicker({
     )
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      {missing.length > 0 && <FailedAccounts accounts={missing} />}
+      <KeptPart name="github-failed">{missing.length > 0 && <FailedAccounts accounts={missing} />}</KeptPart>
       <Command className="rounded-md bg-surface">
         <CommandInput placeholder="Search repositories" />
         <CommandList className="max-h-72">

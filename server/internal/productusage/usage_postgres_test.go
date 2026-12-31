@@ -49,7 +49,7 @@ func testStore(t *testing.T) (*db.DB, func(string, ...any)) {
 		exec(`TRUNCATE audit_events,audit_chunks,product_usage_days`)
 		exec(`DELETE FROM product_usage_progress`)
 		exec(`DELETE FROM teams WHERE team_id LIKE 'pu_%'`)
-		exec(`DELETE FROM users WHERE id LIKE 'pu_%'`)
+		exec(`DELETE FROM users WHERE workos_subject LIKE 'pu_%'`)
 	}
 	// Accounts other tests left behind signed up long ago, for the numbers here.
 	exec(`UPDATE users SET created_at=now()-interval '400 days' WHERE created_at>now()-interval '190 days'`)
@@ -183,7 +183,7 @@ func TestPostgresRecorderWritesOncePerHourAndKnowsWhoIsHere(t *testing.T) {
 	if err := r.Flush(stopped); err == nil || len(r.pending) != 3 {
 		t.Fatalf("a failed write lost what it had: %v, %d left", err, len(r.pending))
 	}
-	if err := r.FlushLast(stopped); err != nil || len(r.pending) != 0 {
+	if err := r.FlushLast(stopped, func(context.Context) (bool, error) { return true, nil }); err != nil || len(r.pending) != 0 {
 		t.Fatalf("the last write: %v, %d left", err, len(r.pending))
 	}
 	mark()
@@ -239,11 +239,14 @@ func TestPostgresNothingIsCountedWhilePostHogIsConnected(t *testing.T) {
 	r.Mark("pu_a", "terminal")
 	count("active terminal")
 
-	if _, err := analytics.Save(t.Context(), store, "pu_admin", analytics.Input{PersonalKey: "phx_1",
+	if _, err := analytics.Save(t.Context(), store, "pu_a", analytics.Input{PersonalKey: "phx_1",
 		Settings: analytics.Settings{Host: "https://ph.example.test", ProjectID: "1"}}); err != nil {
 		t.Fatal(err)
 	}
 	r.Mark("pu_a", "exec") // before the server has seen the change
+	if err := r.FlushLast(t.Context(), sources.CountsOwn); err != nil {
+		t.Fatal(err)
+	}
 	count("active terminal")
 	r.Mark("pu_a", "exec")
 	if len(r.pending) != 0 {
@@ -255,7 +258,7 @@ func TestPostgresNothingIsCountedWhilePostHogIsConnected(t *testing.T) {
 	store.SetEncryptionKey("another key") // a lost key is not a removed PostHog
 	count("active terminal")
 
-	if err := analytics.Remove(t.Context(), store, "pu_admin"); err != nil {
+	if err := analytics.Remove(t.Context(), store, "pu_a"); err != nil {
 		t.Fatal(err)
 	}
 	count("active terminal tunnel") // from the audit log
@@ -331,7 +334,6 @@ func TestPostgresSizeAndTimeOf100000Events(t *testing.T) {
 	store, exec := testStore(t)
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status,created_at)
  SELECT 'user_01J'||lpad(g::text,23,'0'),'pu_'||g,'pu_'||g||'@example.test','active',now()-make_interval(days=>g%60) FROM generate_series(1,1000) g`)
-	t.Cleanup(func() { exec(`DELETE FROM users WHERE workos_subject LIKE 'pu_%'`) })
 	const events, step = 100_000, 10 * time.Minute
 	features := append([]string{Console}, posthogquery.AdoptionFeatures...)
 	random := rand.New(rand.NewPCG(1, 2))

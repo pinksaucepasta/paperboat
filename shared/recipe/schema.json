@@ -385,7 +385,7 @@
           "type": "string"
         },
         "subdomain": {
-          "description": "For a web tunnel: the name its address starts with, instead of a random one. One tunnel at a time has a name, so of several machines from this recipe only the first gets it.",
+          "description": "The name a web tunnel address starts with instead of a random one, which only the first of several machines from this recipe gets.",
           "examples": [
             "my-shop"
           ],

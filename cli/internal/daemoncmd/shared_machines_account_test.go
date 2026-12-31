@@ -110,7 +110,7 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/v1/workspaces":
-			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":%t},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`, !due)
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":%t,"sso_signed_in_until":"2026-12-31T12:00:00Z"},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`, !due)
 		case due && r.URL.Query().Get("workspace") == "team-a":
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
@@ -134,7 +134,7 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		if err != nil || len(account.Workspaces) != 3 {
 			t.Fatalf("due %t: account %+v: %v", due, account, err)
 		}
-		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
+		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || a.SignedInUntil == nil || b.SignedInUntil != nil || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
 			t.Fatalf("due %t: team-a %+v, team-b %+v", due, a, b)
 		}
 		if lookup.answers("team-a") == due || !lookup.answers("team-b") {
@@ -172,8 +172,13 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 	}
 	signedIn := true // it runs out after the pass: the Inbox read is the first to hear it
 	lookup.workspaces[1].SSOSignedIn = &signedIn
-	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || account.Workspaces[0].NeedsSignIn {
+	lookup.last = map[string][]api.UserMachine{"team-a": {{ID: "machine_a", Alias: "box", Permissions: []string{managedSSHPermission}}}}
+	_, before := lookup.held()
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || len(account.Workspaces[1].Machines) != 0 || account.Workspaces[0].NeedsSignIn {
 		t.Fatalf("account %+v: %v", account, err)
+	}
+	if _, after := lookup.held(); len(after["team-a"]) != 0 || len(lookup.sshMachines()) != 0 || len(before["team-a"]) != 1 {
+		t.Fatalf("the team's machines stay listed: %+v, or were taken from who reads them: %+v", after, before)
 	}
 	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
 		t.Fatalf("the mark is lost with the next pass: %+v: %v", account, err)

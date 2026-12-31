@@ -19,7 +19,7 @@
    "paperboat-native"
   ],
   "enabled": true,
-  "logs_enabled": false,
+  "logs_enabled": true,
   "metrics_enabled": false,
   "traces_sample_rate": 0.001,
   "release": "paperboat-server:development",
