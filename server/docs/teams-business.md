@@ -156,7 +156,8 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
 - **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
   when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
   groups count within seconds. The owner is never removed or changed by the provider. One whom it turned off leaves once
-  somebody else owns the team.
+  somebody else owns the team. One whom it deleted is not known any more by then: remove them by hand after the
+  transfer.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
   Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
