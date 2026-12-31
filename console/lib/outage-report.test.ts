@@ -12,6 +12,7 @@ process.env.WORKOS_CLIENT_ID = "client_test"
 const relay = await import("@/app/api/v1/[...path]/route")
 const signIn = await import("@/app/auth/sign-in/route")
 const callback = await import("@/app/auth/callback/route")
+const signOut = await import("@/app/auth/sign-out/route")
 const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-report")
 
 let clock = 0
@@ -120,6 +121,21 @@ describe("the console's sites", () => {
     } finally {
       delete process.env.PAPERBOAT_SELF_HOSTED
       if (window) globalThis.window = window
+    }
+  })
+
+  test("a sign-out that cannot end the session leads to its own page", async () => {
+    const leave = (origin: string) =>
+      signOut.POST(new Request("https://console.example.test/auth/sign-out", { method: "POST", headers: { origin } }))
+    for (const [failure, origin] of [
+      [refused, "https://console.example.test"],
+      [() => Promise.resolve(new Response(null, { status: 502 })), "https://console.example.test"],
+      [refused, "null"],
+    ] as const) {
+      answer = failure
+      const response = await leave(origin)
+      expect(response.status).toBe(303)
+      expect(response.headers.get("location")).toBe("https://console.example.test/auth/sign-out-failed")
     }
   })
 
