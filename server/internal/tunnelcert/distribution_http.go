@@ -78,6 +78,7 @@ type DistributionHub struct {
 
 	flightsMu sync.Mutex
 	flights   map[string]*onDemandFlight
+	turns     chan struct{} // one place per issuance that runs
 
 	mu       sync.Mutex
 	closed   bool
@@ -885,8 +886,12 @@ func issuancePending(err error) bool {
 // onDemandIssueTimeout bounds one on-demand issuance (ACME order plus DNS-01 propagation), which outlives the request.
 var onDemandIssueTimeout = 10 * time.Minute
 
-// maxOnDemandFlights bounds issuances running after their requests ended; past it a request is told "not yet".
-const maxOnDemandFlights = 64
+// Issuances outlive the requests that start them: onDemandRunning run at once, the others wait for their turn, so that many
+// names that are opened together all get their certificate. Past maxOnDemandFlights a request is told "not yet".
+const (
+	onDemandRunning    = 64
+	maxOnDemandFlights = 4096
+)
 
 var errOnDemandBusy = fmt.Errorf("%w: too many on-demand issuances in flight", ErrIssuanceLocked)
 
@@ -908,6 +913,9 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 	if h.flights == nil {
 		h.flights = map[string]*onDemandFlight{}
 	}
+	if h.turns == nil {
+		h.turns = make(chan struct{}, onDemandRunning)
+	}
 	if len(h.flights) >= maxOnDemandFlights {
 		busy := &onDemandFlight{done: make(chan struct{}), err: errOnDemandBusy}
 		close(busy.done)
@@ -917,19 +925,12 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 	h.flights[key] = flight
 	go func() {
 		defer safego.Report()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), onDemandIssueTimeout)
-		defer cancel()
-		go func() {
-			defer safego.Report()
-			select {
-			case <-h.closedCh: // a closed hub stops its issuances
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-		flight.err = h.onDemand(ctx, identity, hostname)
-		if flight.err != nil && ctx.Err() != nil && errors.Is(flight.err, ctx.Err()) {
-			flight.err = ErrCertificateNotReady // timed out or the hub closed: the edge asks again, not an outage
+		select {
+		case h.turns <- struct{}{}:
+			flight.err = h.issueOnDemand(context.WithoutCancel(parent), identity, hostname)
+			<-h.turns
+		case <-h.closedCh:
+			flight.err = ErrCertificateNotReady
 		}
 		h.flightsMu.Lock()
 		delete(h.flights, key)
@@ -937,6 +938,24 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 		close(flight.done)
 	}()
 	return flight
+}
+
+func (h *DistributionHub) issueOnDemand(parent context.Context, identity DistributionNodeIdentity, hostname string) error {
+	ctx, cancel := context.WithTimeout(parent, onDemandIssueTimeout)
+	defer cancel()
+	go func() {
+		defer safego.Report()
+		select {
+		case <-h.closedCh: // a closed hub stops its issuances
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	err := h.onDemand(ctx, identity, hostname)
+	if err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return ErrCertificateNotReady // timed out or the hub closed: the edge asks again, not an outage
+	}
+	return err
 }
 
 var errOnDemandWait = errors.New("on-demand wait ended")

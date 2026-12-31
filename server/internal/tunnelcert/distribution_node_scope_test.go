@@ -168,6 +168,35 @@ func TestOnDemandEdgeLeavingMidBackoffIsCanceled(t *testing.T) {
 	}
 }
 
+// More names than run at once: the one after them waits for its turn and is issued, though nobody asks again.
+func TestOnDemandIssuancesTakeTurns(t *testing.T) {
+	started, release := make(chan struct{}, onDemandRunning+1), make(chan struct{})
+	hub := &DistributionHub{onDemand: func(context.Context, DistributionNodeIdentity, string) error {
+		started <- struct{}{}
+		<-release
+		return nil
+	}}
+	identity := DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}
+	var flights []*onDemandFlight
+	for i := range onDemandRunning + 1 {
+		flights = append(flights, hub.startOnDemand(t.Context(), identity, fmt.Sprintf("leaf-%d.example.test", i)))
+	}
+	for range onDemandRunning {
+		<-started
+	}
+	select {
+	case <-started:
+		t.Fatal("more issuances ran at once than there are places")
+	default:
+	}
+	close(release)
+	for i, flight := range flights {
+		if <-flight.done; flight.err != nil {
+			t.Fatalf("name %d: %v", i, flight.err)
+		}
+	}
+}
+
 // Issuances outliving their requests are bounded: past the cap a request is "not yet", never a new goroutine.
 func TestOnDemandFlightsAreBounded(t *testing.T) {
 	hub := &DistributionHub{flights: map[string]*onDemandFlight{}}
