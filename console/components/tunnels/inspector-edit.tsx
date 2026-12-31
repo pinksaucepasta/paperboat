@@ -169,7 +169,16 @@ export function EditReplay({
                 Sign it again
               </Label>
             )}
-            {canSign && draft.sign && <SecretField scheme={signature.scheme} secrets={secrets} onChange={onSecrets} />}
+            {canSign && draft.sign && (
+              <SecretField
+                scheme={signature.scheme}
+                secrets={secrets}
+                onChange={(next) => {
+                  if (run.isError) run.reset()
+                  onSecrets(next)
+                }}
+              />
+            )}
           </div>
         )}
         <Fold title="Headers" detail={`${lines}, ${headers || "none"} changed`}>

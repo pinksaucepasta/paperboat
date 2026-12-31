@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,9 +18,11 @@ import (
 // testdata/inspector_shared.json.
 var (
 	secretHeader       = regexp.MustCompile(`(?i)authorization|cookie|signature|token|secret|passw|api[-_]?key`)
-	secretParameter    = regexp.MustCompile(`(?i)token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]`)
+	secretParameter    = regexp.MustCompile(`(?i)token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]|key[-_]?id`)
 	addressCredentials = regexp.MustCompile(`://[^/?#\s]*@`)
 	addressParameter   = regexp.MustCompile(`([?&#])([^=&#\s]+)=([^&#\s]*)`)
+	nestedParameter    = regexp.MustCompile(`[?&#]([^=?&#\s]+)=`)
+	encodedASCII       = regexp.MustCompile(`(?i)%[0-7][0-9a-f]`)
 )
 
 type harPair struct {
@@ -88,20 +91,42 @@ type harFile struct {
 	Log harLog `json:"log"`
 }
 
+// decodedASCII undoes one percent-encoding. Names, separators and "://" are ASCII; other bytes stay, so a bad one
+// cannot hide the rest.
+func decodedASCII(text string) string {
+	return encodedASCII.ReplaceAllStringFunc(text, func(code string) string {
+		char, _ := strconv.ParseUint(code[1:], 16, 8)
+		return string(rune(char))
+	})
+}
+
+// hasSecret is whether a parameter's value is an address with a secret in it, however often it was encoded.
+func hasSecret(value string) bool {
+	for range 5 {
+		if addressCredentials.MatchString(value) {
+			return true
+		}
+		for _, part := range nestedParameter.FindAllStringSubmatch(value, -1) {
+			if secretParameter.MatchString(decodedASCII(part[1])) {
+				return true
+			}
+		}
+		decoded := decodedASCII(value)
+		if decoded == value {
+			return false
+		}
+		value = decoded
+	}
+	return true // encoded more often than any address is
+}
+
 // withoutSecrets takes the values of tokens, passwords, secrets and keys, and a sign-in before the host, out of the
 // addresses in a text. A parameter that is itself an address with one of these is taken out whole.
 func withoutSecrets(text string) string {
 	text = addressCredentials.ReplaceAllString(text, "://")
 	return addressParameter.ReplaceAllStringFunc(text, func(all string) string {
 		part := addressParameter.FindStringSubmatch(all)
-		name, value := part[2], part[3]
-		if decoded, err := url.PathUnescape(name); err == nil {
-			name = decoded
-		}
-		if decoded, err := url.PathUnescape(value); err == nil && decoded != value {
-			value = decoded
-		}
-		if !secretParameter.MatchString(name) && (value == part[3] || withoutSecrets(value) == value) {
+		if !secretParameter.MatchString(decodedASCII(part[2])) && !hasSecret(part[3]) {
 			return all
 		}
 		return part[1] + part[2] + "=removed"
@@ -215,9 +240,17 @@ func writeCaptureHAR(path string, records []inspectorCapture, secrets bool) erro
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, append(content, '\n'), 0o600); err != nil {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
+	defer file.Close()
 	// A file that was there keeps its mode when it is written over.
-	return os.Chmod(path, 0o600)
+	if err := file.Chmod(0o600); err != nil {
+		return err
+	}
+	if _, err := file.Write(append(content, '\n')); err != nil {
+		return err
+	}
+	return file.Close()
 }

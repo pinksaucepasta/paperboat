@@ -90,12 +90,16 @@ export function Compare({ original, replay }: { original: Capture; replay: Captu
           {body.note && <p className="text-xs text-muted-foreground">{body.note}</p>}
         </>
       )}
-      <Fold title="Headers" detail={headers.changed ? `${headers.changed} changed` : "none changed"}>
+      <Fold title="Headers" detail={`${headers.changed || "none"} changed${headers.cut ? ", some weren’t kept" : ""}`}>
         {headers.changed > 0 ? (
           <TextDiff before={headers.before} after={headers.after} lang="text" />
         ) : (
           <p className="text-sm text-muted-foreground">
-            {headers.before ? "The same headers." : "Neither has headers."}
+            {headers.cut
+              ? "The headers that were kept are the same."
+              : headers.before
+                ? "The same headers."
+                : "Neither has headers."}
           </p>
         )}
         {headers.cut && (

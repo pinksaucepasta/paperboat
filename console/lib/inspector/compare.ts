@@ -51,7 +51,12 @@ export function compareBodies(original: Capture, replay: Capture, part: Part): C
   const note = cut ? "Only the start of a body this long was kept, so later changes don’t show." : undefined
   const [before, after] = [laidOut(a.text), laidOut(b.text)]
   if (before === undefined || after === undefined) return { before: a.text, after: b.text, json: false, note }
-  return before === after ? { said: "Same JSON, spaced differently." } : { before, after, json: true, note }
+  if (before !== after) return { before, after, json: true, note }
+  return {
+    said: cut
+      ? `What was kept is the same JSON, spaced differently: the start of ${sizes}. The rest isn’t known.`
+      : "Same JSON, spaced differently.",
+  }
 }
 
 export function compareHeaders(original: Capture, replay: Capture, part: Part) {

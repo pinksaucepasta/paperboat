@@ -50,7 +50,8 @@ type Page = {
   bodies: boolean
   raw: boolean
 }
-type Replay = { replay_record_id?: string; response_status?: number; code?: string }
+/** `loaded`: the new record is in the list. */
+type Replay = { replay_record_id?: string; loaded?: boolean; response_status?: number; code?: string }
 
 /** "on"/"off" come from the machine with each page; "unknown" until the first one. */
 export type CaptureState = "unknown" | "on" | "off"
@@ -200,9 +201,12 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
           resource,
           route,
         }).then(
-          (record) => merge([record as Capture]),
-          // It ran, but there is nothing to show of it yet.
-          () => delete result.replay_record_id,
+          (record) => {
+            merge([record as Capture])
+            result.loaded = true
+          },
+          // It ran, and the next poll brings it.
+          () => {},
         )
       return result
     },

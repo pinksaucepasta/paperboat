@@ -33,6 +33,10 @@ test("HAR as pb writes it, without what signs in", () => {
     "s2",
     "s3",
     "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
     "ss@",
   ])
     expect(har).not.toContain(secret)

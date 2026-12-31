@@ -74,6 +74,7 @@ test("compare says what it can’t know", () => {
   })
   const cut = { response_body_state: "truncated", response_bytes: 90_000 }
   expect(said(cut, cut)).toContain("The rest isn’t known")
+  expect(said(cut, { ...cut, response_body: '{ "ok": true }' })).toContain("The rest isn’t known")
   expect(said(cut, { ...cut, response_body: "other" })).toMatchObject({
     json: false,
     note: expect.stringContaining("start"),

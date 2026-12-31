@@ -105,7 +105,7 @@
       "id": "picture",
       "resource_id": "rte_01",
       "method": "GET",
-      "url": "http://app.example.test/logo.png?monkey=no&sig=s1&key_id=s2&next=https%3A%2F%2Fid.example.test%2F%3Ftoken%3Ds3&back=%2Fhome%3Fpage%3D2",
+      "url": "http://app.example.test/logo.png?monkey=no&sig=s1&key_id=s2&next=https%3A%2F%2Fid.example.test%2F%3Ftoken%3Ds3&to=https://id.example.test/?access_token=s5&deep=https%253A%252F%252Fid.example.test%252F%253Ftoken%253Ds6&keyId=s7&odd=%FF%3Ftoken%3Ds8&back=%2Fhome%3Fpage%3D2",
       "url_truncated": false,
       "request_headers": {
         "Accept": [
@@ -531,7 +531,7 @@
           "time": 20,
           "request": {
             "method": "GET",
-            "url": "http://app.example.test/logo.png?monkey=removed&sig=removed&key_id=removed&next=removed&back=%2Fhome%3Fpage%3D2",
+            "url": "http://app.example.test/logo.png?monkey=removed&sig=removed&key_id=removed&next=removed&to=removed&deep=removed&keyId=removed&odd=removed&back=%2Fhome%3Fpage%3D2",
             "httpVersion": "HTTP/1.1",
             "cookies": [],
             "headers": [
@@ -559,6 +559,22 @@
               },
               {
                 "name": "next",
+                "value": "removed"
+              },
+              {
+                "name": "to",
+                "value": "removed"
+              },
+              {
+                "name": "deep",
+                "value": "removed"
+              },
+              {
+                "name": "keyId",
+                "value": "removed"
+              },
+              {
+                "name": "odd",
                 "value": "removed"
               },
               {

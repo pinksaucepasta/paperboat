@@ -7,20 +7,22 @@ import type { Capture } from "@/lib/inspector/feed"
  */
 
 const secretHeader = /authorization|cookie|signature|token|secret|passw|api[-_]?key/i
-const secretParameter = /token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]/i
+const secretParameter = /token|passw|secret|signature|(^|[^a-z])sig$|key$|(^|[^a-z])key[^a-z]|key[-_]?id/i
 
-const decoded = (text: string) => {
-  try {
-    return decodeURIComponent(text)
-  } catch {
-    return text
+/** One percent-encoding undone. What matters here is ASCII; other bytes stay, so a bad one can't hide the rest. */
+const decoded = (text: string) =>
+  text.replace(/%[0-7][0-9a-f]/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)))
+
+/** Whether a parameter's value is an address with a secret in it, however often it was encoded. */
+const hasSecret = (value: string): boolean => {
+  for (let pass = 0; pass < 5; pass++) {
+    if (/:\/\/[^/?#\s]*@/.test(value)) return true
+    for (const [, name] of value.matchAll(/[?&#]([^=?&#\s]+)=/g)) if (secretParameter.test(decoded(name))) return true
+    const inner = decoded(value)
+    if (inner === value) return false
+    value = inner
   }
-}
-
-/** Whether a parameter is a secret, or an address that has one. */
-const isSecret = (name: string, value: string): boolean => {
-  const inner = decoded(value)
-  return secretParameter.test(decoded(name)) || (inner !== value && withoutSecrets(inner) !== inner)
+  return true // encoded more often than any address is
 }
 
 /** Takes the values of tokens, passwords, secrets and keys, and a sign-in before the host, out of the addresses in a text. */
@@ -28,7 +30,7 @@ export const withoutSecrets = (text: string): string =>
   text
     .replace(/:\/\/[^/?#\s]*@/g, "://")
     .replace(/([?&#])([^=&#\s]+)=([^&#\s]*)/g, (all, lead: string, name: string, value: string) =>
-      isSecret(name, value) ? `${lead}${name}=removed` : all,
+      secretParameter.test(decoded(name)) || hasSecret(value) ? `${lead}${name}=removed` : all,
     )
 
 const bodyComment = (state: string, bytes: number, text?: string) => {

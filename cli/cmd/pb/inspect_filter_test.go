@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -107,5 +108,21 @@ func TestTunnelInspectFiltersAcrossPagesAndExports(t *testing.T) {
 		if _, err := runInspectorCommand(t, ctx, tunnelCobraCommandV1, append([]string{"inspect", "tun_01"}, args...)...); err == nil {
 			t.Errorf("%v was accepted", args)
 		}
+	}
+}
+
+func TestCaptureHARIsForItsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Perm always says 0666 there")
+	}
+	path := filepath.Join(t.TempDir(), "requests.har")
+	if err := os.WriteFile(path, []byte("before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCaptureHAR(path, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("HAR file %v %v, want 0600", info, err)
 	}
 }

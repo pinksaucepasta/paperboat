@@ -274,13 +274,17 @@ function Inspector({
     }
   }
   const replay = async (id: string, edit?: ReplayEdit) => {
-    const { replay_record_id } = await feed.replay(id, edit)
+    const { replay_record_id, loaded } = await feed.replay(id, edit)
     if (!replay_record_id) {
       toast.success("Replayed", { description: "Its answer couldn’t be kept to show here." })
       return
     }
-    toast.success("Replayed")
     setDraft(id)
+    if (!loaded) {
+      toast.success("Replayed", { description: "It appears in the list once it’s loaded." })
+      return
+    }
+    toast.success("Replayed")
     // Someone who went on to another request meanwhile stays there.
     if (shownId.current !== id) return
     setPicked(replay_record_id)
