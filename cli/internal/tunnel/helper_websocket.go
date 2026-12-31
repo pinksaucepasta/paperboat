@@ -189,6 +189,8 @@ type helperTerminalConn struct {
 	readLinear         bool
 	current            *helperOutput
 	out                chan helperOutput
+	gap                *outputGap     // readMu, from the first Read on
+	shown              []helperOutput // what Read gives before more of out; readMu
 	done               chan struct{}
 	inputWrites        chan helperWrite
 	controlWrites      chan helperWrite
@@ -362,19 +364,27 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 		}
 		// Once compaction has passed the committed cursor, a numeric retry can
 		// race a high-output terminal and become stale again before it arrives.
-		// Join at the helper's atomic live boundary, make the loss explicit once,
-		// and request a coherent redraw.
-		if c.target.SequenceSink != nil {
+		// Join at the helper's atomic live boundary; Read fills the gap or makes the loss explicit once.
+		// The phone starts its screen over and loads the history itself.
+		loadsHistory := c.target.OutputSink != nil
+		if !loadsHistory && c.gap == nil {
+			c.gap = &outputGap{helperReplayGapDetails: *remote.Details}
+		}
+		if loadsHistory && c.target.SequenceSink != nil {
 			c.target.SequenceSink(int(remote.Details.LatestSequence))
 		}
-		if attempt == 0 {
-			if c.target.ReplayGapSink != nil {
-				c.target.ReplayGapSink(remote.Details.RequestedSequence, remote.Details.EarliestSequence, remote.Details.LatestSequence)
-			}
+		if attempt == 0 && c.target.ReplayGapSink != nil {
+			c.target.ReplayGapSink(remote.Details.RequestedSequence, remote.Details.EarliestSequence, remote.Details.LatestSequence)
+		}
+		if loadsHistory && attempt == 0 {
 			c.initial = append(c.initial, helperOutput{data: []byte(terminalprotocol.ReplayGapMarker), endSequence: remote.Details.LatestSequence})
 		}
 		frame, err = attach(remote.Details.LatestSequence, true)
-		if err == nil { // the lost output may have switched any of them on or off
+		switch { // the lost output may have switched any of them on or off
+		case err != nil:
+		case c.gap != nil:
+			c.gap.modes, c.gap.LatestSequence = helperResponseTerminalModes(frame), remote.Details.LatestSequence
+		default:
 			c.initial = append(c.initial, helperOutput{data: []byte(terminalModesOff + helperResponseTerminalModes(frame))})
 		}
 	}
@@ -765,7 +775,14 @@ func (c *helperTerminalConn) Read(p []byte) (int, error) {
 		}
 	}
 	for c.current == nil {
-		output, ok := <-c.out
+		var output helperOutput
+		ok := len(c.shown) > 0
+		if ok {
+			output, c.shown = c.shown[0], c.shown[1:]
+		} else if output, ok = <-c.out; ok && c.gap != nil {
+			c.shown = c.closeGap(output)
+			continue
+		}
 		if !ok {
 			if sequence := c.finalSequence.Swap(0); sequence > 0 && c.target.SequenceSink != nil {
 				c.target.SequenceSink(int(sequence))
