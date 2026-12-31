@@ -343,7 +343,7 @@ html:has([data-slot="sidebar-wrapper"]) {
 }
 
 .shell-delay[data-html]:not([data-known]) {
-  animation-delay: 1s;
+  animation-delay: 2s;
 }
 
 @keyframes shell-reveal {

@@ -19,7 +19,10 @@ export function follow(client: QueryClient, { key, value }: LateRead) {
       await query.cancel({ revert: true, silent: true })
       if (query.getObserversCount() > 0) await query.fetch()
     }
-    value.then((data) => (data === undefined ? ask() : resolve(data)), ask).catch(() => {})
+    // `Promise.resolve`: a value React already has calls back at once, before the fetch below that `ask` must cancel.
+    Promise.resolve(value)
+      .then((data) => (data === undefined ? ask() : resolve(data)), ask)
+      .catch(() => {})
   })
   query.fetch(undefined, { initialPromise: answer }).catch(() => {})
 }

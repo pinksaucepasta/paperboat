@@ -204,8 +204,8 @@ for (const route of routes) {
   // React's inline call that puts the streamed page in the shell's place: ignored, so the shell stays.
   await shellPage.addInitScript(() => Object.defineProperty(window, "$RC", { value: () => {}, writable: false }))
   await shellPage.goto(origin + route, { waitUntil: "load" })
-  // The shell in the HTML is hidden for its first second (globals.css .shell-delay); judge it once visible.
-  await shellPage.waitForTimeout(1200)
+  // The shell in the HTML is hidden for its first two seconds (globals.css .shell-delay); judge it once visible.
+  await shellPage.waitForTimeout(2200)
   const shell = await shellPage.evaluate(leaves)
   await shot(shellPage, route, "shell")
   await shellPage.close()

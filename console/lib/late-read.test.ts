@@ -40,3 +40,11 @@ test("without an answer the browser asks itself, once, and no error shows", asyn
     expect(asked()).toBe(1)
   }
 })
+
+test("an answer that is there already, without data, does not leave the page waiting", async () => {
+  // As React hands it over: `then` calls back at once.
+  const there = { then: (done: (data: unknown) => void) => done(undefined) } as unknown as Promise<unknown>
+  const { result } = page(there)
+  await moment()
+  expect(result().data).toBe("asked 1")
+})
