@@ -15,6 +15,18 @@ func (m AssignmentMode) Valid() bool {
 	return m == ModePullOnly || m == ModePushOnly || m == ModeBidirectional
 }
 
+// ConflictRule is what a machine does when a file differs on it and in the repository, also at the first sync.
+type ConflictRule string
+
+const (
+	// ConflictAsk changes neither side until a person chooses.
+	ConflictAsk ConflictRule = "ask"
+	// ConflictRepositoryWins writes the repository's version and keeps the machine's as a copy.
+	ConflictRepositoryWins ConflictRule = "repository_wins"
+)
+
+func (r ConflictRule) Valid() bool { return r == ConflictAsk || r == ConflictRepositoryWins }
+
 // PathRule grants a machine an explicit repository-to-machine mapping. Repository data cannot supply or expand the
 // destination; the worker verifies native filesystem safety.
 type PathRule struct {
@@ -77,6 +89,11 @@ type RuntimeDescriptor struct {
 	SyncRevisionFloor      int64         `json:"sync_revision_floor"`
 	WarningRevision        string        `json:"warning_revision"`
 	Policy                 RuntimePolicy `json:"policy"`
+	// TeamPolicy: the team's policy started this sync. The machine then only pulls, applies updates without asking, and
+	// refuses every destination outside the home folder.
+	TeamPolicy bool `json:"team_policy,omitempty"`
+	// ReadOnly: a team's connection reads the repository, so the machine only pulls, whatever its files say.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Assignment is a config assignment as the control plane serves it to the account (user session). Pull is omitted

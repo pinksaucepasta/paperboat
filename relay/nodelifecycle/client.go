@@ -190,6 +190,9 @@ func New(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg, sampler: nodemetrics.NewSampler()}, nil
 }
 
+// HTTP is the client that reaches the server, for the node's other requests.
+func (c *Client) HTTP() *http.Client { return c.cfg.HTTP }
+
 func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resultErr error) {
 	trace := ""
 	reference := ""

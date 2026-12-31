@@ -59,6 +59,7 @@ StateText tunnelState(String state, String status) => switch (state) {
 /// components/tunnels/free-browser-gate.tsx: who can open it.
 String tunnelAccess(String access) => switch (access) {
   'me' => 'Only me',
+  'owner' => 'Only its owner',
   'rules' => 'Its owner, and whoever an access rule allows',
   'people' => 'People I choose',
   'anyone' => 'Anyone with the link',

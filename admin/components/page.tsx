@@ -97,10 +97,19 @@ export type Attention = { key: string; title: React.ReactNode; detail?: React.Re
  * What is wrong with a record, above everything else; nothing when nothing is. Until all of it is known (`ready`) it keeps
  * the room of what was wrong last time.
  */
-export function NeedsAttention({ items, ready }: { items: (Attention | false | undefined | null)[]; ready: boolean }) {
+export function NeedsAttention({
+  items,
+  ready,
+  name = "attention",
+}: {
+  items: (Attention | false | undefined | null)[]
+  ready: boolean
+  /** Where a page has more than one. */
+  name?: string
+}) {
   const known = items.filter((item): item is Attention => Boolean(item))
-  const count = useCount("attention", ready ? known.length : undefined)
-  const [box, height] = useKeptHeight("attention", ready && count > 0)
+  const count = useCount(name, ready ? known.length : undefined)
+  const [box, height] = useKeptHeight(name, ready && count > 0)
   if (count === 0) return null
   const shown: Attention[] = ready
     ? known

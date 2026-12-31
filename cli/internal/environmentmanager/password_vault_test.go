@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 
@@ -109,6 +110,15 @@ type vaultControl struct {
 	store           config.ProfileStore
 	state           api.PasswordVaultHead
 	failAfterCommit bool
+	passkeys        []environmente2ee.VaultPasskey
+}
+
+func (c *vaultControl) VaultPasskeyKeys(context.Context) ([]environmente2ee.VaultPasskey, error) {
+	keys := slices.Clone(c.passkeys)
+	for i := range keys {
+		keys[i].WrappedKey = nil // as the server
+	}
+	return keys, nil
 }
 
 func (c *vaultControl) GetPasswordVault(context.Context) (api.PasswordVaultHead, error) {
@@ -117,7 +127,7 @@ func (c *vaultControl) GetPasswordVault(context.Context) (api.PasswordVaultHead,
 	}
 	return c.state, nil
 }
-func (c *vaultControl) PutPasswordVault(_ context.Context, raw []byte) (api.PasswordVaultHead, error) {
+func (c *vaultControl) PutPasswordVault(_ context.Context, raw []byte, wraps []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
 	// Publication must be durable locally before a network write is attempted.
 	local, err := c.store.LoadPasswordVault("https://control.example", "account_1")
 	if err != nil {
@@ -126,6 +136,13 @@ func (c *vaultControl) PutPasswordVault(_ context.Context, raw []byte) (api.Pass
 	defer local.Clear()
 	if local.Pending == nil || !bytes.Equal(raw, local.Pending.Envelope) {
 		return api.PasswordVaultHead{}, errors.New("publication was not durably staged")
+	}
+	for i, p := range c.passkeys {
+		at := slices.IndexFunc(wraps, func(wrap environmente2ee.VaultPasskeyWrap) bool { return wrap.ID == p.ID })
+		if at < 0 {
+			return api.PasswordVaultHead{}, &api.APIError{Status: 409, Code: "vault_passkeys_changed"}
+		}
+		c.passkeys[i].WrappedKey = wraps[at].WrappedKey
 	}
 	head := local.Pending.Head
 	c.state = api.PasswordVaultHead{Issuer: head.Issuer, AccountID: head.AccountID, Generation: head.Generation, DocumentID: head.ID.String(), Envelope: base64.RawURLEncoding.EncodeToString(raw)}
@@ -321,7 +338,7 @@ func TestRecoveryKeepsTeamKeysCurrentAndResumesExactSuccessor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := a.stageVault(ctx, &local, protection, payload); err != nil {
+		if err := a.stageVault(ctx, &local, protection, payload, nil); err != nil {
 			t.Fatal(err)
 		}
 	}()

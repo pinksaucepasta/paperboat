@@ -1470,7 +1470,7 @@ class FreePlanAndTagsOnTheDevice(unittest.TestCase):
 class ConfigSyncPairOnTheDevice(unittest.TestCase):
     def test_the_windows_side_gets_its_own_repository_endpoint_in_the_machine_file(self):
         import config_sync_pair
-        endpoint = {'repository_id': 'r1', 'url': 'http://127.0.0.1:9/p.git'}
+        endpoint = {'repository': 'r1', 'url': 'http://127.0.0.1:9/p.git'}
         parsed = json.loads(config_sync_pair.machine_file('r1', url='http://127.0.0.1:9/p.git'))
         self.assertEqual((endpoint, endpoint), (parsed['pull'], parsed['push']))
         self.assertNotIn('url', json.loads(config_sync_pair.machine_file('r1'))['pull'])
@@ -2829,7 +2829,7 @@ class ConfigSyncPlumbing(unittest.TestCase):
             self.assertFalse(sync.credentials_private())
         self.assertEqual(('write', str(machine_file)), calls[0][:2])
         parsed = json.loads(calls[0][2].decode())
-        self.assertEqual((managed, 'repo1'), (parsed['paths']['cfg/value.txt']['local_path'], parsed['pull']['repository_id']))
+        self.assertEqual((managed, 'repo1'), (parsed['paths']['cfg/value.txt']['local_path'], parsed['pull']['repository']))
         self.assertEqual((winhost.PRIVATE, {'path': str(machine_file)}), calls[1])
         # pausing is the whole daemon (`pb daemon stop`), the same seam on Windows as on Unix: no worker service
         self.assertEqual([('daemon', 'stop'), ('daemon', 'start'), ('daemon', 'status')], serviced)

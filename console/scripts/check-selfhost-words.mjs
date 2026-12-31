@@ -1,8 +1,7 @@
 // A server without billing never speaks of plans: every page, the machine page, the usual dialogs and the command palette,
 // against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word, on
-// servers called Paperboat's, and on any request to our usage statistics. The console must run with
-//   PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test
-// (the run on the hosted feature list at the end proves they are set), then:
+// servers called Paperboat's, and on anything sent to the statistics host, as nobody set one (the run on the hosted feature list at
+// the end proves that they are sent when somebody did):
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
 import { longMachine } from "./pages-stub.mjs"
 
@@ -12,7 +11,7 @@ const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const banned = [
   /\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i,
   /\b(Pro|Free)\b/,
-  /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts|^File transfers$/,
+  /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Nodes of others|Other accounts|^File transfers$/,
 ]
 const ours = ["stats.example.test"]
 /** Another company's plan, in the steps to connect its agent. */

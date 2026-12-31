@@ -13,6 +13,7 @@ import { ListPager } from "@/components/list-pager"
 import { Copied, Facts, FactSkeleton, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
+import { Button } from "@/components/button"
 import {
   ErrorLoading,
   ErrorView,
@@ -35,6 +36,7 @@ export default function ErrorPage() {
   const { reference } = useParams<{ reference: string }>()
   const path = `/v1/admin/support/${encodeURIComponent(reference)}`
   const query = useApiQuery<Lookup>(["error", reference], path)
+  const tracker = useFeature("error_tracker")
   const e = query.data
   const records = Object.values(e?.records_by_owner ?? {}).flat()
   const latest = records.at(-1)
@@ -75,6 +77,15 @@ export default function ErrorPage() {
             ]}
           >
             {tracked > 0 && <TrackerLink href={e?.sentry_search_url} />}
+            {tracker && (
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href={`/errors?tab=logs&q=${encodeURIComponent(reference)}`} />}
+              >
+                Log lines
+              </Button>
+            )}
             <ActionMenu label="More" actions={[copyAction("reference", reference)]} />
           </RecordHeader>
           {e && records.length === 0 && !e.diagnostic_bundle_uploaded && (

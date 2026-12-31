@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -207,17 +208,21 @@ func ownTx(ctx context.Context, tx *db.Tx, account string) (*audit.Own, error) {
 // authorizeTx is AuthorizeReadTx returning the audit log's retention.
 func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
 	reader, err := AuthorizeReadTx(ctx, tx, account, scope)
-	return s.retention(reader.Class), reader.Own, err
+	if err != nil {
+		return 0, nil, err
+	}
+	cfg, err := logdays.Current(ctx, tx, s.cfg)
+	return retention(cfg, reader.Class), reader.Own, err
 }
 
-func (s *Service) retention(class string) time.Duration {
+func retention(cfg config.Business, class string) time.Duration {
 	switch class {
 	case "team":
-		return s.cfg.AuditRetentionTeam
+		return cfg.AuditRetentionTeam
 	case "pro":
-		return s.cfg.AuditRetentionPro
+		return cfg.AuditRetentionPro
 	}
-	return s.cfg.AuditRetentionFree
+	return cfg.AuditRetentionFree
 }
 
 // read selects q's events of one workspace, those before the cursor sequence and, for a limited reader, only own ones.
@@ -231,7 +236,11 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 		r.OnlyOwn(*own)
 	}
 	if q.MachineID != "" {
-		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
+		r.Filter(`(activity_machine_id=? OR (actor_type<>'admin' AND targets @> jsonb_build_array(jsonb_build_object('type','machine','id',?::text))))`, q.MachineID,
+			func(e *audit.Head) bool {
+				return e.MachineID == q.MachineID || !e.Staff() && slices.ContainsFunc(e.ParseTargets(), func(t audit.Target) bool { return t.Type == "machine" && t.ID == q.MachineID })
+			},
+			audit.Term(audit.TermMachine, q.MachineID), audit.Term(audit.TermResource, q.MachineID))
 	}
 	if q.Area == "other" { // every type the catalog does not name
 		types := audit.TypesIn(q.Area)
@@ -317,7 +326,12 @@ func OperatorView(e audit.Row) Event {
 	} else {
 		event.Actor.TokenID = e.ActorTokenID
 	}
-	if event.Actor.Kind == "system" {
+	switch event.Actor.Kind {
+	case "machine": // a machine did it itself: the event names it, and nobody else
+		if event.Actor = (Actor{Kind: "machine", ID: e.MachineID, DisplayName: e.MachineName}); e.MachineID == "" {
+			event.Actor = Actor{Kind: "system"}
+		}
+	case "system":
 		event.Actor = Actor{Kind: "system"}
 	}
 	switch event.Target.Kind {
@@ -393,6 +407,8 @@ func actorKind(actorType, tokenID string) string {
 		return "api_token"
 	case actorType == "user", actorType == "directory", actorType == "agent":
 		return actorType
+	case actorType == "host":
+		return "machine"
 	case actorType == "admin":
 		return "operator"
 	case actorType == "deleted_user":

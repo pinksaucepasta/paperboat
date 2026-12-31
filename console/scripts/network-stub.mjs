@@ -73,6 +73,7 @@ const service = (id, name, kind, over = {}) => ({
   created_by: ana,
   created_at: iso(86_400_000),
   can_manage: true,
+  can_maintain: true,
   reachable_by_you: true,
   ...over,
 })
@@ -263,6 +264,7 @@ export async function startNetworkStub() {
       state: "active",
       online: state.online,
       can_manage: true,
+      can_maintain: true,
       assigned_ip: "127.100.1.9",
       exit_node_offered: state.exit,
       exit_workspaces: state.exit ? ["personal"] : [],

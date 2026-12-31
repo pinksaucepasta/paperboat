@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -121,20 +122,12 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	var connection ConfigRepositoryConnection
 	var err error
 	if provider == "git" {
-		// The name is optional: the address's last part serves.
-		if displayName == "" {
-			name := strings.TrimSuffix(path.Base(strings.TrimRight(externalRef, "/")), ".git")
-			displayName = strings.TrimSpace(strings.ToValidUTF8(name[:min(len(name), 128)], ""))
-		}
-		if _, ok := ConfigRepositoryTransport(externalRef); !ok || !safeCoordinateText(displayName) || len(displayName) > 128 {
-			return dbsqlc.ControlConfigRepository{}, ErrAssignmentInvalid
-		}
-		defaultBranch := "main"
-		if len(branch) > 0 && branch[0] != "" {
+		defaultBranch := ""
+		if len(branch) > 0 {
 			defaultBranch = branch[0]
 		}
-		if !validConfigBranch(defaultBranch) {
-			return dbsqlc.ControlConfigRepository{}, ErrAssignmentInvalid
+		if displayName, defaultBranch, err = customRepository(externalRef, displayName, defaultBranch); err != nil {
+			return dbsqlc.ControlConfigRepository{}, err
 		}
 		connection = ConfigRepositoryConnection{DisplayName: displayName, CloneURL: externalRef, PublishURL: externalRef, DefaultBranch: defaultBranch, CredentialCapability: "machine_repository"}
 	} else {
@@ -158,8 +151,11 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	}
 	var item dbsqlc.ControlConfigRepository
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if connection.DisplayName, err = PersonalRepositoryNameTx(ctx, tx, userID, provider, externalRef, strings.TrimSpace(connection.DisplayName)); err != nil {
+			return err
+		}
 		item, err = tx.Queries().CreateControlConfigRepository(ctx, dbsqlc.CreateControlConfigRepositoryParams{
-			ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: strings.TrimSpace(connection.DisplayName),
+			ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: connection.DisplayName,
 			ProviderAccountID: nullableString(connection.ProviderAccountID), ExternalRepositoryID: nullableString(connection.ExternalRepositoryID),
 			CloneUrl: nullableString(connection.CloneURL), PublishUrl: nullableString(connection.PublishURL),
 			DefaultBranch: nullableString(connection.DefaultBranch), AuthorizationRef: nullableString(connection.AuthorizationRef),
@@ -181,6 +177,80 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	return item, nil
 }
 
+// customRepository checks the address, name and branch of a repository connected by its address. The name stays empty when
+// none is given.
+func customRepository(address, name, branch string) (string, string, error) {
+	name = strings.TrimSpace(name)
+	if branch == "" {
+		branch = "main"
+	}
+	// A policy file writes "#<id>" for a repository that is gone, so no name starts like that.
+	if _, ok := ConfigRepositoryTransport(address); !ok || name != "" && !safeCoordinateText(name) || len(name) > 128 || strings.HasPrefix(name, "#") || !validConfigBranch(branch) {
+		return "", "", ErrAssignmentInvalid
+	}
+	return name, branch, nil
+}
+
+// repositoryName is the name a repository gets among those of its person or team (taken, by lower-case name). One
+// connected by its address has the name asked for, refused when another has it, else the address's last part. A GitHub
+// repository has the name it has there (github). A name nobody chose gets a number when it is taken.
+func repositoryName(github bool, address, asked string, taken map[string]bool) (string, error) {
+	base := asked
+	if asked == "" {
+		base = addressName(address)
+	} else if !github && taken[strings.ToLower(asked)] {
+		return "", ErrRepositoryNameTaken
+	}
+	name := base
+	for i := 2; taken[strings.ToLower(name)]; i++ {
+		name = base + "-" + strconv.Itoa(i)
+	}
+	return name, nil
+}
+
+func addressName(address string) string {
+	base := strings.TrimSuffix(path.Base(strings.TrimRight(strings.ReplaceAll(address, "\\", "/"), "/")), ".git")
+	if at := strings.LastIndexByte(base, ':'); at >= 0 { // git@host:config.git
+		base = base[at+1:]
+	}
+	base = strings.TrimSpace(strings.TrimLeft(strings.ToValidUTF8(base[:min(len(base), 120)], ""), "#"))
+	if base == "" || base == "." || base == "/" {
+		base = "config"
+	}
+	return base
+}
+
+// PersonalRepositoryNameTx is repositoryName among the person's own repositories, and lets nobody else choose one of theirs
+// until tx ends; one connected again without a name keeps the name it has.
+func PersonalRepositoryNameTx(ctx context.Context, tx *db.Tx, userID, provider, externalRef, asked string) (string, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('config_repository_names:'||$1,0))`, userID); err != nil {
+		return "", err
+	}
+	rows, err := tx.Query(ctx, `SELECT display_name,provider=$2 AND external_ref=$3 FROM control_config_repositories
+ WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM $4`, userID, provider, externalRef, teamRepositoryCapability)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	taken := map[string]bool{}
+	for rows.Next() {
+		var name string
+		var same bool
+		if err := rows.Scan(&name, &same); err != nil {
+			return "", err
+		}
+		if same && asked == "" {
+			asked = name
+		} else if !same {
+			taken[strings.ToLower(name)] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return repositoryName(provider == "github", externalRef, asked, taken)
+}
+
 func (s *ConfigAssignmentService) ListRepositories(ctx context.Context, userID string, limit, offset int32) ([]dbsqlc.ControlConfigRepository, error) {
 	if userID == "" || limit < 1 || limit > 100 || offset < 0 {
 		return nil, ErrAssignmentInvalid
@@ -194,6 +264,14 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 	}
 	now := s.clock().UTC()
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// Who added a machine the team owns does not decide over its sync.
+		var teams bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_config_assignments a JOIN live_user_machines m ON m.id=a.machine_id WHERE a.repository_id=$1 AND a.revoked_at IS NULL AND m.owner_team_id=a.adopted_team_id)`, repositoryID).Scan(&teams); err != nil {
+			return err
+		}
+		if teams {
+			return ErrAssignmentForbidden
+		}
 		item, err := tx.Queries().DisconnectOwnedControlConfigRepository(ctx, dbsqlc.DisconnectOwnedControlConfigRepositoryParams{
 			Now: sql.NullTime{Time: now, Valid: true}, ID: repositoryID, OwnerUserID: userID,
 		})
@@ -265,11 +343,13 @@ func (s *ConfigAssignmentService) AssignTargets(ctx context.Context, userID, mac
 const (
 	ConfigSourceMachine = "machine"
 	ConfigSourceTagRule = "tag_rule"
+	// ConfigSourceTeamPolicy: the rule also starts it ("sync"); it stops with the rule (config_team_sync.go).
+	ConfigSourceTeamPolicy = "team_policy"
 )
 
 // ConfigureProjection approves the effective file configuration supplied by the owner.
 func (s *ConfigAssignmentService) ConfigureProjection(ctx context.Context, userID, machineID, pullRepositoryID, pushRepositoryID, mode string, automaticUpdates bool, warningRevision string, expectedVersion int64, rules []ConfigPathRule, bindings []ConfigRepositoryBinding, configurationRevision, source string) (dbsqlc.ControlConfigAssignment, error) {
-	if !validConfigurationRevision(configurationRevision) || source != ConfigSourceMachine && source != ConfigSourceTagRule {
+	if !validConfigurationRevision(configurationRevision) || source != ConfigSourceMachine && source != ConfigSourceTagRule && source != ConfigSourceTeamPolicy {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentInvalid
 	}
 	return s.assignProjection(ctx, userID, machineID, pullRepositoryID, pushRepositoryID, mode, automaticUpdates, warningRevision, expectedVersion, rules, bindings, configurationRevision, source, false)
@@ -295,21 +375,10 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if err := ValidateConfigMachineRules(rules, bindings, pullRepositoryID, pushRepositoryID); err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	if rules == nil {
-		rules = []ConfigPathRule{}
-	}
 	if bindings == nil {
 		bindings = []ConfigRepositoryBinding{}
 	}
-	for i := range rules {
-		if rules[i].Include == nil {
-			rules[i].Include = []string{}
-		}
-		if rules[i].Exclude == nil {
-			rules[i].Exclude = []string{}
-		}
-	}
-	rulesJSON, _ := json.Marshal(rules)
+	rulesJSON, _ := json.Marshal(emptyRuleLists(rules))
 	bindingsJSON, _ := json.Marshal(bindings)
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
@@ -325,16 +394,19 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if !environment.OwnerUserID.Valid || environment.OwnerUserID.String != userID || environment.DesiredState != "active" {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentForbidden
 	}
-	rule, err := machineRule(ctx, s.store, userID, machineID)
+	rule, err := ruleForRepository(ctx, s.store, userID, machineID, cmp.Or(pullRepositoryID, pushRepositoryID))
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
+	}
+	if source == ConfigSourceTeamPolicy && (rule.Sync != mode || !rule.ReadOnly || rule.RepositoryID == "" || rule.RepositoryID != pullRepositoryID || !automaticUpdates || len(bindings) > 0) {
+		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
 	}
 	teamID := ""
 	for _, repositoryID := range []string{pullRepositoryID, pushRepositoryID} {
 		if repositoryID == "" {
 			continue
 		}
-		repository, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, dbsqlc.GetOwnedControlConfigRepositoryParams{ID: repositoryID, OwnerUserID: userID})
+		repository, err := ownedRepository(ctx, s.store, userID, repositoryID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentForbidden
 		}
@@ -353,7 +425,6 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 			}
 		}
 	}
-	consent := "pending"
 	assignmentID, err := randomHex("assignment")
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
@@ -367,32 +438,27 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	now := s.clock().UTC()
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
+		if source != ConfigSourceTeamPolicy { // the owner's own choice takes an earlier yes to a team back
+			if _, err := tx.Exec(ctx, `UPDATE team_config_syncs SET accepted=NULL,answered_at=NULL WHERE machine_id=$1 AND accepted`, machineID); err != nil {
+				return err
+			}
+		}
 		primaryRepositoryID := pullRepositoryID
 		if primaryRepositoryID == "" {
 			primaryRepositoryID = pushRepositoryID
 		}
-		assignment, err = tx.Queries().SetControlConfigAssignment(ctx, dbsqlc.SetControlConfigAssignmentParams{
+		assignment, err = s.saveAssignmentTx(ctx, tx, userID, dbsqlc.SetControlConfigAssignmentParams{
 			AssignmentID: assignmentID, EnvironmentID: environmentID,
 			RepositoryID:     sql.NullString{String: primaryRepositoryID, Valid: true},
 			PushRepositoryID: sql.NullString{String: pushRepositoryID, Valid: pushRepositoryID != ""},
-			Mode:             mode, ConsentState: consent, WarningRevision: sql.NullString{String: warningRevision, Valid: true},
+			Mode:             mode, ConsentState: "pending", WarningRevision: sql.NullString{String: warningRevision, Valid: true},
 			AutomaticUpdates: automaticUpdates, ExpectedVersion: expectedVersion, Now: now, PathRules: rulesJSON, RepositoryBindings: bindingsJSON, ConfigurationRevision: configurationRevision, Source: source, AdoptedTeamID: nullableString(teamID),
 		})
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.assigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID, "push_repository_id": pushRepositoryID, "mode": mode, "automatic_updates": automaticUpdates, "consent_state": consent, "source": source}})
-		if err != nil || !accept {
-			return err
+		if !accept {
+			return nil
 		}
 		assignment, err = s.acceptConsentTx(ctx, tx, userID, environmentID, warningRevision, assignment.Version)
 		return err
@@ -406,10 +472,42 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	return assignment, nil
 }
 
+// saveAssignmentTx saves an assignment nobody has consented to yet and takes back what the machine held for the one before.
+// actor is empty when a team's policy started it.
+func (s *ConfigAssignmentService) saveAssignmentTx(ctx context.Context, tx *db.Tx, actor string, in dbsqlc.SetControlConfigAssignmentParams) (dbsqlc.ControlConfigAssignment, error) {
+	assignment, err := tx.Queries().SetControlConfigAssignment(ctx, in)
+	if err != nil {
+		return assignment, err
+	}
+	if err := revokeEnvironmentConfigTx(ctx, tx, in.EnvironmentID, in.Now); err != nil {
+		return assignment, err
+	}
+	return assignment, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType(actor), EventType: "config.assigned", ResourceType: "environment", ResourceID: in.EnvironmentID, IdempotencyKey: "config.assignment:" + in.EnvironmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID(assignment), "push_repository_id": pushRepositoryID(assignment), "mode": in.Mode, "automatic_updates": in.AutomaticUpdates, "consent_state": in.ConsentState, "source": in.Source}})
+}
+
+// emptyRuleLists is rules as they are stored: no list is null.
+func emptyRuleLists(rules []ConfigPathRule) []ConfigPathRule {
+	out := append([]ConfigPathRule{}, rules...)
+	for i := range out {
+		if out[i].Include == nil {
+			out[i].Include = []string{}
+		}
+		if out[i].Exclude == nil {
+			out[i].Exclude = []string{}
+		}
+	}
+	return out
+}
+
 func (s *ConfigAssignmentService) acceptConsentTx(ctx context.Context, tx *db.Tx, userID, environmentID, warningRevision string, expectedVersion int64) (dbsqlc.ControlConfigAssignment, error) {
 	assignment, err := tx.Queries().AcceptControlConfigConsent(ctx, dbsqlc.AcceptControlConfigConsentParams{EnvironmentID: environmentID, WarningRevision: sql.NullString{String: warningRevision, Valid: true}, ExpectedVersion: expectedVersion, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}})
 	if err != nil {
 		return assignment, err
+	}
+	if assignment.Source == ConfigSourceTeamPolicy { // starting it here is the answer to the team's request
+		if err := recordTeamSyncAnswer(ctx, tx, userID, assignment.MachineID, assignment.AdoptedTeamID.String, assignment.RepositoryID.String, true, assignment.UpdatedAt); err != nil {
+			return assignment, err
+		}
 	}
 	return assignment, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_allowed", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.consent:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"warning_revision": warningRevision}})
 }
@@ -473,6 +571,8 @@ func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userI
 type ConfigWarningFacts struct {
 	Revision string `json:"revision"`
 	Text     string `json:"text"`
+	// SyncsFrom is what runs on the machine now, so a change can say what it replaces.
+	SyncsFrom *ConfigSyncSource `json:"syncs_from,omitempty"`
 }
 
 func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID string) (ConfigWarningFacts, error) {
@@ -494,9 +594,17 @@ func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID
 	if repository == "" {
 		repository = "this repository"
 	}
+	assignment, err := s.store.Queries().GetControlConfigAssignment(ctx, environmentID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ConfigWarningFacts{}, err
+	}
+	source, err := teamSync{assignment: assignment}.syncSource(ctx, s.store)
+	if err != nil {
+		return ConfigWarningFacts{}, err
+	}
 	return ConfigWarningFacts{
-		Revision: s.warningRevision,
-		Text:     "Anyone who can open " + repository + " can read the synced files, old versions included.",
+		Revision: s.warningRevision, SyncsFrom: source,
+		Text: "Anyone who can open " + repository + " can read the synced files, old versions included.",
 	}, nil
 }
 
@@ -507,6 +615,11 @@ func (s *ConfigAssignmentService) RemoveConsent(ctx context.Context, userID, mac
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
+	}
+	if declined, err := s.declineTeamSync(ctx, userID, machineID, expectedVersion); err != nil {
+		return dbsqlc.ControlConfigAssignment{}, err
+	} else if declined {
+		return s.store.Queries().GetControlConfigAssignment(ctx, environmentID)
 	}
 	now := s.clock().UTC()
 	var assignment dbsqlc.ControlConfigAssignment
@@ -519,13 +632,7 @@ func (s *ConfigAssignmentService) RemoveConsent(ctx context.Context, userID, mac
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
+		if err = revokeEnvironmentConfigTx(ctx, tx, environmentID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_stopped",
@@ -598,12 +705,16 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 	if userID == "" || machineID == "" {
 		return ErrAssignmentForbidden
 	}
-	if expectedVersion < 1 {
-		return ErrAssignmentInvalid
-	}
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
 		return err
+	}
+	// Without an assignment (version 0) only a team's request can be answered.
+	if declined, err := s.declineTeamSync(ctx, userID, machineID, expectedVersion); err != nil || declined {
+		return err
+	}
+	if expectedVersion < 1 {
+		return ErrAssignmentInvalid
 	}
 	var assignment dbsqlc.ControlConfigAssignment
 	now := s.clock().UTC()
@@ -613,13 +724,7 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForEnvironment(ctx, dbsqlc.RevokeControlConfigCredentialsForEnvironmentParams{EnvironmentID: environmentID, RevokedAt: sql.NullTime{Time: now, Valid: true}}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForEnvironmentParams{EnvironmentID: environmentID, Now: now}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
+		if err = revokeEnvironmentConfigTx(ctx, tx, environmentID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.unassigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment.clear:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{}})

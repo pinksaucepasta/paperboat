@@ -34,6 +34,7 @@ const (
 	commandRejectConfigRepositoryCredentials
 	commandRejectPrivateAccessNoPermission
 	commandRejectPrivateAccessTeamOff
+	commandRejectPrivateAccessPortBlocked
 	commandRejectTeamReserved
 	commandRejectTeamRequestInvalid
 	commandRejectTeamSeatRequired
@@ -94,6 +95,8 @@ func (e commandRejection) Error() string {
 		return "You do not have private access to this machine in this team. Ask a team owner or admin to give you its private_access permission."
 	case commandRejectPrivateAccessTeamOff:
 		return "Private access is turned off for this team, so its machines' ports are not reachable. A team owner or admin can turn it on in the team settings."
+	case commandRejectPrivateAccessPortBlocked:
+		return e.detail
 	case commandRejectTeamReserved:
 		return "That team name is already reserved. Choose another name, or run the original `pb team create` command again to reuse its payment."
 	case commandRejectTeamRequestInvalid:

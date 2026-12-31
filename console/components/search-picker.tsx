@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import { CrumbPickerTrigger, FieldPickerTrigger } from "@/components/crumb-picker"
+import { CrumbPickerTrigger, FieldPickerTrigger, headerPanel } from "@/components/crumb-picker"
 import { Command, CommandEmpty, CommandInput, CommandList } from "@/components/command"
 import { Popover, PopoverContent } from "@/components/ui/popover"
 
@@ -51,7 +51,7 @@ export function SearchPicker({
       )}
       <PopoverContent
         align="start"
-        className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}
+        className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : `w-80 ${headerPanel}`)}
       >
         <Command shouldFilter={!serverSearch} defaultValue={current}>
           <CommandInput placeholder={placeholder} value={search} onValueChange={onSearch} />

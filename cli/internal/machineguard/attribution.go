@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 // Gateway attribution (PLAN 3b multi-account hosts, rev 3): the host gateway hands a connection to the daemon of the
@@ -31,6 +33,11 @@ var (
 	errAttributionElsewhere    = attributionError{"no process of this container that this user may look at holds the connecting socket"}
 	errAttributionNoDaemon     = attributionError{"the connecting OS user has no Paperboat daemon on this computer"}
 )
+
+// redirectListenIP is the one address the guard puts on lo0 on macOS: every lease's socket listens there on its own port,
+// and PF sends the lease's address and port to it. No name points to it, and it is not the gateway's own address: while
+// another program has PF flushed, an address on lo0 reaches whatever listens on every address.
+const redirectListenIP = "127.100.0.2"
 
 const (
 	attributionAttempts = 3
@@ -170,8 +177,12 @@ func attributeConnection[D any](accepted net.Conn, port uint16, lookup lookupOwn
 	if err != nil {
 		return 0, none, err
 	}
-	if port != 0 { // a redirected gateway port: the client socket still names the port it dialed
-		tuple.Destination = netip.AddrPortFrom(tuple.Destination.Addr(), port)
+	if port != 0 { // a redirected gateway port: the client socket still names what it dialed
+		dialed := tuple.Destination.Addr()
+		if dialed.String() == redirectListenIP {
+			dialed = netip.MustParseAddr(splitdns.BrowserGatewayIP)
+		}
+		tuple.Destination = netip.AddrPortFrom(dialed, port)
 	}
 	uid, err := attributeAccepted(accepted, tuple, lookup, false)
 	if err != nil {

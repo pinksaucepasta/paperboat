@@ -229,17 +229,11 @@ func (q *Queries) DeleteUserMachineTerminalSessions(ctx context.Context, arg Del
 
 const deleteUserMachineTransferDestinationDefault = `-- name: DeleteUserMachineTransferDestinationDefault :execrows
 DELETE FROM user_transfer_destination_defaults AS destination_default
-WHERE destination_default.user_id = $1
-  AND destination_default.machine_id = $2
+WHERE destination_default.machine_id = $1
 `
 
-type DeleteUserMachineTransferDestinationDefaultParams struct {
-	TargetUserID    string
-	TargetMachineID string
-}
-
-func (q *Queries) DeleteUserMachineTransferDestinationDefault(ctx context.Context, arg DeleteUserMachineTransferDestinationDefaultParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUserMachineTransferDestinationDefault, arg.TargetUserID, arg.TargetMachineID)
+func (q *Queries) DeleteUserMachineTransferDestinationDefault(ctx context.Context, targetMachineID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserMachineTransferDestinationDefault, targetMachineID)
 	if err != nil {
 		return 0, err
 	}
@@ -265,19 +259,13 @@ SET state = 'expired'
 FROM cli_client_sessions AS client_session
 WHERE upload_intent.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = $1
-  AND client_session.user_id = $2
   AND upload_intent.state = 'pending'
 `
 
-type ExpireUserMachineDiagnosticUploadIntentsParams struct {
-	TargetMachineID sql.NullString
-	TargetUserID    string
-}
-
 // Diagnostic archives are user data and are retained according to their
 // retention policy. An upload that has not completed is only made unusable.
-func (q *Queries) ExpireUserMachineDiagnosticUploadIntents(ctx context.Context, arg ExpireUserMachineDiagnosticUploadIntentsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireUserMachineDiagnosticUploadIntents, arg.TargetMachineID, arg.TargetUserID)
+func (q *Queries) ExpireUserMachineDiagnosticUploadIntents(ctx context.Context, targetMachineID sql.NullString) (int64, error) {
+	result, err := q.db.Exec(ctx, expireUserMachineDiagnosticUploadIntents, targetMachineID)
 	if err != nil {
 		return 0, err
 	}
@@ -412,22 +400,19 @@ UPDATE account_e2ee_keys AS trusted_key
 SET revoked_at = coalesce(trusted_key.revoked_at, $1),
     revocation_reason = coalesce(trusted_key.revocation_reason, 'machine_removed'),
     updated_at = $1
-WHERE trusted_key.user_id = $2
-  AND trusted_key.revoked_at IS NULL
+WHERE trusted_key.revoked_at IS NULL
   AND (
-    trusted_key.user_machine_id = $3
+    trusted_key.user_machine_id = $2
     OR trusted_key.cli_client_session_id IN (
       SELECT client_session.id
       FROM cli_client_sessions AS client_session
-      WHERE client_session.user_machine_id = $3
-        AND client_session.user_id = $2
+      WHERE client_session.user_machine_id = $2
     )
   )
 `
 
 type RevokeUserMachineE2EEKeysParams struct {
 	RevocationTime  time.Time
-	TargetUserID    string
 	TargetMachineID sql.NullString
 }
 
@@ -435,7 +420,7 @@ type RevokeUserMachineE2EEKeysParams struct {
 // deleting the machine row; the multi-key migration's trigger then fences all
 // certificates and native authorization state derived from that key.
 func (q *Queries) RevokeUserMachineE2EEKeys(ctx context.Context, arg RevokeUserMachineE2EEKeysParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeUserMachineE2EEKeys, arg.RevocationTime, arg.TargetUserID, arg.TargetMachineID)
+	result, err := q.db.Exec(ctx, revokeUserMachineE2EEKeys, arg.RevocationTime, arg.TargetMachineID)
 	if err != nil {
 		return 0, err
 	}
@@ -444,41 +429,32 @@ func (q *Queries) RevokeUserMachineE2EEKeys(ctx context.Context, arg RevokeUserM
 
 const revokeUserMachinePeerAuthority = `-- name: RevokeUserMachinePeerAuthority :execrows
 WITH target_machine AS (
-  SELECT machine.id, machine.user_id, machine.environment_id
+  SELECT machine.id, machine.user_id
   FROM user_machines AS machine
   WHERE machine.id = $1
-    AND machine.user_id = $2
   FOR UPDATE
-), machine_cli_sessions AS (
-  SELECT client_session.id
+), endpoints AS (
+  SELECT id, user_id FROM target_machine
+  UNION
+  SELECT client_session.id, client_session.user_id
   FROM cli_client_sessions AS client_session
   JOIN target_machine ON target_machine.id = client_session.user_machine_id
-  WHERE client_session.user_id = target_machine.user_id
 ), revoked_enrollment_requests AS (
   UPDATE peer_endpoint_enrollment_requests AS enrollment_request
   SET state = 'revoked'
-  FROM target_machine
-  WHERE enrollment_request.user_id = target_machine.user_id
+  FROM endpoints
+  WHERE enrollment_request.user_id = endpoints.user_id
+    AND enrollment_request.endpoint_id = endpoints.id
     AND enrollment_request.state = 'pending'
-    AND (
-      enrollment_request.endpoint_id = target_machine.id
-      OR enrollment_request.endpoint_id IN (SELECT id FROM machine_cli_sessions)
-    )
   RETURNING 1
 ), revoked_certificates AS (
   UPDATE peer_endpoint_certificates AS certificate
-  SET revoked_at = coalesce(certificate.revoked_at, $3),
-      revocation_reason = CASE
-        WHEN certificate.revoked_at IS NULL THEN 'endpoint_removed'
-        ELSE certificate.revocation_reason
-      END
-  FROM target_machine
-  WHERE certificate.user_id = target_machine.user_id
+  SET revoked_at = $2,
+      revocation_reason = 'endpoint_removed'
+  FROM endpoints
+  WHERE certificate.user_id = endpoints.user_id
+    AND certificate.endpoint_id = endpoints.id
     AND certificate.revoked_at IS NULL
-    AND (
-      certificate.endpoint_id = target_machine.id
-      OR certificate.endpoint_id IN (SELECT id FROM machine_cli_sessions)
-    )
   RETURNING 1
 )
 SELECT count(*)::bigint FROM revoked_certificates
@@ -486,15 +462,14 @@ SELECT count(*)::bigint FROM revoked_certificates
 
 type RevokeUserMachinePeerAuthorityParams struct {
 	TargetMachineID string
-	TargetUserID    string
 	RevocationTime  sql.NullTime
 }
 
-// Revoke all peer authority owned by the machine and its enrollment-created
-// CLI sessions. Endpoint certificate rows remain as revocation tombstones for
+// Revoke all peer authority owned by the machine and the CLI sessions signed in
+// on it, whoever's. Endpoint certificate rows remain as revocation tombstones for
 // audit and anti-replay; no active certificate survives this fence.
 func (q *Queries) RevokeUserMachinePeerAuthority(ctx context.Context, arg RevokeUserMachinePeerAuthorityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeUserMachinePeerAuthority, arg.TargetMachineID, arg.TargetUserID, arg.RevocationTime)
+	result, err := q.db.Exec(ctx, revokeUserMachinePeerAuthority, arg.TargetMachineID, arg.RevocationTime)
 	if err != nil {
 		return 0, err
 	}

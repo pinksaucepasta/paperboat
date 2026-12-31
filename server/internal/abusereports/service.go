@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
@@ -75,22 +76,20 @@ type Report struct {
 }
 
 type Service struct {
-	audit       *audit.Writer
-	store       *db.DB
-	now         func() time.Time
-	mail        config.TransactionalMail
-	mailEnabled bool
+	audit *audit.Writer
+	store *db.DB
+	now   func() time.Time
+	mail  config.TransactionalMail
 }
 
 func New(store *db.DB) *Service {
 	return &Service{store: store, audit: audit.NewWriter(store), now: func() time.Time { return time.Now().UTC() }}
 }
 
-// ConfigureMail turns on the operator alert: every report is mailed to the support address
-// (mail.support_email) in the same transaction, so no report goes unseen. Without mail or a mailbox,
-// reports are only stored.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+// ConfigureMail supplies the look of the operator alert: every report is mailed to the support email
+// (links) in the same transaction, so no report goes unseen. Without one, reports are only stored.
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // validate checks a report and returns its normalized form and hostname.
@@ -139,12 +138,16 @@ func (s *Service) Submit(ctx context.Context, in Input) (Report, error) {
 			report.ID, report.Hostname, report.URL, report.Reason, report.Details, report.ReporterEmail, report.CreatedAt); err != nil {
 			return err
 		}
-		if s.mailEnabled && s.mail.SupportEmail != "" {
-			if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, "abuse-report:"+report.ID, alertMessage(s.mail, report)); err != nil {
+		to, err := links.Read(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if to.SupportEmail != "" {
+			if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, "abuse-report:"+report.ID, alertMessage(s.mail, to.SupportEmail, report)); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM abuse_reports WHERE created_at<$1`, report.CreatedAt.Add(-Retention))
+		_, err = tx.Exec(ctx, `DELETE FROM abuse_reports WHERE created_at<$1`, report.CreatedAt.Add(-Retention))
 		return err
 	})
 	if err != nil {
@@ -201,12 +204,12 @@ ORDER BY created_at DESC, id DESC LIMIT $4`, host, before, beforeID, limit+1, re
 }
 
 // alertMessage is the operator's copy of one report. Every reporter-supplied value is escaped.
-func alertMessage(policy config.TransactionalMail, r Report) transactionalmail.Message {
+func alertMessage(policy config.TransactionalMail, support string, r Report) transactionalmail.Message {
 	reporter := "not given"
 	if r.ReporterEmail != "" {
 		reporter = r.ReporterEmail
 	}
-	return transactionalmail.Compose(policy, policy.SupportEmail, "Abuse report ("+r.Reason+"): "+r.Hostname, transactionalmail.Content{
+	return transactionalmail.Compose(policy, support, "Abuse report ("+r.Reason+"): "+r.Hostname, transactionalmail.Content{
 		Heading:    "Abuse report " + r.ID,
 		Paragraphs: []string{fmt.Sprintf("Received %s. Answer it in the admin panel, under Abuse: %s.", transactionalmail.Time(r.CreatedAt), r.ID)},
 		Details:    []transactionalmail.Detail{{Label: "Link", Value: r.URL}, {Label: "Reason", Value: r.Reason}, {Label: "Reporter", Value: reporter}, {Label: "Details", Value: r.Details}},

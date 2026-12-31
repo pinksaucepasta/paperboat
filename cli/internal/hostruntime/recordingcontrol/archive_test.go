@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +30,9 @@ func TestUploadURLsAnswersAreDecodedAndNoBucketIsNamed(t *testing.T) {
 		if r.URL.Path == teambucket.UploadURLsPath("rec_personal") {
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": teambucket.CodePersonal}})
 		}
+		if strings.Contains(r.URL.Path, "rec_restart") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": teambucket.CodeRestart}})
+		}
 	})
 	got, err := fetcher.UploadURLs(context.Background(), "rec_1", []teambucket.Segment{{Index: 4, Bytes: 9}})
 	if err != nil || len(got) != 1 || got[0].Headers["h"] != "v" || len(asked.Segments) != 1 || asked.Segments[0].Index != 4 || len(proofs.bodies) != 1 || len(proofs.bodies[0]) == 0 {
@@ -40,6 +44,12 @@ func TestUploadURLsAnswersAreDecodedAndNoBucketIsNamed(t *testing.T) {
 	if _, err := fetcher.UploadURLs(context.Background(), "rec_personal", nil); !errors.Is(err, ErrPersonal) {
 		t.Fatalf("a personal recording = %v", err)
 	}
+	if _, err := fetcher.UploadURLs(context.Background(), "rec_restart", nil); !errors.Is(err, ErrRestart) {
+		t.Fatalf("a changed storage = %v", err)
+	}
+	if err := fetcher.Archived(context.Background(), "rec_restart", 3); !errors.Is(err, ErrRestart) {
+		t.Fatalf("a report after the storage changed = %v", err)
+	}
 }
 
 type fakeArchive struct {
@@ -48,6 +58,7 @@ type fakeArchive struct {
 	noBucket bool
 	personal string // this recording is personal
 	refused  int    // answers without uploads
+	restart  bool   // the storage changed: only an upload from the first segment is taken
 }
 
 func (a *fakeArchive) UploadURLs(_ context.Context, id string, segments []teambucket.Segment) ([]teambucket.Authority, error) {
@@ -59,6 +70,10 @@ func (a *fakeArchive) UploadURLs(_ context.Context, id string, segments []teambu
 		a.refused++
 		return nil, ErrNoBucket
 	}
+	if a.restart && segments[0].Index > 0 {
+		return nil, ErrRestart
+	}
+	a.restart = false
 	a.asked = append(a.asked, len(segments))
 	out := make([]teambucket.Authority, len(segments))
 	for i, s := range segments {
@@ -67,6 +82,9 @@ func (a *fakeArchive) UploadURLs(_ context.Context, id string, segments []teambu
 	return out, nil
 }
 func (a *fakeArchive) Archived(_ context.Context, _ string, n int) error {
+	if a.restart {
+		return ErrRestart
+	}
 	a.archived = append(a.archived, n)
 	return nil
 }
@@ -117,6 +135,14 @@ func TestArchiveCopiesClosedSegmentsInOrderAndResumes(t *testing.T) {
 	reopened, err := openLedger(controller.ledger.path)
 	if err != nil || reopened.Archived["rec_a"] != 20 {
 		t.Fatalf("ledger %+v %v", reopened, err)
+	}
+
+	// After a change of the server's storage a recording that is not all copied goes again from its first segment.
+	sessions.metas = []recordings.Meta{{ID: "rec_b", TeamID: "team_1", Segments: 3}}
+	archive.restart, puts = true, nil
+	controller.archive(context.Background())
+	if controller.archivedCount("rec_b") != 3 || len(puts) != 3 || puts[0] != "https://bucket.example.test/rec_b/0" {
+		t.Fatalf("after a storage change: b=%d puts=%v", controller.archivedCount("rec_b"), puts)
 	}
 
 	// A recording pruned for quota before it was copied is given up on, not retried forever.

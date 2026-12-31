@@ -250,6 +250,7 @@ const service = (id, name, over) => ({
   machine_alias: "homelab",
   ports_checking: false,
   can_manage: true,
+  can_maintain: true,
   reachable_by_you: true,
   created_by: { id: "acc_0", display_name: "Ana Kovač" },
   created_at: "2026-01-01T00:00:00Z",

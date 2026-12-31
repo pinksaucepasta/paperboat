@@ -61,6 +61,10 @@ func personalBucket(s *teambucket.Service, action string) http.HandlerFunc {
 				return
 			}
 		}
+		if action == "get" && errors.Is(err, teambucket.ErrNotFound) {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: nil})
+			return
+		}
 		if errors.Is(err, teambucket.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, "no_bucket", "You have no bucket of your own.")
 			return
@@ -92,6 +96,10 @@ func teamBucket(s *teambucket.Service, action string) http.HandlerFunc {
 		case "delete":
 			err = s.Delete(r.Context(), account, team)
 			out = map[string]bool{"removed": err == nil}
+		}
+		if action == "get" && errors.Is(err, teambucket.ErrNotFound) {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: nil})
+			return
 		}
 		if errors.Is(err, teambucket.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, "bucket_not_configured", "This team has no bucket.")
@@ -178,6 +186,8 @@ func writeMachineArchiveResult(w http.ResponseWriter, r *http.Request, out any, 
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	case errors.Is(err, recordings.ErrNoBucket):
 		writeError(w, r, http.StatusConflict, "bucket_not_configured", "There is no bucket for recordings.")
+	case errors.Is(err, recordings.ErrRestart):
+		writeError(w, r, http.StatusConflict, shared.CodeRestart, "The file storage changed. The recording is copied again from its start.")
 	case errors.Is(err, recordings.ErrPersonal):
 		writeError(w, r, http.StatusConflict, shared.CodePersonal, "A personal recording stays on its machine.")
 	case errors.Is(err, recordings.ErrNotFound), errors.Is(err, recordings.ErrDeleted):

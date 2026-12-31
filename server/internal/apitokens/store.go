@@ -21,7 +21,9 @@ import (
 )
 
 const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email, u.display_name,
- t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope, t.permissions`
+ t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope, t.permissions,
+ t.sso_approved_at IS NULL AND EXISTS(SELECT 1 FROM teams w JOIN team_members m USING(team_id) WHERE w.team_id=t.team_id AND w.sso_required
+  AND m.account_id=t.account_id AND NOT m.sso_exempt AND w.owner_account<>m.account_id)`
 
 // Create issues a token for actor in ws and returns it with its secret, which is only stored as
 // a hash. With an idempotency key, a repeated create (same key, same request) within
@@ -130,8 +132,8 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			}
 		}
 		now := s.now().UTC()
-		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at)
-		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at, sso_approved_at)
+		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9,CASE WHEN team_signed_in($3,$2) THEN now() END)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
 			return mapInsertError(err)
 		}
 		for _, r := range scopeRows {
@@ -315,6 +317,42 @@ func (s *Service) Revoke(ctx context.Context, actor string, ws workspace.Scope, 
 	return token, nil
 }
 
+// Approve lets actor's own token id into its team that requires the company sign-in, for as long as the token lives. It needs
+// such a sign-in now; ValidateTx asks for it.
+func (s *Service) Approve(ctx context.Context, actor string, ws workspace.Scope, id string) (Token, error) {
+	var token Token
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
+			return err
+		}
+		var err error
+		if token, err = getTx(ctx, tx, id, true); err != nil {
+			return err
+		}
+		if token.Workspace != ws || token.AccountID != actor || token.RevokedAt != nil {
+			return ErrNotFound
+		}
+		if !token.NeedsApproval {
+			return nil
+		}
+		// An exempt member whose exemption was just taken signs in first, like everybody.
+		tag, err := tx.Exec(ctx, `UPDATE api_tokens SET sso_approved_at=now() WHERE id=$1 AND team_signed_in(team_id,account_id)`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return workspace.ErrSSORequired
+		}
+		token.NeedsApproval = false
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "api_token.approved",
+			ResourceType: "api_token", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": token.Name}})
+	})
+	if err != nil {
+		return Token{}, fmt.Errorf("approve api token: %w", err)
+	}
+	return token, nil
+}
+
 // Authenticate maps a secret to its live token. Any secret that is not a live token of an
 // active account is ErrInvalid. The secret is matched by its sha256 in the unique index, so
 // no secret bytes are compared in Go. Workspace membership is checked per request by the
@@ -380,7 +418,7 @@ func scanToken(row pgx.Row) (Token, error) {
 	var teamID string
 	var lastUsed, revoked sql.NullTime
 	var scopeJSON, permissionsJSON []byte
-	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON, &permissionsJSON); err != nil {
+	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON, &permissionsJSON, &t.NeedsApproval); err != nil {
 		return Token{}, err
 	}
 	t.Workspace = scopeFor(teamID)

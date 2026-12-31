@@ -1,7 +1,7 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
-import { api, type Data } from "@/lib/api"
+import { api, ApiError, type Data } from "@/lib/api"
 
 /*
  * The browser vault's cryptography is the CLI's own Go code (cli/cmd/environmentvault-wasm) in a worker, and the vault
@@ -11,7 +11,8 @@ import { api, type Data } from "@/lib/api"
  * Nothing here returns a variable's value: the module can seal one, never show one.
  */
 
-type Reply = { data?: unknown; error?: string; locked?: boolean }
+/** `refused`: a wrong password or recovery code, which the person can solve. */
+type Reply = { data?: unknown; error?: string; locked?: boolean; refused?: boolean }
 type Answer = { reply: Reply; kept?: string }
 type Waiting = { resolve: (answer: Answer) => void; reject: (error: Error) => void }
 
@@ -165,7 +166,7 @@ async function reopen(): Promise<void> {
 
 /** One vault operation. Unlocking, or committing a published change, opens the vault and keeps it open. */
 export async function vaultCrypto<T>(request: { action: string } & Record<string, unknown>): Promise<T> {
-  const opens = request.action === "unlock" || request.action === "commit"
+  const opens = ["unlock", "passkey-unlock", "commit"].includes(request.action)
   if (expired()) lockVault()
   if (!open && !opens && read(keptKey) !== null) {
     opening ??= reopen().finally(() => (opening = undefined))
@@ -173,6 +174,7 @@ export async function vaultCrypto<T>(request: { action: string } & Record<string
   }
   const { reply, kept } = await ask({ request: JSON.stringify(request), ...(opens && { keep: request.vault }) })
   if (reply.locked) lockVault()
+  if (reply.refused) throw new ApiError(422, "vault_secret_refused", reply.error!) // shown without a reference, like the server's
   if (reply.error || reply.data === undefined) throw new Error(reply.error ?? "That didn’t work. Try again.")
   if (opens) {
     open = true

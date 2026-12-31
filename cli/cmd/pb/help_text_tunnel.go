@@ -153,7 +153,11 @@ happened; for the current state use pb tunnel status.`,
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
 route with --route when the tunnel has several. --id shows one capture with its headers and
 bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
-20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
+20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page.
+--filter takes what that page's search field takes: text, or status:5xx, status:none, method:post, path:/hooks,
+header:name=value, after:15m and before:10:30, which must all match. --har writes the matching requests to a HAR file for
+other tools, without sign-in, cookie and signature headers and secrets in addresses unless --har-secrets; bodies stay as
+captured. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
@@ -162,6 +166,8 @@ the captured visitor on your service.`,
 		Example: `
   pb tunnel inspect web --limit 10
   pb tunnel inspect web --min-size 1MB
+  pb tunnel inspect web --filter "status:5xx method:post after:1h"
+  pb tunnel inspect web --filter status:5xx --har failed.har
   pb tunnel inspect web --route route_xyz --id cap_123
   pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body

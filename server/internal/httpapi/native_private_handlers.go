@@ -51,6 +51,10 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 		case err == machineservices.ErrTeamPrivateAccessOff:
 			writeError(w, r, http.StatusForbidden, "team_private_access_off", "The team has not allowed private access to its shared machines. Ask a team owner or admin to turn it on.")
+		case err == machineservices.ErrPortBlockedByOwner:
+			writeError(w, r, http.StatusForbidden, "port_blocked_by_owner", "An access rule blocks this port on this machine; the machine's owner can change that.")
+		case err == machineservices.ErrPortBlockedByTeam:
+			writeError(w, r, http.StatusForbidden, "port_blocked_by_team", "An access rule blocks this port on this machine; a team admin can change that.")
 		case err == nativeprivateaccess.ErrServiceNotAnnounced:
 			w.Header().Set("Retry-After", "2")
 			writeError(w, r, http.StatusConflict, "service_not_announced", "The machine has not announced this port yet. It is retried automatically; check that the service is listening.")

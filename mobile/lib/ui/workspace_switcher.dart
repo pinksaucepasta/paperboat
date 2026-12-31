@@ -10,9 +10,7 @@ import '../theme/space.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sheets.dart';
 import '../widgets/states.dart';
-import 'open_url.dart';
-
-const ssoFirst = 'Sign in with SSO on the web console first';
+import 'company_sign_in.dart';
 
 String _initial(String name) =>
     name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
@@ -325,7 +323,6 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
   /// The id being switched to; the list waits while it is set.
   String? _busy;
   String? _error;
-  bool _sso = false;
 
   /// The accounts signed in on this device; switching between them needs no new sign-in (Tailscale's switcher).
   List<SavedAccount> _accounts = const [];
@@ -352,7 +349,6 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     setState(() {
       _busy = id.isEmpty ? '+' : id;
       _error = null;
-      _sso = false;
     });
     try {
       await widget.models.switchAccount(id);
@@ -375,26 +371,30 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
 
   Future<void> _pick(Workspace w) async {
     final model = widget.models.workspace;
+    if (w.needsSso) {
+      final signedIn = await signInAtCompany(context, widget.models, w);
+      if (!mounted || !signedIn) return;
+    }
     if (w.id == model.current?.id) {
       Navigator.of(context).pop();
+      if (w.needsSso) widget.models.companySignedIn();
       return;
     }
     setState(() {
       _busy = w.id;
       _error = null;
-      _sso = false;
     });
     try {
       // On success the app starts over at Home, which also closes this sheet.
       await model.switchTo(w.id);
     } catch (e) {
       if (!mounted) return;
-      final forbidden = errorCode(e) == 'forbidden';
       setState(() {
         _busy = null;
-        _sso = forbidden;
-        _error = forbidden ? ssoFirst : errorText(e);
+        _error = errorText(e);
       });
+      // It ran out since the list was read: the row says so now, and a tap asks.
+      if (errorCode(e) == companySignInCode) unawaited(model.load());
     }
   }
 
@@ -405,18 +405,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     ),
     child: Semantics(
       liveRegion: true,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(_error!, style: body?.copyWith(color: cs.error)),
-          ),
-          if (_sso)
-            TextButton(
-              onPressed: () => openConsole(context),
-              child: const Text('Open console'),
-            ),
-        ],
-      ),
+      child: Text(_error!, style: body?.copyWith(color: cs.error)),
     ),
   );
 

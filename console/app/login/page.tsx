@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { SignIn } from "@/components/accounts/sign-in"
+import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
 import { safeReturnPath } from "@/lib/return-path"
 import { controlPlaneFetch, sessionCookieNames } from "@/lib/server/control-plane"
 
@@ -17,7 +18,13 @@ export default function LoginPage({ searchParams }: { searchParams: Search }) {
       <Suspense>
         <LeaveWhenSignedIn searchParams={searchParams} />
       </Suspense>
-      <Suspense>
+      <Suspense
+        fallback={
+          <SignInCard title="Sign in">
+            <SignInSkeleton />
+          </SignInCard>
+        }
+      >
         <SignIn />
       </Suspense>
     </>

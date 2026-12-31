@@ -78,8 +78,6 @@ import {
 } from "@/components/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-import { helpLinks } from "@/lib/help-links"
-import { publicConfig } from "@/lib/runtime-config"
 import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
@@ -159,6 +157,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   }
   const tab = tabParam === "security" || tabParam === "storage" ? tabParam : "members"
 
+  useCount("seated", billing.data && Number(Boolean(billing.data.seats_bought)))
   if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
@@ -188,7 +187,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
   const tabs = teamTabs(actor, sso)
-  useCount("seated", Number(Boolean(seats)))
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
@@ -325,12 +323,12 @@ function TeamIdMenu({ id }: { id: string }) {
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
 function SuspendedNotice() {
-  const supportHref = helpLinks(undefined, publicConfig().supportEmail).supportHref
+  const email = useApiQuery(clientConfigQuery).data?.support_email
   return (
     <div className="rounded-lg bg-destructive/5 px-4 py-3 text-sm text-destructive dark:bg-destructive/10">
       This team is suspended. Contact{" "}
-      {supportHref ? (
-        <a className="underline underline-offset-4" href={supportHref}>
+      {email ? (
+        <a className="underline underline-offset-4" href={`mailto:${email}`}>
           support
         </a>
       ) : (
@@ -685,9 +683,11 @@ function InvitationsTable({
             header: "Invited by",
             className: "hidden w-28 md:table-cell xl:w-[18%]",
             cell: (invitation) =>
-              invitation.created_by === me.id
-                ? "You"
-                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—"),
+              invitation.from_directory
+                ? "Company directory"
+                : invitation.created_by === me.id
+                  ? "You"
+                  : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—"),
           },
           {
             header: "Expires",

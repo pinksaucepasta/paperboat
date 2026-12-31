@@ -103,12 +103,27 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 }
 
-// tokenNever are the routes no API token opens, whatever it may do: buying, the team's sign-in settings, making a team.
+// tokenNever are the routes no API token opens, whatever it may do: buying, the team's sign-in settings, making a team,
+// giving a team a config repository.
 // Making tokens, and deleting, leaving or giving away a team are refused by their own handlers.
 var tokenNever = []string{
 	"POST /v1/billing/", "PUT /v1/billing/", "PATCH /v1/billing/", "DELETE /v1/billing/",
 	"POST /v1/teams/{team_id}/identity/", "PUT /v1/teams/{team_id}/identity/", "DELETE /v1/teams/{team_id}/identity/",
-	"POST /v1/teams",
+	"POST /v1/teams", "POST /v1/teams/{team_id}/config-repositories/git",
+}
+
+// accountRoutes are the routes about the person, in no team: what they own, who they signed in, what they are invited to.
+// A team's API token is refused them as those of another workspace (pathWorkspace).
+var accountRoutes = []string{
+	"GET /v1/machines/overview",
+	"PUT /v1/environment-vault", "POST /v1/environment-vault/reset", "GET /v1/environment/users/{account_id}/sharing",
+	"POST /v1/environment/rotate-personal", "PUT /v1/environment/rotate-personal/{operation_id}/scopes", "DELETE /v1/environment/rotate-personal/{operation_id}",
+	"GET /v1/auth/cli-client-sessions", "DELETE /v1/auth/cli-client-sessions/{cli_client_session_id}", "POST /v1/auth/cli-client-sessions/revoke-others",
+	"GET /v1/config-repositories/candidates", "POST /v1/config-repositories", "DELETE /v1/config-repositories/{repository_id}", "GET /v1/config-sync/team-requests",
+	"GET /v1/github/status", "GET /v1/github/repositories", "POST /v1/github/native-links", "GET /v1/github/native-links/{link_id}", "DELETE /v1/github/native-links/{link_id}",
+	"GET /v1/team-invitations/{invitation_id}", "POST /v1/team-invitations/{invitation_id}/accept", "POST /v1/team-invitations/{invitation_id}/decline",
+	"GET /v1/team-inbox/policy", "PUT /v1/team-inbox/policy", "GET /v1/mcp-clients", "DELETE /v1/mcp-clients/{id}",
+	"GET /v1/announcements", "POST /v1/announcements/read", "POST /v1/announcements/{announcement_id}/dismiss",
 }
 
 // tokenRule is what tokenRules says about a route.

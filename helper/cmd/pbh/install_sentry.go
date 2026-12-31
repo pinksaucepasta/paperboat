@@ -12,18 +12,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The relay and the edge report nothing until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
+// The relay and the edge report to the server they are connected to, or to the GlitchTip whose DSN the owner gives (any Sentry-protocol server takes the same DSN).
 // Install stores it in the protected state directory, where the containers read it by path; a rerun replaces or
 // removes it. The DSN is a project key for sending events, not a credential that reads anything.
 func addSentryFlagsC(command *cobra.Command) {
-	command.Flags().String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)")
-	command.Flags().Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
+	command.Flags().String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report to the server they are connected to)")
+	command.Flags().Bool("remove-sentry-dsn", false, "delete the stored DSN: errors go to the server the node is connected to again")
 }
 
 // sentryChange is what install does to the stored DSN: nothing, store dsn, or remove it.
 type sentryChange struct {
 	dsn    string
 	remove bool
+	off    bool // the settings file switches the reports to the server off
 }
 
 func sentryFromFlags(src flagSource) (sentryChange, error) {
@@ -42,7 +43,7 @@ func sentryFromFlags(src flagSource) (sentryChange, error) {
 }
 
 // fromSettings puts the error tracker the settings file names in the place of s, whatever PAPERBOAT_TELEMETRY says, which is about
-// pbh's reports to Paperboat. A file without one leaves the stored DSN alone: the install command or a deploy gave it.
+// pbh's reports to Paperboat and the node's to its server. A file without one leaves the stored DSN alone: the install command or a deploy gave it.
 func (s sentryChange) fromSettings() (sentryChange, error) {
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -56,6 +57,7 @@ func (s sentryChange) fromSettings() (sentryChange, error) {
 		return s, commandError(settingsPath + ": " + err.Error())
 	}
 	if dsn = strings.TrimSpace(dsn); dsn == "" {
+		s.off = telemetryOff(file)
 		return s, nil
 	}
 	if s != (sentryChange{}) {
@@ -65,6 +67,9 @@ func (s sentryChange) fromSettings() (sentryChange, error) {
 }
 
 func (s sentryChange) apply(dir string) error {
+	if _, err := containers.WriteReportsOff(dir, s.off); err != nil {
+		return err
+	}
 	path := filepath.Join(dir, containers.SentryDSNFile)
 	switch {
 	case s.dsn != "":

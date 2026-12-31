@@ -6,8 +6,10 @@ import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
+import { TimeZoneHint } from "@/components/fields"
 import { Input } from "@/components/input"
 import { useFeature, type Schemas } from "@/lib/api"
+import { formatTimeZoneHint } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 import { useNow } from "@/lib/use-now"
@@ -45,7 +47,11 @@ export default function AuditPage() {
   const [to, setTo] = useUrlParam("to")
   const [result, setResult] = useUrlParam("result")
   // To the hour, so the list's address stays the same while it is open.
-  const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
+  const now = useNow(60_000)
+  const hour = Math.floor(now / 3_600_000) * 3_600_000
+  const fromZone = now ? formatTimeZoneHint(from, now) : ""
+  const toZone = now ? formatTimeZoneHint(to, now) : ""
+  const splitZone = Boolean(from && to && fromZone !== toZone)
   const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators")
   const names: Record<string, string> = {
     staff: "Any operator",
@@ -95,7 +101,7 @@ export default function AuditPage() {
               onChange: (v) => setWhen(v ?? ""),
               options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick times" },
               extra: when === "custom" && (
-                <span className="flex items-center gap-1.5 text-sm text-muted-foreground max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+                <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground max-sm:w-full max-sm:flex-col max-sm:items-stretch">
                   <Input
                     type="datetime-local"
                     aria-label="From"
@@ -103,6 +109,7 @@ export default function AuditPage() {
                     value={from}
                     onChange={(e) => setFrom(e.target.value)}
                   />
+                  {splitZone && <TimeZoneHint value={from} />}
                   <span className="max-sm:hidden">to</span>
                   <Input
                     type="datetime-local"
@@ -111,6 +118,7 @@ export default function AuditPage() {
                     value={to}
                     onChange={(e) => setTo(e.target.value)}
                   />
+                  <TimeZoneHint value={to || from} />
                 </span>
               ),
             },

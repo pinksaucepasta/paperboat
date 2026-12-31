@@ -150,7 +150,7 @@ function CreateDialog({
           <DialogTitle>New vault</DialogTitle>
         </DialogHeader>
         {/* Its key is made in this browser, so the variables are unlocked first. */}
-        <EnvGate title="Unlock your variables to create a vault.">
+        <EnvGate reason="Unlock your variables to create a vault.">
           <form
             className="flex flex-col gap-4"
             onSubmit={(event) => {

@@ -170,8 +170,7 @@ func TestTunnelErrorMixedDomainFailuresReachFaultOwner(t *testing.T) {
 	}
 }
 
-// A machine that belongs to a team has no tunnel access of its own: the owner is told which team, and the two ways out,
-// instead of a bare "forbidden".
+// A tunnel the policy of a machine's team refuses is not a bare "forbidden": the message says which team, and who can allow it.
 func TestTunnelCreateOnATeamMachineNamesTheTeamAndTheFix(t *testing.T) {
 	request, _, _ := diagnosticRequest("/v1/tunnels")
 	response := httptest.NewRecorder()
@@ -180,7 +179,7 @@ func TestTunnelCreateOnATeamMachineNamesTheTeamAndTheFix(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"team team-x", "pb team machine grant", "pb team machine transfer-to-personal"} {
+	for _, want := range []string{"team team-x", "owner or admin", "policy"} {
 		if !strings.Contains(body.Error.Message, want) {
 			t.Errorf("the message lacks %q: %s", want, body.Error.Message)
 		}

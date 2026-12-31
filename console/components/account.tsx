@@ -1,10 +1,9 @@
 "use client"
 
-import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { api, clientConfigQuery, meQuery, useApiQuery, type Me } from "@/lib/api"
+import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
@@ -33,10 +32,6 @@ export function Account() {
   const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
   const ownBucket = useFeature("personal_bucket")
-  // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
-  const server = useApiQuery(clientConfigQuery).data
-  const connected = useCount("statistics", server && Number(Boolean(server.usage_statistics)))
-  const statistics = !ownAccounts || connected === 1
   return (
     <>
       <Section title="Profile">
@@ -98,15 +93,13 @@ export function Account() {
             ]}
           />
         </SettingRow>
-        {statistics && (
-          <SettingRow
-            label="Share usage statistics"
-            htmlFor="usage-statistics"
-            description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
-          >
-            <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
-          </SettingRow>
-        )}
+        <SettingRow
+          label="Share usage statistics"
+          htmlFor="usage-statistics"
+          description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
+        >
+          <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
+        </SettingRow>
       </Section>
       {ownAccounts && <SignInMethodsSection />}
       {ownBucket && <PersonalStorage />}

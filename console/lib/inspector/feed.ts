@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { idempotencyKey } from "@/lib/api"
 import type { ReplayEdit } from "@/lib/inspector/capture"
 import { InspectorError, type InspectorScope, type useInspectorChannel } from "@/lib/inspector/channel"
@@ -50,7 +50,8 @@ type Page = {
   bodies: boolean
   raw: boolean
 }
-type Replay = { replay_record_id?: string; response_status?: number; code?: string }
+/** `loaded`: the new record is in the list. */
+type Replay = { replay_record_id?: string; loaded?: boolean; response_status?: number; code?: string }
 
 /** "on"/"off" come from the machine with each page; "unknown" until the first one. */
 export type CaptureState = "unknown" | "on" | "off"
@@ -200,14 +201,18 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
           resource,
           route,
         }).then(
-          (record) => merge([record as Capture]),
-          () => undefined,
+          (record) => {
+            merge([record as Capture])
+            result.loaded = true
+          },
+          // It ran, and the next poll brings it.
+          () => {},
         )
       return result
     },
     [merge, request, resource, route],
   )
 
-  const list = [...records.values()].reverse()
+  const list = useMemo(() => [...records.values()].reverse(), [records])
   return { records: list, open, missed, capture, bodies, load, setPolicy, clear, replay }
 }

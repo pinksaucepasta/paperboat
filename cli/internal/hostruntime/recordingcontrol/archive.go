@@ -33,6 +33,9 @@ var ErrNoBucket = errors.New("there is no bucket for recordings")
 // ErrPersonal means the recording is personal on a server with plans: it is never copied.
 var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
 
+// ErrRestart means the server's file storage changed before the recording was all copied: it is copied again from its start.
+var ErrRestart = errors.New("the file storage changed; the recording is copied again")
+
 // Archive is what the machine asks Paperboat for to copy closed segments to the team bucket. Segment files are
 // already ciphertext; Paperboat only signs where they may go.
 type Archive interface {
@@ -152,6 +155,10 @@ func (c *Controller) archiveBatch(ctx context.Context, meta recordings.Meta) err
 		c.setArchived(meta.ID, math.MaxInt32) // for good, also while it still records
 		return nil
 	}
+	if errors.Is(err, ErrRestart) {
+		c.setArchived(meta.ID, 0)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -166,7 +173,10 @@ func (c *Controller) archiveBatch(ctx context.Context, meta recordings.Meta) err
 			return fmt.Errorf("upload segment %d: %w", first+i, err)
 		}
 	}
-	if err := c.config.Archive.Archived(ctx, meta.ID, last); err != nil {
+	if err := c.config.Archive.Archived(ctx, meta.ID, last); errors.Is(err, ErrRestart) {
+		c.setArchived(meta.ID, 0)
+		return nil
+	} else if err != nil {
 		return err
 	}
 	c.setArchived(meta.ID, last)
@@ -189,8 +199,11 @@ func (f *Fetcher) UploadURLs(ctx context.Context, recordingID string, segments [
 	err := f.call(ctx, http.MethodPost, teambucket.UploadURLsPath(recordingID), teambucket.UploadRequest{Segments: segments}, &out)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.status == http.StatusConflict {
-		if refused.code == teambucket.CodePersonal {
+		switch refused.code {
+		case teambucket.CodePersonal:
 			return nil, ErrPersonal
+		case teambucket.CodeRestart:
+			return nil, ErrRestart
 		}
 		return nil, ErrNoBucket
 	}
@@ -198,7 +211,12 @@ func (f *Fetcher) UploadURLs(ctx context.Context, recordingID string, segments [
 }
 
 func (f *Fetcher) Archived(ctx context.Context, recordingID string, segments int) error {
-	return f.call(ctx, http.MethodPost, teambucket.ArchivedPath(recordingID), teambucket.ArchivedRequest{Segments: segments}, &struct{}{})
+	err := f.call(ctx, http.MethodPost, teambucket.ArchivedPath(recordingID), teambucket.ArchivedRequest{Segments: segments}, &struct{}{})
+	var refused *refusal
+	if errors.As(err, &refused) && refused.code == teambucket.CodeRestart {
+		return ErrRestart
+	}
+	return err
 }
 
 // PutObject is the production Put: one PUT with exactly the headers the server signed. The bucket's answer is

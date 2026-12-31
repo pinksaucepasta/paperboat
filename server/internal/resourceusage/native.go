@@ -184,6 +184,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			receipt.Accepted++
 			if feature := usageFeatures[r.Consumer]; feature != "" && a.actor.Valid {
 				s.Analytics.CaptureDaily(posthogcapture.Event{Name: "feature_used", Distinct: a.actor.String, Props: map[string]string{"feature": feature}})
+				s.Uses.Mark(a.actor.String, feature)
 			}
 		}
 		slices.Sort(receipt.RejectedIndices)

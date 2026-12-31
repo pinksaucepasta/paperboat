@@ -65,7 +65,8 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 	defer cancel()
 	c.mu.Lock()
 	known := c.workspaces
-	if workspaces || c.stale {
+	// A company sign-in runs out without a topic, so an account in such a team asks each time.
+	if workspaces || c.stale || slices.ContainsFunc(known, func(w clientapi.Workspace) bool { return w.SSORequired }) {
 		known = nil
 	}
 	c.mu.Unlock()
@@ -102,7 +103,7 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		for _, machine := range machines {
 			names[machine.ID] = machine.Alias
 		}
-		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names})
+		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names, NeedsSignIn: workspace.NeedsSignIn()})
 	}
 	held := c.inbox
 	c.mu.Unlock()
@@ -110,6 +111,9 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
 	var wait sync.WaitGroup
 	for index := range account.Workspaces {
+		if account.Workspaces[index].NeedsSignIn {
+			continue
+		}
 		if count, known := held[account.Workspaces[index].ID]; known && !readInbox {
 			account.Workspaces[index].Inbox = count
 			continue
@@ -126,6 +130,11 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	}
 	wait.Wait()
 	for index, err := range failures {
+		if signInDue(err) { // it ran out since the lookup: this is the first to hear it
+			account.Workspaces[index].NeedsSignIn = true
+			c.signInRanOut(account.Workspaces[index].ID)
+			continue
+		}
 		var unavailable *api.WorkspaceAccessError
 		var refused *api.APIError
 		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
@@ -138,12 +147,32 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	}
 	counts := make(map[string]int, len(account.Workspaces))
 	for _, workspace := range account.Workspaces {
-		counts[workspace.ID] = workspace.Inbox
+		if !workspace.NeedsSignIn { // read once the account is signed in
+			counts[workspace.ID] = workspace.Inbox
+		}
 	}
 	c.mu.Lock()
 	c.inbox = counts
 	c.mu.Unlock()
 	return account, nil
+}
+
+// signInRanOut marks team in the last lookup until the next one.
+func (c *teamSharedMachines) signInRanOut(team string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.workspaces = withoutSignIn(c.workspaces, team)
+}
+
+// withoutSignIn is workspaces with team's company sign-in due.
+func withoutSignIn(workspaces []clientapi.Workspace, team string) []clientapi.Workspace {
+	workspaces = slices.Clone(workspaces)
+	for index := range workspaces {
+		if workspaces[index].ID == team {
+			workspaces[index].SSORequired, workspaces[index].SSOSignedIn = true, nil
+		}
+	}
+	return workspaces
 }
 
 // names says which machine each local name means: only the selected workspace's machines carry names, as on the
@@ -172,12 +201,14 @@ func (c *teamSharedMachines) held() (own []api.UserMachine, teams map[string][]a
 	return c.own, c.last
 }
 
-// answers reports whether the last lookup succeeded and lists the selected workspace.
+// answers reports whether the last lookup succeeded and lists the selected workspace's machines: not those of a team whose
+// company sign-in was due, so a switch into it after the sign-in reads them.
 func (c *teamSharedMachines) answers(selected string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, known := c.last[selected]
-	return !c.stale && (known || selected == personalWorkspace)
+	due := slices.ContainsFunc(c.workspaces, func(w clientapi.Workspace) bool { return w.ID == selected && w.NeedsSignIn() })
+	return !c.stale && !due && (known || selected == personalWorkspace)
 }
 
 // activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch
@@ -220,6 +251,12 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 	return machines
 }
 
+// signInDue is a refusal that only waits for the team's company sign-in, or an API token's approval after one.
+func signInDue(err error) bool {
+	var refused *api.APIError
+	return errors.As(err, &refused) && (refused.Code == api.TeamSSORequiredCode || refused.Code == api.TeamApprovalRequiredCode)
+}
+
 // teamLookup is one answer of listTeamSharedMachines.
 type teamLookup struct {
 	machines   map[string][]api.UserMachine // by team workspace
@@ -241,7 +278,8 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 	}
 	var teams []string
 	for _, workspace := range known {
-		if workspace.Kind == "team" {
+		// A team whose company sign-in is due shows this account nothing, and must not hold up the other teams.
+		if workspace.Kind == "team" && !workspace.NeedsSignIn() {
 			teams = append(teams, workspace.ID)
 		}
 	}
@@ -274,11 +312,22 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 		}()
 	}
 	wait.Wait()
+	for index, err := range failures {
+		if signInDue(err) { // it ran out since the list above
+			known, failures[index] = withoutSignIn(known, teams[index]), nil
+		}
+	}
 	if err := errors.Join(failures...); err != nil {
 		return teamLookup{}, err
 	}
+	lookup.workspaces = known
 	for index, team := range teams {
 		lookup.machines[team] = results[index]
+	}
+	for _, workspace := range known {
+		if workspace.NeedsSignIn() {
+			lookup.machines[workspace.ID] = nil // known, without machines
+		}
 	}
 	return lookup, nil
 }

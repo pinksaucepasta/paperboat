@@ -74,7 +74,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, BlockedPort: c.cfg.BlockedPort, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {

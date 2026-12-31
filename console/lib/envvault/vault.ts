@@ -64,11 +64,14 @@ export async function vaultIssuer(): Promise<string> {
 }
 
 /**
- * The password (or the recovery code) never leaves the browser: it opens the vault inside the worker.
+ * The password (or the recovery code, or what a passkey returned) never leaves the browser: it opens the vault inside the worker.
  * A recovery code opens it too, but the vault stays closed to the page until a new password is
  * published (see `recoverVault`).
  */
-export async function unlockVault(secret: string, kind: "password" | "recovery" = "password"): Promise<void> {
+export async function unlockVault(
+  secret: string | { passkey: Schemas["EnvironmentVaultPasskey"]; prf: string },
+  kind: "password" | "recovery" = "password",
+): Promise<void> {
   const [vault, me] = await Promise.all([readVault(), api<Me>("me")])
   if (!vault) throw new ApiError(404, "not_found", "Your variables aren’t set up yet.")
   if (vault.account_id !== me.id) {
@@ -76,9 +79,11 @@ export async function unlockVault(secret: string, kind: "password" | "recovery" 
     throw new Error("These variables belong to another account. Sign in again.")
   }
   await vaultCrypto(
-    kind === "recovery"
-      ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
-      : { action: "unlock", vault, password: secret },
+    typeof secret !== "string"
+      ? { action: "passkey-unlock", vault, ...secret }
+      : kind === "recovery"
+        ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
+        : { action: "unlock", vault, password: secret },
   )
 }
 

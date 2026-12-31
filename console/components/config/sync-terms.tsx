@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { configWarningQuery, warningText } from "@/lib/config-sync"
+import { configWarningQuery, replacesText, warningText } from "@/lib/config-sync"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { ErrorMessage } from "@/components/error-reference"
@@ -13,6 +13,8 @@ export function SyncTerms(props: {
   alias: string
   /** The repository being chosen in the form, if not the machine's current assignment. */
   repository?: string
+  repositoryId?: string
+  repositoryBranch?: string
   /** The machine's currently assigned repository name, if it already syncs. */
   currentRepository?: string
   /** The direction chosen in the form: accepting writes it into this machine's config file. */
@@ -25,6 +27,8 @@ export function SyncTerms(props: {
 }) {
   const { machineId, alias, repository, currentRepository, action, pending, onClose, onDone } = props
   const warning = useQuery(configWarningQuery(machineId))
+  const from = warning.data?.syncs_from
+  const replaced = repository && from && props.repositoryId !== from.repository_id ? from : undefined
   const accept = useMutation({
     mutationFn: () => props.accept(warning.data!.revision),
     onSuccess: () => {
@@ -36,7 +40,8 @@ export function SyncTerms(props: {
     <Dialog open onOpenChange={(open) => !open && !accept.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Sync {alias}’s config</DialogTitle>
-        <div className="text-sm text-muted-foreground">
+        <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+          {replaced && <p>{replacesText(alias, replaced, { name: repository!, branch: props.repositoryBranch })}</p>}
           {warning.isError ? (
             <p className="text-destructive">
               <ErrorMessage error={warning.error} />

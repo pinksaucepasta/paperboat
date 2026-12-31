@@ -6,14 +6,14 @@ import { useState } from "react"
 import { accountCall, signInOptionsQuery, startProvider, type SignInOptions, type SignInResult } from "@/lib/accounts"
 import { safeReturnPath } from "@/lib/return-path"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
-import { AccountCard } from "@/components/accounts/parts"
 import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
 import { ProviderButtons } from "@/components/provider-buttons"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
+import { BackToSignIn, ForgotPassword, PasswordForm } from "@/components/sign-in-form"
 import { TextButton } from "@/components/text-button"
 
 type View = "sign_in" | "sign_up" | "forgot"
@@ -32,7 +32,7 @@ export function SignIn() {
   if (pending) return <AfterSignIn result={pending} accept={accept} returnTo={returnTo} />
   const title = { sign_in: "Sign in", sign_up: "Create account", forgot: "Forgot password" }[view]
   return (
-    <AccountCard title={title}>
+    <SignInCard title={title}>
       {connecting && view === "sign_in" && (
         <p className="text-sm text-muted-foreground">
           This email has an account. Sign in with its password, then connect the provider under Account.
@@ -41,11 +41,7 @@ export function SignIn() {
       {options.isError ? (
         <LoadError what="the sign-in page" error={options.error} retry={() => options.refetch()} />
       ) : !options.data ? (
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-7 w-full" />
-          <Skeleton className="h-7 w-full" />
-          <Skeleton className="h-8 w-full" />
-        </div>
+        <SignInSkeleton />
       ) : view === "sign_in" ? (
         <SignInForm
           options={options.data}
@@ -58,9 +54,15 @@ export function SignIn() {
       ) : view === "sign_up" ? (
         <SignUpForm email={email} setEmail={setEmail} accept={accept} go={setView} />
       ) : (
-        <Forgot mail={options.data.mail} email={email} setEmail={setEmail} go={setView} />
+        <ForgotPassword
+          mail={options.data.mail}
+          email={email}
+          setEmail={setEmail}
+          ask={() => accountCall("POST", "password/forgot", { email })}
+          back={() => setView("sign_in")}
+        />
       )}
-    </AccountCard>
+    </SignInCard>
   )
 }
 
@@ -74,63 +76,30 @@ function SignInForm({
   returnTo,
   go,
 }: FormProps & { options: SignInOptions; accept: (result: SignInResult) => void; returnTo: string }) {
-  const [password, setPassword] = useState("")
-  const signIn = useMutation({
-    mutationFn: () => accountCall<SignInResult>("POST", "password/sign-in", { email, password }),
-    onSuccess: accept,
-  })
   return (
     <div className="flex flex-col gap-4">
       {options.password && (
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            signIn.mutate()
-          }}
-        >
-          <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
-          <TextField
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={setPassword}
-          />
-          <Failed error={signIn.error} />
-          <Button type="submit" size="lg" disabled={signIn.isPending}>
-            {signIn.isPending ? "Signing in…" : "Sign in"}
-          </Button>
-        </form>
+        <PasswordForm
+          email={email}
+          setEmail={setEmail}
+          signIn={(password) => accountCall<SignInResult>("POST", "password/sign-in", { email, password })}
+          onSignedIn={accept}
+          forgot={() => go("forgot")}
+        />
       )}
-      <ProviderButtons providers={options.providers} start={(id) => startProvider(id, "sign_in", returnTo)} />
-      {(options.password || options.registrations !== "off") && (
-        <div className="flex flex-wrap justify-between gap-2 text-sm">
-          {options.password && (
-            <TextButton
-              className="text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => go("forgot")}
-            >
-              Forgot password?
-            </TextButton>
-          )}
-          {options.password && options.registrations !== "off" && (
-            <TextButton className="font-medium hover:underline" onClick={() => go("sign_up")}>
-              Create account
-            </TextButton>
-          )}
-        </div>
+      <ProviderButtons
+        providers={options.providers}
+        start={(id) => startProvider(id, "sign_in", returnTo)}
+        or={options.password}
+      />
+      {options.password && options.registrations !== "off" && (
+        <TextButton className="self-center text-sm font-medium hover:underline" onClick={() => go("sign_up")}>
+          Create account
+        </TextButton>
       )}
     </div>
   )
 }
-
-const back = (go: (view: View) => void) => (
-  <Button type="button" variant="outline" size="lg" onClick={() => go("sign_in")}>
-    Back to sign-in
-  </Button>
-)
 
 function SignUpForm({ email, setEmail, accept, go }: FormProps & { accept: (result: SignInResult) => void }) {
   const [name, setName] = useState("")
@@ -154,46 +123,7 @@ function SignUpForm({ email, setEmail, accept, go }: FormProps & { accept: (resu
       <Button type="submit" size="lg" disabled={signUp.isPending}>
         {signUp.isPending ? "Creating account…" : "Create account"}
       </Button>
-      {back(go)}
-    </form>
-  )
-}
-
-function Forgot({ mail, email, setEmail, go }: FormProps & { mail: boolean }) {
-  const send = useMutation({ mutationFn: () => accountCall("POST", "password/forgot", { email }) })
-  if (!mail || send.isSuccess)
-    return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">
-          {mail
-            ? "If that address has an account, a link is on its way. It works for 20 minutes."
-            : "Ask your admin for a reset link."}
-        </p>
-        {back(go)}
-      </div>
-    )
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        send.mutate()
-      }}
-    >
-      <TextField
-        label="Email"
-        type="email"
-        autoComplete="username"
-        required
-        autoFocus
-        value={email}
-        onChange={setEmail}
-      />
-      <Failed error={send.error} />
-      <Button type="submit" size="lg" disabled={send.isPending}>
-        {send.isPending ? "Sending…" : "Send link"}
-      </Button>
-      {back(go)}
+      <BackToSignIn onClick={() => go("sign_in")} />
     </form>
   )
 }

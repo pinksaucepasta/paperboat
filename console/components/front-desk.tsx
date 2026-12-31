@@ -43,7 +43,7 @@ export function FrontDesk() {
       <span className="font-mono text-code whitespace-nowrap">
         {desk.data.scheme} on {desk.data.port}
       </span>
-      {machine.can_manage && (
+      {machine.can_maintain && (
         <EditPencil label="Edit front desk" returned={editing === false} onClick={() => setEditing(true)} />
       )}
     </div>

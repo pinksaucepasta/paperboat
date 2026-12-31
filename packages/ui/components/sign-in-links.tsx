@@ -105,17 +105,18 @@ export function OneTimeLink<T>({
   )
 }
 
-/** Back from a sign-in provider: its answer goes to the server once, then `onDone` gets what the server said. */
-export function useProviderReturn<T>(send: Send, onDone: (result: T) => void) {
+/** Back from a sign-in provider, or from the company of `team`: its answer goes to the server once, then `onDone` gets what the server said. */
+export function useProviderReturn<T>(send: Send, onDone: (result: T) => void, team?: string) {
   const { providerId } = useParams<{ providerId: string }>()
+  const path = team ? `teams/${encodeURIComponent(team)}` : `providers/${encodeURIComponent(providerId)}`
   const params = useSearchParams()
   const code = params.get("code")
   const state = params.get("state")
   // A query, so that the code is handed over once however often this draws.
   const finish = useQuery({
-    queryKey: ["provider-return", providerId, state],
+    queryKey: ["provider-return", path, state],
     queryFn: async () => {
-      const result = await send<T>(`providers/${encodeURIComponent(providerId)}/callback`, { code, state })
+      const result = await send<T>(`${path}/callback`, { code, state })
       onDone(result)
       return result ?? null
     },
@@ -133,11 +134,14 @@ export function ProviderReturnCard({
   failed,
   failedTitle,
   error,
+  retry = "/login",
 }: {
   Card: Card
   failed: boolean
   failedTitle: string
   error: Error | null
+  /** Where to start again. */
+  retry?: string
 }) {
   if (!failed)
     return (
@@ -152,7 +156,7 @@ export function ProviderReturnCard({
       ) : (
         <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>
       )}
-      <Button variant="outline" size="lg" onClick={toSignIn}>
+      <Button variant="outline" size="lg" onClick={() => window.location.assign(retry)}>
         Retry
       </Button>
     </Card>

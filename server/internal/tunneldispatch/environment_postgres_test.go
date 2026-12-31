@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 )
 
 // A person's console reaches only their own online machine, in a workspace that machine may publish in.
@@ -79,6 +80,20 @@ func TestOnlyThePersonsOwnOnlineMachineIsAskedForATunnelOnPostgres(t *testing.T)
 	if err := ask(owner, ""); err != nil {
 		t.Fatalf("back as it was: %v", err)
 	}
+	// A team's machine is asked by whoever may create tunnels there, whoever added it.
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, owner, other)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2,configured_capabilities=ARRAY['tunnel_host'] WHERE id=$1`, machine, team)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, machine, owner)
+	teamstest.SetMachineAccess(t, store, team, machine, other, "tunnel_manage")
+	if err := ask(other, team); err != nil {
+		t.Errorf("a member with the grant, on the team's machine: %v", err)
+	}
+	if err := ask(owner, team); !errors.Is(err, ErrMachineOffline) {
+		t.Errorf("who added the team's machine, without the grant: %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL,configured_capabilities='{}' WHERE id=$1`, machine)
 
 	// Config sync asks for the terminal right instead, and only of the person's own machine.
 	plan := func(actor string) error {

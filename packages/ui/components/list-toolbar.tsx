@@ -182,11 +182,14 @@ export function SearchField({
  */
 export function ListToolbar({
   search,
+  searchField,
   filters = [],
   summary,
   children,
 }: {
   search?: { value: string; onChange: (value: string) => void; placeholder: string }
+  /** A search field of the page's own, in the place of `search`. */
+  searchField?: React.ReactNode
   filters?: ListFilter[]
   summary?: React.ReactNode
   /** The list's actions, at the right end. */
@@ -197,11 +200,11 @@ export function ListToolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {search && (
+        {(search || searchField) && (
           <div
             className={cn("sm:w-auto sm:max-w-sm sm:flex-1", menu && children ? "w-full" : "min-w-0 flex-1 basis-52")}
           >
-            <SearchField {...search} />
+            {searchField ?? (search && <SearchField {...search} />)}
           </div>
         )}
         {menu && <FilterMenu filters={filters} />}
@@ -233,6 +236,7 @@ export function ConfirmAction<TData>({
   pending,
   mutation,
   confirmName,
+  destructive = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -242,6 +246,8 @@ export function ConfirmAction<TData>({
   pending: string
   mutation: UseMutationOptions<TData, Error, void>
   confirmName?: string
+  /** False: it buys or allows something instead of taking it away. */
+  destructive?: boolean
 }) {
   const [typed, setTyped] = useState("")
   const confirmed = !confirmName || typed.trim() === confirmName
@@ -299,7 +305,7 @@ export function ConfirmAction<TData>({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={run.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={destructive ? "destructive" : undefined}
             disabled={!confirmed || run.isPending}
             onClick={(event) => {
               event.preventDefault()

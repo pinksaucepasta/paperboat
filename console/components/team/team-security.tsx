@@ -9,18 +9,19 @@ import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
   identityQuery,
+  oidcNames,
   openPortal,
   providerName,
   setExempt,
-  updateDirectory,
   updateSso,
   type PortalIntent,
   type SsoChange,
   type SsoReview,
   type TeamIdentity,
 } from "@/lib/identity"
-import { roleLabels, type Team } from "@/lib/teams"
-import { useTimeFormat } from "@/lib/use-time-format"
+import { agentName } from "@/lib/mcp-agents"
+import { type Team } from "@/lib/teams"
+import { copyShown, CopyText } from "@/components/copy-button"
 import { MemberPicker } from "@/components/member-picker"
 import { SimpleSelect } from "@/components/select"
 import { Row, Section, SettingRow } from "@/components/section"
@@ -29,24 +30,23 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/alert-dialog"
-import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextSkeleton } from "@/components/skeletons"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useCount } from "@/lib/last-count"
+import { LoadingLog } from "@/components/team/directory-log"
+import { TeamDirectory } from "@/components/team/team-directory"
 
 /**
- * Team → Security: verified domains, single sign-on (require it, session length, sign-up on first
- * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
- * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
+ * Team → Security: how members sign in at the company (setting it up has its own page, company-setup.tsx), who has to and
+ * for how long it counts, and directory sync (which groups give which role).
  */
 export function TeamSecurity({
   team,
@@ -63,47 +63,54 @@ export function TeamSecurity({
   if (identity.isError)
     return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
-  const needs = (what: string, addon: string) => (
-    <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
-      {what} needs the {addon} add-on.{" "}
-      {canManageBilling ? (
-        <Link href="/billing" className="text-foreground underline underline-offset-4">
-          Add it in Billing
-        </Link>
-      ) : (
-        "Ask the owner or a billing admin to add it in Billing."
-      )}
-    </p>
-  )
+  if (!data.paid)
+    return <NeedsBilling canManageBilling={canManageBilling}>Company sign-in needs a paid plan.</NeedsBilling>
   return (
     <div className="flex flex-col gap-10">
-      {data.sso_addon ? (
-        <>
-          <Domains team={team} identity={data} />
-          <SingleSignOn team={team} identity={data} names={names} />
-        </>
-      ) : (
-        needs("Single sign-on", "SSO")
-      )}
-      {data.scim_addon ? <Directory team={team} identity={data} /> : needs("Directory sync", "SCIM")}
+      <CompanySignIn team={team} identity={data} names={names} />
+      <TeamDirectory team={team} identity={data} />
     </div>
   )
 }
 
-function usePortal(team: Team) {
+/** What is missing, and where it is bought. */
+export function NeedsBilling({ canManageBilling, children }: { canManageBilling: boolean; children: React.ReactNode }) {
+  return (
+    <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
+      {children}{" "}
+      {canManageBilling ? (
+        <Link href="/billing" className="text-foreground underline underline-offset-4">
+          Open Billing
+        </Link>
+      ) : (
+        "Ask the owner or a billing admin."
+      )}
+    </p>
+  )
+}
+
+function usePortal(team: string) {
   return useMutation({
-    mutationFn: (intent: PortalIntent) => openPortal(team.team_id, intent),
+    mutationFn: (intent: PortalIntent) => openPortal(team, intent),
     // The Admin Portal is WorkOS's page; a new tab keeps the console where it was.
     onSuccess: ({ url }) => window.open(url, "_blank", "noopener"),
   })
 }
 
-function useSaveIdentity(team: Team) {
+export function useSaveIdentity(team: string) {
   const queryClient = useQueryClient()
-  return (next: TeamIdentity) => queryClient.setQueryData(identityQuery(team.team_id).queryKey, next)
+  return (next: TeamIdentity) => queryClient.setQueryData(identityQuery(team).queryKey, next)
 }
 
-function PortalButton({ team, intent, children }: { team: Team; intent: PortalIntent; children: React.ReactNode }) {
+export function PortalButton({
+  team,
+  intent,
+  children,
+}: {
+  team: string
+  intent: PortalIntent
+  children: React.ReactNode
+}) {
   const portal = usePortal(team)
   return (
     <span className="flex items-center gap-2">
@@ -120,7 +127,7 @@ function PortalButton({ team, intent, children }: { team: Team; intent: PortalIn
   )
 }
 
-function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+export function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       {ok ? (
@@ -133,74 +140,37 @@ function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   )
 }
 
-const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
-const domainStates: Record<string, string> = {
+export const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
+export const domainStates: Record<string, string> = {
   verified: "Verified",
   pending: "Waiting for DNS",
   failed: "Couldn’t be verified",
 }
 
-function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
-  const domains = identity.sso.domains
-  return (
-    <Section
-      title="Email domains"
-      action={
-        identity.can_manage && (
-          <PortalButton team={team} intent="domain_verification">
-            Verify a domain
-          </PortalButton>
-        )
-      }
-    >
-      <EmailDomainsAbout />
-      {domains.length ? (
-        domains.map((domain) => (
-          <Row
-            key={domain.domain}
-            label={
-              <WithDot dot={ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online />} />}>
-                {domain.domain}
-              </WithDot>
-            }
-          >
-            {!ready(domain.state) && <State ok={false}>{domainStates[domain.state] ?? "Not verified"}</State>}
-          </Row>
-        ))
-      ) : (
-        <p className="py-3 text-sm text-muted-foreground">No verified domains yet.</p>
-      )}
-    </Section>
-  )
-}
-
-function EmailDomainsAbout() {
-  return (
-    <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-      They decide who signs in through your company’s identity provider. They are not addresses for tunnels.
-    </p>
-  )
-}
-
 const hour = 3600
-const requireSsoAbout = "Members sign in only through your identity provider, except those you exempt."
-const mappedAbout = "Only members of a group below that gives a role join the team."
-const directoryAbout = {
+export const mappedAbout = "Only members of a group below that gives a role join the team."
+export const directoryAbout = {
   title: "Directory sync",
-  body: "Your company directory adds and removes members, and its groups decide their roles.",
+  body: "Your company’s provider adds and removes members, and its groups decide their roles.",
 }
-const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
+const requireAbout = "Members reach the team only after signing in at your company, except those you exempt."
+const joinAbout = "People from your verified domains become members the first time they sign in."
+const privateAbout = "Members may connect your company to a Paperboat account with another email address."
 
-/** What this page has, for its next loading: its add-ons, buttons, domains, exempt members and groups (none: -1). */
+/** What this page has, for its next loading; `directory` is 1 for SCIM and 2 for Google. */
 function useShape(identity?: TeamIdentity) {
-  const directory = identity?.directory
+  const { sso, directory } = identity ?? {}
+  const flag = (value: unknown) => identity && Number(Boolean(value))
   return {
-    sso: useCount("sso", identity && Number(identity.sso_addon), 1) === 1,
-    scim: useCount("scim", identity && Number(identity.scim_addon), 1) === 1,
-    manage: useCount("manage", identity && Number(identity.can_manage), 1) === 1,
-    domains: useCount("domains", identity?.sso.domains.length, 1),
-    exempt: useCount("exempt", identity?.sso.exempt.length),
-    groups: useCount("groups", directory && (directory.directory ? directory.groups.length : -1), -1),
+    paid: useCount("paid", flag(identity?.paid), 1) === 1,
+    manage: useCount("manage", flag(identity?.can_manage), 1) === 1,
+    connected: useCount("connected", flag(sso?.kind)) === 1,
+    oidc: useCount("oidc", flag(sso?.kind === "oidc")) === 1,
+    exempt: useCount("exempt", sso?.exempt.length),
+    directory: useCount("directory", directory && (!directory.enabled ? 0 : directory.google ? 2 : 1)),
+    tokens: useCount("tokens", directory?.tokens.length),
+    groups: useCount("groups", directory?.groups.filter((group) => group.role).length),
+    others: useCount("others", flag(directory?.source && directory.groups.some((group) => !group.role))) === 1,
   }
 }
 
@@ -209,75 +179,104 @@ export function SecuritySkeleton() {
   const has = useShape()
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
-  const button = (label: string) => has.manage && <Button disabled>{label}</Button>
-  const needs = (
-    <div className="rounded-lg bg-surface px-4 py-3">
-      <TextSkeleton className="w-80" />
-    </div>
-  )
-  const rows = (count: number) =>
-    Array.from({ length: count }, (_, row) => (
-      <Row key={row} label={<TextSkeleton className="w-32" />}>
-        <TextSkeleton className="w-24" />
-      </Row>
-    ))
+  const button = (label: string) =>
+    has.manage && (
+      <Button variant="outline" disabled>
+        {label}
+      </Button>
+    )
+  if (!has.paid)
+    return (
+      <div className="rounded-lg bg-surface px-4 py-3">
+        <TextSkeleton className="w-80" />
+      </div>
+    )
   return (
     <div className="flex flex-col gap-10" inert>
-      {has.sso ? (
-        <>
-          <Section title="Email domains" action={button("Verify a domain")}>
-            <EmailDomainsAbout />
-            {has.domains ? rows(has.domains) : <div className="py-3">{value}</div>}
-          </Section>
-          <Section title="Single sign-on" action={button("Set up SSO")}>
-            <Row label="Identity provider">{value}</Row>
-            <SettingRow label="Require SSO" description={requireSsoAbout}>
-              {toggle}
-            </SettingRow>
-            <SettingRow label="Join on first sign-in" description={joinAbout}>
-              {toggle}
-            </SettingRow>
-            <Row label="Session length">
-              <Skeleton className="h-8 w-40" />
-            </Row>
-            <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-                <ExemptAbout />
-                {has.manage && <Skeleton className="h-8 w-48 shrink-0" />}
-              </div>
-              {Array.from({ length: has.exempt }, (_, row) => (
-                <div key={row} className="flex items-center justify-between gap-4 pl-1">
-                  {value}
-                  {button("Remove")}
-                </div>
-              ))}
+      <Section title="Company sign-in" action={button(has.connected ? "Edit" : "Set up")}>
+        <Row label="Identity provider">{value}</Row>
+        <Row label="Email domains">{value}</Row>
+        {has.connected && <Row label="Your team’s link">{value}</Row>}
+        <SettingRow label="Require SSO" description={requireAbout}>
+          {toggle}
+        </SettingRow>
+        {has.oidc && (
+          <SettingRow label="Allow private accounts" description={privateAbout}>
+            {toggle}
+          </SettingRow>
+        )}
+        <SettingRow label="Join on first sign-in" description={joinAbout}>
+          {toggle}
+        </SettingRow>
+        <Row label="Session length">
+          <Skeleton className="h-8 w-40" />
+        </Row>
+        <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <ExemptAbout />
+            {has.manage && <Skeleton className="h-8 w-48 shrink-0" />}
+          </div>
+          {Array.from({ length: has.exempt }, (_, row) => (
+            <div key={row} className="flex items-center justify-between gap-4 pl-1">
+              {value}
+              {button("Remove")}
             </div>
-          </Section>
-        </>
-      ) : (
-        needs
-      )}
-      {has.scim ? (
-        <Section title="Directory sync" info={directoryAbout} action={button("Connect a directory")}>
-          {has.groups < 0 ? (
-            <div className="py-3">{value}</div>
-          ) : (
-            <>
-              <Row label="Directory">{value}</Row>
-              <Row label="Last sync">{value}</Row>
-              <SettingRow label="Only people in mapped groups" description={mappedAbout}>
-                {toggle}
+          ))}
+        </div>
+      </Section>
+      <Section
+        title="Directory sync"
+        info={directoryAbout}
+        action={button(["Set up", "New token", "New key"][has.directory])}
+      >
+        {has.directory === 0 && <div className="border-b border-divider py-3">{value}</div>}
+        {has.directory === 1 && (
+          <>
+            <Row label="SCIM address">{value}</Row>
+            {Array.from({ length: has.tokens }, (_, row) => (
+              <SettingRow
+                key={row}
+                label={<TextSkeleton className="w-40" />}
+                description={<TextSkeleton line="" className="w-48" />}
+              >
+                {button("Remove")}
               </SettingRow>
-              {rows(has.groups)}
-              <span className="flex h-7.5 items-end pt-2 text-xs">
-                <Skeleton className="h-3 w-80" />
-              </span>
-            </>
-          )}
-        </Section>
-      ) : (
-        needs
-      )}
+            ))}
+            <Row label="People">{value}</Row>
+            <Row label="Last sync">{value}</Row>
+          </>
+        )}
+        {has.directory === 2 && (
+          <>
+            <Row label="Service account">{value}</Row>
+            <Row label="People at Google">{value}</Row>
+            <SettingRow label="Last sync" description={<TextSkeleton line="" className="w-32" />}>
+              {button("Sync now")}
+            </SettingRow>
+          </>
+        )}
+        {has.directory > 0 && (
+          <SettingRow label="Only people in mapped groups" description={mappedAbout}>
+            {toggle}
+          </SettingRow>
+        )}
+        {Array.from({ length: has.groups }, (_, row) => (
+          <Row key={row} label={value}>
+            <Skeleton className="h-8 w-28 sm:w-40" />
+          </Row>
+        ))}
+        {has.others && has.manage && (
+          <Row label="Add a group">
+            <Skeleton className="h-8 w-60 max-w-full" />
+          </Row>
+        )}
+        {has.directory > 0 && has.manage && (
+          <SettingRow label="Turn off directory sync" description="Everyone stays and becomes an ordinary member.">
+            {button("Turn off")}
+          </SettingRow>
+        )}
+      </Section>
+      {(has.directory > 0 || has.oidc) && <LoadingLog />}
     </div>
   )
 }
@@ -288,72 +287,83 @@ const sessionLabel = (seconds: number) =>
     ? `${seconds / (24 * hour)} ${seconds === 24 * hour ? "day" : "days"}`
     : `${seconds / hour} ${seconds === hour ? "hour" : "hours"}`
 
-function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
-  const save = useSaveIdentity(team)
+type Review = { list: SsoReview; asked: SsoChange }
+
+function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
+  const save = useSaveIdentity(team.team_id)
   const sso = identity.sso
-  const [review, setReview] = useState<SsoReview>()
+  const [review, setReview] = useState<Review>()
   const change = useMutation({
     mutationFn: (next: SsoChange) => updateSso(team.team_id, next),
     onSuccess: (next) => {
       setReview(undefined)
       save(next)
     },
-    onError: (error) => {
-      // Requiring SSO first lists who would lose access; the same request with the digest confirms.
-      if (error instanceof ApiError && error.code === "sso_review_required") setReview(error.details as SsoReview)
+    onError: (error, asked) => {
+      // Locking people out first lists them; the same request with the digest confirms.
+      if (error instanceof ApiError && error.code === "sso_review_required")
+        setReview({ list: error.details as SsoReview, asked })
     },
   })
-  const connected = sso.connections.some((connection) => ready(connection.state))
+  const connected = sso.kind !== ""
   const sessions = [...new Set([...sessionChoices, sso.session_seconds])]
     .filter((seconds) => seconds >= sso.session_min_seconds && seconds <= sso.session_max_seconds)
     .sort((a, b) => a - b)
   const failed = change.isError && !(change.error instanceof ApiError && change.error.code === "sso_review_required")
+  const off = !identity.can_manage || change.isPending
+  const verified = sso.domains.filter((domain) => ready(domain.state)).map((domain) => domain.domain)
 
   return (
     <Section
-      title="Single sign-on"
+      title="Company sign-in"
       action={
         identity.can_manage && (
-          <PortalButton team={team} intent="sso">
-            {connected ? "Edit SSO" : "Set up SSO"}
-          </PortalButton>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={`/team/sign-in?team=${encodeURIComponent(team.team_id)}`} />}
+          >
+            {connected || sso.oidc_untested ? "Edit" : "Set up"}
+          </Button>
         )
       }
     >
       <Row label="Identity provider">
-        {sso.connections.length ? (
-          <span className="flex flex-wrap items-center gap-x-3">
-            {sso.connections.map((connection, index) => (
-              <WithDot
-                capitals
-                key={index}
-                dot={
-                  <HoverTip
-                    label={connection.state === "active" ? "Active" : "Not active"}
-                    content={<StatusDot online={connection.state === "active"} />}
-                  />
-                }
-              >
-                {providerName(connection.type)}
-              </WithDot>
-            ))}
-          </span>
+        <Provider identity={identity} />
+      </Row>
+      <Row label="Email domains">
+        {verified.length ? (
+          <span title={verified.join(", ")}>{verified.join(", ")}</span>
         ) : (
-          <span className="text-muted-foreground">Not set up</span>
+          <span className="text-muted-foreground">None verified</span>
         )}
       </Row>
+      {connected && (
+        <Row label="Your team’s link">
+          <CopyText value={sso.sign_in_url} className={copyShown} />
+        </Row>
+      )}
       <Toggle
         label="Require SSO"
-        description={requireSsoAbout}
+        description={requireAbout}
         checked={sso.required}
-        disabled={!identity.can_manage || change.isPending || (!sso.required && !connected)}
+        disabled={off || (!sso.required && !connected)}
         onChange={(required) => change.mutate({ required })}
       />
+      {sso.kind === "oidc" && (
+        <Toggle
+          label="Allow private accounts"
+          description={privateAbout}
+          checked={sso.allow_private_accounts}
+          disabled={off}
+          onChange={(allow_private_accounts) => change.mutate({ allow_private_accounts })}
+        />
+      )}
       <Toggle
         label="Join on first sign-in"
         description={joinAbout}
         checked={sso.jit}
-        disabled={!identity.can_manage || change.isPending}
+        disabled={off}
         onChange={(jit) => change.mutate({ jit })}
       />
       <Row label="Session length" htmlFor="sso-session">
@@ -362,7 +372,7 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
           name="session_seconds"
           className="w-40 shrink-0"
           value={String(sso.session_seconds)}
-          disabled={!identity.can_manage || change.isPending}
+          disabled={off}
           onValueChange={(next) => change.mutate({ session_seconds: Number(next) })}
           options={sessions.map((seconds) => ({ value: String(seconds), label: sessionLabel(seconds) }))}
         />
@@ -373,32 +383,104 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
         </p>
       )}
       <Exemptions team={team} identity={identity} names={names} />
-
-      <AlertDialog open={Boolean(review)} onOpenChange={(open) => !open && setReview(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Require SSO?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {review?.members.length === 1 ? "This member loses" : `These ${review?.members.length} members lose`}{" "}
-              access until they sign in with SSO:
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="max-h-48 overflow-y-auto text-sm">
-            {review?.members.map((member) => (
-              <li key={member.account_id} className="py-0.5">
-                {names.get(member.account_id) ?? member.email}
-              </li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => review && change.mutate({ required: true, confirm: review.digest })}>
-              Require SSO
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {review && (
+        <ReviewDialog
+          review={review}
+          names={names}
+          pending={change.isPending}
+          onClose={() => setReview(undefined)}
+          onConfirm={() => change.mutate({ ...review.asked, confirm: review.list.digest })}
+        />
+      )}
     </Section>
+  )
+}
+
+/** How members sign in now, and that newer settings wait for their test. */
+function Provider({ identity: { sso } }: { identity: TeamIdentity }) {
+  if (sso.oidc_untested)
+    return (
+      <State ok={false}>
+        {oidcNames[sso.oidc_untested.kind]} {sso.oidc ? "changes wait for a test" : "waits for a test"}
+      </State>
+    )
+  const active = sso.oidc
+    ? [oidcNames[sso.oidc.kind]]
+    : sso.connections.filter((connection) => ready(connection.state)).map((connection) => providerName(connection.type))
+  if (!active.length) return <span className="text-muted-foreground">Not set up</span>
+  return (
+    <WithDot capitals dot={<HoverTip label="Active" content={<StatusDot online />} />}>
+      {active.join(", ")}
+    </WithDot>
+  )
+}
+
+/** Who loses access, before it happens. */
+function ReviewDialog({
+  review: { list, asked },
+  names,
+  pending,
+  onClose,
+  onConfirm,
+}: {
+  review: Review
+  names: Map<string, string>
+  pending: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const requires = asked.required === true
+  const who = (entry: { account_id: string; email: string }) => names.get(entry.account_id) ?? entry.email
+  const { members, access } = list
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{requires ? "Require SSO?" : "Stop allowing private accounts?"}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <div className="flex max-h-72 flex-col gap-4 overflow-y-auto text-sm">
+          {members.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="text-muted-foreground">
+                {requires
+                  ? "No access until they sign in at your company:"
+                  : "No access until they sign in with a work account:"}
+              </p>
+              <ul>
+                {members.map((member) => (
+                  <li key={member.account_id} className="truncate py-0.5">
+                    {who(member)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {access.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="text-muted-foreground">Stop until their owner approves them:</p>
+              <ul>
+                {access.map((entry) => (
+                  <li key={entry.kind + entry.id} className="flex justify-between gap-4 py-0.5">
+                    <span className="min-w-0 truncate">
+                      {entry.kind === "token"
+                        ? `API token ${entry.name}`
+                        : `AI agent ${agentName({ client_name: entry.name })}`}
+                    </span>
+                    <span className="min-w-0 truncate text-muted-foreground">{who(entry)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} onClick={onConfirm}>
+            {pending ? "Saving…" : requires ? "Require SSO" : "Stop allowing"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -427,8 +509,8 @@ function ExemptAbout({ max }: { max?: number }) {
     <div className="flex flex-1 basis-60 flex-col gap-0.5">
       <span>Exempt from SSO</span>
       <span className="text-xs text-muted-foreground">
-        Up to {max ?? <Skeleton className="inline-block h-2 w-[1ch]" />} members who can still sign in without SSO, for
-        when the identity provider is down.
+        Up to {max ?? <Skeleton className="inline-block h-2 w-[1ch]" />} members who reach the team without it, for when
+        the identity provider is down.
       </span>
     </div>
   )
@@ -436,7 +518,7 @@ function ExemptAbout({ max }: { max?: number }) {
 
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
 function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
-  const save = useSaveIdentity(team)
+  const save = useSaveIdentity(team.team_id)
   const exempt = identity.sso.exempt
   const change = useMutation({
     mutationFn: ({ account, on }: { account: string; on: boolean }) => setExempt(team.team_id, account, on),
@@ -476,103 +558,5 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         </span>
       )}
     </div>
-  )
-}
-
-const groupRoles = ["admin", "billing", "auditor", "member"]
-
-function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
-  const save = useSaveIdentity(team)
-  const time = useTimeFormat()
-  const directory = identity.directory
-  const change = useMutation({
-    mutationFn: ({ roles, mappedOnly }: { roles: Record<string, string>; mappedOnly: boolean }) =>
-      updateDirectory(team.team_id, roles, mappedOnly),
-    onSuccess: save,
-  })
-  const current = Object.fromEntries(directory.groups.map((group) => [group.id, group.role]))
-  return (
-    <Section
-      title="Directory sync"
-      info={directoryAbout}
-      action={
-        identity.can_manage && (
-          <PortalButton team={team} intent="dsync">
-            {directory.directory ? "Edit directory" : "Connect a directory"}
-          </PortalButton>
-        )
-      }
-    >
-      {!directory.directory ? (
-        <p className="py-3 text-sm text-muted-foreground">No directory connected.</p>
-      ) : (
-        <>
-          <Row label="Directory">
-            <span className="flex items-center gap-2">
-              <WithDot
-                capitals
-                dot={
-                  <HoverTip
-                    label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
-                    content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
-                  />
-                }
-              >
-                {providerName(directory.directory.type)}
-              </WithDot>
-              · {directory.users} {directory.users === 1 ? "person" : "people"}
-            </span>
-          </Row>
-          <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
-          {directory.error && (
-            <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>
-          )}
-          <Toggle
-            label="Only people in mapped groups"
-            description={mappedAbout}
-            checked={directory.mapped_only}
-            disabled={!identity.can_manage || change.isPending}
-            onChange={(mappedOnly) => change.mutate({ roles: current, mappedOnly })}
-          />
-          {directory.groups.length ? (
-            directory.groups.map((group) => (
-              <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
-                <SimpleSelect
-                  id={`group-${group.id}`}
-                  className="w-40 shrink-0"
-                  value={group.role || "none"}
-                  disabled={!identity.can_manage || change.isPending}
-                  onValueChange={(next) =>
-                    change.mutate({
-                      roles: { ...current, [group.id]: next === "none" ? "" : next },
-                      mappedOnly: directory.mapped_only,
-                    })
-                  }
-                  options={[
-                    { value: "none", label: "No role" },
-                    ...groupRoles.map((role) => ({ value: role, label: roleLabels[role] })),
-                  ]}
-                />
-              </Row>
-            ))
-          ) : (
-            <p className="py-3 text-sm text-muted-foreground">The directory has no groups yet.</p>
-          )}
-          {change.isError && (
-            <p className="py-2 text-sm text-destructive">
-              <ErrorMessage error={change.error} />
-            </p>
-          )}
-        </>
-      )}
-      {directory.directory && (
-        <span className="pt-2 text-xs text-muted-foreground">
-          <Badge variant="outline" className="mr-1.5 font-normal">
-            Managed by directory
-          </Badge>
-          members change role or leave only through the directory.
-        </span>
-      )}
-    </Section>
   )
 }

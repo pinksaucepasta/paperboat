@@ -1042,7 +1042,7 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended", serverfeature.MissingCode:
+	case "team_suspended", api.TeamSSORequiredCode, api.ConfirmEmailFirstCode, serverfeature.MissingCode:
 		return apiErr.Error()
 	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
@@ -1050,7 +1050,7 @@ func friendlyAPIError(err error) string {
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
-		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
+		api.TeamApprovalRequiredCode, "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
 	case "machine_team_limit": // the server's sentence has the number
 		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))

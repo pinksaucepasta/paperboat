@@ -150,7 +150,7 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
 // user:<email> → user:#<account>, tunnel:<name> → tunnel:#<id>, service:<machine>/<name> →
-// service:#<id> (an IP or range after it stays) and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
+// service:#<id> (an IP or range after it stays) and service:<machine>/* → service:#<machine id>/*, a config_sync repository → #<id> <name>. Names that do not resolve are left as they are
 // (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
@@ -185,7 +185,10 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 		}
 		return s, true
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return rewriteRepositories(out, x.internalRepository)
 }
 
 // Externalize renders a stored file with current names, dropping references to machines,
@@ -231,7 +234,10 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 		}
 		return s, true
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return rewriteRepositories(out, x.externalRepository)
 }
 
 // nameLeftAdders names who left the team beside each added-by:group: target of a group they are still in, because

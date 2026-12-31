@@ -63,11 +63,11 @@ Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 
 .PP
 \fB--remove-sentry-dsn\fP
-	stop reporting errors: delete the stored DSN
+	delete the stored DSN: errors go to the server the node is connected to again
 
 .PP
 \fB--sentry-dsn\fP=""
-	DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)
+	DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report to the server they are connected to)
 
 .PP
 \fB--state-dir\fP="/var/lib/paperboat-selfhost"

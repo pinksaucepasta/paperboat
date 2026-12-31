@@ -152,18 +152,16 @@ func claimEdition(ctx context.Context, store *db.DB, full bool) error {
 	return nil
 }
 
-// connected are the optional things the operator of this server connected.
-func connected(cfg config.Config, mail bool) []string {
+// connected are the optional things the operator of this server connected in its settings file. What an admin connects in
+// the panel is added at each answer (httpapi.Options.features).
+func connected(cfg config.Config) []string {
 	features := []string{}
 	for name, on := range map[string]bool{
-		serverfeature.Mail:         mail,
 		serverfeature.GitHub:       cfg.GitHub.AppID != "",
 		serverfeature.GitHubToken:  cfg.GitHubTokens(),
 		serverfeature.ErrorTracker: cfg.Reporting.APIBaseURL != "" && cfg.Secrets.SentryAPIToken != "",
-		serverfeature.Analytics:    cfg.Analytics.PostHogProjectID != "" && cfg.Secrets.PostHogPersonalKey != "",
 		// Only a server without plans: the hosted service keeps a team's files in the team's own bucket alone.
 		serverfeature.PersonalBucket: cfg.Billing.Limits.NoPlans,
-		serverfeature.ServerStorage:  cfg.Billing.Limits.NoPlans && cfg.Diagnostics.ObjectEndpoint != "",
 	} {
 		if on {
 			features = append(features, name)

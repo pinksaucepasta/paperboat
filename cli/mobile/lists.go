@@ -178,6 +178,10 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
 	page, err := client.ListTunnelsV1(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
@@ -187,12 +191,13 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
-		items = append(items, tunnelRow(t, ended))
+		items = append(items, tunnelRow(t, ended, s.profile.Account.ID))
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }
 
-func tunnelRow(t api.Tunnel, ended bool) map[string]any {
+// tunnelRow is one tunnel as the app shows it to the account me.
+func tunnelRow(t api.Tunnel, ended bool, me string) map[string]any {
 	address, target, name, status := t.StableEndpoint, "", t.Name, t.SummaryCode // host:port when it serves only TCP or UDP ports, which no browser opens
 	if strings.Contains(address, "://") {
 		address = publicURL(address)
@@ -207,8 +212,15 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	if t.Lease != nil {
 		name, status, port = "", leaseStatus(t.Lease.State), false
 	}
+	access, maker := whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port), t.AccountID
+	if t.OwnerTeamID != "" {
+		maker = t.CreatedByActorID
+	}
+	if access == "me" && !port && maker != me { // console free-browser-gate.tsx, madeBy and audienceWords
+		access = "owner"
+	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
-		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+		"access": access}
 	if files {
 		row["files"] = true
 	}

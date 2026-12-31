@@ -47,6 +47,38 @@ make build    # binaries in .build/
 make test     # vet and unit tests
 ```
 
+## Developing
+
+`make dev` starts everything on this computer: PostgreSQL, the server (the self-hosted one), console, admin panel and a node
+(edge and relay), and builds a `pb` for it. It needs Go, [Bun](https://bun.sh) and Docker, on Linux, macOS or in WSL2, and
+does not touch a `pb` that is installed.
+
+```sh
+make dev          # Ctrl+C stops it and keeps the data
+make dev-code     # the admin's authenticator code now
+make dev-reset    # delete the data and start over
+```
+
+It prints the addresses, the passwords of an admin and a team member (made for this checkout), and the command that joins a
+container. A change to console or admin panel shows in the open page; a change to a Go part rebuilds and restarts that part, and an
+error leaves the running one alone. Everything is in `.dev/`, except what `next dev` and `bun install` write.
+
+- **Browser**: tunnels and browser terminals are https with certificates of `.dev/certificates/ca.pem`. Trust it in your browser,
+  or go past the warning. It is only good for the development domain.
+- **Own PostgreSQL**: `PAPERBOAT_DEV_DATABASE=postgres://… make dev`, with an empty database.
+- **Other computers and phones** cannot reach `.localhost` names. Make the DNS record `*.dev.example.com` lead to this computer's
+  address in your network and run `PAPERBOAT_DEV_DOMAIN=dev.example.com make dev`. With the key of your DNS company Let's Encrypt
+  makes the certificates and nothing has to be trusted by hand:
+
+  ```sh
+  export PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
+  export PAPERBOAT_CERTIFICATES_DNS_SETTINGS='{"api_token":"..."}'
+  ```
+
+  Without it, every computer, browser and phone must trust `.dev/certificates/ca.pem` first.
+- **Join a computer**: copy `.dev/bin/pb` to it, then `./pb install && pb login`. On a computer that already has `pb`, use the
+  container command instead: only one `pb` runs on a computer.
+
 ## Bugs and security
 
 Report bugs in [issues](https://github.com/pinksaucepasta/paperboat/issues). Report security problems privately, see [SECURITY.md](SECURITY.md).

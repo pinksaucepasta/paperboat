@@ -154,6 +154,7 @@ func validProductionConfig() Config {
 	cfg.Diagnostics.ObjectEndpoint = "https://diagnostics.example.test"
 	cfg.Diagnostics.ObjectRegion = "fsn1"
 	cfg.Diagnostics.ObjectBucket = "paperboat-diagnostics"
+	cfg.Diagnostics.ObjectInternalAddress = "127.0.0.1:3900"
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-key"
 	cfg.Secrets.DiagnosticsSecretKey = "diagnostics-secret-key"
 	cfg.Secrets.CertificateDNSSettings = `{"api_token":"dns-secret-value"}`
@@ -294,7 +295,6 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 	cfg.Secrets.EdgeControlCredential = "edge-control-credential-secret"
 	cfg.Secrets.GitHubClientID = "github-client-id-secret"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
-	cfg.Secrets.SMTPPassword = "smtp-password-secret"
 	cfg.Secrets.MintSigningKeys = []string{"current:mint-signing-private-value"}
 	wantMintSigningKeys := append([]string(nil), cfg.Secrets.MintSigningKeys...)
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-private-value"
@@ -307,7 +307,6 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 		strings.Contains(out, "edge-control-credential-secret") ||
 		strings.Contains(out, "github-client-id-secret") ||
 		strings.Contains(out, "github-client-secret") ||
-		strings.Contains(out, "smtp-password-secret") ||
 		strings.Contains(out, "current:") || strings.Contains(out, "mint-signing-private-value") ||
 		strings.Contains(out, "diagnostics-access-private-value") ||
 		strings.Contains(out, "diagnostics-secret-private-value") ||
@@ -558,13 +557,13 @@ func TestProductionRefusesARuntimeDomainOverlappingTheTunnelDomain(t *testing.T)
 	}
 }
 
-func TestMailSiteURLIsCheckedEvenWhenMailIsOff(t *testing.T) {
+func TestMailSiteURLIsChecked(t *testing.T) {
 	m := TransactionalMail{InvitationLifetimeSeconds: 3600, SiteURL: "not-a-url"}
-	if err := m.Validate(""); err == nil || !strings.Contains(err.Error(), "site_url") {
-		t.Fatalf("a site URL that is no HTTPS origin was accepted with mail off: %v", err)
+	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "site_url") {
+		t.Fatalf("a site URL that is no HTTPS origin was accepted: %v", err)
 	}
 	m.SiteURL = "https://site.example.test"
-	if err := m.Validate(""); err != nil {
+	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -573,7 +572,7 @@ func TestMailSiteURLIsCheckedEvenWhenMailIsOff(t *testing.T) {
 func TestDiagnosticsInternalAddressIsLoopbackOrPrivate(t *testing.T) {
 	for address, ok := range map[string]bool{
 		"127.0.0.1:3900": true, "[::1]:3900": true, "10.1.2.3:3900": true, "[fd00::2]:3900": true,
-		"203.0.113.7:3900": false, "127.0.0.1": false, "127.0.0.1:0": false, "localhost:3900": false, "0.0.0.0:3900": false, "http://127.0.0.1:3900": false,
+		"203.0.113.7:3900": false, "": false, "127.0.0.1": false, "127.0.0.1:0": false, "localhost:3900": false, "0.0.0.0:3900": false, "http://127.0.0.1:3900": false,
 	} {
 		cfg := validProductionConfig()
 		cfg.Diagnostics.ObjectInternalAddress = address

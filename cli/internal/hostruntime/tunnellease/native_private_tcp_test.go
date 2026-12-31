@@ -40,6 +40,45 @@ func TestAMachinesPortSaysTheSSOSignInIsDue(t *testing.T) {
 	}
 }
 
+// A port that an access rule closes says so, and who can change it, on a dial and when asked; no other refusal does.
+func TestAMachinesPortSaysWhichRuleBlocksIt(t *testing.T) {
+	code := ""
+	access, err := NewNativePrivateTCPAccess(NativePrivateTCPAccessConfig{
+		Grants: nativePrivateGrantIssuerFunc(func(_ context.Context, r api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
+			if r.ResourceID != "machine_1" || r.RouteID != "tcp:5432" {
+				t.Errorf("asked for %+v", r)
+			}
+			return api.NativePrivateGrant{}, &api.APIError{Status: 403, Code: code}
+		}),
+		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) {
+			return nil, errors.New("must not dial")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for refused, want := range map[string]string{
+		"port_blocked_by_owner": "An access rule blocks port 5432 on this machine; the machine's owner can change that.",
+		"port_blocked_by_team":  "An access rule blocks port 5432 on this machine; a team admin can change that.",
+		"forbidden":             "",
+	} {
+		code = refused
+		got, dialed := "", ""
+		if refusal := access.BlockedPort(t.Context(), "machine_1", 5432); refusal != nil {
+			got = refusal.Message
+		}
+		var refusal *lanroute.Refusal
+		if _, err := access.DialMachine(t.Context(), "machine_1", 5432); !errors.Is(err, ErrPrivateTCPAccessForbidden) {
+			t.Errorf("%s: dial = %v", refused, err)
+		} else if errors.As(err, &refusal) {
+			dialed = refusal.Message
+		}
+		if got != want || dialed != want {
+			t.Errorf("%s: asked %q, dialed %q, want %q", refused, got, dialed, want)
+		}
+	}
+}
+
 func TestNativePrivateTCPAccessClassifiesControlPlaneDenial(t *testing.T) {
 	access, err := NewNativePrivateTCPAccess(NativePrivateTCPAccessConfig{
 		Grants: nativePrivateGrantIssuerFunc(func(context.Context, api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {

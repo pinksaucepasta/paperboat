@@ -244,6 +244,17 @@ func (a *NativePrivateTCPAccess) DialMachine(ctx context.Context, machineID stri
 	return a.openGrant(ctx, operation, grant)
 }
 
+// BlockedPort asks the server, once, whether an access rule closes a machine's port to this user; nil for every other answer.
+func BlockedPort(ctx context.Context, grants NativePrivateGrantIssuer, machineID string, port int) *lanroute.Refusal {
+	_, err := grants.IssueNativePrivateGrant(ctx, api.NativePrivateGrantRequest{OperationID: nativePrivateOperationID(), ResourceKind: "machine_service", ResourceID: machineID, RouteID: "tcp:" + strconv.Itoa(port), Protocol: "tcp"})
+	return lanroute.PortBlocked(err, port)
+}
+
+// BlockedPort is BlockedPort with this access's own grants.
+func (a *NativePrivateTCPAccess) BlockedPort(ctx context.Context, machineID string, port int) *lanroute.Refusal {
+	return BlockedPort(ctx, a.config.Grants, machineID, port)
+}
+
 // machineGrant obtains access to one port of a machine, in one protocol.
 func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID string, port int, protocol string) (string, api.NativePrivateGrant, error) {
 	var none api.NativePrivateGrant
@@ -271,6 +282,9 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 		failure := nativePrivateTCPFailed(ctx, "grant_issue", err)
 		if due := lanroute.SignInDue(failure); due != nil {
 			return "", none, due
+		}
+		if blocked := lanroute.PortBlocked(failure, port); blocked != nil {
+			return "", none, blocked
 		}
 		return "", none, failure
 	}

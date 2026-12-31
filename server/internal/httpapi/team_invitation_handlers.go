@@ -44,6 +44,10 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 			writeError(w, r, 400, "invalid_request", "Direction must be received or sent.")
 			return
 		}
+		if r.PathValue("team_id") == "" && teamPin(r.Context()) != "" { // invitations are to the person, not to the token's team
+			writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset([]teams.InvitationSummary{}, query.Limit, query.Offset, 0)})
+			return
+		}
 		items, total, err := discovery.InvitationInventory(r.Context(), account, r.PathValue("team_id"), query.Q, query.State, query.Owner, direction, query.Limit, query.Offset)
 		if err != nil {
 			writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)

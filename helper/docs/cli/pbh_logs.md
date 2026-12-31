@@ -4,7 +4,7 @@ Show the logs of the parts here, or of one (--follow, --since, --lines)
 
 ### Synopsis
 
-Show the logs of the parts on this machine. Name one (server|console|admin|proxy|storage|relay|edge|database), or none
+Show the logs of the parts on this machine. Name one (server|console|admin|proxy|storage|tracker|relay|edge|database), or none
 for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
 (for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps
 streaming until interrupted. Needs root (it re-runs itself with sudo).

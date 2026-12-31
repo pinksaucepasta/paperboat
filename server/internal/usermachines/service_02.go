@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -168,21 +169,14 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		key := sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}
 		row, err := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, key)
 		if err == nil {
-			if !row.OwnerTeamID.Valid && row.UserID != userID {
-				return ErrMachineIdentityConflict
-			}
-			if row.OwnerTeamID.Valid {
-				var canManage bool
-				if err := tx.QueryRow(ctx, `SELECT machine_management_allowed($1,$2)`, userID, row.ID).Scan(&canManage); err != nil {
-					return err
-				}
-				if !canManage {
-					refusedID = row.ID
-					return ErrMachineIdentityConflict
-				}
+			if refusedID, err = mayInstallTx(ctx, tx, userID, row); err != nil {
+				return err
 			}
 			// Before the platform check: a recipe session learns nothing about a machine that is not its own.
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
+				return err
+			}
+			if err := refuseTeamTokenAdoptionTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
@@ -231,6 +225,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := refuseRecipeNewMachineTx(ctx); err != nil {
 			return err
 		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
+		}
 		machineID := newID("machine")
 		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit)
 		if err != nil {
@@ -269,6 +266,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
+		if err := placeTeamTokenMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
+			return err
+		}
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
@@ -295,10 +295,7 @@ func (s *Service) completeAuthenticatedMachineInstallationTx(ctx context.Context
 		return dbsqlc.UserMachine{}, err
 	}
 	if row.SeatState == "released" {
-		if s.seats == nil {
-			return dbsqlc.UserMachine{}, ErrSeatUnavailable
-		}
-		if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+		if err := s.reserveSeat(ctx, tx, userID, row.OwnerTeamID); err != nil {
 			return dbsqlc.UserMachine{}, err
 		}
 		if n, err := tx.Queries().OccupyUserMachineSeat(ctx, dbsqlc.OccupyUserMachineSeatParams{ID: row.ID, UserID: userID}); err != nil || n != 1 {
@@ -466,13 +463,15 @@ type UserMachine struct {
 	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
 	Recipe string `json:"recipe,omitempty"`
 	// Update is the machine's latest update observation, null before its first report.
-	Update        *UpdateObservation `json:"update"`
-	CanManage     bool               `json:"can_manage"`
-	Shared        bool               `json:"shared"`
-	ID            string             `json:"id"`
-	EnvironmentID string             `json:"environment_id"`
-	Alias         string             `json:"alias"`
-	Platform      string             `json:"platform"`
+	Update    *UpdateObservation `json:"update"`
+	CanManage bool               `json:"can_manage"`
+	// CanMaintain: the viewer may look after the machine (policy action machine_manage); CanManage holds it too.
+	CanMaintain   bool   `json:"can_maintain"`
+	Shared        bool   `json:"shared"`
+	ID            string `json:"id"`
+	EnvironmentID string `json:"environment_id"`
+	Alias         string `json:"alias"`
+	Platform      string `json:"platform"`
 	// DeviceType is the machine's effective device type (shared/devicetype): the user's override, else what the
 	// daemon detected, else "". DeviceTypeOverride is null for Automatic.
 	DeviceType         string  `json:"device_type"`

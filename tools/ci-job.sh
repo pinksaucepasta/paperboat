@@ -12,7 +12,9 @@
 #                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
+#   scim                                  the team directory against scim2-tester, a real authentik and Google's description
 #   e2e | e2e-multi                       the end-to-end core / three server instances
+#   dev                                   make dev from the first start to the reset (tools/dev-check.sh); only when named
 #   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
@@ -81,6 +83,14 @@ start_pocket_id() { # a real sign-in provider for TestPocketID, with a certifica
   for _ in $(seq 60); do curl -fsS --cacert $dir/cert.pem https://localhost:1411/healthz >/dev/null 2>&1 && return 0; sleep 1; done
   docker logs pocket-id; return 1
 }
+company_providers() { # the providers a team signs in at in server/ee/teamidentity's tests, which start them: Dex, and Vercel's emulator on Node
+  export PAPERBOAT_TEST_DEX_IMAGE=dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+  export PAPERBOAT_TEST_NODE_IMAGE=node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f PAPERBOAT_TEST_EMULATE_DIR=/tmp/emulate
+  mkdir -p "$PAPERBOAT_TEST_EMULATE_DIR"
+  docker pull -q "$PAPERBOAT_TEST_DEX_IMAGE" & local dex=$!
+  docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PAPERBOAT_TEST_EMULATE_DIR:/app" -w /app "$PAPERBOAT_TEST_NODE_IMAGE" \
+    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0 && wait $dex
+}
 # start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
 start_garage() {
   local dir; dir=$(mktemp -d)
@@ -125,6 +135,9 @@ go_module() {
   cd "$root/$module" || exit 2
   if [ "$module" = server ] && [ -z "${LINT_ONLY:-}" ] && { [ -z "$PACKAGES" ] || [[ $PACKAGES == *internal/signin* ]]; }; then
     start_pocket_id || failed=1
+  fi
+  if [ "$module" = server ] && [ -z "${LINT_ONLY:-}" ] && { [ -z "$PACKAGES" ] || [[ $PACKAGES == *ee/teamidentity* ]]; }; then
+    company_providers || failed=1
   fi
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
@@ -363,19 +376,22 @@ console_browser() { # against stub servers, no real one
   SHOTS=/tmp/ci-output/shots/dns in_dir console timeout 600 node scripts/check-dns-status.mjs # likewise
   SHOTS=/tmp/ci-output/shots/dns-badges in_dir console timeout 600 node scripts/check-dns-binding-badges.mjs # likewise
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
-  (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
+  (cd console && PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/company in_dir console timeout 900 node scripts/check-company-sign-in.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-ended-tunnels.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 900 node scripts/check-inspector.mjs /tmp/ci-output/shots/inspector
   local terminal
   for terminal in size panes tabs details; do # against the same stub and console
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
   done
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
+  ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/passkeys in_dir console timeout 900 node scripts/check-vault-passkeys.mjs # a name: no passkey belongs to an address
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
@@ -475,6 +491,13 @@ prepush_job() { # the pre-push hook's checks of the changed packages, on a CI ma
   check python3 tools/hooks/pre-push --check-tree @.pb-prepush-plan.json
 }
 
+dev_job() {
+  install_go; install_bun console; install_node
+  npm install --silent --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs check tools/dev-check.sh
+}
+
 e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (tools/e2e/run.sh)
   shard_plan # SHARD/SHARDS (a shard job) set RUN to the shard's update-matrix cells
   install_go
@@ -526,6 +549,41 @@ skip_audit() { # No silent skips: a Go test that skipped in every step and ran i
   check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
+scim_job() { # our SCIM server against scim2-tester and a real authentik, and our Google reader against Google's published description
+  local key secret password py=/tmp/scim2-tester/bin/python
+  key=$(openssl rand -hex 32) secret=$(openssl rand -hex 32) password=$(openssl rand -hex 16)
+  install_go
+  start_postgres pg 5432 lane_test || failed=1
+  docker exec pg createdb -U postgres authentik || failed=1
+  export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000'
+  step "scim2-tester"
+  apt_install python3-venv
+  python3 -m venv /tmp/scim2-tester && check $py -m pip install -q scim2-tester==0.6.6 scim2-client==0.14.1 scim2-models==0.12.7 httpx2==2.18.4
+  step "authentik"
+  local part image=ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+  for part in server worker; do
+    docker run -d --name "authentik-$part" --shm-size 512m --add-host host.docker.internal:host-gateway $([ $part = worker ] || echo -p 127.0.0.1:9000:9000) \
+      -e AUTHENTIK_POSTGRESQL__HOST=host.docker.internal -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=postgres \
+      -e AUTHENTIK_POSTGRESQL__PASSWORD=postgres -e AUTHENTIK_SECRET_KEY="$secret" -e AUTHENTIK_BOOTSTRAP_TOKEN="$key" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$password" \
+      -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.test -e AUTHENTIK_WEB__BASE_URL=http://127.0.0.1:9000 -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
+      "$image" $part >/dev/null || failed=1
+  done
+  # Ready: the bootstrap token works and the worker made the default SCIM mappings.
+  local ready="http://127.0.0.1:9000/api/v3/propertymappings/provider/scim/?managed=goauthentik.io/providers/scim/group"
+  for _ in $(seq 300); do curl -fsS -H "Authorization: Bearer $key" "$ready" 2>/dev/null | grep -q '"pk"' && break; sleep 1; done
+  curl -fsS -H "Authorization: Bearer $key" "$ready" | grep -q '"pk"' || { docker logs --tail 80 authentik-server; docker logs --tail 80 authentik-worker; failed=1; }
+  step "go test"
+  cd "$root/server" || exit 2
+  PAPERBOAT_TEST_SCIM2_TESTER_PYTHON=$py PAPERBOAT_TEST_AUTHENTIK_URL=http://127.0.0.1:9000 PAPERBOAT_TEST_AUTHENTIK_TOKEN=$key PAPERBOAT_TEST_AUTHENTIK_SEES_US_AS=host.docker.internal \
+    PAPERBOAT_TEST_GOOGLE_DISCOVERY=1 PB_TESTWRAPPER_MAX_RETRIES=0 \
+    check run_go scim --verbose -count=1 -timeout 25m -run "${RUN:-^TestPostgresSCIMProof|^TestGoogleDescription}" ./ee/teamidentity
+  # A skip exits 0: they must have passed here.
+  for part in TestPostgresSCIMProofScim2Tester TestPostgresSCIMProofAuthentik TestGoogleDescriptionIsCurrent; do
+    [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$part\"" "$events/scim.jsonl" || { echo "$part skipped or did not pass"; failed=1; }
+  done
+  [ $failed = 0 ] || docker logs --tail 150 authentik-worker
+}
+
 platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .go-version's, from actions/setup-go or tools/go-ensure.sh
   local module=${MODULE:?} packages=${PACKAGES:-./...}
   install_go
@@ -567,10 +625,12 @@ junit_results() {
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
   console | admin) bun_module ;;
+  scim) scim_job ;; # the team directory (server/ee/teamidentity) against programs of others
   core-web) check tools/test-web-images.sh ;; # the core image with both web apps, every page opened against it
   smoke) smoke_job ;;
   visual) visual_job ;; # two commits' console and admin, pixel by pixel; only when named
   policy) policy_job ;;
+  dev) dev_job ;; # make dev, only when named
   prepush) prepush_job ;;
   e2e | e2e-multi) e2e_job ;;
   skip-audit) skip_audit ;;

@@ -101,7 +101,7 @@ func (s *Service) Discovered(ctx context.Context, actor string, scope workspace.
 		return out, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+	if e = allowedInWorkspaceTx(ctx, tx, actor, scope, machine, manages); e != nil {
 		return out, e
 	}
 	var requested time.Time
@@ -416,7 +416,7 @@ type rowQuerier interface {
 // exitWorkspace is machine $1 and the workspace (w.team, NULL for Personal) where its manager $2 may offer it: team $3, or with
 // "" Personal. With $4, no workspace selected, it is the one the machine lives in. No row: not a manager, or not in that workspace.
 const exitWorkspace = `paperboat.user_machines m CROSS JOIN LATERAL (SELECT CASE WHEN $4::boolean THEN m.owner_team_id ELSE nullif($3::text,'') END AS team) w
- WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.machine_management_allowed($2,m.id)
+ WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.machine_upkeep_allowed($2,m.id)
  AND CASE WHEN w.team IS NULL THEN m.owner_team_id IS NULL ELSE EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
   WHERE b.team_id=w.team AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END`
 

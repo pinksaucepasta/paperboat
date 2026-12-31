@@ -401,7 +401,7 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
-	if !machine.CanManage {
+	if !machine.CanMaintain {
 		return actions
 	}
 	// One toggle row: selecting it switches to the other mode.

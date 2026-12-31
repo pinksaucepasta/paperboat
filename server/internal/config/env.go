@@ -20,26 +20,8 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 
-	if err := overlayLogDays(&c.Business, lookup); err != nil {
-		return err
-	}
-	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
-	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
-		parsed, err := strconv.Atoi(v)
-		if err != nil {
-			return errors.New("PAPERBOAT_SMTP_PORT must be a number")
-		}
-		c.Mail.SMTPPort = parsed
-	}
-	setString("PAPERBOAT_SMTP_USERNAME", &c.Mail.SMTPUsername)
 	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
-	if err := setSecret("PAPERBOAT_SMTP_PASSWORD", &c.Secrets.SMTPPassword); err != nil {
-		return err
-	}
-	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
-	setString("PAPERBOAT_SUPPORT_EMAIL", &c.Mail.SupportEmail)
-	setString("PAPERBOAT_PRIVACY_URL", &c.Mail.PrivacyURL)
 
 	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
@@ -61,6 +43,8 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.Reporting.Enabled = parsed
 	}
 	setString("PAPERBOAT_SENTRY_API_BASE_URL", &c.Reporting.APIBaseURL)
+	setString("PAPERBOAT_ERROR_TRACKER_HOST", &c.Reporting.TrackerHost)
+	setString("PAPERBOAT_SENTRY_INTERNAL_ADDRESS", &c.Reporting.InternalAddress)
 	setString("PAPERBOAT_SENTRY_ORGANIZATION", &c.Reporting.Organization)
 	if v, ok := lookup("PAPERBOAT_SENTRY_PROJECTS"); ok {
 		c.Reporting.Projects = nil
@@ -73,20 +57,12 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_SENTRY_API_TOKEN", &c.Secrets.SentryAPIToken); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_POSTHOG_HOST", &c.Analytics.PostHogHost)
-	setString("PAPERBOAT_POSTHOG_PROJECT_ID", &c.Analytics.PostHogProjectID)
-	setString("PAPERBOAT_POSTHOG_CAPTURE_HOST", &c.Analytics.PostHogCaptureHost)
-	setString("PAPERBOAT_POSTHOG_CAPTURE_KEY", &c.Analytics.PostHogCaptureKey)
-	if err := setSecret("PAPERBOAT_POSTHOG_PERSONAL_API_KEY", &c.Secrets.PostHogPersonalKey); err != nil {
-		return err
-	}
 	if err := setSecret("PAPERBOAT_TEST_FIXTURES_TOKEN", &c.Secrets.TestFixturesToken); err != nil {
 		return err
 	}
 	if err := setSecret("PAPERBOAT_STATUS_NODES_TOKEN", &c.Secrets.StatusNodesToken); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_SENTRY_HEALTH_MONITOR", &c.Reporting.HealthMonitor)
 	setString("PAPERBOAT_SENTRY_REGION", &c.Reporting.Region)
 	setString("PAPERBOAT_SENTRY_INSTANCE", &c.Reporting.Instance)
 	setString("PAPERBOAT_SENTRY_ISSUE_URL", &c.Reporting.IssueURL)
@@ -95,6 +71,13 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	// a nonempty runtime value or a secret file is a deployment-owned override.
 	if v, ok := lookup("PAPERBOAT_SENTRY_DSN"); ok && strings.TrimSpace(v) != "" {
 		c.Secrets.SentryDSN = v
+	}
+	if v, ok := lookup("PAPERBOAT_SENTRY_PROJECT_DSNS"); ok && strings.TrimSpace(v) != "" {
+		c.Secrets.SentryProjectDSNs = map[string]string{}
+		for _, entry := range strings.Split(v, ",") {
+			project, dsn, _ := strings.Cut(strings.TrimSpace(entry), "=")
+			c.Secrets.SentryProjectDSNs[project] = dsn
+		}
 	}
 	if path, ok := lookup("PAPERBOAT_SENTRY_DSN_FILE"); ok {
 		b, err := readFile(path)

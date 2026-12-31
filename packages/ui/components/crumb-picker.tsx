@@ -58,6 +58,12 @@ export function CrumbSkeleton({ name, className }: { name: string; className: st
   )
 }
 
+/**
+ * A panel that opens from the header fills a phone's width, 8 px from both edges. The popover stops 5 px from an edge by
+ * itself; the margins are the other 3.
+ */
+export const headerPanel = "max-sm:mx-[3px] max-sm:w-[calc(100vw-1rem)] max-sm:max-w-none"
+
 /** The box of a picker that is a form's field: as high, as wide and as large in type as the inputs beside it. */
 export const fieldBox = (
   <Button

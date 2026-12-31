@@ -15,15 +15,14 @@ operator access.
 | admin | All operator APIs, account/team suspensions, pricing/policy changes, key and release trust operations |
 
 Set `PAPERBOAT_OPERATOR_EMAIL` to the first operator's email in the server
-environment. The email-first API is `POST /v1/operator/email` with
-`{"email":"..."}`; it returns `setup_password` for the configured email until
-the first operator is created, `password` for an existing active operator, and
-404 otherwise. The first operator also needs the setup token that
-`paperboat-server admin operator-setup-token` prints on the server (in its
-container, with the server's own settings): it follows from the server's
-encryption key, so knowing the email is not enough. Submit
-`{"email":"...","token":"...","password":"...","name":"..."}` to `POST /v1/operator/setup`
-once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
+environment. `paperboat-server admin operator-setup-token` (in the server's
+container, with its own settings; `PAPERBOAT_ADMIN_ORIGIN` or `PAPERBOAT_DOMAIN`
+says where the panel is) prints that operator's link. Its token follows from the
+server's encryption key, so knowing the email is not enough, and no request says
+whether an email is an operator's or whether the first setup is still open. The
+page sends `{"email":"...","token":"...","password":"...","name":"..."}` to
+`POST /v1/operator/setup` once; afterwards `{"email":"...","password":"..."}` goes to
+`POST /v1/operator/login`, which answers an unknown email like a wrong password.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
 
@@ -37,7 +36,8 @@ pending sessions.
 On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
 the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
 for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
-factor. Such a server has no setup token.
+factor. Such a server has no setup token. An admin needs an authenticator there too: an account without one
+sets it up at its next sign-in, to the panel or to the console.
 
 ### Second factor (required)
 
@@ -119,13 +119,17 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   `result`, `since`, `until` (RFC 3339); paged by `cursor`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
-  analytics read from PostHog's Query API by the server (visits, page views,
-  console users, funnel, top pages, referrers, countries, devices). Aggregates
-  only, cached for ten minutes. Configure `PAPERBOAT_POSTHOG_HOST` (https origin),
-  `PAPERBOAT_POSTHOG_PROJECT_ID` and `PAPERBOAT_POSTHOG_PERSONAL_API_KEY` (or
-  `_FILE`; a personal key with `query:read` only). Unset: status says not
-  configured and overview answers `analytics_not_configured`. Retention and
-  console country/device views need events the sites do not send yet.
+  analytics, aggregates only. With a PostHog project set under Settings, Server
+  (a personal key with `query:read` only) the server reads them from PostHog's
+  Query API, cached for ten minutes. Without one, `/console` has the server's
+  own counters (`product_usage_days`, one row per person, UTC day and feature,
+  written every 30 seconds, cached for five minutes, pruned after
+  `retention.product_usage`, 200 days) and `/site` answers
+  `analytics_not_configured`: only PostHog has the website's visits. The
+  counters stop within 30 seconds while a PostHog project is set to be read, also
+  when it is down or its key is refused. When it is removed they start again and
+  catch up from the audit log as far as that is kept; visits to the console and
+  terminal, exec, transfer and ssh use of that time are not in it.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the
@@ -157,7 +161,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   `?q=` by a whole support reference or request id, `?related=` those around one reference (same request or operation, or
   the same person within ten minutes).
 - `/v1/admin/sentry/issues`: the issues of the error tracker (anything that serves the Sentry web API), only when it is configured: title, ids, counts,
-  times and a link. `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
+  times and a link. `/v1/admin/sentry/slow-requests` lists the recorded requests and pages with their typical time and the time one in
+  twenty is over, and `/v1/admin/sentry/logs?q=&part=&level=&hours=` the programs' log lines (both GlitchTip only; another tracker gives an empty list). `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
   `/v1/admin/sentry/events/{event_id}` (one event, as a support record names it) add the error's type and value, up to 50
   stack frames, Paperboat's own tags, release, environment and up to 30 breadcrumbs; never requests, headers, cookies,
   users, addresses or contexts. Only the configured projects are read. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
@@ -273,9 +278,9 @@ a conflict or an uncertain provider operation.
 ## Pricing and runtime billing policy
 
 A server with a Stripe key fills its own catalogue: once a minute it looks for each price it has none for (Pro and Team, a month
-and a year; the SSO and SCIM add-ons; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
-missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on prices in the settings
-(`business.sso_addon_cents` and the others) count only until the server has them. The test
+and a year; the SAML add-on; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
+missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on price in the settings
+(`business.saml_addon_cents`) counts only until the server has it. The test
 mode and the live mode have separate prices. The key needs Products: Write, Prices: Write and Customer portal: Write; a missing one
 is named in the log (`catalogue_ensure_failed`) and the rest of the server runs.
 

@@ -28,6 +28,7 @@ import {
   type LogView,
 } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { formatTimeZoneHint } from "@/lib/format"
 import { AuditStreams } from "@/components/logs/audit-streams"
 import { ActivityLog } from "@/components/logs/activity-log"
 import { NetworkLog } from "@/components/logs/network-log"
@@ -39,6 +40,7 @@ import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
+import { TimeZoneHint } from "@/components/fields"
 import { Input } from "@/components/input"
 
 /** The machine page's Logs tab: the same place with its machine fixed. */
@@ -229,6 +231,11 @@ function useLogFilters({
       onChange={(event) => set({ [key]: fromLocalInput(event.target.value) })}
     />
   )
+  const fromLocal = local(filters.since)
+  const untilLocal = local(filters.until)
+  const fromZone = time.now ? formatTimeZoneHint(fromLocal, time.now) : ""
+  const untilZone = time.now ? formatTimeZoneHint(untilLocal, time.now) : ""
+  const splitZone = Boolean(fromLocal && untilLocal && fromZone !== untilZone)
   return [
     view === "activity"
       ? {
@@ -270,8 +277,10 @@ function useLogFilters({
       extra: filters.range === "custom" && (
         <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
           {date("From", "since")}
+          {splitZone && <TimeZoneHint value={fromLocal} />}
           to
           {date("Until", "until")}
+          <TimeZoneHint value={untilLocal || fromLocal} />
         </span>
       ),
     },

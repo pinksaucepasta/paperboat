@@ -225,6 +225,13 @@ func addPasswordVaultCommands(root *cobra.Command) {
 					err = manager.ChangePassword(command.Context(), password)
 				}
 			}
+			if message := vaultPasskeyRefusal(err); message != "" {
+				if recoverySaved { // nothing was changed, so its code opens nothing
+					path, _ := command.Flags().GetString("recovery-file")
+					err = errors.Join(err, os.Remove(path))
+				}
+				return envCommandError(err, message)
+			}
 			if err != nil {
 				if recoverySaved {
 					return fmt.Errorf("%w; retain the new recovery file: activation is unconfirmed; run `pb env resume` to reconcile any pending publication before retrying", err)
@@ -310,7 +317,7 @@ func runPasswordVaultReset(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := confirmPermanent(command, "Delete your variables and start over?", accountEmail(command, manager.AccountID)); err != nil {
+	if err := confirmPermanent(command, "Delete your variables and passkeys and start over?", accountEmail(command, manager.AccountID)); err != nil {
 		return err
 	}
 	password, explicit, err := readVaultPasswordSource(command)
@@ -394,6 +401,17 @@ func saveNewVaultRecoveryCode(path string) ([]byte, error) {
 }
 func confirmedVaultPassword(command *cobra.Command) ([]byte, error) {
 	return vaultPasswordForOperation(command, "New environment password", true)
+}
+
+// vaultPasskeyRefusal says why a new password was refused for a passkey that opens the vault in the console, or "".
+func vaultPasskeyRefusal(err error) string {
+	if unverified := (*environmente2ee.VaultPasskeyError)(nil); errors.As(err, &unverified) {
+		return fmt.Sprintf("Your passkey %q could not be verified, so the password was not changed. Remove it in the console under Environment, Settings, then run the command again.", unverified.Name)
+	}
+	if errors.Is(err, environmentmanager.ErrVaultPasskeysChanged) {
+		return "A passkey was added to your vault meanwhile, so the password was not changed. Run the command again."
+	}
+	return ""
 }
 
 // vaultCredentialCommandError names a wrong password or recovery code; the

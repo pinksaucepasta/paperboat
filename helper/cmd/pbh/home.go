@@ -154,7 +154,7 @@ func loadHome(dir string) (*homeView, error) {
 		return nil, commandError(err.Error())
 	}
 	v.file, v.unapplied = file, settingsUnapplied(dir, file.Text())
-	v.backups = databaseIn(file) && !slices.Contains([]string{"", "none", "off"}, file.Get(installation.BackupSchedule))
+	v.backups = databaseIn(file) && !slices.Contains([]string{"", database.NoPlace}, file.Get(installation.BackupToPrefix+"TYPE"))
 	return v, nil
 }
 
@@ -452,8 +452,8 @@ func (a asker) applyHere(ctx context.Context) error {
 }
 
 // askedSettings are the settings the questions of setup own, as names or beginnings of names.
-var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.RegionName, installation.RegionID, installation.NodeID, installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
-	installation.DatabaseClients, backupPrefix, "PAPERBOAT_SMTP_", "PAPERBOAT_MAIL_FROM", installation.SupportEmail, installation.HTTPProxy, installation.HTTPSProxy}
+var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.RegionName, installation.RegionID, installation.NodeID, installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.Address,
+	installation.DatabaseClients, backupPrefix, installation.HTTPProxy, installation.HTTPSProxy}
 
 // otherSettings are the names in the file that no row shows. Their values may be secrets and are never shown.
 func otherSettings(file *settings.File) []string {

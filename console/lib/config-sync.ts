@@ -11,8 +11,11 @@ import { queryKeys } from "@/lib/query-keys"
  * machine (`pb config conflict`), never here.
  */
 
-/** One reported path: a conflict, a change waiting for approval, or a skipped file. */
-export type ConfigPath = { path: string; bytes?: number; reason: string; revision?: string }
+/** One reported path: a conflict, a change waiting for approval, a skipped file, or one the repository replaced (detail says where the machine kept its own). */
+export type ConfigPath = { path: string; bytes?: number; reason: string; detail?: string; revision?: string }
+
+/** Team config sync request waiting for a machine's owner to accept or decline. */
+export type ConfigTeamSyncRequest = Schemas["ConfigTeamSyncRequest"]
 
 /** controlplane.ConfigAccountEnvironment: one machine's sync. */
 export type ConfigEnvironment = {
@@ -29,6 +32,8 @@ export type ConfigEnvironment = {
   consent_state?: string
   remote_revision?: string
   adopted_team_id?: string
+  team_request?: ConfigTeamSyncRequest
+  team_failure?: string
   automatic_updates: boolean
   managed_path_count: number
   conflicts: ConfigPath[] | null
@@ -97,6 +102,7 @@ const reasons: Record<string, string> = {
   file_changing: "Still being written",
   max_batch_bytes: "Too much to sync at once",
   max_file_bytes: "Too large",
+  repository_won: "Replaced by the repository's version",
   special_file: "Not a regular file",
   unsafe_permissions: "Readable by others",
   unsafe_symlink: "Link points outside the folder",
@@ -168,6 +174,8 @@ export function syncState(environment: ConfigEnvironment): {
       danger: false,
     }
   if (review) return { ok: false, label: "Waiting for approval", attention: true, danger: false }
+  if (environment.team_request) return { ok: false, label: "Waiting for you", attention: true, danger: false }
+  if (environment.team_failure) return { ok: false, label: "Couldn’t start", attention: true, danger: false }
   switch (environment.state) {
     case "healthy":
     case "watching":
@@ -205,6 +213,19 @@ const machinePath = (machineId: string) => `machines/${encodeURIComponent(machin
 
 /** What the person agrees to before a machine syncs; the sentence is the server's. */
 export type ConfigWarning = Schemas["ConfigWarning"]
+
+/** Says what a start, change or accepted request takes the place of; pb says it in the same words (configSyncReplaces). */
+export function replacesText(
+  machine: string,
+  from: { name: string; branch: string },
+  to: { name: string; branch?: string },
+) {
+  // The same name is another branch, or another team's connection.
+  const same = from.name === to.name
+  const old = same ? `${from.name} (${from.branch})` : from.name
+  const next = same && to.branch ? `${to.name} (${to.branch})` : to.name
+  return `${machine} now syncs from ${old}. It will sync from ${next} instead. Files already on it stay until the new repository changes them.`
+}
 export const configWarningQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["config-sync", "warning", machineId] as const,
@@ -244,6 +265,21 @@ export const removeConfigConsent = (environment: ConfigEnvironment) =>
     })}`,
     { method: "DELETE" },
   )
+
+/** The repository line shown for a team's config sync request. */
+export const teamRequestDetail = (request: Pick<ConfigTeamSyncRequest, "repository_name" | "branch" | "changed">) =>
+  request.changed ? `${request.repository_name} · its paths changed` : `${request.repository_name} · ${request.branch}`
+
+/** Accepts or declines a team's request to sync its config to your own machine. */
+export const answerTeamSyncRequest = (
+  request: Pick<ConfigTeamSyncRequest, "machine_id" | "repository_id">,
+  accept: boolean,
+) =>
+  apiAction(`${machinePath(request.machine_id)}/team-request`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ repository_id: request.repository_id, accept }),
+  })
 
 export type ForceAction = "force_pull" | "force_push"
 export const forceWords: Record<ForceAction, string> = { force_pull: "FORCE PULL", force_push: "FORCE PUSH" }
@@ -300,7 +336,7 @@ export const connectRepository = (body: {
 export const disconnectRepository = (id: string) =>
   apiAction(`config-repositories/${encodeURIComponent(id)}?workspace=personal`, { method: "DELETE" })
 
-/** A GitHub repository the team connected, read through the team's own connection. */
+/** A repository the team connected: read through its GitHub connection, or by each machine at its address (git). */
 export type TeamRepository = Schemas["TeamConfigRepository"]
 const teamRepositories = (teamId: string) => `teams/${encodeURIComponent(teamId)}/config-repositories`
 export const teamRepositoriesQuery = (teamId: string) =>
@@ -346,6 +382,16 @@ export const teamReconnectQuery = (target: ReturnType<typeof teamReconnect>) =>
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  })
+/** Connects a repository by its address; each machine reads it with its own credentials. */
+export const connectTeamAddress = (
+  teamId: string,
+  { external_ref, display_name, branch }: Parameters<typeof connectRepository>[0],
+) =>
+  apiAction(`${teamRepositories(teamId)}/git`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ external_ref, display_name, branch }),
   })
 /** Connects the repository an access token reads (`GitHubStatus.team_token_url`), or gives a connected one a new token. */
 export const connectTeamToken = (teamId: string, token: string, repositoryId?: string) =>

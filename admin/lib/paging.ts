@@ -1,9 +1,9 @@
 "use client"
 
-import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { allItems } from "@/lib/all-items"
-import { api, useApiQuery, type ApiError } from "@/lib/api"
+import { api, checkOperatorOnRefusal, pollInterval, useApiQuery, type ApiError } from "@/lib/api"
 
 export const pageSize = 50
 
@@ -47,11 +47,20 @@ export function useCursorList<T extends Page>(
 
 /** Every item of a list shown or chosen from whole (regions, plans): read page by page to the last. */
 export function useAllPages<T>(path: string | null, refetchMs?: number | ((items: T[] | undefined) => number)) {
+  const client = useQueryClient()
   return useQuery<T[], ApiError>({
     queryKey: ["all", path],
     enabled: path !== null,
-    refetchInterval: typeof refetchMs === "function" ? (query) => refetchMs(query.state.data) : refetchMs,
-    queryFn: ({ signal }) =>
-      allItems<T>((at) => api(`${path}${path!.includes("?") ? "&" : "?"}${new URLSearchParams(at)}`, signal)),
+    refetchInterval: pollInterval(refetchMs),
+    queryFn: async ({ signal }) => {
+      try {
+        return await allItems<T>((at) =>
+          api(`${path}${path!.includes("?") ? "&" : "?"}${new URLSearchParams(at)}`, signal),
+        )
+      } catch (error) {
+        checkOperatorOnRefusal(client, path, error)
+        throw error
+      }
+    },
   })
 }

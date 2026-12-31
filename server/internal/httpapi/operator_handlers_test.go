@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -374,7 +375,7 @@ func TestOperatorPoliciesNameTheirEvents(t *testing.T) {
 		switch {
 		case method == http.MethodGet && policy.event != "" && policy.event != customerRecordOpened, policy.event != "" && !audit.Known(policy.event):
 			t.Errorf("%s: event %q", route, policy.event)
-		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check" && path != "/v1/admin/private-domains/{domain_id}/check" && path != "/v1/admin/settings/github/setups": // these only look, or begin what another route finishes
+		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check" && path != "/v1/admin/private-domains/{domain_id}/check" && path != "/v1/admin/settings/github/setups" && path != "/v1/admin/settings/mail/test": // these only look, or begin what another route finishes
 			t.Errorf("%s changes something and has no event", route)
 		case policy.event != "" && operatorTargetKind(route) == "operator_target":
 			t.Errorf("%s: its target has no kind", route)
@@ -566,22 +567,51 @@ func TestMachinesCapabilityIsForSupportBillingAndOperationsStaff(t *testing.T) {
 	}
 }
 
-func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
+// ownNumbers is the server's own source, unreadable for 90 days.
+type ownNumbers struct{}
+
+func (ownNumbers) Site(context.Context, int) (posthogquery.Site, error) {
+	return posthogquery.Site{}, posthogquery.ErrNotConfigured
+}
+
+func (ownNumbers) Console(_ context.Context, days int) (posthogquery.Console, error) {
+	if days == 90 {
+		return posthogquery.Console{}, errors.New("no database")
+	}
+	return posthogquery.Console{Online: 4}, nil
+}
+
+func TestAnalyticsRoutesAreAdminOnlyAndSayWhatIsMissing(t *testing.T) {
 	for _, route := range []string{"GET /v1/admin/analytics/site", "GET /v1/admin/analytics/console"} {
 		if operatorPolicies[route].capability != "admin" {
 			t.Errorf("%s must be admin only", route)
 		}
 	}
+	set := func(cfg posthogquery.Config, err error) analytics.Sources {
+		return analytics.Sources{Own: ownNumbers{}, PostHog: &posthogquery.Live{Current: func(context.Context) (posthogquery.Config, error) { return cfg, err }}}
+	}
+	refuses := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer refuses.Close()
+	down := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer down.Close()
+	project := func(host *httptest.Server) posthogquery.Config {
+		return posthogquery.Config{Host: host.URL, ProjectID: "1", Key: "k", Client: host.Client()}
+	}
+	off, on := set(posthogquery.Config{}, nil), set(project(down), nil)
 	for _, tc := range []struct {
 		handler http.Handler
 		path    string
 		code    int
 		body    string
 	}{
-		{analyticsRead(nil, siteRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, consoleRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, siteRead), "/x?days=nope", 400, `invalid_request`},
-		{analyticsRead(posthogquery.New(posthogquery.Config{Host: "https://posthog.example.test", ProjectID: "1", Key: "k"}), consoleRead), "/x?days=5", 400, `invalid_request`},
+		{analyticsRead(off, siteRead), "/x", 503, `analytics_not_configured`},
+		{analyticsRead(off, consoleRead), "/x", 200, `"online":4`},
+		{analyticsRead(off, consoleRead), "/x?days=90", 503, `analytics_read_failed`},
+		{analyticsRead(on, consoleRead), "/x", 503, `analytics_unavailable`},
+		{analyticsRead(set(project(refuses), nil), consoleRead), "/x", 503, `analytics_key_needed`},
+		{analyticsRead(set(posthogquery.Config{}, analytics.ErrKeyLost), consoleRead), "/x", 503, `analytics_key_needed`},
+		{analyticsRead(off, siteRead), "/x?days=nope", 400, `invalid_request`},
+		{analyticsRead(on, consoleRead), "/x?days=5", 400, `invalid_request`},
 	} {
 		w := httptest.NewRecorder()
 		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))

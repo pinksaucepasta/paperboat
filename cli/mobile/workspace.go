@@ -46,6 +46,9 @@ func (s *session) selected() (workspace, uint64) {
 
 func (c *Core) workspaceFile() string { return filepath.Join(slotDir(c.dataDir, c.slot), "workspace") }
 
+// companySignInCode answers what only waits for the team's company sign-in: the app offers it with a button.
+const companySignInCode = "company_sign_in"
+
 type workspaceChoice struct {
 	Account string `json:"account"`
 	workspace
@@ -143,8 +146,8 @@ func (c *Core) workspaceSet(a arguments) (any, error) {
 		return nil, failure("not_found", "This workspace is gone, or you are no longer a member. Choose another one.", nil)
 	}
 	item := page.Items[i]
-	if item.SSORequired && (item.SSOSignedIn == nil || !*item.SSOSignedIn) {
-		return nil, failure("forbidden", item.Name+" requires single sign-on. Sign in with SSO on the web console first.", nil)
+	if item.NeedsSignIn() {
+		return nil, failure(companySignInCode, item.Name+" needs company sign-in.", nil)
 	}
 	return c.switchWorkspace(s, workspace{ID: item.ID, Name: item.Name, Kind: item.Kind, Role: item.Role}, "", "")
 }

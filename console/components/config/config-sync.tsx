@@ -5,15 +5,16 @@ import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
-import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useFeature } from "@/lib/features"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import {
   actionLabels,
+  answerTeamSyncRequest,
   configRuleQuery,
   configStatusQuery,
   directionLabels,
@@ -21,8 +22,10 @@ import {
   reasonLabel,
   sourceLabels,
   syncState,
+  teamRequestDetail,
   type ConfigEnvironment,
   type ConfigPath,
+  type ConfigTeamSyncRequest,
 } from "@/lib/config-sync"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
@@ -35,11 +38,13 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
+import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
-import { Section, SectionHeading } from "@/components/section"
+import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { CommandBlock } from "@/components/command-block"
@@ -103,6 +108,15 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     enabled: Boolean(workspace) && !scope,
   })
   const environments = status.data?.items ?? []
+  // Rows without a repository come back under state=disabled even when a team request or failure needs attention.
+  const lifted = (idlePage === 1 ? (idle.data?.items ?? []) : []).filter((row) =>
+    Boolean(row.team_request || row.team_failure),
+  )
+  const liftedIds = new Set(lifted.map((row) => row.machine_id))
+  const plainIdle = (idle.data?.items ?? []).filter((row) => !liftedIds.has(row.machine_id))
+  const shownEnvironments = pages.page === 1 ? [...lifted, ...environments] : environments
+  const shownTotal = (status.data?.total ?? 0) + lifted.length
+  const plainIdleTotal = idle.data ? Math.max(0, idle.data.total - lifted.length) : undefined
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
@@ -111,7 +125,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   )
 
   // Remembered, so the line below the list is there before the answer is.
-  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? idle.data.total : undefined)
+  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? plainIdleTotal : undefined)
 
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
@@ -138,16 +152,16 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
         <AllMachines
           loading={status.isPending}
           lastRows={lastRows}
-          environments={environments}
-          total={status.data?.total ?? 0}
+          environments={shownEnvironments}
+          total={shownTotal}
           page={pages.page}
           go={pages.go}
           conflicted={conflicts.data?.total}
           search={search}
           setSearch={setSearch}
           idle={{
-            environments: idle.data?.items ?? [],
-            total: idle.data?.total ?? lastIdle ?? 0,
+            environments: plainIdle,
+            total: plainIdleTotal ?? lastIdle ?? 0,
             page: idlePage,
             go: (page) => setIdleAt({ q, page }),
           }}
@@ -382,14 +396,68 @@ function MachineTable(props: {
 /** Whether a machine that was set up synced nothing. */
 const offKey = "config-off:{machine}"
 
+function TeamSyncRequestSection({ request }: { request: ConfigTeamSyncRequest }) {
+  const queryClient = useQueryClient()
+  // Also refreshes the bell's waitingConfigSyncQuery (keyed under ["config-sync", "team-requests"]).
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
+  const answer = useMutation({
+    mutationFn: (accept: boolean) => answerTeamSyncRequest(request, accept),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) void refresh()
+    },
+  })
+  const [replacing, setReplacing] = useState(false)
+  const detail = teamRequestDetail(request)
+  return (
+    <Section title="Team request">
+      <SettingRow
+        stack
+        label={
+          <span className="block truncate" title="Your team wants to sync its config here">
+            Your team wants to sync its config here
+          </span>
+        }
+        description={
+          <span className="block truncate" title={detail}>
+            {detail}
+          </span>
+        }
+      >
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={answer.isPending} onClick={() => answer.mutate(false)}>
+            Decline
+          </Button>
+          <Button
+            disabled={answer.isPending}
+            onClick={() => (replacesSync(request) ? setReplacing(true) : answer.mutate(true))}
+          >
+            Accept
+          </Button>
+        </div>
+      </SettingRow>
+      {replacing && replacesSync(request) && <AcceptTeamSync request={request} onClose={() => setReplacing(false)} />}
+      {answer.isError && (
+        <p className="border-b border-divider py-2 text-sm text-destructive">
+          <ErrorMessage error={answer.error} />
+        </p>
+      )}
+    </Section>
+  )
+}
+
 function MachineSync({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const workspace = useWorkspace()?.id ?? "personal"
   const source = environment.source
   const state = syncState(environment)
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
-  const skipped = environment.skipped ?? []
-  const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
+  const skipped = (environment.skipped ?? []).filter((path) => path.reason !== "repository_won")
+  const replaced = (environment.skipped ?? []).filter((path) => path.reason === "repository_won")
+  const ruleQuery = useQuery(configRuleQuery(environment.machine_id, workspace))
+  const rule = ruleQuery.data
+  const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.sync))
+  const policyStarted = source === "team" && Boolean(rule?.sync)
   // A policy that keeps the machine to its rule's repository leaves no other to choose.
   const locked = rule?.matched && !rule.allow_other_repository
   // Keeping one side of a conflict is explained once, above the conflicts.
@@ -405,7 +473,8 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   useLastCount(offKey, Number(nothingSyncs))
   return (
     <div className="flex flex-col gap-10">
-      {(!nothingSyncs || detail || actions.length > 0) && (
+      {environment.team_request && <TeamSyncRequestSection request={environment.team_request} />}
+      {(!nothingSyncs || detail || environment.team_failure || actions.length > 0) && (
         <div className="flex flex-col gap-1.5">
           {!nothingSyncs && (
             <WithDot
@@ -431,6 +500,11 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
             </WithDot>
           )}
           {detail && <p className="text-sm">{detail}</p>}
+          {environment.team_failure && (
+            <p className="truncate text-sm" title={environment.team_failure}>
+              {environment.team_failure}
+            </p>
+          )}
           {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
         </div>
       )}
@@ -452,7 +526,8 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         </dl>
       </section>
 
-      {machine && !environment.repository_name && (
+      {/* A team's own machine starts by itself; a person's own can still be started after a "Decline". */}
+      {machine && !environment.repository_name && !environment.team_request && !startsItself && (
         <section className="flex flex-col gap-3">
           <SectionHeading title="Start syncing" />
           <StartSync machine={machine} environment={environment} />
@@ -469,7 +544,12 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
           apply={environment.repository_name ? environment.alias : undefined}
         />
 
-        <SyncActions environment={environment} machine={machine} />
+        <SyncActions
+          environment={environment}
+          machine={machine}
+          policyStarted={policyStarted}
+          rulePending={ruleQuery.isPending}
+        />
 
         {conflicts.length > 0 && (
           <PathList
@@ -490,6 +570,14 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
           />
         )}
         {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+        {replaced.length > 0 && (
+          <PathList
+            title="Replaced"
+            paths={replaced}
+            note="The repository's version won. The machine keeps its own version of each file here:"
+            showDetail
+          />
+        )}
       </KeptPart>
     </div>
   )
@@ -562,6 +650,13 @@ function PolicyRule(props: {
             This machine uses its recipe’s repository, which comes before the rule.
           </p>
         )}
+        {rule.state === "not_connected" && (
+          <p className="text-sm text-muted-foreground">
+            {rule.team_id
+              ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
+              : "This repository isn’t connected with this branch. Connect it, or change your policy."}
+          </p>
+        )}
         {rule.state === "connect_on_apply" && !mine && (
           <p className="text-sm text-muted-foreground">
             The repository isn’t connected yet. Its owner’s apply connects it.
@@ -570,13 +665,13 @@ function PolicyRule(props: {
         {rule.state === "connect_on_apply" && mine && (
           <>
             <p className="text-sm text-muted-foreground">
-              The repository isn’t connected yet. Applying connects it, or connect it first.
+              This machine uses its own choice, which comes before the rule.
             </p>
             <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
               Connect a repository
             </Button>
             {connecting && (
-              <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+              <ConnectDialog url={rule.repository_url} branch={rule.branch} onClose={() => setConnecting(false)} />
             )}
             {apply && <ApplyCommand machine={apply} />}
           </>
@@ -591,11 +686,13 @@ function PathList({
   paths,
   note,
   command,
+  showDetail,
 }: {
   title: string
   paths: ConfigPath[]
   note?: string
   command?: string
+  showDetail?: boolean
 }) {
   return (
     <Section title={title}>
@@ -613,7 +710,11 @@ function PathList({
               {formatBytes(path.bytes)}
             </span>
           )}
-          <span className="shrink-0 text-muted-foreground">{reasonLabel(path.reason)}</span>
+          <span
+            className={showDetail ? "min-w-0 flex-1 break-all text-muted-foreground" : "shrink-0 text-muted-foreground"}
+          >
+            {showDetail ? path.detail : reasonLabel(path.reason)}
+          </span>
         </div>
       ))}
     </Section>

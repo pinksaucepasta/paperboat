@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
@@ -54,19 +55,13 @@ func allocateE2EPorts(t *testing.T, host string, taken ...string) e2ePorts {
 // buildEdge builds the edge and relay binaries and the installation supervisor (relay/selfhost TestE2ESelfhostNode).
 func (e *e2eCore) buildEdge() error {
 	bin := filepath.Join(e.work, "bin")
-	for _, build := range [][]string{
-		{"edge", "build", "-trimpath", "-o", filepath.Join(bin, "paperboat-edge"), "./cmd/paperboat-edge"},
-		{"relay", "build", "-trimpath", "-o", filepath.Join(bin, "paperboat-relay"), "./cmd/paperboat-relay"},
-		{"relay", "test", "-c", "-o", filepath.Join(e.work, "selfhost-node.test"), "./selfhost"},
-	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", build[1:]...)
-		cmd.Dir, cmd.Env = filepath.Join(e.root, build[0]), append(os.Environ(), "CGO_ENABLED=0")
-		out, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil {
-			return fmt.Errorf("go %s in %s: %w: %s", build[1], build[0], err, lastBytes(string(out), 2000))
+	for _, name := range []string{"edge", "relay"} {
+		if err := devstack.Build(context.Background(), e.root, name, "./cmd/paperboat-"+name, filepath.Join(bin, "paperboat-"+name), ""); err != nil {
+			return err
 		}
+	}
+	if _, err := e.run(10*time.Minute, "go", "test", "-C", filepath.Join(e.root, "relay"), "-c", "-o", filepath.Join(e.work, "selfhost-node.test"), "./selfhost"); err != nil {
+		return err
 	}
 	if e.previous != "" {
 		for _, name := range []string{"bin/paperboat-edge", "bin/paperboat-relay", "selfhost-node.test"} {
@@ -120,16 +115,9 @@ func (e *e2eCore) startCAAResolver() error {
 
 // startEdge runs the installation supervisor; the first start writes claim.json, a restart serves the claimed edge.
 func (e *e2eCore) startEdge() error {
-	config, err := json.Marshal(map[string]any{
-		"name": "e2e-edge", "endpoint_host": e.gateway, "listen": net.JoinHostPort(e.gateway, e.ports.listen),
-		"components": []map[string]any{
-			{"capability": "tunnel", "tcp_port": atoi(e.ports.tunnelTCP), "quic_port": atoi(e.ports.tunnelQUIC), "region": "e2e", "failure_domain": "e2e"},
-			{"capability": "relay", "tcp_port": atoi(e.ports.relayTCP), "quic_port": atoi(e.ports.relayQUIC), "region": "e2e", "failure_domain": "e2e"},
-		},
-		"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
-		"browser_access": true, // pbh install's default: sign-ins and access keys
-		"control_ca":     filepath.Join(e.work, "ca.pem"),
-	})
+	config, err := devstack.Node{Name: "e2e-edge", Region: "e2e", EndpointHost: e.gateway, Listen: e.gateway,
+		TunnelTCP: atoi(e.ports.tunnelTCP), TunnelQUIC: atoi(e.ports.tunnelQUIC), RelayTCP: atoi(e.ports.relayTCP), RelayQUIC: atoi(e.ports.relayQUIC),
+		TunnelDomain: "public.example.test", RuntimeDomain: "runtime.example.test", ControlCA: filepath.Join(e.work, "ca.pem")}.Settings()
 	if err != nil {
 		return err
 	}
@@ -171,57 +159,32 @@ func (e *e2eCore) stopEdge() error {
 // claimEdge adds the installation as an admin does (admin panel, Regions, Add node): with the token of an install line, which pbh sends with
 // its address and code. It waits until both of its components report ready to the server.
 func (e *e2eCore) claimEdge() error {
-	var claim struct{ Code, Address string }
-	if err := waitFor(time.Minute, func() error {
-		raw, err := os.ReadFile(filepath.Join(e.work, "edge", "claim.json"))
-		if err == nil {
-			err = json.Unmarshal(raw, &claim)
-		}
-		return err
-	}); err != nil {
+	ctx, admin := e.t.Context(), e.admin()
+	if _, err := admin.Operate(ctx, http.MethodPost, "/v1/admin/regions/e2e/create", "e2e", map[string]any{"revision": 0, "display_name": "E2E"}); err != nil {
 		return err
 	}
-	if _, err := e.operator(http.MethodPost, "/v1/admin/regions/e2e/create", `{"revision":0,"display_name":"E2E"}`, "e2e"); err != nil {
-		return err
-	}
-	raw, err := e.operator(http.MethodPost, "/v1/admin/selfhost/joins", `{"region":"e2e","node_id":"1","name":"e2e-edge"}`, "e2e")
+	token, err := devstack.JoinLine(ctx, admin, "e2e", "1", "e2e-edge")
 	if err != nil {
 		return err
 	}
-	var line struct{ Data struct{ Command string } }
-	if err := json.Unmarshal(raw, &line); err != nil {
+	claim := filepath.Join(e.work, "edge", "claim.json")
+	if err := waitFor(time.Minute, func() error { _, err := os.Stat(claim); return err }); err != nil {
 		return err
 	}
-	token := regexp.MustCompile(`PAPERBOAT_JOIN=(\S+)`).FindStringSubmatch(line.Data.Command)
-	if token == nil {
-		return errors.New("the install command carries no token")
-	}
-	body, _ := json.Marshal(map[string]string{"token": token[1], "address": claim.Address, "code": claim.Code})
-	if _, err := e.operator(http.MethodPost, "/v1/selfhost/join", string(body), ""); err != nil {
+	if err := devstack.Join(ctx, admin, token, claim); err != nil {
 		return err
 	}
 	return e.awaitEdgeReady()
 }
 
+// admin is the admin panel the seeded operator is signed in to.
+func (e *e2eCore) admin() *devstack.Browser {
+	return &devstack.Browser{API: e.serverURL(), Origin: e.serverURL(), Client: e.serverClient,
+		Cookies: map[string]string{devstack.OperatorCookieName: e.who.Operator.Session}, OperatorCSRF: e.who.Operator.CSRF}
+}
+
 func (e *e2eCore) awaitEdgeReady() error {
-	return waitFor(2*time.Minute, func() error {
-		raw, err := e.operator(http.MethodGet, "/v1/admin/selfhost/servers", "", "")
-		if err != nil {
-			return err
-		}
-		var out struct {
-			Data struct {
-				Items []struct{ Tunnels, Relay struct{ Ready bool } }
-			}
-		}
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return err
-		}
-		if len(out.Data.Items) != 1 || !out.Data.Items[0].Tunnels.Ready || !out.Data.Items[0].Relay.Ready {
-			return fmt.Errorf("the edge's node: %s", lastBytes(string(raw), 400))
-		}
-		return nil
-	})
+	return waitFor(2*time.Minute, func() error { return devstack.NodeReady(e.t.Context(), e.admin()) })
 }
 
 // edgeServesWithin bounds how long a restarted edge may take to complete a TLS handshake after it reports ready. It
@@ -275,34 +238,6 @@ func (e *e2eCore) requireRestoredCertificates() error {
 		return errors.New("the restarted edge restored no persisted certificate")
 	}
 	return nil
-}
-
-// operator calls the server as the seeded operator through the TLS front; a write confirms its target, as the
-// operator console does (Operator-Target, Operator-Reason, Idempotency-Key).
-func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
-	request, err := http.NewRequest(method, "https://"+e.host+":"+e.port+path, strings.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e.who.Operator.Session})
-	request.Header.Set("X-CSRF-Token", e.who.Operator.CSRF)
-	request.Header.Set("Origin", e.serverURL()) // the admin panel's address (AdminOrigin)
-	request.Header.Set("Content-Type", "application/json")
-	if method != http.MethodGet {
-		request.Header.Set("Operator-Target", target)
-		request.Header.Set("Operator-Reason", "e2e-core")
-		request.Header.Set("Idempotency-Key", "e2e-core-"+strings.NewReplacer(":", "-", ".", "-").Replace(target))
-	}
-	response, err := e.serverClient.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if response.StatusCode >= 300 {
-		return raw, fmt.Errorf("%s %s: %s: %s", method, path, response.Status, lastBytes(string(raw), 400))
-	}
-	return raw, nil
 }
 
 // assertEdge is every path through the edge: a file send (the runtime route), a public temporary tunnel fetched through the

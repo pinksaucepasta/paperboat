@@ -9,6 +9,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { checkResponse } from "@/lib/api-validate"
 import { maintenanceFrom, type Maintenance } from "@/lib/maintenance"
 import { controlPlaneFetch } from "@/lib/server/control-plane"
+import { logFailureLine } from "@/lib/log-line"
 
 /** What this server has, as its last answer said (it changes only with a restart): no page asks for billing without it. */
 let served: string[] | undefined
@@ -46,23 +47,18 @@ const request = cache(async () => {
         }
         // Left out for the browser to ask again; the control plane's reference ties this line to its own records.
         if (response.status >= 500)
-          console.error(
-            JSON.stringify({
-              msg: "console prefetch failure",
-              support_reference: response.headers.get("support-reference"),
-              status: response.status,
-              path: path.split("/", 1)[0],
-            }),
-          )
+          logFailureLine("console prefetch failure", {
+            support_reference: response.headers.get("support-reference"),
+            status: response.status,
+            path: path.split("/", 1)[0],
+          })
         return
       }
       const body = (await response.json()) as { data?: T }
       // A wrong shape is left out like any failure: the browser asks again and shows the named error.
       return checkResponse("GET", path, body.data) ? undefined : body.data
     } catch (error) {
-      console.error(
-        JSON.stringify({ msg: "console prefetch unreachable", path: path.split("/", 1)[0], cause: String(error) }),
-      )
+      logFailureLine("console prefetch unreachable", { path: path.split("/", 1)[0], cause: String(error) })
       return
     }
   }
@@ -94,12 +90,17 @@ const session = cache(async (): Promise<Read[]> => {
   const { workspace, get, inApp, bare } = await request()
   if (inApp) return []
   const workspaces = get<{ items: { id: string; kind: string }[] }>("workspaces").then((list) => list?.items)
-  // The client configuration names the machines' domain, which every address shows.
-  const clientConfig = get<{ features?: string[] }>("client-configuration").then((config) => {
+  // The client configuration names the machines' domain and which features this server has.
+  const configRead = get<{ features?: string[] }>("client-configuration")
+  const known = served
+  const clientConfig = configRead.then((config) => {
     served = config?.features ?? served
     return config
   })
   const billing = async () => {
+    // On a cold start, wait for client-configuration so a server without billing is never asked for it.
+    const features = known ?? (await configRead)?.features
+    if (!features?.includes("billing")) return
     const [plan, all] = await Promise.all([get(billingPath(workspace)), workspaces])
     return all?.some((item) => item.id === workspace) ? plan : undefined
   }

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
@@ -33,8 +32,7 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	owned := dbsqlc.GetOwnedControlConfigRepositoryParams{ID: repositoryID, OwnerUserID: userID}
-	repository, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, owned)
+	repository, err := ownedRepository(ctx, s.store, userID, repositoryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessInvalid
 	}
@@ -98,7 +96,7 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 			}
 		}
 	}
-	current, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, owned)
+	current, err := ownedRepository(ctx, s.store, userID, repositoryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessInvalid
 	}

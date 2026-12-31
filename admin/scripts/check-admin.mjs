@@ -78,6 +78,15 @@ async function signedIn(session) {
   return page
 }
 
+/** What PAPERBOAT_SELF_HOSTED=true makes of this script: the page of a self-hosted server. */
+const selfHost = (page) =>
+  page.route("**/runtime-config.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+    }),
+  )
+
 const open = async (path) => {
   await p.goto(ORIGIN + path)
   await p.locator("main main").waitFor()
@@ -96,6 +105,23 @@ const shot = async (name) => {
       await p.emulateMedia({ colorScheme })
       await p.waitForTimeout(400)
       await p.screenshot({ path: `${process.env.SHOTS}/${name}${suffix}-${colorScheme}.png` })
+    }
+  }
+  await p.setViewportSize(size)
+}
+/** Pictures at 1280 and 360 px, dark and light, when SHOTS names a folder. */
+const shotPair = async (name) => {
+  if (!process.env.SHOTS) return
+  const size = p.viewportSize()
+  for (const [suffix, view] of [
+    ["1280", { width: 1280, height: 800 }],
+    ["360", { width: 360, height: 780 }],
+  ]) {
+    await p.setViewportSize(view)
+    for (const colorScheme of ["dark", "light"]) {
+      await p.emulateMedia({ colorScheme })
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: `${process.env.SHOTS}/${name}-${suffix}-${colorScheme}.png` })
     }
   }
   await p.setViewportSize(size)
@@ -180,16 +206,26 @@ try {
   await step(
     "a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours",
     async () => {
+      const asked = []
+      p.on("request", (r) => r.url().includes("/api/v1/auth/") && asked.push(r.url()))
       await p.goto(`${ORIGIN}/teams`)
       await p.waitForURL(/\/login/)
-      await p.fill("#email", "root@example.test")
-      await p.getByRole("button", { name: "Continue" }).click()
-      await p.fill("#password", "wrong")
-      await p.getByRole("button", { name: "Continue" }).click()
-      const said = await p.locator("[data-login-error]").textContent()
-      expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
-      await p.fill("#password", "correct horse battery")
-      await p.getByRole("button", { name: "Continue" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("wrong")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      const said = await p.locator("main").getByRole("alert").textContent()
+      expect(said.startsWith("The address or the password is wrong.") && !said.includes("support_"), `said ${said}`)
+      expect(
+        asked.length === 0 && (await p.getByRole("button", { name: /Forgot password|Continue with/ }).count()) === 0,
+        "our own cloud's panel offers a provider or a forgotten password",
+      )
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      await p.getByLabel("6-digit code").waitFor()
+      await p.getByRole("button", { name: "Start again" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
       await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
       await p.waitForURL(`${ORIGIN}/teams`)
       await has("Northwind Robotics")
@@ -206,9 +242,9 @@ try {
       await p.goto(`${ORIGIN}/login#invite=invite-FIXTURE-token&email=new%40example.test`)
       await p.getByText("Welcome").waitFor()
       expect(!p.url().includes("invite"), "the invitation stays in the address bar")
-      expect((await p.inputValue("#email")) === "new@example.test", "the email is not filled in")
-      await p.fill("#name", "Nadia Brandt")
-      await p.fill("#password", "a sufficiently long password")
+      expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the email is not filled in")
+      await p.getByLabel("Your name").fill("Nadia Brandt")
+      await p.getByLabel("Choose a password").fill("a sufficiently long password")
       await p.getByRole("button", { name: "Set password and continue" }).click()
       for (const width of [360, 1440]) {
         await p.setViewportSize({ width, height: 1000 })
@@ -239,13 +275,100 @@ try {
       }
       await p.getByLabel("6-digit code").fill("123456")
       await p.locator("[data-recovery-codes]").waitFor()
-      expect(
-        await p.getByRole("button", { name: "Open the panel" }).isDisabled(),
-        "it goes on before the codes were saved",
-      )
-      await p.getByRole("checkbox", { name: "I saved it" }).check()
-      await p.getByRole("button", { name: "Open the panel" }).click()
+      await p.getByRole("button", { name: "I saved them" }).click()
       await p.waitForURL(/\/overview/)
+    },
+  )
+
+  const named = (name) => p.getByRole("button", { name, exact: true })
+  const visitor = async () => {
+    fixture.failing.clear()
+    fixture.pending.clear()
+    p = await signedIn()
+  }
+  const invitedWith = async (token) => {
+    await p.goto(`${ORIGIN}/login#invite=${token}&email=new%40example.test`)
+    await p.getByLabel("Your name").fill("Nadia Brandt")
+    await p.getByLabel("Choose a password").fill("a sufficiently long password")
+    await named("Set password and continue").click()
+  }
+  await step("a server that does not answer is not a sign-in page", async () => {
+    await visitor()
+    fixture.failing.add("/v1/operator/me")
+    await p.goto(`${ORIGIN}/login`)
+    await p.locator("[data-error-block]").waitFor()
+    expect((await p.getByLabel("Password").count()) === 0, "a sign-in page although the server does not answer")
+    fixture.failing.clear()
+    await named("Retry").click()
+    await p.getByLabel("Password").waitFor()
+  })
+  await step("a used invitation leads back to the sign-in, with its address", async () => {
+    await visitor()
+    await invitedWith("used")
+    await named("Back to sign-in").click()
+    await p.getByLabel("Password", { exact: true }).waitFor()
+    expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the address is gone")
+  })
+  await step("without the authenticator's key there is no code to type, but another try", async () => {
+    await visitor()
+    fixture.failing.add("/v1/operator/mfa/enroll")
+    await invitedWith("invite-FIXTURE-token")
+    await named("Start again").waitFor()
+    expect((await p.getByLabel("6-digit code").count()) === 0, "a code field without a key")
+    fixture.failing.clear()
+    await named("Retry").click()
+    await p.getByAltText("Code for your authenticator app").waitFor()
+  })
+  await step("starting again that fails says so, stays, and keeps what the next try needs", async () => {
+    await visitor()
+    await p.goto(`${ORIGIN}/login`)
+    await p.getByLabel("Email").fill("root@example.test")
+    await p.getByLabel("Password").fill("correct horse battery")
+    await named("Sign in").click()
+    await p.getByLabel("6-digit code").waitFor()
+    fixture.failing.add("/v1/operator/logout")
+    await named("Start again").click()
+    await p.getByText("Couldn’t start again").waitFor()
+    expect(
+      (await p.context().cookies()).some((c) => c.name === "pb-admin-csrf" && c.value),
+      "the session lost its CSRF token",
+    )
+    fixture.failing.clear()
+    await named("Start again").click()
+    await p.getByLabel("Password").waitFor()
+  })
+  fixture.failing.clear()
+  fixture.pending.clear()
+
+  await step(
+    "the sign-in card: the other theme's on our own cloud, the page's own on a self-hosted server",
+    async () => {
+      p = await signedIn()
+      const looks = {}
+      for (const selfHosted of [false, true]) {
+        if (selfHosted) await selfHost(p)
+        for (const colorScheme of ["dark", "light"]) {
+          await p.emulateMedia({ colorScheme })
+          await p.goto(`${ORIGIN}/login`)
+          await p.locator(".sign-in-card h1").waitFor()
+          const [page, card, bar] = await p
+            .locator(".sign-in-page, .sign-in-card, [data-slot=sign-in-bar]")
+            .evaluateAll((all) =>
+              all.map((el) => getComputedStyle(el)).map((s) => [s.backgroundColor, s.backgroundImage]),
+            )
+          looks[`${selfHosted ? "own" : "cloud"}-${colorScheme}`] = { page, card, bar }
+        }
+      }
+      const { "cloud-dark": cd, "cloud-light": cl, "own-dark": od, "own-light": ol } = looks
+      expect(
+        cd.card[0] === ol.card[0] && cl.card[0] === od.card[0] && od.card[0] !== ol.card[0],
+        `the card's colour ${JSON.stringify(looks)}`,
+      )
+      expect(
+        [cd.bar, cl.bar, od.page, ol.page].every((s) => s[1].includes("gradient")) &&
+          [cd.page, cl.page, od.bar, ol.bar].every((s) => s[1] === "none"),
+        `where the brand's blue is ${JSON.stringify(looks)}`,
+      )
     },
   )
 
@@ -254,7 +377,19 @@ try {
   await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
     await p.waitForURL(`${ORIGIN}/overview`)
-    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
+    await p.getByRole("button", { name: "Problems, 3 open" }).click()
+    await shotPair("bell")
+    const size = p.viewportSize()
+    await p.setViewportSize({ width: 360, height: 780 })
+    await p.waitForTimeout(400)
+    const panel = await p.locator('[data-slot="popover-content"]').boundingBox()
+    const gaps = [panel.x, 360 - panel.x - panel.width]
+    expect(
+      gaps.every((gap) => Math.abs(gap - 8) <= 0.5),
+      `the bell's gaps on a phone: ${gaps}`,
+    )
+    await p.keyboard.press("Escape")
+    await p.setViewportSize(size)
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
@@ -363,6 +498,16 @@ try {
       await has("relay chosen")
       await has("Shown to")
       await open("/errors")
+      await p.getByRole("tab", { name: "Slow requests" }).click()
+      await has("GET /v1/machines")
+      await has("9.2 s")
+      await shot("errors-slow")
+      await p.getByRole("tab", { name: "Logs" }).click()
+      await has("draining edge connection")
+      await has("Error of this request")
+      await shot("errors-logs")
+      await open("/errors?tab=logs&level=error&part=console")
+      await has("console api failure")
       await p.getByRole("tab", { name: "All failures" }).click()
       await has("PAPERBOAT-SERVER-44")
       await button("internal_error: network_timeout")
@@ -384,6 +529,20 @@ try {
   )
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
+    await step("a self-hosted server's panel offers its providers and a new password, and the way back", async () => {
+      p = await signedIn("nobody-selfhost")
+      await selfHost(p)
+      await p.goto(`${ORIGIN}/login`)
+      await p.getByRole("button", { name: "Continue with Pocket ID" }).waitFor()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByRole("button", { name: "Forgot password?" }).click()
+      const asked = p.waitForRequest((r) => r.url().endsWith("/api/v1/auth/password/forgot"))
+      await p.getByRole("button", { name: "Send link" }).click()
+      expect((await asked).postDataJSON().email === "root@example.test", "the address was not sent")
+      await p.getByText("If that address has an account, a link is on its way. It works for 20 minutes.").waitFor()
+      await p.getByRole("button", { name: "Back to sign-in" }).click()
+      await p.getByLabel("Password").waitFor()
+    })
     p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
@@ -410,12 +569,11 @@ try {
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
       await open("/analytics")
-      await has("Not available on this server")
-      await main()
-        .getByRole("button", { name: "Go to Overview" })
-        .or(main().getByRole("link", { name: "Go to Overview" }))
-        .waitFor()
-      await shot("not-on-this-server")
+      await has("From sign-up to first use")
+      await has("What they use")
+      expect((await p.getByRole("tab", { name: "Website" }).count()) === 0, "a Website tab")
+      expect((await main().getByText("PostHog").count()) === 0, "PostHog on a server without it")
+      await shot("analytics-own")
     } finally {
       await p.context().close()
       p = ours
@@ -434,6 +592,7 @@ try {
       ["/announcements", "Nothing announced yet."],
       ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
+      ["/analytics", "No numbers for this period yet."],
     ]
     try {
       for (const [path, said] of lists) {
@@ -951,10 +1110,10 @@ try {
     "three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing",
     async () => {
       await open("/settings?tab=plans")
-      await row("SSO + SCIM").getByText("$150 a month, $1,500 a year").waitFor()
+      await row("SAML").getByText("$125 a month, $1,250 a year").waitFor()
       await row("Pro").getByText("$8 a month, $80 a year").waitFor()
       await row("Team").getByText("$15 a month, $150 a year, per seat").waitFor()
-      expect((await rows()) === 7, `${await rows()} rows`)
+      expect((await rows()) === 5, `${await rows()} rows`)
       await p.getByRole("button", { name: "Pro", exact: true }).click()
       await dialog().getByLabel("Tunnels", { exact: true }).fill("20")
       await dialog().getByText("36 customers use more now.").waitFor()
@@ -999,7 +1158,11 @@ try {
         .getByLabel(/^Reason/)
         .fill(REASON)
       await dialog().getByLabel(/^Type/).fill("127.0.0.1")
+      await dialog()
+        .getByText(/^Your time \(/)
+        .waitFor()
       await shot("admin-maintenance-dialog")
+      await shotPair("admin-maintenance-dialog")
       await dialog().getByLabel(/^Type/).fill("")
       const [on] = await confirm("Turn on", { reason: REASON, name: "127.0.0.1" })
       expect(
@@ -1158,6 +1321,7 @@ try {
       "analytics",
       "audit",
       "settings",
+      "settings?tab=server",
       "settings?tab=domains",
       "settings?tab=plans",
       "settings?tab=me",
@@ -1219,8 +1383,16 @@ try {
   })
   await step("signing out ends the session and asks to sign in again", async () => {
     await p.goto(`${ORIGIN}/users`)
-    await p.locator("[data-operator-name]").click()
-    await p.getByRole("menuitem", { name: "Sign out" }).click()
+    const signOut = async () => {
+      await p.locator("[data-operator-name]").click()
+      await p.getByRole("menuitem", { name: "Sign out" }).click()
+    }
+    fixture.failing.add("/v1/operator/logout")
+    await signOut()
+    await p.getByText("Couldn’t sign out").waitFor()
+    expect(p.url().endsWith("/users"), "it looks signed out although the session lives")
+    fixture.failing.clear()
+    await signOut()
     await p.waitForURL(/\/login/)
   })
   // ---- a server someone runs themselves
@@ -1411,6 +1583,21 @@ try {
       Object.assign(list, before)
     }
   })
+  await step("Add server says before the command is made that the error tracker stops Paperboat shortly", async () => {
+    await open("/servers")
+    await button("Add server")
+    const away = dialog().getByText("Paperboat is away for a few seconds")
+    await dialog().getByLabel("Console").click()
+    expect((await away.count()) === 0, "said for the console too")
+    await dialog().getByLabel("Console").click()
+    await dialog().getByLabel("Error tracker").click()
+    await away.waitFor()
+    await shot("add-server-tracker")
+    await dialog().getByRole("button", { name: "Get install command" }).click()
+    await dialog().getByRole("heading", { name: "Run this command on the new server" }).waitFor()
+    expect(JSON.stringify(sentLast().body) === JSON.stringify({ parts: ["tracker"] }), JSON.stringify(sentLast()))
+    await shot("add-server-command")
+  })
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
     await open("/settings?tab=updates")
     await p.getByRole("switch", { name: "Update by itself" }).click()
@@ -1425,7 +1612,384 @@ try {
     await open("/settings?tab=sign-in")
     await p.getByRole("switch", { name: "Sign in with a password" }).click()
     await dialog().getByText("could not sign in any more").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
   })
+  await step("Add and Change provider show both callback addresses before saving", async () => {
+    await open("/settings?tab=sign-in")
+    let posted
+    await p.route("**/v1/admin/settings/sign-in/providers", async (route) => {
+      if (route.request().method() !== "POST") return route.continue()
+      posted = JSON.parse(route.request().postData() ?? "{}")
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            ...posted,
+            callback_url: `https://app.boat.example.test/login/provider/${posted.provider_id}`,
+            admin_callback_url: `https://admin.boat.example.test/login/provider/${posted.provider_id}`,
+          },
+        }),
+      })
+    })
+    await button("Add provider")
+    const cb = dialog().locator("[data-provider-callbacks]")
+    await cb.getByText("Callback address", { exact: true }).waitFor()
+    await cb.getByText("Admin callback address", { exact: true }).waitFor()
+    await cb.getByText("https://app.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByText("https://admin.boat.example.test/login/provider/0123456789abcdef").waitFor()
+    await cb.getByRole("button", { name: "Copy callback address" }).waitFor()
+    await cb.getByRole("button", { name: "Copy admin callback address" }).waitFor()
+    const aboveFields = await dialog().evaluate((el) => {
+      const box = el.querySelector("[data-provider-callbacks]")
+      const input = el.querySelector("input")
+      return Boolean(box && input && box.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    expect(aboveFields, "callback addresses are not above the fields")
+    await shotPair("admin-provider-add")
+    await dialog().getByLabel("Name").fill("Okta")
+    await dialog().getByLabel("Issuer address").fill("https://okta.example.test")
+    await dialog().getByLabel("Client ID").fill("okta-client")
+    await dialog().getByLabel("Client secret").fill("okta-secret")
+    await dialog().getByRole("button", { name: "Add", exact: true }).click()
+    await gone()
+    expect(posted?.provider_id === "0123456789abcdef", JSON.stringify(posted))
+    await p.unroute("**/v1/admin/settings/sign-in/providers")
+    await inMenu("Pocket ID", "Change")
+    const editCb = dialog().locator("[data-provider-callbacks]")
+    await editCb.getByText("https://app.boat.example.test/login/provider/company").waitFor()
+    await editCb.getByText("https://admin.boat.example.test/login/provider/company").waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
+  })
+  await step("the mail server is set, tested, changed and removed, and setup is told in plain names", async () => {
+    const mail = selfhostReads["/v1/admin/settings/mail"]
+    const before = structuredClone(mail)
+    const menu = async (name) => {
+      await main().getByRole("button", { name: "Mail server actions" }).click()
+      await p.getByRole("menuitem", { name }).click()
+      await dialog().waitFor()
+    }
+    const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    const sent = (method) =>
+      p.waitForRequest((r) => r.method() === method && r.url().endsWith("/v1/admin/settings/mail"))
+    let answer = { json: { data: { sent_to: "root@example.test" } } }
+    await p.route("**/v1/admin/settings/mail/test", (route) => route.fulfill(answer))
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        for (const key of Object.keys(mail)) delete mail[key]
+        mail.on = false
+        await open("/settings?tab=server")
+        await button("Set mail server")
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Mail server").fill("smtp.example.test")
+        await dialog().getByLabel("User name").fill("boat")
+        await dialog().getByLabel("Sender").fill("boat@example.test")
+        expect(await save.isDisabled(), "a new server is saved without its password")
+        await dialog().getByLabel("Password").fill("not-a-real-password")
+        expect(await fits(), `the form is wider than ${width}`)
+        await shot(`mail-form-${width}`)
+        const [put] = await Promise.all([sent("PUT"), save.click()])
+        await dialog().waitFor({ state: "detached" })
+        const body = put.postDataJSON()
+        expect(body.port === 587 && body.password === "not-a-real-password", `port ${body.port}`)
+        Object.assign(mail, before)
+        await open("/settings?tab=server")
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await button("Send test mail")
+        await main().getByText("The mail server took a test mail to root@example.test.").waitFor()
+        answer = {
+          status: 409,
+          json: {
+            error: { code: "mail_test_failed", message: "Mail server refused the sign-in: 535 Bad credentials" },
+          },
+        }
+        await button("Send test mail")
+        await main().getByText("535 Bad credentials").waitFor()
+        answer = { json: { data: { sent_to: "root@example.test" } } }
+        // The saved password stays only with the host it was entered for.
+        await menu("Change")
+        expect(await dialog().getByRole("button", { name: "Save" }).isEnabled(), "a change needs the password again")
+        await dialog().getByLabel("Mail server").fill("smtp.other.test")
+        expect(
+          await dialog().getByRole("button", { name: "Save" }).isDisabled(),
+          "another host gets the saved password",
+        )
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        mail.password_lost = true
+        await open("/settings?tab=server")
+        await button("Enter password")
+        expect(await dialog().getByRole("button", { name: "Save" }).isDisabled(), "a lost password is kept")
+        await dialog().getByRole("button", { name: "Cancel" }).click()
+        await dialog().waitFor({ state: "detached" })
+        await shot(`mail-password-lost-${width}`)
+        delete mail.password_lost
+        await open("/settings?tab=server")
+        await menu("Remove")
+        await Promise.all([sent("DELETE"), dialog().getByRole("button", { name: "Remove" }).click()])
+        await dialog().waitFor({ state: "detached" })
+        const said = await main()
+          .getByRole("heading", { name: "Set during setup" })
+          .locator("xpath=ancestor::section[1]")
+          .innerText()
+        expect(
+          said.includes("DNS provider") &&
+            /Error tracker[^]*tracker\.example\.test/.test(said) &&
+            !/PAPERBOAT_|Error reports|token|channel/i.test(said),
+          said.replaceAll("\n", " | "),
+        )
+        expect(await fits(), `the page is wider than ${width}`)
+        const cut = await main()
+          .locator("dl dt span")
+          .evaluateAll((all) =>
+            all.filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth).map((el) => el.textContent),
+          )
+        expect(cut.length === 0, `cut at ${width}: ${cut}`)
+        await shot(`server-${width}`)
+        await main()
+          .getByRole("heading", { name: "Set during setup" })
+          .evaluate((el) => el.scrollIntoView())
+        await shot(`setup-${width}`)
+      }
+      await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()
+      await p.getByText("PAPERBOAT_DOMAIN", { exact: true }).waitFor()
+      await p.getByText("Names and certificates are made from it.").waitFor()
+      await shot("setup-reason")
+    } finally {
+      Object.assign(mail, before)
+      await p.unroute("**/v1/admin/settings/mail/test")
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("the links are changed together, and only to https addresses", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("help@example.test").waitFor()
+        await main()
+          .getByRole("heading", { name: "Links" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Status page").fill("http://status.example.test")
+        expect(await save.isDisabled(), "a link without https is saved")
+        await dialog().getByLabel("Status page").fill("https://status.example.test")
+        await shot(`links-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/links")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(
+          body.support_email === "help@example.test" && body.status_url === "https://status.example.test",
+          JSON.stringify(body),
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("the numbers come from this server until a PostHog is connected", async () => {
+    const saved = selfhostReads["/v1/admin/settings/analytics"]
+    const before = structuredClone(saved)
+    const block = main().getByRole("heading", { name: "Analytics", exact: true }).locator("xpath=ancestor::section[1]")
+    try {
+      for (const [state, says, action] of [
+        ["own", "This server", "Connect PostHog"],
+        ["posthog", "https://eu.posthog.com, project 12345", "Analytics actions"],
+      ]) {
+        if (state === "own") for (const key of Object.keys(saved)) saved[key] = ""
+        else Object.assign(saved, before)
+        await open("/settings?tab=server")
+        await block.getByText(says, { exact: true }).waitFor()
+        await block.getByRole("button", { name: action }).waitFor()
+        await block.scrollIntoViewIfNeeded()
+        await shot(`analytics-block-${state}`)
+      }
+      await block.getByRole("button", { name: "Analytics actions" }).click()
+      await p.getByRole("menuitem", { name: "Remove" }).click()
+      await dialog().getByText("The days PostHog was connected can show lower numbers.").waitFor()
+      await shot("analytics-remove")
+      await p.keyboard.press("Escape")
+      await dialog().waitFor({ state: "detached" })
+    } finally {
+      Object.assign(saved, before)
+    }
+  })
+  await step("PostHog keeps its key only while its address stays", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("https://eu.posthog.com, project 12345").waitFor()
+        await main().getByRole("button", { name: "Analytics actions" }).click()
+        await p.getByRole("menuitem", { name: "Change" }).click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Numbers come from").fill("https://other.example.test")
+        expect(await save.isDisabled(), "another PostHog is saved without its key")
+        await dialog().getByLabel("Numbers come from").fill("https://eu.posthog.com")
+        await dialog().getByLabel("Project ID").fill("777")
+        await shot(`analytics-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/analytics")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(body.project_id === "777" && body.personal_key === "", JSON.stringify(body))
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("another file storage says what stays in the old one before it is changed", async () => {
+    let asked = 0
+    const left = "2,310 recordings and 12 waiting files are in the old storage."
+    await p.route("**/v1/admin/settings/storage", (route) =>
+      route.request().method() === "PUT" && ++asked % 2 === 1
+        ? route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: "storage_files_left",
+                message: `${left} Copy them to the new one first, or they can't be opened.`,
+              },
+            },
+          })
+        : route.fallback(),
+    )
+    const sent = () => p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/storage"))
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("boat-files").waitFor()
+        await main()
+          .getByRole("heading", { name: "File storage" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        expect(await save.isEnabled(), "a change needs the secret key again")
+        await dialog().getByLabel("Endpoint").fill("https://s3.other.example.test")
+        expect(await save.isDisabled(), "another storage gets the saved key")
+        await dialog().getByLabel("Secret access key").fill("new-key")
+        await shot(`storage-${width}`)
+        const [first] = await Promise.all([sent(), save.click()])
+        expect(first.postDataJSON().leave_files === false, "files are left without a question")
+        await dialog().getByText(left).waitFor()
+        await shot(`storage-left-${width}`)
+        const [second] = await Promise.all([sent(), dialog().getByRole("button", { name: "Change storage" }).click()])
+        const body = second.postDataJSON()
+        expect(
+          body.leave_files === true && body.endpoint === "https://s3.other.example.test" && body.place === "s3",
+          "the confirmed change is another one",
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.unroute("**/v1/admin/settings/storage")
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("fewer days for the backups are saved only with the word that older ones go", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("Every day at 01:00").waitFor()
+        await main()
+          .getByRole("heading", { name: "Backups" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Days kept").fill("7")
+        expect(await save.isDisabled(), "backups are deleted without a word")
+        await dialog().getByRole("checkbox", { name: "Delete older backups for good" }).click()
+        await dialog().getByRole("checkbox", { name: "Also save every change in between" }).click()
+        await shot(`backups-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/backups")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(
+          body.schedule === "0 1 * * *" && body.any_second && body.keep_days === 7 && body.delete_older === true,
+          JSON.stringify(body),
+        )
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("a shorter time for the logs is saved only with the word that older entries go", async () => {
+    try {
+      for (const width of [1280, 360]) {
+        await p.setViewportSize({ width, height: 900 })
+        await open("/settings?tab=server")
+        await main().getByText("Kept for 365 days").waitFor()
+        await main()
+          .getByRole("heading", { name: "Logs" })
+          .locator("xpath=ancestor::section[1]")
+          .getByRole("button", { name: "Change" })
+          .click()
+        await dialog().waitFor()
+        const save = dialog().getByRole("button", { name: "Save" })
+        await dialog().getByLabel("Network log, days").fill("366")
+        expect(await save.isDisabled(), "a network log longer than the audit log is saved")
+        await dialog().getByLabel("Network log, days").fill("30")
+        expect(await save.isDisabled(), "entries are deleted without a word")
+        await dialog().getByRole("checkbox", { name: "Delete older entries for good" }).click()
+        await shot(`log-days-${width}`)
+        const [put] = await Promise.all([
+          p.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/v1/admin/settings/logs")),
+          save.click(),
+        ])
+        const body = put.postDataJSON()
+        expect(body.audit_days === 365 && body.network_days === 30 && body.delete_older === true, JSON.stringify(body))
+        await dialog().waitFor({ state: "detached" })
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step(
+    "without a mail server the problems lead to its settings, and an unknown one promises no mail",
+    async () => {
+      const problems = selfhostReads["/v1/admin/problems"]
+      const status = {
+        observed_at: new Date().toISOString(),
+        readiness: "unavailable",
+        configuration: { mail_mode: "unknown" },
+      }
+      problems.mail = false
+      try {
+        await open("/overview?tab=problems")
+        await main().locator("a", { hasText: "Set mail server" }).click()
+        await main().getByText("smtp.example.test, port 587").waitFor()
+        await p.route("**/v1/admin/status", (route) => route.fulfill({ json: { data: status } }))
+        await open("/users")
+        await inMenu("aiko.tanabe", "Ban")
+        await dialog().getByText("cannot tell right now whether it sends mail").waitFor()
+        expect((await dialog().locator("[data-mail-preview]").count()) === 0, "a mail is promised")
+      } finally {
+        problems.mail = true
+        await p.unroute("**/v1/admin/status")
+      }
+    },
+  )
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({
@@ -1500,7 +2064,7 @@ try {
       "/audit",
       "/settings?tab=sign-in",
       "/settings?tab=github",
-      "/settings?tab=file",
+      "/settings?tab=server",
       "/settings?tab=domains",
       "/settings?tab=me",
       "/settings?tab=emergency",

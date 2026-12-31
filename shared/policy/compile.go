@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/tailscale/hujson"
 )
 
 // Grant is one compiled permission: an account may perform an action on a target. Rules
@@ -34,6 +35,8 @@ type Compiled struct {
 	AllowPrivateAccess bool
 	// ApproveNewMachines and RecordingAdminsOnly are the team's approve_new_machines and recording_start.
 	ApproveNewMachines, RecordingAdminsOnly bool
+	// TerminalSharing is the file's terminal_sharing.
+	TerminalSharing string
 	// addedBy are the machines of each added-by: target the file names, by the target's stored form (addedByKey);
 	// approveExcept are the accounts whose machines do not wait.
 	addedBy       map[string][]string
@@ -61,8 +64,13 @@ func Validate(src []byte, inv Inventory, limits Limits) (Document, Compiled, Err
 		return d, Compiled{}, errs
 	}
 	c, errs := Compile(d, inv, limits)
-	if len(errs) > 0 {
-		return d, c, errs
+	named := &collector{errs: errs}
+	checkRepositories(named, d, newIndex(inv))
+	if len(named.errs) > 0 {
+		if v, err := hujson.Parse(src); err == nil { // Parse read it above
+			return d, c, located(src, v, named.errs.sorted())
+		}
+		return d, c, named.errs.sorted()
 	}
 	return d, c, RunTests(d, c)
 }
@@ -96,6 +104,9 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 		if r.AllowOtherRepository != nil && !inv.Team {
 			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
 		}
+		if r.Sync != "" && !inv.Team {
+			c.add(pointer("/config_sync", i, "sync"), "team_only", "sync is a team setting; on your own machines you start config sync yourself")
+		}
 	}
 	var except []string
 	if d.ApproveNewMachines != nil {
@@ -118,7 +129,7 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	sortRows(rows)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
 		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
-		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins,
+		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins, TerminalSharing: d.TerminalShares(),
 		addedBy: addedByTargets(d, x, groups), approveExcept: except}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
@@ -167,6 +178,12 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		}
 		family, targets := ruleTargets(e, c.x, nil, tags, pointer(p, "dst"), s.Dst, false)
 		actions := ruleActions(e, c.x.inv.Team, family, pointer(p, "allow"), s.Allow, false)
+		if slices.Contains(actions, ActionTerminalControl) {
+			e.add(pointer(p, "allow"), "action_not_for_target", "a token or recipe joins shared terminals with \"terminal\"; terminal_control is for rules only")
+		}
+		if slices.Contains(actions, ActionMachineManage) {
+			e.add(pointer(p, "allow"), "action_not_for_target", "a token or recipe does not look after machines; machine_manage is for rules only")
+		}
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {
 			continue
@@ -437,8 +454,8 @@ func reachTags(tags map[string][]string, dst []string) map[string][]string {
 
 var configSyncBranch = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 
-// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and the repository
-// shape. The URL is matched against connected repositories when a machine applies config sync.
+// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and that the repository
+// can be a name. Whether one with the name is connected is asked when somebody saves the file (checkRepositories).
 func compileConfigSync(c *collector, d Document, x *index, groups, tags map[string][]string) {
 	for i, r := range d.ConfigSync {
 		p := pointer("/config_sync", i)
@@ -452,10 +469,8 @@ func compileConfigSync(c *collector, d Document, x *index, groups, tags map[stri
 				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:*, a tag defined in \"tags\", added-by:user:<email> or added-by:group:<name>, not %q", t)
 			}
 		}
-		u := r.Repository
-		if u == "" || len(u) > 4096 || strings.ContainsFunc(u, unicode.IsSpace) || strings.ContainsFunc(u, unicode.IsControl) ||
-			!(strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "ssh://") || strings.HasPrefix(u, "/") || strings.Contains(u, "@")) {
-			c.add(pointer(p, "repository"), "invalid_repository", "repository is the Git URL (https://, ssh:// or user@host:path) or absolute path of a config sync repository")
+		if u := r.Repository; strings.TrimSpace(u) == "" || len(u) > 512 || strings.ContainsFunc(u, unicode.IsControl) {
+			c.add(pointer(p, "repository"), "unknown_repository", "repository is the name of a connected config sync repository, like \"acme/config\"")
 		}
 		if r.Branch != "" && (!configSyncBranch.MatchString(r.Branch) || strings.Contains(r.Branch, "..") || strings.HasSuffix(r.Branch, "/") || strings.HasSuffix(r.Branch, ".lock")) {
 			c.add(pointer(p, "branch"), "invalid_branch", "branch is a Git branch name")

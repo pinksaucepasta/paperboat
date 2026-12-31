@@ -105,6 +105,9 @@ def shards(name, count):
     return [f"{name}-shard-{n}" for n in range(1, count + 1)]
 
 
+# A group that proves one part against programs of others, and runs only when that part (or its job) changes: its whole input.
+ONLY = {"scim": ("server/ee/teamidentity", "server/go.mod", "tools/ci-job.sh")}
+
 # group -> (areas it reads, the jobs that must all be green: CircleCI job names, GitHub job names)
 GROUPS = {
     "shared": (("shared",), ["shared"]),
@@ -113,6 +116,7 @@ GROUPS = {
     "edge": (("edge",), ["edge"]),
     "helper": (("helper",), ["helper"]),
     "server": (("server",), ["server-lint", *shards("server", 4)]),
+    "scim": ((), ["scim"]),  # ONLY
     "console": (("console",), ["console"]),
     "admin": (("admin",), ["admin"]),
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
@@ -256,6 +260,9 @@ def without_tests(area, keep, rev):
 
 
 def key(group, rev="HEAD"):
+    if group in ONLY:
+        lines = git("ls-tree", rev, "--", *ONLY[group])
+        return hashlib.sha256(f"ci-reuse-{VERSION} {group}\n{lines}".encode()).hexdigest()
     read, paths = expand(GROUPS[group][0], rev)
     tests = TESTS.get(group, ())
     by_package = PACKAGE_KEYS.get(group)

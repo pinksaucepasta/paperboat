@@ -202,7 +202,7 @@ func (s *NetworkService) registerAttempt(ctx context.Context, in NetworkRegistra
 		}
 	} else {
 		var generation int64
-		err = tx.QueryRowContext(ctx, `SELECT m.installation_generation FROM paperboat.user_machines m JOIN paperboat.users u ON u.id=m.user_id AND u.status='active' JOIN paperboat.control_environments e ON e.id=m.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL WHERE m.id=$1 AND m.user_id=$2 AND m.state IN ('online','offline') AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`, in.EndpointID, in.UserID).Scan(&generation)
+		err = tx.QueryRowContext(ctx, `SELECT m.installation_generation FROM paperboat.user_machines m JOIN paperboat.users u ON u.id=m.user_id AND (u.status='active' OR m.owner_team_id IS NOT NULL) JOIN paperboat.control_environments e ON e.id=m.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL WHERE m.id=$1 AND m.user_id=$2 AND m.state IN ('online','offline') AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`, in.EndpointID, in.UserID).Scan(&generation)
 		if err == sql.ErrNoRows || err == nil && generation != in.MachineGeneration {
 			return NetworkRegistrationResult{}, ErrDenied
 		}
@@ -701,8 +701,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	if err = tx.Commit(); err != nil { // no snapshot is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
-	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
-	// session does not learn of the hosts at all. An open session may pair either with one all the same: the grant depends
+	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; the session of a
+	// token with a scope, or of a team's, does not learn of the hosts at all. An open session may pair either with one all the same: the grant depends
 	// on the teams of every host among the peers.
 	if named := untilRevoked && !scoped; self.Role == peernetwork.RoleCLI && (named || len(grants) > 0) {
 		hosts, err := s.teamHosts(ctx, conn, self.AccountID, basis.entitlement, now)
@@ -927,8 +927,11 @@ const scopeKnowsMachine = `(m.id=c.user_machine_id
   OR (t.team_id IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))
    AND paperboat.api_token_scope_sees(t.id,m.id,NULL))`
 
-// scopedTokenPeers is mesh as the session of a scoped API token may know it: only the machines scopeKnowsMachine. Any
-// other session (scoped false) knows all of them. Peers of an open access session are not in question: each was opened
+// tokenIsNarrower is whether token t reaches less than its person: it has a scope, or it is a team's.
+const tokenIsNarrower = `(t.scope IS NOT NULL OR t.team_id IS NOT NULL)`
+
+// scopedTokenPeers is mesh as the session of an API token with a scope, or of a team's, may know it: only the machines
+// scopeKnowsMachine. Any other session (scoped false) knows all of them. Peers of an open access session are not in question: each was opened
 // under the scope.
 func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []networkBinding) (scoped bool, _ []networkBinding, _ error) {
 	ids := make([]string, len(mesh))
@@ -936,7 +939,7 @@ func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []ne
 		ids[i] = binding.MachineID
 	}
 	covered, err := stringSet(ctx, tx, `SELECT coalesce(m.id,'') FROM paperboat.cli_client_sessions c
- JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND `+tokenIsNarrower+`
  LEFT JOIN paperboat.user_machines m ON m.id=ANY($2::text[]) AND `+scopeKnowsMachine+`
  WHERE c.id=$1`, session, ids)
 	if err != nil || len(covered) == 0 {
@@ -945,7 +948,7 @@ func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []ne
 	return true, slices.DeleteFunc(mesh, func(b networkBinding) bool { return !covered[b.MachineID] }), nil
 }
 
-// withoutUnknownTokens is mesh as machine may know it: without the sessions of scoped API tokens that do not know the
+// withoutUnknownTokens is mesh as machine may know it: without the sessions of API tokens that do not know the
 // machine. Their documents leave it out, so nothing could connect; it need not learn that they exist.
 func withoutUnknownTokens(ctx context.Context, tx *sql.Tx, machine string, mesh []networkBinding) ([]networkBinding, error) {
 	var sessions []string
@@ -958,7 +961,7 @@ func withoutUnknownTokens(ctx context.Context, tx *sql.Tx, machine string, mesh 
 		return mesh, nil
 	}
 	unknown, err := stringSet(ctx, tx, `SELECT c.id FROM paperboat.cli_client_sessions c
- JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND `+tokenIsNarrower+`
  JOIN paperboat.user_machines m ON m.id=$1
  WHERE c.id=ANY($2::text[]) AND `+scopeKnowsMachine+` IS NOT TRUE`, machine, sessions)
 	if err != nil {

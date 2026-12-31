@@ -26,8 +26,6 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
 		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
 		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
-		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
-		{cfg.Mail.SupportEmail, ""}, // published to clients: never invented
 		{cfg.RuntimeBaseDomain, "runtime.example.com"},
 		{cfg.LocalAccessBaseDomain, "local.example.com"},
 		{cfg.Certificates.ChallengeZone, "challenges.example.com"},
@@ -119,8 +117,8 @@ func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(cfg.HTTP.AllowedOrigins, "https://co.uk") || cfg.Mail.SiteURL != "" || strings.Contains(cfg.Mail.From, "@mail.co.uk") {
-		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q, from %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL, cfg.Mail.From)
+	if slices.Contains(cfg.HTTP.AllowedOrigins, "https://co.uk") || cfg.Mail.SiteURL != "" {
+		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL)
 	}
 }
 

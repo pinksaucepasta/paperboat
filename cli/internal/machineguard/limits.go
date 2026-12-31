@@ -23,8 +23,13 @@ const (
 
 	// maxFrame bounds one request or response on the control connection.
 	maxFrame = 2 << 20
-	// maxUserConnections bounds the control connections of one OS user.
-	maxUserConnections = 4
+	// maxUserConnections bounds the control connections of one OS user: on macOS three stay open (daemon, PAC, managed SSH);
+	// port discovery, the managed SSH check and several pb commands at once (pb doctor alone uses two) come and go.
+	maxUserConnections = 16
+	// maxUserSSHSources and maxHostSSHSources bound the managed SSH connections the guard holds a source port for (macOS):
+	// each is a root descriptor and a PF rule.
+	maxUserSSHSources = 128
+	maxHostSSHSources = 4 * maxUserSSHSources
 	// MaxRoutedServices is how many published LAN services one daemon serves locally, and MaxServiceListeners
 	// their ports: two per service on average (the coordinator trims to both; each is a root descriptor).
 	MaxRoutedServices   = MaxRoutedMachines

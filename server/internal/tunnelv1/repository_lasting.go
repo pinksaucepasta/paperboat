@@ -25,7 +25,8 @@ var (
 	ErrTemporaryEnded = tunnelstore.ErrTunnelLeaseTerminal
 	// ErrCannotLast: its target or kind only exists while its command runs.
 	ErrCannotLast = errors.New("this tunnel cannot be made permanent")
-	// ErrLastingOwnerOnly: the tunnel belongs to the account that shared it, so only that account keeps it.
+	// ErrLastingOwnerOnly: the tunnel belongs to the account that shared it, so only that account keeps it. One on a machine its
+	// team owns is the team's: whoever manages it there may.
 	ErrLastingOwnerOnly = errors.New("only the person who shared this tunnel can make it permanent")
 )
 
@@ -35,9 +36,10 @@ type LastingRecord struct {
 	Name                                string
 	IdempotencyKey                      string
 	RequestHash                         [sha256.Size]byte
-	// Account asks and must own the tunnel; ActorID and AuditActorID are recorded.
-	Account, ActorID, AuditActorID, ActorType string
-	RequestID, CorrelationID, SourceMachineID string
+	// Account asks and must own the tunnel; ActorID and AuditActorID are recorded. Owner is the account the tunnel is stored
+	// under (MakeLasting reads it).
+	Account, Owner, ActorID, AuditActorID, ActorType string
+	RequestID, CorrelationID, SourceMachineID        string
 }
 
 type temporaryTunnel struct {
@@ -81,9 +83,10 @@ func scanTemporary(row pgx.Row) (temporaryTunnel, error) {
 func (r *SQLRepository) MakeLasting(ctx context.Context, input LastingRecord) (MutationRecord, error) {
 	// Whether it is still temporary is asked in the transaction: the same request again finds it lasting and gets its answer.
 	var team, machine string
-	err := r.db.Pool().QueryRow(ctx, `SELECT coalesce(t.owner_team_id,''),coalesce(t.created_by_host_id,'') FROM tunnels t
+	err := r.db.Pool().QueryRow(ctx, `SELECT coalesce(t.owner_team_id,''),coalesce(t.created_by_host_id,''),
+ CASE WHEN EXISTS(SELECT 1 FROM user_machines m WHERE m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id) THEN t.account_id ELSE $1 END FROM tunnels t
 WHERE t.id=$2 AND (t.deleted_at IS NULL OR EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id)) AND tunnel_management_allowed($1,t.id)`,
-		input.Account, input.TunnelID).Scan(&team, &machine)
+		input.Account, input.TunnelID).Scan(&team, &machine, &input.Owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MutationRecord{}, ErrNotFound
 	}
@@ -116,7 +119,7 @@ WHERE t.id=$2 AND (t.deleted_at IS NULL OR EXISTS(SELECT 1 FROM tunnel_leases l 
 func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time.Time) (MutationRecord, error) {
 	queries := tx.Queries()
 	operation, replayed, err := beginOperation(ctx, queries, operationInput{
-		ID: input.OperationID, AccountID: input.Account, IdempotencyKey: input.IdempotencyKey,
+		ID: input.OperationID, AccountID: input.Owner, IdempotencyKey: input.IdempotencyKey,
 		RequestHash: input.RequestHash, OperationType: "tunnel.patch", CorrelationID: input.CorrelationID,
 	})
 	if err != nil {
@@ -126,7 +129,7 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 		if operation.ResourceID.String != input.TunnelID {
 			return MutationRecord{}, ErrIdempotencyConflict
 		}
-		tunnel, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.Account})
+		tunnel, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.Owner})
 		return MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: true}, translate(err)
 	}
 	current, err := scanTemporary(tx.QueryRow(ctx, temporaryTunnelSQL+`FOR UPDATE OF l`, input.Account, input.TunnelID))
@@ -136,7 +139,7 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err != nil {
 		return MutationRecord{}, err
 	}
-	if err := current.canLast(input.Account); err != nil {
+	if err := current.canLast(input.Owner); err != nil {
 		return MutationRecord{}, err
 	}
 	if err := servicesStandTx(ctx, tx, input.TunnelID, ""); err != nil {
@@ -159,7 +162,7 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err := syncEngine(ctx, tx, tunnel); err != nil {
 		return MutationRecord{}, err
 	}
-	if err := insertAudit(ctx, queries, input.AuditEventID, input.Account, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
+	if err := insertAudit(ctx, queries, input.AuditEventID, input.Owner, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 		"tunnel.updated", "update", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, now,
 		map[string]any{"generation": tunnel.Generation, "desired_state": tunnel.DesiredState, "permanent": true}); err != nil {
 		return MutationRecord{}, err
@@ -238,5 +241,5 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	if !slices.Contains(choices, AccessPublic) {
 		return nil // a team's machine: managing its tunnels is the right, not the maker's right to the machine
 	}
-	return authorizeHostTx(ctx, tx, tunnel.AccountID, tunnel.CreatedByHostID, mode)
+	return authorizeHostTx(ctx, tx, scope.actor, tunnel.CreatedByHostID, mode)
 }

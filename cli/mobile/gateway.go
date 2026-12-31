@@ -37,6 +37,7 @@ type gateway struct {
 	core        *Core
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
+	blockedPort func(ctx context.Context, machineID string, port int) *lanroute.Refusal                                 // an access rule closes the port
 	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error)                                 // a published LAN host (services.go)
 	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)                                   // a public host, through the exit node (exit.go)
 	openPackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error) // dialMachine for a UDP port
@@ -63,7 +64,7 @@ const (
 var errNotLoaded = errors.New("the local machine domain is not known yet")
 
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
-	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
+	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, blockedPort: s.private.BlockedPort, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
 	lan := lanroute.NewRouter(s.private.DialLAN).WithPackets(s.private.OpenLANPackets)
 	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
@@ -113,7 +114,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
 		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Domains: g.core.inventory.domains, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
-			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, Phone: true})
+			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, BlockedPort: g.blockedPort, Phone: true})
 		if err != nil {
 			return nil, err
 		}

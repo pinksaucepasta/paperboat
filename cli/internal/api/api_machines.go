@@ -34,6 +34,8 @@ type UserMachine struct {
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
 	Tags      []string `json:"tags,omitempty"`
 	CanManage bool     `json:"can_manage"`
+	// CanMaintain: the account may look after the machine (policy action machine_manage); CanManage holds it too.
+	CanMaintain bool `json:"can_maintain"`
 	// ExitNodeOffered: a manager offers the machine as an exit node, in the asked workspace or else in ExitWorkspaces.
 	ExitNodeOffered bool       `json:"exit_node_offered"`
 	ExitWorkspaces  []string   `json:"exit_workspaces"`

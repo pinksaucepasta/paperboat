@@ -16,10 +16,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
@@ -56,8 +60,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
-	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
@@ -107,7 +111,8 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	// Middleware wraps the routes of the build's edition around them all (server/ee); nil in the core.
 	Middleware        func(http.Handler) http.Handler
-	OperatorAnalytics *posthogquery.Service
+	OperatorAnalytics analytics.Sources
+	ProductUsage      *productusage.Recorder
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
@@ -162,6 +167,8 @@ type Options struct {
 	AccountPreferences       *accountprefs.Service
 	Announcements            *announcements.Service
 	CustomerNotices          *customernotices.Service
+	Mail                     *transactionalmail.Service
+	SettingsStore            *db.DB // keeps what an admin sets in the panel (serversettings)
 	ControlDiagnostics       *controlplane.DiagnosticsService
 	OperationRecovery        *controlplane.OperationRecoveryService
 	PeerIdentity             *peeridentity.Service
@@ -175,6 +182,7 @@ type Options struct {
 	BreakGlass               BreakGlassAPI
 	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
+	FileStorage              *filestorage.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
 	TunnelAPI                TunnelAPI
@@ -322,9 +330,9 @@ func NewRouter(opts Options) http.Handler {
 			if opts.TunnelLeases != nil {
 				create = tunnelCreateByLifetime(tunnelLeaseCreate(opts.TunnelLeases, opts.RuntimeIdentity), create)
 			}
-			mux.Handle("POST /v1/tunnels", machine(create))
+			mux.Handle("POST /v1/tunnels", machine(askedByPerson(opts.MintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), create)))
 			if opts.MachineTunnels != nil {
-				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
+				// The console asks a machine to create the tunnel; the machine does it with its own proof.
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
 					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
 				}
@@ -523,7 +531,7 @@ func NewRouter(opts Options) http.Handler {
 				}
 				mux.Handle("GET /v1/e2ee/root", peerRead(e2eeRootGet(opts.PeerIdentity)))
 				mux.Handle("GET /v1/peer-keys", peerRead(transportKeysGet(opts.PeerIdentity)))
-				mux.Handle("GET /v1/e2ee/pending-endpoints", peerRead(pendingEndpoints(opts.PeerIdentity)))
+				mux.Handle("GET /v1/e2ee/pending-endpoints", peerRead(pendingEndpoints(opts.PeerIdentity, opts.DeviceAuth)))
 				mux.Handle("POST /v1/e2ee/bootstrap", peerWrite(e2eeBootstrap(opts.PeerIdentity)))
 				mux.Handle("GET /v1/endpoints/{endpoint_id}/certificates/{generation}", peerRead(endpointCertificateGet(opts.PeerIdentity)))
 				mux.Handle("PUT /v1/endpoints/{endpoint_id}/certificates/{generation}", peerWrite(endpointCertificateRegister(opts.PeerIdentity)))
@@ -595,6 +603,9 @@ func NewRouter(opts Options) http.Handler {
 					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
+				// The answer lets a team write files on the person's own machine: only a signed-in person or their app gives it.
+				mux.Handle("GET /v1/config-sync/team-requests", configAuth("machines:read", teamSyncRequests(opts.ConfigAssignments)))
+				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment/team-request", configAuth("machines:connect", requireCSRF(opts.Auth, teamSyncAnswer(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsentRemove(opts.ConfigAssignments))))
@@ -603,10 +614,14 @@ func NewRouter(opts Options) http.Handler {
 				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
 				// pb names the keys a removed member had; the service lets only owners and admins read.
 				teamRepositories := requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments))
+				// An address carries no access of anybody's, so pb connects one too.
+				teamAddress := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectAddress(opts.ConfigAssignments)))
 				if opts.DeviceAuth != nil {
+					teamAddress = requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, teamConfigRepositoryConnectAddress(opts.ConfigAssignments))))
 					teamRepositories = requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", teamConfigRepositories(opts.ConfigAssignments)))
 				}
 				mux.Handle("GET /v1/teams/{team_id}/config-repositories", teamRepositories)
+				mux.Handle("POST /v1/teams/{team_id}/config-repositories/git", teamAddress)
 				mux.Handle("POST /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectToken(opts.ConfigAssignments))))
 				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))
@@ -660,6 +675,8 @@ func NewRouter(opts Options) http.Handler {
 				}
 				mux.Handle("GET /v1/environment-vault", environmentRead(environmentPasswordVaultGet(opts.EnvironmentVariables)))
 				mux.Handle("PUT /v1/environment-vault", environmentWrite(environmentPasswordVaultPut(opts.EnvironmentVariables)))
+				mux.Handle("GET /v1/environment-vault/passkey-keys", environmentRead(environmentVaultPasskeyKeys(opts.EnvironmentVariables)))
+				registerEnvironmentVaultPasskeyRoutes(mux, opts.EnvironmentVariables, opts.Auth)
 				registerEnvironmentVaultScopeRoutes(mux, opts.EnvironmentVariables, environmentRead, environmentWrite)
 				registerEnvironmentVaultHostRoutes(mux, opts.EnvironmentVariables, opts.RuntimeIdentity)
 				registerEnvironmentVaultLayerRoutes(mux, opts.EnvironmentVariables, opts.RuntimeIdentity, environmentRead, environmentWrite)
@@ -1073,6 +1090,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/me/preferences", withAuth(accountPreferencesGet(opts.AccountPreferences)))
 		mux.Handle("PATCH /v1/me/preferences", withAuth(requireCSRF(opts.Auth, accountPreferencesPatch(opts.AccountPreferences))))
 	}
+	if opts.ProductUsage != nil && opts.Auth != nil {
+		mux.Handle("POST /v1/me/activity", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, activitySeen(opts.ProductUsage))))
+	}
 	if opts.Announcements != nil && opts.Auth != nil {
 		mux.Handle("GET /v1/announcements", requireAuth(opts.Auth, announcementsGet(opts.Announcements)))
 		mux.Handle("POST /v1/announcements/read", requireAuth(opts.Auth, requireCSRF(opts.Auth, announcementsRead(opts.Announcements))))
@@ -1085,6 +1105,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	if opts.APITokens != nil {
 		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountWrite(apiTokenCreate(opts.APITokens)))
 		mux.Handle("GET /v1/workspaces/{ws}/api-tokens", accountRead(apiTokenList(opts.APITokens)))
+		mux.Handle("POST /v1/workspaces/{ws}/api-tokens/{id}/approve", accountWrite(apiTokenApprove(opts.APITokens)))
 		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountWrite(apiTokenRevoke(opts.APITokens)))
 		if opts.DeviceAuth != nil {
 			mux.Handle("POST /v1/auth/api-token-sessions", apiTokenSessionCreate(opts.DeviceAuth))

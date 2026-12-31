@@ -228,7 +228,7 @@ type Billing struct {
 	PeriodStart       *time.Time `json:"period_start,omitempty"`
 	PeriodEnd         *time.Time `json:"period_end,omitempty"`
 	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
-	// Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
+	// Addon is the team's paid add-on (saml), empty without one.
 	Addon string `json:"addon,omitempty"`
 	// Granted is a support comp: an active plan with no Stripe subscription behind it.
 	Granted            bool   `json:"granted"`
@@ -306,8 +306,8 @@ const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes'
  UNION SELECT r.support_reference FROM (SELECT DISTINCT component,operation,code FROM e) k JOIN support_report_groups gr ON gr.component=k.component AND gr.operation=k.operation AND gr.code=k.code AND gr.expires_at>now() JOIN support_report_occurrences r ON r.owner_id=gr.owner_id AND r.fingerprint=gr.fingerprint AND r.expires_at>now())`
 
-// readSupportReferences lists the errors customers were shown (kept for seven days): everyone's grouped by program,
-// operation and code, or ungrouped by account, by q (a whole reference or request id) or those related to one
+// readSupportReferences lists the errors customers were shown (kept for seven days): everyone's or one account's
+// grouped by program, operation and code, or ungrouped by q (a whole reference or request id) or those related to one
 // reference; failures=1 leaves out what was refused as it should be. A row opens the newest occurrence, so the index on
 // the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
@@ -315,8 +315,8 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	if err != nil || (f["failures"] != "" && f["failures"] != "1") {
 		return p, ErrInvalid
 	}
-	if f["account"] == "" && f["q"] == "" && f["related"] == "" {
-		return readSupportErrorGroups(ctx, tx, f["failures"] == "1", after, limit)
+	if f["q"] == "" && f["related"] == "" {
+		return readSupportErrorGroups(ctx, tx, f["account"], f["failures"] == "1", after, limit)
 	}
 	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
 	if f["account"] != "" {
@@ -342,15 +342,21 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	return p, err
 }
 
-// readSupportErrorGroups lists live errors across all accounts grouped by program, operation and code, newest first.
-// Each row opens its newest live occurrence; reports reuses support_report_groups.occurrences when the group started
-// within seven days and otherwise counts live occurrences through their index.
-func readSupportErrorGroups(ctx context.Context, tx *db.Tx, failuresOnly bool, after string, limit int) (p SupportReferencePage, err error) {
+// readSupportErrorGroups lists live errors (for all accounts, or one when account is non-empty) grouped by program,
+// operation and code, newest first. Each row opens its newest live occurrence; reports reuses
+// support_report_groups.occurrences when the group started within seven days and otherwise counts live occurrences
+// through their index.
+func readSupportErrorGroups(ctx context.Context, tx *db.Tx, account string, failuresOnly bool, after string, limit int) (p SupportReferencePage, err error) {
 	where := `g.expires_at>now() AND EXISTS(SELECT 1 FROM support_report_occurrences lo WHERE lo.owner_id=g.owner_id AND lo.fingerprint=g.fingerprint AND lo.expires_at>now())`
+	var baseArgs []any
+	if account != "" {
+		baseArgs = append(baseArgs, account)
+		where += ` AND g.owner_id=$` + strconv.Itoa(len(baseArgs))
+	}
 	if failuresOnly {
 		where += ` AND g.outcome='failed'`
 	}
-	total, capped, err := countRows(ctx, tx, `support_report_groups g WHERE `+where+` GROUP BY g.component,g.operation,g.code`)
+	total, capped, err := countRows(ctx, tx, `support_report_groups g WHERE `+where+` GROUP BY g.component,g.operation,g.code`, baseArgs...)
 	if err != nil {
 		return p, err
 	}
@@ -359,15 +365,16 @@ func readSupportErrorGroups(ctx context.Context, tx *db.Tx, failuresOnly bool, a
 	if err != nil {
 		return p, ErrInvalid
 	}
-	var args []any
+	args := append([]any(nil), baseArgs...)
 	having := ""
 	if position != nil {
 		micros, err := strconv.ParseInt(position[0], 10, 64)
 		if err != nil || position[1] == "" || position[2] == "" || position[3] == "" {
 			return p, ErrInvalid
 		}
-		args = []any{time.UnixMicro(micros).UTC(), position[1], position[2], position[3]}
-		having = ` HAVING (max(g.last_seen),g.component,g.operation,g.code)<($1,$2,$3,$4)`
+		n := len(args)
+		args = append(args, time.UnixMicro(micros).UTC(), position[1], position[2], position[3])
+		having = fmt.Sprintf(` HAVING (max(g.last_seen),g.component,g.operation,g.code)<($%d,$%d,$%d,$%d)`, n+1, n+2, n+3, n+4)
 	}
 	query := `WITH p AS MATERIALIZED (
  SELECT g.component,g.operation,g.code,max(g.last_seen) AS last_seen

@@ -19,12 +19,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage/filestoragetest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail/smtpmailtest"
 )
 
 // passkeyVerifier answers every sign-in with one staff profile.
@@ -239,13 +243,23 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		cookies[cookie.Name] = cookie
 	}
 	cfg := config.Default()
+	cfg.Business = cfg.WithoutPlans().Business // the times of its logs are its admin's
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
+	cfg.HTTP.AdminOrigin = "http://localhost:3200"
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
-	router := NewRouter(Options{OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store.SetEncryptionKey("operator-test-encryption-key")
+	fake := smtpmailtest.Start(t, false, nil)
+	mails := &transactionalmail.Service{DB: store, Policy: config.TransactionalMail{ConsoleOrigin: "https://console.example.test"},
+		Deliver: func(ctx context.Context, server smtpmail.Server, message smtpmail.Message) (string, error) {
+			server.Dial, server.RootCAs = fake.Dial, fake.Roots
+			return server.Send(ctx, message)
+		}}
+	files, _ := filestoragetest.New(t, store)
+	router := NewRouter(Options{Mail: mails, SettingsStore: store, FileStorage: files, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Origin", "http://localhost:3000")
+		r.Header.Set("Origin", "http://localhost:3200")
 		r.Header.Set("Content-Type", "application/json")
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -336,6 +350,13 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
 	}
+
+	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
+	testOperatorAnalytics(t, store, request, operatorID)
+	testOperatorBackupPlan(t, store, request, operatorID)
+	testOperatorFileStorage(t, store, request, operatorID, files)
+	testOperatorLinks(t, store, request, operatorID)
+	testOperatorLogDays(t, store, request, operatorID)
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")
 	nodeID := "node_" + strings.ReplaceAll(user.ID, "-", "_")
@@ -487,6 +508,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
 		t.Fatalf("operator logout: %d %s", r.Code, r.Body.String())
+	}
+	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
+		t.Fatalf("signing out of a session that already ended: %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", path, "", false); r.Code != 403 {
 		t.Fatal("logged-out operator session retained access")

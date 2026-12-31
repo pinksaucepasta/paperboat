@@ -1,28 +1,15 @@
 {
  "log_level": "INFO",
  "mail": {
-  "smtp_host": "smtp.example.test",
-  "smtp_port": 465,
-  "smtp_username": "mail-user",
   "smtp_idempotency_header": "Example-Idempotency-Key",
-  "from": "Paperboat <noreply@mail.example-site.test>",
   "console_origin": "https://app.example-site.test",
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
-  "invitation_mail_dedup_seconds": 86400,
-  "support_email": "contact@mail.example-site.test",
-  "privacy_url": "https://example-site.test/legal/privacy/"
- },
- "analytics": {
-  "posthog_host": "https://eu.posthog.com",
-  "posthog_project_id": "12345",
-  "posthog_capture_host": "https://eu.i.posthog.com",
-  "posthog_capture_key": "phc_placeholder"
+  "invitation_mail_dedup_seconds": 86400
  },
  "operator_bootstrap_email": "operator@example.test",
  "reporting": {
   "worker_stall_timeout": 0,
-  "health_monitor": "",
   "region": "",
   "instance": "",
   "api_base_url": "https://tracker.example.test",
@@ -118,11 +105,9 @@
   }
  },
  "business": {
-  "sso_addon_cents": 10000,
-  "scim_addon_cents": 10000,
-  "sso_scim_addon_cents": 15000,
+  "saml_addon_cents": 12500,
   "addon_yearly_months": 10,
-  "sso_session_default": 604800000000000,
+  "sso_session_default": 86400000000000,
   "sso_session_min": 86400000000000,
   "sso_session_max": 2592000000000000,
   "sso_exempt_max": 5,
@@ -184,6 +169,8 @@
   "tunnel_address_burst": 10,
   "search_per_minute": 300,
   "search_burst": 60,
+  "scim_per_minute": 3000,
+  "scim_burst": 300,
   "selfhost_port_probe_per_minute": 6,
   "selfhost_port_probe_burst": 12,
   "max_clients": 100000
@@ -400,7 +387,7 @@
   "object_endpoint": "https://objects.example.test",
   "object_region": "fsn1",
   "object_bucket": "paperboat-diagnostics",
-  "object_internal_address": "",
+  "object_internal_address": "127.0.0.1:3900",
   "force_path_style": true,
   "retention": 1209600000000000
  },
@@ -423,6 +410,7 @@
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
   "fleet_daily": 34560000000000000,
+  "product_usage": 17280000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,
   "support_reports_per_account": 1000,
@@ -456,9 +444,7 @@
  },
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",
-  "smtp_password": "smtp-password-placeholder",
   "sentry_api_token": "sntrys_placeholder",
-  "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
   "sentry_dsn": "https://public@sentry.example.test/1",

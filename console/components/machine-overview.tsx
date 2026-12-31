@@ -431,7 +431,7 @@ function KeepAwake({ machine }: { machine: Machine }) {
   const value = on ? "On" : "Off"
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {machine.can_manage && availability.status !== "unsupported" ? (
+      {machine.can_maintain && availability.status !== "unsupported" ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={keepAwake.isPending}

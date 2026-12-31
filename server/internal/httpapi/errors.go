@@ -233,8 +233,9 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 	if refusal := phoneRefusal(r, status, code); refusal != "" {
 		status, code, message = http.StatusConflict, "machine_is_an_app", refusal
 	}
-	if ssoRefusal(r, status, code, causes...) {
-		status, code, message, causes = http.StatusForbidden, "team_sso_required", ssoRequiredMessage, nil
+	if yes, team := ssoRefusal(r, status, code, causes...); yes {
+		status, causes = http.StatusForbidden, nil
+		code, message, details = ssoAnswer(r, team)
 	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."

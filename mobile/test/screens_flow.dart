@@ -8,6 +8,7 @@ import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/ui/exit_node.dart';
+import 'package:paperboat/ui/workspace_switcher.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_prefs.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
@@ -253,6 +254,29 @@ Future<List<String>> screensFlow(
     );
     await shot('08b-home-maintenance');
     core.emit(const MaintenanceEvent(on: false));
+    await settle();
+    // The company sign-in of the team in use has run out, and its dialog.
+    core
+      ..workspaceItems = [personal, acme, globex]
+      ..workspaceCurrent = globex.id
+      ..emit(const DataChangedEvent({'workspaces'}));
+    await shot('08c-home-company-sign-in');
+    await tap(find.text('Sign in'));
+    await shot('08d-company-sign-in-waiting');
+    await tap(find.text('Cancel'));
+    core
+      ..workspaceCurrent = personal.id
+      ..emit(const DataChangedEvent({'workspaces'}));
+    await settle();
+    await openDrawer();
+    await tap(find.byType(WorkspaceTile));
+    await shot('08e-workspaces');
+    await tap(find.text('Globex'));
+    await shot('08f-company-sign-in-asks');
+    await tap(find.text('Cancel'));
+    await tester.tapAt(const Offset(200, 40)); // the scrim closes the list
+    await settle();
+    await tester.tapAt(const Offset(350, 400));
     await settle();
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');

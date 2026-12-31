@@ -43,12 +43,14 @@ var (
 	ErrForbidden = errors.New("team inbox request is forbidden")
 	ErrNotFound  = errors.New("team inbox request was not found")
 	ErrConflict  = errors.New("team inbox request changed")
-	ErrPending   = errors.New("team inbox request awaits recipient approval")
-	ErrDeclined  = errors.New("team inbox request was declined")
-	ErrExpired   = errors.New("team inbox request expired")
-	ErrRevoked   = errors.New("team inbox authorization was revoked")
-	ErrLimit     = errors.New("too many pending team inbox requests")
-	ErrOffline   = errors.New("team inbox recipient is offline")
+	// ErrRestart: the server's storage changed during the upload, which starts again at its first part.
+	ErrRestart  = errors.New("the file storage changed during the upload")
+	ErrPending  = errors.New("team inbox request awaits recipient approval")
+	ErrDeclined = errors.New("team inbox request was declined")
+	ErrExpired  = errors.New("team inbox request expired")
+	ErrRevoked  = errors.New("team inbox authorization was revoked")
+	ErrLimit    = errors.New("too many pending team inbox requests")
+	ErrOffline  = errors.New("team inbox recipient is offline")
 	// ErrNoKey: files cannot wait for the machine yet, it has not registered the key they are sealed for.
 	ErrNoKey = errors.New("team inbox recipient's machine has no key")
 	// ErrNoStorage is ErrOffline for a teammate's machine whose team has no storage to keep the files in.
@@ -394,15 +396,37 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 	// metadata.request_id. Inbox activity owns that field for its resource ID.
 	ctx = serverdiagnostics.WithRequestID(ctx, "")
 	if recording.IsPersonalScope(request.TeamID) {
+		metadata := map[string]any{"request_id": request.RequestID, "status": status}
+		if request.SourceMachineID != "" {
+			metadata["source_machine_id"] = request.SourceMachineID
+		}
+		if request.DestinationMachineID != "" {
+			metadata["destination_machine_id"] = request.DestinationMachineID
+		}
 		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "file." + action,
 			ResourceType: "personal_inbox", ResourceID: actor, IdempotencyKey: actor + ":" + operation,
-			Metadata: map[string]any{"request_id": request.RequestID, "status": status}})
+			Metadata: metadata})
 	}
-	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, map[string]any{
+	metadata := map[string]any{
 		"request_id":     request.RequestID,
 		"target_account": target,
 		"status":         status,
-	})
+	}
+	// The team's log names only the team's machines: a member's own computer is nobody else's business.
+	var source, destination bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(m.id=$2),false),coalesce(bool_or(m.id=$3),false) FROM paperboat.user_machines m
+ WHERE m.id IN ($2,$3) AND (m.owner_team_id=$1 OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b
+  WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))`,
+		request.TeamID, request.SourceMachineID, request.DestinationMachineID).Scan(&source, &destination); err != nil {
+		return err
+	}
+	if source {
+		metadata["source_machine_id"] = request.SourceMachineID
+	}
+	if destination {
+		metadata["destination_machine_id"] = request.DestinationMachineID
+	}
+	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, metadata)
 }
 
 // inboxSourceAllowed is where a sender may send from ($1 the source endpoint, $3 the sender): their own personal
@@ -812,8 +836,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			JOIN team_members recipient_member ON recipient_member.team_id=r.team_id AND recipient_member.account_id=r.recipient_account AND recipient_member.active
 			JOIN user_machines d ON d.id=r.destination_machine_id AND `+recipientsMachine+` AND d.revoked_at IS NULL AND d.deleted_at IS NULL
 			WHERE r.request_id=$1 AND r.recipient_account=$2
-			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
+			AND `+requestSourceAllowed+`
 			AND d.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR d.observed_capabilities @> ARRAY['file_receive'])
 			AND (`+senderGranted+` OR `+senderSSODue+`))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr

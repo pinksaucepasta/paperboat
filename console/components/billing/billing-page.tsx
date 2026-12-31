@@ -252,7 +252,7 @@ const TunnelsTip = () => <InfoTip label="About tunnels">Each extra name on our d
 const extras: Record<"free" | "personal_subscription" | "team_subscription", string[]> = {
   free: ["Terminals, SSH, files and ENV", "Links open for people you add"],
   personal_subscription: ["Links open for everyone", "Extra bandwidth when you need it"],
-  team_subscription: ["Members, roles and shared machines", "SSO and SCIM add-ons"],
+  team_subscription: ["Members, roles and shared machines", "Company sign-in and directory sync"],
 }
 
 /** The plans as cards, monthly or yearly: the one the workspace has, and those it can move to. */

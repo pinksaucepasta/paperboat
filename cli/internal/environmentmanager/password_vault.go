@@ -18,6 +18,9 @@ var ErrVaultChanged = errors.New("ENV vault changed; unlock the current vault be
 var ErrVaultLocked = errors.New("ENV vault is locked; run `pb env unlock` before changing ENV keys or values")
 var ErrVaultPending = errors.New("ENV vault publication is pending; run `pb env resume` before retrying")
 
+// ErrVaultPasskeysChanged means a passkey was added in the console while the password was being changed; nothing was changed.
+var ErrVaultPasskeysChanged = errors.New("a passkey was added to your vault meanwhile, so the password was not changed; run the command again")
+
 // ErrVaultNotSetUp means this computer holds no ENV vault for the signed-in account.
 var ErrVaultNotSetUp = errors.New("ENV is not set up on this computer")
 
@@ -26,7 +29,8 @@ var ErrNoRotationInProgress = errors.New("no personal ENV key rotation is in pro
 
 type PasswordVaultClient interface {
 	GetPasswordVault(context.Context) (api.PasswordVaultHead, error)
-	PutPasswordVault(context.Context, []byte) (api.PasswordVaultHead, error)
+	PutPasswordVault(context.Context, []byte, []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error)
+	VaultPasskeyKeys(context.Context) ([]environmente2ee.VaultPasskey, error)
 }
 
 // PasswordVault owns local custody and publication reconciliation. None of these
@@ -251,15 +255,28 @@ func (v PasswordVault) ChangePassword(ctx context.Context, password []byte) (res
 	if err != nil {
 		return err
 	}
-	raw, next, err := environmente2ee.SealProtectedVault(ctx, environmente2ee.VaultHead{Issuer: v.Issuer, AccountID: v.AccountID, Generation: head.Generation + 1}, head.ID, protection, local.Payload)
+	passkeys, err := v.passkeysFor(ctx, head, protection, password)
 	if err != nil {
 		return err
 	}
-	local.Pending = &config.PasswordVaultPending{Head: next, Envelope: raw, Payload: local.Payload}
-	if err := v.Store.SavePasswordVault(local); err != nil {
-		return err
+	return v.stageVault(ctx, &local, protection, local.Payload, passkeys)
+}
+
+// passkeysFor wraps a new password for every passkey that opens the vault in the console, so they go on opening it.
+func (v PasswordVault) passkeysFor(ctx context.Context, head environmente2ee.VaultHead, protection environmente2ee.VaultProtection, password []byte) ([]environmente2ee.VaultPasskeyWrap, error) {
+	passkeys, err := v.Client.VaultPasskeyKeys(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return v.publish(ctx, &local)
+	passkeys, err = environmente2ee.RewrapVaultPasskeys(ctx, head, protection, password, passkeys)
+	if err != nil {
+		return nil, err
+	}
+	wraps := make([]environmente2ee.VaultPasskeyWrap, 0, len(passkeys))
+	for _, p := range passkeys {
+		wraps = append(wraps, environmente2ee.VaultPasskeyWrap{ID: p.ID, WrappedKey: p.WrappedKey})
+	}
+	return wraps, nil
 }
 
 func (v PasswordVault) Resume(ctx context.Context) (resultErr error) {
@@ -287,7 +304,11 @@ func (v PasswordVault) publish(ctx context.Context, local *config.PasswordVaultR
 	if pending == nil {
 		return environmente2ee.ErrInvalid
 	}
-	state, err := v.Client.PutPasswordVault(ctx, pending.Envelope)
+	state, err := v.Client.PutPasswordVault(ctx, pending.Envelope, pending.Passkeys)
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Code == "vault_passkeys_changed" {
+		local.Pending = nil // refused for good: its wraps leave a passkey out
+		return errors.Join(ErrVaultPasskeysChanged, v.Store.SavePasswordVault(*local))
+	}
 	if err != nil {
 		return wrapVaultIntegrityFailure(err)
 	} // Keep exact pending bytes for an idempotent retry.
@@ -342,7 +363,7 @@ func (v PasswordVault) ReplaceRecovery(ctx context.Context, code []byte) (result
 	if err != nil {
 		return err
 	}
-	return v.stageVault(ctx, &local, protection, local.Payload)
+	return v.stageVault(ctx, &local, protection, local.Payload, nil)
 }
 
 // Recover never restores machine credentials or grants membership. The caller must
@@ -388,18 +409,22 @@ func (v PasswordVault) Recover(ctx context.Context, code, password, replacementC
 	if err != nil {
 		return err
 	}
+	passkeys, err := v.passkeysFor(ctx, head, protection, password)
+	if err != nil {
+		return err
+	}
 	local.Clear()
 	local = config.PasswordVaultRecord{Head: head, Envelope: raw, Payload: payload}
-	return v.stageVault(ctx, &local, protection, payload)
+	return v.stageVault(ctx, &local, protection, payload, passkeys)
 }
 
-func (v PasswordVault) stageVault(ctx context.Context, local *config.PasswordVaultRecord, protection environmente2ee.VaultProtection, payload []byte) error {
+func (v PasswordVault) stageVault(ctx context.Context, local *config.PasswordVaultRecord, protection environmente2ee.VaultProtection, payload []byte, passkeys []environmente2ee.VaultPasskeyWrap) error {
 	head := local.Head
 	raw, next, err := environmente2ee.SealProtectedVault(ctx, environmente2ee.VaultHead{Issuer: v.Issuer, AccountID: v.AccountID, Generation: head.Generation + 1}, head.ID, protection, payload)
 	if err != nil {
 		return err
 	}
-	local.Pending = &config.PasswordVaultPending{Head: next, Envelope: raw, Payload: payload}
+	local.Pending = &config.PasswordVaultPending{Head: next, Envelope: raw, Payload: payload, Passkeys: passkeys}
 	if err := v.Store.SavePasswordVault(*local); err != nil {
 		return err
 	}

@@ -217,13 +217,28 @@ assignment, approval, and runtime API bodies remain JSON.
   Changing targets, path rules, repository bindings, mode, warning revision, adoption, or re-enabling a revoked assignment creates
   a new identity. Personal targets belong to the authenticated account. `POST .../approve` binds approval
   to the exact currently observed pull revision and assignment version; stale revisions fail.
-- `GET /v1/teams/{team_id}/config-repositories` and `PUT|DELETE .../{repository_id}` are the GitHub repositories a team
-  gave its machines: owners and admins, console session only. PUT checks with GitHub that the person administers the
+- `GET /v1/teams/{team_id}/config-repositories` lists the repositories a team connected, `DELETE .../{repository_id}`
+  removes one. `POST .../git` (`external_ref`, `display_name`, `branch`) connects one by its address, also from pb: the
+  server gets no credentials and makes no request to it, its ID comes from the address, and each machine reads it with
+  its own credentials like a personal `provider=git` one. Names are unique in the team, as in an account: `409
+  repository_name_taken`. A `config_sync` rule is written with the name and stored with the ID.
+- `PUT /v1/teams/{team_id}/config-repositories/{repository_id}` connects a GitHub repository: owners and admins, console
+  session only. It checks with GitHub that the person administers the
   repository in an installation of the App, and connects it or repairs a connection that ended (`state: "ended"`).
   Which machines use one is only the policy's `config_sync`. The server then reads it with an installation token for
   that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
   stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
   With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
+- A `config_sync` rule with `"sync": "pull_only"` is started by the server (`controlplane/config_team_sync.go`, every
+  15 s): it sends an online machine the same signed single-use `POST /v1/config-plans` as the console's start, with
+  `team_policy`, and saves the answer with source `team_policy`. A machine the team owns needs no answer and no member. A
+  member's own machine needs its owner's: `GET /v1/config-sync/team-requests` lists what waits, and
+  `PUT /v1/machines/{machine_id}/config-assignment/team-request` (`repository_id`, `accept`) answers; agents and API tokens
+  get `403`. Consent on an assignment with that source, and removing it, are the same answers. What no longer holds (the
+  rule, the plan, the machine's place in the team, the answer) is refused at the next repository access and then ended.
+  A machine syncs from one place: another team's rule only asks while something syncs, `replaces` in its request (and
+  `syncs_from` beside the consent warning) names that, and accepting one team ends the acceptance of another. Assigning
+  another repository by hand takes an acceptance back.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same

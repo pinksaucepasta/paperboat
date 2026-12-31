@@ -497,28 +497,6 @@ func (q *Queries) ClaimUserMachinesPresence(ctx context.Context, arg ClaimUserMa
 	return items, nil
 }
 
-const clearTerminalSessionTransferDestination = `-- name: ClearTerminalSessionTransferDestination :one
-WITH machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = NULL, version = s.version + 1, updated_at = now()
-  FROM user_machines owner
-  WHERE s.id = $1 AND s.user_machine_id = owner.id AND s.owner_account = $2 AND s.deleted_at IS NULL
-  RETURNING s.id
-)
-SELECT id FROM machine_updated LIMIT 1
-`
-
-type ClearTerminalSessionTransferDestinationParams struct {
-	SessionID string
-	UserID    string
-}
-
-func (q *Queries) ClearTerminalSessionTransferDestination(ctx context.Context, arg ClearTerminalSessionTransferDestinationParams) (string, error) {
-	row := q.db.QueryRow(ctx, clearTerminalSessionTransferDestination, arg.SessionID, arg.UserID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const clearUserTransferDestinationDefault = `-- name: ClearUserTransferDestinationDefault :execrows
 DELETE FROM user_transfer_destination_defaults
 WHERE user_id = $1 AND workspace_team_id = $2
@@ -699,7 +677,7 @@ func (q *Queries) CountOccupiedUserMachineSeats(ctx context.Context, userID stri
 
 const countUserMachinesForUser = `-- name: CountUserMachinesForUser :one
 SELECT count(*)::integer FROM live_user_machines
-WHERE (machine_management_allowed($1,id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,id,cap)))
+WHERE (machine_upkeep_allowed($1,id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,id,cap)))
 `
 
 func (q *Queries) CountUserMachinesForUser(ctx context.Context, userID string) (int32, error) {
@@ -712,7 +690,7 @@ func (q *Queries) CountUserMachinesForUser(ctx context.Context, userID string) (
 const countUserMachinesInWorkspaceForUser = `-- name: CountUserMachinesInWorkspaceForUser :one
 SELECT count(*)::integer FROM live_user_machines m
 WHERE (
-  (NOT $1::boolean AND (machine_management_allowed($2,m.id) OR EXISTS(
+  (NOT $1::boolean AND (machine_upkeep_allowed($2,m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
     WHERE machine_capability_allowed($2,m.id,cap))))
   OR ($1::boolean AND $3::text IS NULL
@@ -721,7 +699,7 @@ WHERE (
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=$3::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=$2 AND member.active)
-    AND ((m.owner_team_id=$3::text AND machine_management_allowed($2,m.id))
+    AND ((m.owner_team_id=$3::text AND machine_upkeep_allowed($2,m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
         WHERE team_machine_capability_allowed($2,$3::text,m.id,cap)))))
 `
@@ -1829,21 +1807,6 @@ func (q *Queries) GetActiveUserMachineForControl(ctx context.Context, id string)
 	return i, err
 }
 
-const getActiveUserMachineSeatQuantity = `-- name: GetActiveUserMachineSeatQuantity :one
-SELECT seat_quantity FROM user_machine_entitlements
-WHERE user_id = $1
-  AND state = 'active'
-  AND current_period_start <= now()
-  AND current_period_end > now()
-`
-
-func (q *Queries) GetActiveUserMachineSeatQuantity(ctx context.Context, userID string) (int32, error) {
-	row := q.db.QueryRow(ctx, getActiveUserMachineSeatQuantity, userID)
-	var seat_quantity int32
-	err := row.Scan(&seat_quantity)
-	return seat_quantity, err
-}
-
 const getBootstrapPairingForTokenUpdate = `-- name: GetBootstrapPairingForTokenUpdate :one
 SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected FROM user_machine_pairings WHERE bootstrap_token_hash=$1 FOR UPDATE
 `
@@ -2193,7 +2156,7 @@ func (q *Queries) GetManagedUserMachine(ctx context.Context, arg GetManagedUserM
 
 const getOwnedActiveUserMachineForControl = `-- name: GetOwnedActiveUserMachineForControl :one
 SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since FROM user_machines
-WHERE id = $1 AND (user_id = $2 OR owner_team_id IS NOT NULL AND machine_management_allowed($2,id))
+WHERE id = $1 AND machine_management_allowed($2,id)
   AND deleted_at IS NULL AND revoked_at IS NULL AND public_identity_key IS NOT NULL AND seat_state = 'occupied'
 `
 
@@ -2202,7 +2165,7 @@ type GetOwnedActiveUserMachineForControlParams struct {
 	UserID string
 }
 
-// A team's machine is also its owner's and admins' to sign in again, with the machine's own key as for everybody.
+// A team's machine is its owner's and admins' to sign in again, with the machine's own key as for everybody.
 func (q *Queries) GetOwnedActiveUserMachineForControl(ctx context.Context, arg GetOwnedActiveUserMachineForControlParams) (UserMachine, error) {
 	row := q.db.QueryRow(ctx, getOwnedActiveUserMachineForControl, arg.ID, arg.UserID)
 	var i UserMachine
@@ -2353,87 +2316,6 @@ func (q *Queries) GetSharedUserMachineTerminalSession(ctx context.Context, arg G
 		&i.ClosedReason,
 		&i.RuntimeGeneration,
 		&i.InUse,
-	)
-	return i, err
-}
-
-const getTerminalSessionTransferDestination = `-- name: GetTerminalSessionTransferDestination :one
-SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machine_terminal_sessions s
-JOIN user_machines owner ON owner.id = s.user_machine_id
-JOIN user_machines m ON m.id = s.transfer_destination_machine_id
-WHERE s.id = $1 AND s.owner_account = $2 AND s.deleted_at IS NULL
-LIMIT 1
-`
-
-type GetTerminalSessionTransferDestinationParams struct {
-	SessionID string
-	UserID    string
-}
-
-func (q *Queries) GetTerminalSessionTransferDestination(ctx context.Context, arg GetTerminalSessionTransferDestinationParams) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, getTerminalSessionTransferDestination, arg.SessionID, arg.UserID)
-	var i UserMachine
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.EnvironmentID,
-		&i.Platform,
-		&i.Architecture,
-		&i.WorkspaceRoot,
-		&i.State,
-		&i.SeatState,
-		&i.Online,
-		&i.ProviderRouteRouteID,
-		&i.ProviderRouteClientID,
-		&i.ProviderRouteHttpBaseUrl,
-		&i.ProviderRouteWebsocketBaseUrl,
-		&i.RuntimeVersions,
-		&i.EnrolledAt,
-		&i.LastSeenAt,
-		&i.RevokedAt,
-		&i.DisconnectedAt,
-		&i.DeletedAt,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvailabilityMode,
-		&i.AvailabilityDesiredVersion,
-		&i.AvailabilityObservedMode,
-		&i.AvailabilityObservedVersion,
-		&i.AvailabilityObservedAt,
-		&i.AvailabilityStatus,
-		&i.AvailabilityErrorCode,
-		&i.HostServiceVersion,
-		&i.HostServiceScope,
-		&i.WorkerGeneration,
-		&i.OsBootID,
-		&i.WorkerServiceScope,
-		&i.ConnectorState,
-		&i.ConnectorGeneration,
-		&i.HostUpdateRollbacks,
-		&i.RuntimeDiagnosticsObservedAt,
-		&i.PublicIdentityKey,
-		&i.InstallationGeneration,
-		&i.ConfiguredCapabilities,
-		&i.ObservedCapabilities,
-		&i.Alias,
-		&i.UpdateHealth,
-		&i.CapabilitiesDesiredVersion,
-		&i.CapabilitiesObservedVersion,
-		&i.CapabilitiesStatus,
-		&i.CapabilitiesErrorCode,
-		&i.OwnerTeamID,
-		&i.PersonalAutoEnabled,
-		&i.MachineServicePolicyGeneration,
-		&i.CapabilitiesApplied,
-		&i.ReporterVersion,
-		&i.ReporterSha256,
-		&i.ReporterProtocolVersion,
-		&i.ReporterCapabilityVersion,
-		&i.DeviceTypeDetected,
-		&i.DeviceTypeOverride,
-		&i.PresenceServer,
-		&i.OwnedSince,
 	)
 	return i, err
 }
@@ -3291,6 +3173,85 @@ func (q *Queries) GetUserMachineForUpdate(ctx context.Context, arg GetUserMachin
 	return i, err
 }
 
+const getUserMachineForUpkeep = `-- name: GetUserMachineForUpkeep :one
+SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since FROM user_machines
+WHERE id = $1 AND machine_upkeep_allowed($2,id) AND deleted_at IS NULL FOR UPDATE
+`
+
+type GetUserMachineForUpkeepParams struct {
+	ID     string
+	UserID string
+}
+
+// GetUserMachineForUpdate for whoever may look after the machine (policy action machine_manage), not install or replace it.
+func (q *Queries) GetUserMachineForUpkeep(ctx context.Context, arg GetUserMachineForUpkeepParams) (UserMachine, error) {
+	row := q.db.QueryRow(ctx, getUserMachineForUpkeep, arg.ID, arg.UserID)
+	var i UserMachine
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.EnvironmentID,
+		&i.Platform,
+		&i.Architecture,
+		&i.WorkspaceRoot,
+		&i.State,
+		&i.SeatState,
+		&i.Online,
+		&i.ProviderRouteRouteID,
+		&i.ProviderRouteClientID,
+		&i.ProviderRouteHttpBaseUrl,
+		&i.ProviderRouteWebsocketBaseUrl,
+		&i.RuntimeVersions,
+		&i.EnrolledAt,
+		&i.LastSeenAt,
+		&i.RevokedAt,
+		&i.DisconnectedAt,
+		&i.DeletedAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvailabilityMode,
+		&i.AvailabilityDesiredVersion,
+		&i.AvailabilityObservedMode,
+		&i.AvailabilityObservedVersion,
+		&i.AvailabilityObservedAt,
+		&i.AvailabilityStatus,
+		&i.AvailabilityErrorCode,
+		&i.HostServiceVersion,
+		&i.HostServiceScope,
+		&i.WorkerGeneration,
+		&i.OsBootID,
+		&i.WorkerServiceScope,
+		&i.ConnectorState,
+		&i.ConnectorGeneration,
+		&i.HostUpdateRollbacks,
+		&i.RuntimeDiagnosticsObservedAt,
+		&i.PublicIdentityKey,
+		&i.InstallationGeneration,
+		&i.ConfiguredCapabilities,
+		&i.ObservedCapabilities,
+		&i.Alias,
+		&i.UpdateHealth,
+		&i.CapabilitiesDesiredVersion,
+		&i.CapabilitiesObservedVersion,
+		&i.CapabilitiesStatus,
+		&i.CapabilitiesErrorCode,
+		&i.OwnerTeamID,
+		&i.PersonalAutoEnabled,
+		&i.MachineServicePolicyGeneration,
+		&i.CapabilitiesApplied,
+		&i.ReporterVersion,
+		&i.ReporterSha256,
+		&i.ReporterProtocolVersion,
+		&i.ReporterCapabilityVersion,
+		&i.DeviceTypeDetected,
+		&i.DeviceTypeOverride,
+		&i.PresenceServer,
+		&i.OwnedSince,
+	)
+	return i, err
+}
+
 const getUserMachineForUser = `-- name: GetUserMachineForUser :one
 SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since FROM user_machines
 WHERE id = $1 AND user_id = $2 AND owner_team_id IS NULL AND deleted_at IS NULL
@@ -3998,7 +3959,7 @@ func (q *Queries) GetUserTransferDestinationDefault(ctx context.Context, arg Get
 
 const getVisibleUserMachine = `-- name: GetVisibleUserMachine :one
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machines m WHERE m.id=$1 AND m.deleted_at IS NULL
-AND (machine_management_allowed($2,m.id) OR EXISTS(
+AND (machine_upkeep_allowed($2,m.id) OR EXISTS(
  SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
  WHERE machine_capability_allowed($2,m.id,capability))
  OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($2,b.team_id,m.id)))
@@ -4079,7 +4040,7 @@ func (q *Queries) GetVisibleUserMachine(ctx context.Context, arg GetVisibleUserM
 
 const getVisibleUserMachineInWorkspace = `-- name: GetVisibleUserMachineInWorkspace :one
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machines m WHERE m.id=$1 AND m.deleted_at IS NULL AND (
-  (NOT $2::boolean AND (machine_management_allowed($3,m.id) OR EXISTS(
+  (NOT $2::boolean AND (machine_upkeep_allowed($3,m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE machine_capability_allowed($3,m.id,capability))
     OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($3,b.team_id,m.id))))
@@ -4089,7 +4050,7 @@ SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspac
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=$4::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=$3 AND member.active)
-    AND ((m.owner_team_id=$4::text AND machine_management_allowed($3,m.id))
+    AND ((m.owner_team_id=$4::text AND machine_upkeep_allowed($3,m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
         WHERE team_machine_capability_allowed($3,$4::text,m.id,capability))
       OR team_machine_reached($3,$4::text,m.id))))
@@ -4410,37 +4371,6 @@ func (q *Queries) ListPendingUserMachineTerminalSessionOperations(ctx context.Co
 			&i.EnvironmentID,
 			&i.ProviderRouteHttpBaseUrl,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRevokedUserMachineEnvironmentsForUser = `-- name: ListRevokedUserMachineEnvironmentsForUser :many
-SELECT id, environment_id FROM user_machines
-WHERE user_id = $1 AND state = 'revoked'
-ORDER BY id
-`
-
-type ListRevokedUserMachineEnvironmentsForUserRow struct {
-	ID            string
-	EnvironmentID string
-}
-
-func (q *Queries) ListRevokedUserMachineEnvironmentsForUser(ctx context.Context, userID string) ([]ListRevokedUserMachineEnvironmentsForUserRow, error) {
-	rows, err := q.db.Query(ctx, listRevokedUserMachineEnvironmentsForUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRevokedUserMachineEnvironmentsForUserRow
-	for rows.Next() {
-		var i ListRevokedUserMachineEnvironmentsForUserRow
-		if err := rows.Scan(&i.ID, &i.EnvironmentID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -4778,7 +4708,7 @@ func (q *Queries) ListUserMachinesByIDs(ctx context.Context, ids []string) ([]Us
 
 const listUserMachinesForUser = `-- name: ListUserMachinesForUser :many
 SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since FROM user_machines
-WHERE id IN (SELECT id FROM live_user_machines) AND (machine_management_allowed($1,id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,id,cap)))
+WHERE id IN (SELECT id FROM live_user_machines) AND (machine_upkeep_allowed($1,id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,id,cap)))
 ORDER BY lower(alias), id
 LIMIT $3 OFFSET $2
 `
@@ -4873,7 +4803,7 @@ func (q *Queries) ListUserMachinesForUser(ctx context.Context, arg ListUserMachi
 const listUserMachinesInWorkspaceForUser = `-- name: ListUserMachinesInWorkspaceForUser :many
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machines m
 WHERE m.id IN (SELECT id FROM live_user_machines) AND (
-  (NOT $1::boolean AND (machine_management_allowed($2,m.id) OR EXISTS(
+  (NOT $1::boolean AND (machine_upkeep_allowed($2,m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
     WHERE machine_capability_allowed($2,m.id,cap))))
   OR ($1::boolean AND $3::text IS NULL
@@ -4882,7 +4812,7 @@ WHERE m.id IN (SELECT id FROM live_user_machines) AND (
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=$3::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=$2 AND member.active)
-    AND ((m.owner_team_id=$3::text AND machine_management_allowed($2,m.id))
+    AND ((m.owner_team_id=$3::text AND machine_upkeep_allowed($2,m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
         WHERE team_machine_capability_allowed($2,$3::text,m.id,cap)))))
 ORDER BY lower(m.alias), m.id
@@ -5657,7 +5587,7 @@ func (q *Queries) ReleaseUserMachinesPresence(ctx context.Context, arg ReleaseUs
 const renameUserMachine = `-- name: RenameUserMachine :one
 UPDATE user_machines
 SET alias = $1, updated_at = now(), version = version + 1
-WHERE id = $2 AND machine_management_allowed($3,id) AND deleted_at IS NULL
+WHERE id = $2 AND machine_upkeep_allowed($3,id) AND deleted_at IS NULL
 RETURNING id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since
 `
 
@@ -6010,172 +5940,6 @@ func (q *Queries) RevokeUserMachineAccessSessions(ctx context.Context, arg Revok
 	return items, nil
 }
 
-const revokeUserMachineAccessSessionsForUser = `-- name: RevokeUserMachineAccessSessionsForUser :many
-WITH revoked AS (
-  UPDATE user_machine_access_sessions AS active
-  SET state = 'revoked', revoked_at = coalesce(active.revoked_at, now()), revocation_reason = $1, updated_at = now(),
-    helper_revoked_at = CASE WHEN active.credential_kind = 'control_plane_signed' THEN now() END
-  WHERE active.user_id = $2 AND active.state = 'active'
-  RETURNING id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, coalesce(helper_terminal_session_id, '') AS helper_terminal_session_id,
-  coalesce(helper_file_session_id, '') AS helper_file_session_id, revocation_reason, credential_kind, helper_revoked_at
-)
-SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, helper_terminal_session_id, helper_file_session_id, revocation_reason, credential_kind FROM revoked WHERE helper_revoked_at IS NULL
-UNION ALL
-SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, coalesce(helper_terminal_session_id, '') AS helper_terminal_session_id,
-  coalesce(helper_file_session_id, '') AS helper_file_session_id, revocation_reason, credential_kind FROM user_machine_access_sessions AS pending
-WHERE pending.user_id = $2 AND pending.state = 'revoked' AND helper_revoked_at IS NULL
-`
-
-type RevokeUserMachineAccessSessionsForUserParams struct {
-	Reason sql.NullString
-	UserID string
-}
-
-type RevokeUserMachineAccessSessionsForUserRow struct {
-	ID                      string
-	UserID                  string
-	UserMachineID           string
-	EnvironmentID           string
-	CLIClientSessionID      string
-	HttpBaseUrl             string
-	HelperTerminalSessionID string
-	HelperFileSessionID     string
-	RevocationReason        sql.NullString
-	CredentialKind          string
-}
-
-// Revokes the active sessions (a signed credential is done at once: it needs no helper call) and returns every
-// session that still needs its helper told, without rewriting those already revoked.
-func (q *Queries) RevokeUserMachineAccessSessionsForUser(ctx context.Context, arg RevokeUserMachineAccessSessionsForUserParams) ([]RevokeUserMachineAccessSessionsForUserRow, error) {
-	rows, err := q.db.Query(ctx, revokeUserMachineAccessSessionsForUser, arg.Reason, arg.UserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RevokeUserMachineAccessSessionsForUserRow
-	for rows.Next() {
-		var i RevokeUserMachineAccessSessionsForUserRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.UserMachineID,
-			&i.EnvironmentID,
-			&i.CLIClientSessionID,
-			&i.HttpBaseUrl,
-			&i.HelperTerminalSessionID,
-			&i.HelperFileSessionID,
-			&i.RevocationReason,
-			&i.CredentialKind,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const revokeUserMachinesForEntitlement = `-- name: RevokeUserMachinesForEntitlement :many
-WITH revoked AS (
-  UPDATE user_machines
-  SET state = 'revoked', online = false, seat_state = 'released', revoked_at = now(), updated_at = now(), version = version + 1
-  WHERE user_id = $1
-    AND seat_state = 'occupied'
-    AND deleted_at IS NULL
-    AND state IN ('pending', 'online', 'offline')
-  RETURNING id
-), expired_installations AS (
-  UPDATE user_machine_pairings pairing
-  SET state = 'expired', expires_at = least(pairing.expires_at, now()), updated_at = now()
-  FROM revoked
-  WHERE pairing.user_machine_id = revoked.id
-    AND pairing.authenticated_setup_cli_session_id IS NOT NULL
-    AND pairing.state IN ('approved', 'consumed')
-  RETURNING pairing.authenticated_setup_helper_enrollment_id
-), revoked_grants AS (
-  UPDATE control_helper_enrollments enrollment
-  SET state = 'revoked', revoked_at = coalesce(enrollment.revoked_at, now())
-  FROM expired_installations
-  WHERE enrollment.id = expired_installations.authenticated_setup_helper_enrollment_id
-    AND enrollment.state = 'pending'
-    AND enrollment.revoked_at IS NULL
-)
-SELECT id FROM revoked
-`
-
-func (q *Queries) RevokeUserMachinesForEntitlement(ctx context.Context, userID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, revokeUserMachinesForEntitlement, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const revokeUserMachinesOverSeatLimit = `-- name: RevokeUserMachinesOverSeatLimit :many
-WITH excess AS (
-  SELECT candidate.id
-  FROM user_machines AS candidate
-  WHERE candidate.user_id = $1
-    AND seat_state = 'occupied'
-    AND deleted_at IS NULL
-    AND state IN ('pending', 'online', 'offline')
-  ORDER BY coalesce(enrolled_at, created_at) ASC, created_at ASC, id ASC
-  OFFSET $2
-)
-UPDATE user_machines AS machine
-SET state = 'revoked', online = false, seat_state = 'released', revoked_at = now(), updated_at = now(), version = version + 1
-FROM excess
-WHERE machine.id = excess.id
-RETURNING machine.id, machine.environment_id
-`
-
-type RevokeUserMachinesOverSeatLimitParams struct {
-	UserID       string
-	SeatQuantity int32
-}
-
-type RevokeUserMachinesOverSeatLimitRow struct {
-	ID            string
-	EnvironmentID string
-}
-
-func (q *Queries) RevokeUserMachinesOverSeatLimit(ctx context.Context, arg RevokeUserMachinesOverSeatLimitParams) ([]RevokeUserMachinesOverSeatLimitRow, error) {
-	rows, err := q.db.Query(ctx, revokeUserMachinesOverSeatLimit, arg.UserID, arg.SeatQuantity)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RevokeUserMachinesOverSeatLimitRow
-	for rows.Next() {
-		var i RevokeUserMachinesOverSeatLimitRow
-		if err := rows.Scan(&i.ID, &i.EnvironmentID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const rotateMachineControlRenewal = `-- name: RotateMachineControlRenewal :one
 UPDATE machine_control_renewals
 SET credential_jti = $1,
@@ -6332,102 +6096,12 @@ func (q *Queries) RuntimeObservationUnchanged(ctx context.Context, arg RuntimeOb
 	return unchanged, err
 }
 
-const setTerminalSessionTransferDestination = `-- name: SetTerminalSessionTransferDestination :one
-WITH destination AS (
-  SELECT candidate.id FROM user_machines candidate
-  WHERE candidate.id = $1 AND candidate.user_id = $2
-    AND candidate.deleted_at IS NULL AND candidate.state NOT IN ('revoked','disconnected','deleted')
-    AND candidate.seat_state = 'occupied'
-), machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = destination.id, version = s.version + 1, updated_at = now()
-  FROM user_machines owner, destination
-  WHERE s.id = $3 AND s.user_machine_id = owner.id AND s.owner_account = $2 AND s.deleted_at IS NULL
-  RETURNING destination.id
-)
-SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.presence_server, m.owned_since FROM user_machines m
-WHERE m.id = (SELECT id FROM machine_updated LIMIT 1)
-`
-
-type SetTerminalSessionTransferDestinationParams struct {
-	MachineID string
-	UserID    string
-	SessionID string
-}
-
-func (q *Queries) SetTerminalSessionTransferDestination(ctx context.Context, arg SetTerminalSessionTransferDestinationParams) (UserMachine, error) {
-	row := q.db.QueryRow(ctx, setTerminalSessionTransferDestination, arg.MachineID, arg.UserID, arg.SessionID)
-	var i UserMachine
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.EnvironmentID,
-		&i.Platform,
-		&i.Architecture,
-		&i.WorkspaceRoot,
-		&i.State,
-		&i.SeatState,
-		&i.Online,
-		&i.ProviderRouteRouteID,
-		&i.ProviderRouteClientID,
-		&i.ProviderRouteHttpBaseUrl,
-		&i.ProviderRouteWebsocketBaseUrl,
-		&i.RuntimeVersions,
-		&i.EnrolledAt,
-		&i.LastSeenAt,
-		&i.RevokedAt,
-		&i.DisconnectedAt,
-		&i.DeletedAt,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvailabilityMode,
-		&i.AvailabilityDesiredVersion,
-		&i.AvailabilityObservedMode,
-		&i.AvailabilityObservedVersion,
-		&i.AvailabilityObservedAt,
-		&i.AvailabilityStatus,
-		&i.AvailabilityErrorCode,
-		&i.HostServiceVersion,
-		&i.HostServiceScope,
-		&i.WorkerGeneration,
-		&i.OsBootID,
-		&i.WorkerServiceScope,
-		&i.ConnectorState,
-		&i.ConnectorGeneration,
-		&i.HostUpdateRollbacks,
-		&i.RuntimeDiagnosticsObservedAt,
-		&i.PublicIdentityKey,
-		&i.InstallationGeneration,
-		&i.ConfiguredCapabilities,
-		&i.ObservedCapabilities,
-		&i.Alias,
-		&i.UpdateHealth,
-		&i.CapabilitiesDesiredVersion,
-		&i.CapabilitiesObservedVersion,
-		&i.CapabilitiesStatus,
-		&i.CapabilitiesErrorCode,
-		&i.OwnerTeamID,
-		&i.PersonalAutoEnabled,
-		&i.MachineServicePolicyGeneration,
-		&i.CapabilitiesApplied,
-		&i.ReporterVersion,
-		&i.ReporterSha256,
-		&i.ReporterProtocolVersion,
-		&i.ReporterCapabilityVersion,
-		&i.DeviceTypeDetected,
-		&i.DeviceTypeOverride,
-		&i.PresenceServer,
-		&i.OwnedSince,
-	)
-	return i, err
-}
-
 const setUserMachineAvailabilityPolicy = `-- name: SetUserMachineAvailabilityPolicy :execrows
 UPDATE user_machines
 SET availability_mode=$1,
     availability_desired_version=availability_desired_version+1,
     availability_status='pending', availability_error_code=NULL, updated_at=now()
-WHERE id=$2 AND machine_management_allowed($3,id) AND deleted_at IS NULL
+WHERE id=$2 AND machine_upkeep_allowed($3,id) AND deleted_at IS NULL
   AND seat_state='occupied' AND state NOT IN ('revoked','disconnected','deleted')
   AND availability_desired_version=$4
 `
@@ -6537,7 +6211,7 @@ func (q *Queries) SetUserMachineDeviceTypeDetected(ctx context.Context, arg SetU
 const setUserMachineDeviceTypeOverride = `-- name: SetUserMachineDeviceTypeOverride :one
 UPDATE user_machines
 SET device_type_override = $1, updated_at = now(), version = version + 1
-WHERE id = $2 AND machine_management_allowed($3,id) AND deleted_at IS NULL
+WHERE id = $2 AND machine_upkeep_allowed($3,id) AND deleted_at IS NULL
 RETURNING id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, presence_server, owned_since
 `
 

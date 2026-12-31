@@ -597,10 +597,8 @@ function worldOf(size: "many" | "one" | "none") {
           product("pro-year", "Pro, yearly", "personal_subscription", 8000, "year"),
           product("team-month", "Team, per seat", "team_subscription", 1500, "month"),
           product("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year"),
-          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [
-            product(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month"),
-            product(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year"),
-          ]),
+          product("addon-saml-month", "SAML", "team_addon", 12500, "month"),
+          product("addon-saml-year", "SAML, yearly", "team_addon", 125000, "year"),
           product("topup", "100 GB more", "top_up", 500, "one_time", { bytes_amount: 1e11 }),
         ]
       : [],
@@ -1382,7 +1380,7 @@ function read(w: World, url: URL, session: string): unknown {
       return {
         observed_at: ago(3 * minute),
         days: n,
-        url: "https://posthog.example.test/project/1",
+        ...(scale && !session.includes("selfhost") && { url: "https://posthog.example.test/project/1" }),
         online: 31 * scale,
         daily_active: pair(318, 301),
         weekly_active: pair(1204, 1090),
@@ -1433,6 +1431,8 @@ function read(w: World, url: URL, session: string): unknown {
         url,
         (e) => e.id,
       )
+    case "settings":
+      return { on: false } satisfies S["MailServer"]
     case "operators":
       if (sub === "sessions")
         return paged(
@@ -1569,6 +1569,46 @@ function read(w: World, url: URL, session: string): unknown {
         const issue = p.split("/")[3]
         return issue === "9199" ? down : trackerDetail(issue)
       }
+      if (id === "logs") {
+        const q = url.searchParams
+        const lines = Array.from({ length: w.size === "none" ? 0 : 6 }, (_, i): S["LogLine"] => ({
+          id: `019b0000-0000-7000-8000-00000000000${i}`,
+          project: pick(["server", "edge", "console"], i),
+          at: ago(i * 7 * 60_000 + 30_000),
+          level: pick(["warn", "info", "error"], i),
+          text: pick(["http_end", "draining edge connection", "console api failure"], i),
+          fields: pick<Record<string, string>>(
+            [{ status: "503", route: "GET /v1/machines" }, { reason: "shutdown" }, { status: "502", method: "GET" }],
+            i,
+          ),
+          support_reference: i === 0 ? reference("err") : undefined,
+          url: `https://errors.example.test/org/logs?query=${i}`,
+        }))
+        return paged(
+          lines.filter(
+            (l) =>
+              (!q.get("part") || l.project === q.get("part")) &&
+              (!q.get("level") || l.level === "error" || l.level === q.get("level")) &&
+              (!q.get("q") || `${l.text} ${l.support_reference}`.includes(q.get("q") ?? "")),
+          ),
+          url,
+          (x) => x.id,
+        )
+      }
+      if (id === "slow-requests")
+        return paged(
+          Array.from({ length: w.size === "none" ? 0 : 4 }, (_, i): S["SlowRequest"] => ({
+            project: pick(["server", "console", "admin"], i),
+            name: pick(["GET /v1/machines", "/machines/[id]", "/overview", "worker_operational_health"], i),
+            url: `https://errors.example.test/org/performance/transaction-groups/${i + 1}`,
+            typical_ms: [1840.4, 610, 320.2, 90][i],
+            slow_ms: [9200, 2400, 870.6, 410][i],
+            count: [48, 1204, 31, 7][i],
+            last_seen: ago(i * 2 * hour + 4 * minute),
+          })),
+          url,
+          (x) => x.url,
+        )
       return paged(
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),
@@ -1760,6 +1800,7 @@ function read(w: World, url: URL, session: string): unknown {
               }
             : { status: "healthy" },
         },
+        configuration: { mail_mode: "normal" },
       } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged(
@@ -2218,17 +2259,25 @@ export function startFixture(port: number) {
       }
       const recovery_codes = Array.from({ length: 10 }, (_, i) => `ab${i}d-efgh-ijkl-mnop`)
       const codeOk = body.code === "123456"
+      if ([...failing].some((path) => url.pathname.startsWith(path)))
+        return refused(503, "unavailable", "This part is unavailable.")
       switch (url.pathname) {
-        case "/v1/operator/email":
-          return send(200, { data: { next: body.email === "first@example.test" ? "setup_password" : "password" } })
         case "/v1/operator/setup":
           return body.token === "invite-FIXTURE-token" && body.name
             ? signedIn("support", "enroll")
-            : refused(400, "invalid_request", "Operator setup was rejected.")
+            : refused(
+                400,
+                "invalid_request",
+                "This link does not work any more, or the password is shorter than 12 characters or too common.",
+              )
         case "/v1/operator/login":
           return body.password === "correct horse battery"
             ? signedIn("admin", "verify")
-            : refused(401, "invalid_credentials", "Operator sign-in failed.")
+            : refused(
+                401,
+                "invalid_credentials",
+                "The address or the password is wrong. After five wrong tries nothing is accepted for 15 minutes.",
+              )
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
@@ -2236,6 +2285,7 @@ export function startFixture(port: number) {
       const own = session.endsWith("-selfhost")
       if (own && ["/v1/auth/links/use", "/v1/auth/providers/company/callback"].includes(url.pathname))
         return send(200, { data: { state: "signed_in", csrf_token: "csrf-fixture" } }, cookie("admin-selfhost"))
+      if (own && url.pathname === "/v1/auth/password/forgot") return send(204, undefined)
       if (url.pathname.startsWith("/v1/auth/"))
         return own && url.pathname in selfhostReads
           ? answer(selfhostReads[url.pathname])
@@ -2273,8 +2323,6 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if ([...failing].some((path) => url.pathname.startsWith(path)))
-        return refused(503, "unavailable", "This part is unavailable.")
       if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))

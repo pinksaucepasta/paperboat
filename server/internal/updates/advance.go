@@ -560,7 +560,7 @@ func (s *Service) scheduled(ctx context.Context) (next time.Duration, err error)
 // Ask answers a machine: it keeps what the machine said, takes its report of a task and gives it its next one.
 func (s *Service) Ask(ctx context.Context, r *http.Request, body []byte) (installation.UpdateAnswer, error) {
 	var out installation.UpdateAnswer
-	id, _, err := s.Machines.Signer(ctx, r, body)
+	id, parts, err := s.Machines.Signer(ctx, r, body)
 	if err != nil {
 		return out, err
 	}
@@ -568,8 +568,14 @@ func (s *Service) Ask(ctx context.Context, r *http.Request, body []byte) (instal
 	if json.Unmarshal(body, &in) != nil || in.Validate() != nil {
 		return out, ErrInvalid
 	}
+	var tracker *installation.TrackerMachine
+	if slices.Contains(parts, string(installation.Server)) {
+		if tracker, err = s.Machines.TrackerMachine(ctx); err != nil {
+			return out, err
+		}
+	}
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = installation.UpdateAnswer{}
+		out = installation.UpdateAnswer{Tracker: tracker}
 		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.installation_update_reports(machine_id,version,checked_at,server) SELECT machine_id,$2,$3,$4 FROM paperboat.installation_machines WHERE machine_id=$1
  ON CONFLICT (machine_id) DO UPDATE SET version=excluded.version,checked_at=excluded.checked_at,server=excluded.server`, id, in.Version, s.Now().UTC(), in.Server); err != nil {
 			return err

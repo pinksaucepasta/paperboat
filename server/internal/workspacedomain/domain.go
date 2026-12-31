@@ -94,6 +94,7 @@ type Record struct {
 	Status         string   `json:"record_status"`
 	ObservedValues []string `json:"observed_values"`     // what DNS answers for the record's name (at most 16 per type)
 	ApexNote       string   `json:"apex_note,omitempty"` // ANAME records only: what to do, or how the root name stands
+	Note           string   `json:"note,omitempty"`      // server-authored guidance for a wrong record (e.g. Cloudflare proxy)
 }
 
 // Use is a tunnel hostname under the domain.
@@ -603,7 +604,7 @@ func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map
 		if all, err = teams.ReadsPolicyTx(ctx, tx, account, team); err != nil || all {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM paperboat.listed_tunnel_ids($1,true,$2,'','','','','',NULL,NULL,NULL) AS id`, account, team).Scan(&seen)
+		return tx.QueryRow(ctx, `SELECT ids FROM paperboat.tunnel_page($1,true,$2,'','','','','',NULL,'',false,NULL,NULL,NULL)`, account, team).Scan(&seen)
 	})
 	if err != nil || all {
 		return hidden, err

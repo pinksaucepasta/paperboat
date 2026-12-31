@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -83,8 +84,13 @@ func BindWorkspaceSelector(r *http.Request, bodyWorkspace *string, requireBody b
 	return r.WithContext(workspace.WithContext(r.Context(), bodyScope)), bodyScope, true, nil
 }
 
+// requestWorkspace is the workspace the request selects. One pinned to a team selects it without saying so: nothing it
+// asks for is about its person's own workspace.
 func requestWorkspace(r *http.Request) (workspace.Scope, bool, error) {
 	_, scope, present, err := BindWorkspaceSelector(r, nil, false)
+	if pin, pinned := workspace.Pinned(r.Context()); err == nil && !present && pinned && pin.TeamID != "" {
+		return pin, true, nil
+	}
 	return scope, present, err
 }
 
@@ -93,9 +99,6 @@ func selectedWorkspace(r *http.Request) (workspace.Scope, error) {
 	scope, present, err := requestWorkspace(r)
 	if present || err != nil {
 		return scope, err
-	}
-	if pin, pinned := workspace.Pinned(r.Context()); pinned {
-		return pin, nil
 	}
 	return workspace.Scope{ID: "personal"}, nil
 }
@@ -137,7 +140,7 @@ func pathWorkspace(r *http.Request) string {
 	if r.PathValue("owner_kind") == "team" || r.PathValue("kind") == "team" {
 		return r.PathValue("owner_id")
 	}
-	if strings.HasPrefix(r.URL.Path, "/v1/billing/workspaces/personal") {
+	if strings.HasPrefix(r.URL.Path, "/v1/billing/workspaces/personal") || slices.Contains(accountRoutes, r.Pattern) {
 		return "personal"
 	}
 	return ""
@@ -148,6 +151,12 @@ func namesOtherWorkspace(r *http.Request, pin workspace.Scope) bool {
 	selection, _ := r.Context().Value(workspaceQueryKey{}).(workspaceQuerySelection)
 	named := pathWorkspace(r)
 	return selection.present && selection.err == nil && selection.scope != pin || named != "" && named != pin.ID
+}
+
+// teamPin is the team the request is pinned to, or "".
+func teamPin(ctx context.Context) string {
+	pin, _ := workspace.Pinned(ctx)
+	return pin.TeamID
 }
 
 func writeOtherWorkspace(w http.ResponseWriter, r *http.Request, pin workspace.Scope) {

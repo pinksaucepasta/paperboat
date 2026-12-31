@@ -188,9 +188,6 @@ func auditLine(event []byte) []byte {
 
 // alertTx emails the team's owners and admins once per failure episode.
 func (s *Service) alertTx(ctx context.Context, tx *db.Tx, team, kind, message string, since time.Time) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id)
  FROM paperboat.team_member_ids_with_permission($1,'audit.stream') recipient(account_id)
  JOIN paperboat.users u ON u.id=recipient.account_id JOIN paperboat.teams t ON t.team_id=$1

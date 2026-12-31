@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,11 +37,38 @@ type Config struct {
 	Organization string
 	Projects     []string
 	Token        string
+	Transport    http.RoundTripper // nil: the usual one
+}
+
+// Inside has requests to host go to address on this machine, over plain HTTP. Any other request goes out as before.
+func Inside(host, address string) http.RoundTripper {
+	//paperboat:allow-source-policy default-http owner=operatorreporting reason=callers_bound_each_request
+	base := http.DefaultTransport
+	if host == "" || address == "" {
+		return base
+	}
+	return inside{host, address, base}
+}
+
+type inside struct {
+	host, address string
+	base          http.RoundTripper
+}
+
+func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != i.host {
+		return i.base.RoundTrip(r)
+	}
+	r = r.Clone(r.Context())
+	r.Host, r.URL.Scheme, r.URL.Host = i.host, "http", i.address
+	r.Header.Set("X-Forwarded-Proto", "https")
+	return i.base.RoundTrip(r)
 }
 
 type Service struct {
 	Config
 	client *http.Client
+	known  sync.Map // the projects by slug: their IDs never change
 }
 
 // New returns nil for a server without a tracker.
@@ -51,6 +79,7 @@ func New(cfg Config) *Service {
 	cfg.BaseURL = strings.TrimSuffix(cfg.BaseURL, "/")
 	return &Service{Config: cfg, client: &http.Client{
 		Timeout:       3 * time.Second,
+		Transport:     cfg.Transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
@@ -100,43 +129,56 @@ func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
 
 func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
 	page := paging.New[Issue](nil)
-	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
-		return page, ErrInvalid
-	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
-	ours := map[trackerProject]bool{}
-	for _, slug := range s.Projects {
-		p, err := s.project(ctx, slug)
-		if err != nil {
-			return page, err
-		}
-		ours[p] = true
-		query.Add("project", p.ID)
-	}
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
 	var issues []trackerIssue
-	header, err := s.get(ctx, "/api/0/organizations/"+url.PathEscape(s.Organization)+"/issues/", query, &issues)
+	ours, next, err := s.ofProjects(ctx, "issues", query, cursor, limit, &issues)
 	if err != nil {
 		return page, err
 	}
 	for _, v := range issues[:min(len(issues), limit)] {
-		if !ours[v.Project] {
+		if ours[v.Project.ID] != v.Project.Slug || v.Project.Slug == "" {
 			return IssuePage{}, fmt.Errorf("%w: it answered with another project's issue", ErrUnavailable)
 		}
 		if token(v.ID) != "" {
 			page.Items = append(page.Items, s.issue(v))
 		}
 	}
-	page.NextCursor = nextCursor(header.Get("Link"))
+	page.NextCursor = next
 	return page, nil
+}
+
+// ofProjects reads one page of the organization's list into into, asked for the configured projects only: their slugs by id,
+// and the next page's cursor.
+func (s *Service) ofProjects(ctx context.Context, list string, query url.Values, cursor string, limit int, into any) (ours map[string]string, next string, err error) {
+	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
+		return nil, "", ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
+	ours = map[string]string{}
+	for _, slug := range s.Projects {
+		p, err := s.project(ctx, slug)
+		if err != nil {
+			return nil, "", err
+		}
+		ours[p.ID] = p.Slug
+		query.Add("project", p.ID)
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	header, err := s.get(ctx, "/api/0/organizations/"+url.PathEscape(s.Organization)+"/"+list+"/", query, into)
+	if err != nil {
+		return nil, "", err
+	}
+	return ours, nextCursor(header.Get("Link")), nil
 }
 
 // project is the tracker's own id for one of the configured projects.
 func (s *Service) project(ctx context.Context, slug string) (trackerProject, error) {
+	if known, ok := s.known.Load(slug); ok {
+		return known.(trackerProject), nil
+	}
 	var p trackerProject
 	_, err := s.get(ctx, "/api/0/projects/"+url.PathEscape(s.Organization)+"/"+url.PathEscape(slug)+"/", nil, &p)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -145,6 +187,7 @@ func (s *Service) project(ctx context.Context, slug string) (trackerProject, err
 	if _, numberErr := strconv.ParseUint(p.ID, 10, 64); err != nil || numberErr != nil || p.Slug != slug {
 		return p, fmt.Errorf("%w: it does not know the project %s", ErrUnavailable, slug)
 	}
+	s.known.Store(slug, p)
 	return p, nil
 }
 

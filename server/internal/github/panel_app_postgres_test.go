@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 func panelTestStore(t *testing.T) *db.DB {
@@ -248,7 +249,8 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 	cfg := tokenConfig()
 	cfg.HTTP.AdminOrigin, cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.PublicBaseURL = "https://admin.example.test", "https://app.example.test", "https://api.example.test"
 	cfg.Providers.GitHub.BaseURL = gitHub.URL
-	cfg.Mail.SMTPHost, cfg.Mail.ConsoleOrigin = "smtp.example.test", "https://app.example.test"
+	cfg.Mail.ConsoleOrigin = "https://app.example.test"
+	t.Cleanup(mailtest.On(t, store))
 	client := &FakeClient{User: GitHubUser{ID: number, Login: "ana"}, Repos: map[string]Repo{
 		"ana/dotfiles": {ID: "101", Owner: "ana", Name: "dotfiles", Private: true, DefaultBranch: "main", CloneURL: "https://git.example.test/ana/dotfiles.git"}}}
 	service := NewService(store, audit.NewWriter(store), client, cfg)
@@ -395,7 +397,8 @@ func TestTheEndOfAnAccessTokenIsToldOnce(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,token_ciphertext,token_expires_at,display_name,clone_url,default_branch,connected_by)
  VALUES($1,'4242','x',now()+interval '10 days','acme/config','https://git.example.test/acme/config.git','main',$2)`, team, admin)
 	cfg := tokenConfig()
-	cfg.Mail.SMTPHost, cfg.Mail.ConsoleOrigin = "smtp.example.test", "https://app.example.test"
+	cfg.Mail.ConsoleOrigin = "https://app.example.test"
+	t.Cleanup(mailtest.On(t, store))
 	service := NewService(store, audit.NewWriter(store), &FakeClient{}, cfg)
 	told := func(user string, want int) {
 		t.Helper()

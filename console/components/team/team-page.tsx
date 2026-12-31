@@ -209,7 +209,7 @@ export function Teams({
                   <span className="truncate font-medium">{team.name}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {needsSso(team)
-                      ? "Sign in with your work email to open this team"
+                      ? "Needs company sign-in"
                       : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
                   </span>
                 </span>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { loadFailure } from "@/lib/api-error"
+import { here, loadFailure, teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
@@ -34,6 +34,7 @@ export function LoadError({
   className?: string
 }) {
   const [trying, setTrying] = useState(false)
+  const team = teamToSignIn(error)
   const again = async () => {
     setTrying(true)
     try {
@@ -52,7 +53,14 @@ export function LoadError({
   ) : (
     <div className={layout}>
       {final ? (
-        <span className="text-center">{error.message}</span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2 text-center">
+          {error.message}
+          {team && (
+            <Button variant="outline" onClick={() => window.location.assign(teamSignInPath(team, here()))}>
+              Sign in
+            </Button>
+          )}
+        </span>
       ) : (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {sentence}

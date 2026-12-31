@@ -178,7 +178,7 @@ const grantedPortsSQL = `WITH pair AS (
  SELECT DISTINCT machine,port FROM unnest($2::text[],$3::int[]) p(machine,port) WHERE port BETWEEN 1 AND 65535
 ), host AS MATERIALIZED (
  SELECT m.id,m.user_id,m.owner_team_id,m.installation_generation,m.personal_auto_enabled
- FROM paperboat.user_machines m JOIN paperboat.users owner ON owner.id=m.user_id AND owner.status='active'
+ FROM paperboat.user_machines m JOIN paperboat.users owner ON owner.id=m.user_id AND (owner.status='active' OR m.owner_team_id IS NOT NULL)
  WHERE m.id=ANY($2) AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND m.state NOT IN ('pending','revoked','deleted') AND m.seat_state='occupied'
  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')
@@ -278,6 +278,42 @@ func grantedPortsTx(ctx context.Context, tx *sql.Tx, actor string, machines []st
 		granted[p] = true
 	}
 	return granted, rows.Err()
+}
+
+// ErrPortBlockedByOwner and ErrPortBlockedByTeam are denials of one port by a deny rule, to an actor who may use private
+// access on the machine otherwise: of the machine's owner in Personal, who can change it, or of the team, whose admins can.
+var (
+	ErrPortBlockedByOwner = errors.New("an access rule of the machine's owner blocks this port")
+	ErrPortBlockedByTeam  = errors.New("an access rule of the team blocks this port")
+)
+
+// PortBlockedTx names the deny rule behind a refused port, or returns refusal. Only who reaches some port of the machine
+// by a workspace's rules, or owns it, is told: to everybody else the machine and the port stay unknown.
+func PortBlockedTx(ctx context.Context, tx *sql.Tx, actor, machine string, port int, refusal error) error {
+	var by string
+	e := tx.QueryRowContext(ctx, `WITH m AS (
+ SELECT owner_team_id IS NULL AS personal, owner_team_id IS NULL AND user_id=$1 AND personal_auto_enabled AS own FROM paperboat.user_machines
+ WHERE id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND state NOT IN ('pending','revoked','deleted') AND seat_state='occupied'
+  AND NOT paperboat.machine_policy_denies($1,$2,'private_access')
+), reach AS (
+ SELECT b.team_id FROM m CROSS JOIN paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active
+  AND paperboat.team_machine_bound_for($1,b.team_id,$2)
+  AND NOT isempty(paperboat.workspace_policy_ports($1,b.team_id,$2,'private_access')-paperboat.machine_policy_denied_ports($1,$2,'private_access'))
+)
+SELECT CASE
+ WHEN personal AND (own OR EXISTS(SELECT 1 FROM reach)) AND paperboat.machine_policy_denies_port($1,$2,'private_access',$3::int)
+  OR own AND EXISTS(SELECT 1 FROM paperboat.service_denies($1,NULL,$2,$3::int) d WHERE d.kind='port') THEN 'owner'
+ WHEN EXISTS(SELECT 1 FROM reach CROSS JOIN LATERAL paperboat.service_denies($1,reach.team_id,$2,$3::int) d WHERE d.kind='port') THEN 'team'
+ ELSE '' END FROM m`, actor, machine, port).Scan(&by)
+	switch {
+	case errors.Is(e, sql.ErrNoRows), e == nil && by == "":
+		return refusal
+	case e != nil:
+		return e
+	case by == "owner":
+		return ErrPortBlockedByOwner
+	}
+	return ErrPortBlockedByTeam
 }
 
 // TeamPrivateAccessOffTx reports whether the actor holds a private_access grant on the machine through

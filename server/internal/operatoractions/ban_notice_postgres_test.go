@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 // A ban mails the person once, with the reference and the appeal route; a replay of the receipt and a ban by a
@@ -17,7 +17,7 @@ func TestBanMailsTheBannedPersonOnce(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", SupportEmail: "contact@mail.example.test"}, true)
+	t.Cleanup(mailtest.On(t, store))
 	x := fmt.Sprint(time.Now().UnixNano())
 	admin, user, unverified := "operator_"+uuid.NewString(), "ban_mail_"+x, "ban_nomail_"+x
 	exec := func(query string, args ...any) {
@@ -78,7 +78,7 @@ func TestTeamBanMailsOnlyActiveOwnersAndAdminsOnce(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", SupportEmail: "contact@mail.example.test"}, true)
+	t.Cleanup(mailtest.On(t, store))
 	x := fmt.Sprint(time.Now().UnixNano())
 	operator := "operator_" + uuid.NewString()
 	team := "ban-team-mail-" + x

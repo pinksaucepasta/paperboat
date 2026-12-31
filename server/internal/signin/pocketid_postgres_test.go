@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -102,8 +103,7 @@ func TestPocketID(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(pem)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
-	s.HTTP = ProviderClient()
-	s.HTTP.Transport = boundedReply{transport}
+	s.OIDC.HTTP = oidclogin.HTTPClient(transport)
 	pocket := pocketID{t: t, url: issuer, key: os.Getenv("PAPERBOAT_TEST_POCKET_ID_KEY"), transport: transport}
 
 	// Our admin names the client first: the callback addresses to enter at Pocket ID hold the provider's id.

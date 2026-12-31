@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 // F13-03: when a debit uses up the fair-use bandwidth, the personal owner or the team owner, admins and billing admins
@@ -69,7 +70,8 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, teamWorkspace, team, product, start, end)
 
 	s := billing.NewWorkspaceService(store, nil, "")
-	s.ConfigureNotificationMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", ConsoleOrigin: "https://console.example.test"}, true)
+	s.ConfigureNotificationMail(config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	t.Cleanup(mailtest.On(t, store))
 	includes(t, limits.Pro, 100)
 	includes(t, limits.Team, 100) // one seat
 	debit := func(workspace string, n int64) bool {

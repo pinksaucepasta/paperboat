@@ -327,8 +327,8 @@ type Overview struct {
 	Gated bool
 	// Seats is the operator's seat override of a team, when one runs.
 	Seats *int
-	// SSO and SCIM are AddonsTx's answer for a team.
-	SSO, SCIM bool
+	// SAML is SAMLTx's answer for a team.
+	SAML bool
 }
 
 // OverviewTx reads the scope's Overview in one statement.
@@ -364,7 +364,8 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			n := seatsOf(override)
 			out.Seats = &n
 		}
-		out.SSO, out.SCIM = addonsOf(addon, overrides)
+		_, granted := overrides[SAML]
+		out.SAML = addon == "saml" || granted
 	}
 	out.Usage = make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {

@@ -355,6 +355,7 @@ type MachineStatus struct {
 	State                string   `json:"state,omitempty"`
 	Permissions          []string `json:"permissions"`
 	CanManage            bool     `json:"can_manage,omitempty"`
+	CanMaintain          bool     `json:"can_maintain,omitempty"`
 	AvailabilityMode     string   `json:"availability_mode,omitempty"`
 	TerminalReadiness    string   `json:"terminal_readiness,omitempty"`
 	EnvironmentInjection bool     `json:"environment_injection,omitempty"`
@@ -462,6 +463,8 @@ type WorkspaceStatus struct {
 	Kind     string            `json:"kind"`
 	Machines map[string]string `json:"machines"`
 	Inbox    int               `json:"inbox"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
 }
 
 // maxWorkspaces bounds an account's workspaces in a snapshot.

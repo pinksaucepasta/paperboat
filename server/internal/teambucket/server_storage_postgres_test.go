@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -53,8 +54,8 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, network, bucket.Listener.Addr().String())
 	}
-	own := &ServerStorage{Config: config.Diagnostics{ObjectEndpoint: "https://files.example.test/", ObjectRegion: "test-region", ObjectBucket: "server-bucket", ForcePathStyle: true},
-		AccessKey: "server-access", SecretKey: "server-secret", Client: http.DefaultClient}
+	own := &ownstorage.Storage{DB: store, Here: &ownstorage.Place{Endpoint: "https://files.example.test/", Region: "test-region", Bucket: "server-bucket", PathStyle: true,
+		AccessKey: "server-access", SecretKey: "server-secret"}}
 
 	planned := New(store, "test-bucket-custody-key")
 	without := New(store, "test-bucket-custody-key")

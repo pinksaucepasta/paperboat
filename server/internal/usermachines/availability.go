@@ -83,7 +83,7 @@ func (s *Service) SetAvailabilityPolicy(ctx context.Context, userID, userMachine
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}

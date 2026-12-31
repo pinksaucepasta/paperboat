@@ -24,7 +24,7 @@ const (
 	// repositories, and a team connects a repository with a token for only that one.
 	GitHubToken  = "github_token"
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
-	Analytics    = "analytics"     // the admin panel reads PostHog
+	Analytics    = "analytics"     // the admin panel's Analytics page reads PostHog, which also has the website's visits
 )
 
 // OwnAccounts is a server with its own accounts: passwords, sign-in rules and providers. The hosted service never has it.

@@ -2,7 +2,10 @@
 // file, /etc/paperboat/paperboat.env. Every other name in the file belongs to the server, whose image lists what it reads.
 package installation
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Part is one thing pbh runs on a machine.
 type Part string
@@ -12,16 +15,17 @@ const (
 	Console  Part = "console"
 	Admin    Part = "admin"
 	Database Part = "database"
-	Storage  Part = "storage" // Garage; only beside the server
+	Storage  Part = "storage" // Garage
+	Tracker  Part = "tracker" // the error tracker, GlitchTip
 	Node     Part = "node"    // tunnels, relay or both; which of them is a switch in the admin panel
 	Watcher  Part = "watcher"
 )
 
 // Parts are all parts, in the order pbh starts them.
-var Parts = []Part{Database, Storage, Server, Console, Admin, Node, Watcher}
+var Parts = []Part{Database, Storage, Tracker, Server, Console, Admin, Node, Watcher}
 
 // AwayParts are the parts a machine without the server can run.
-var AwayParts = []Part{Database, Console, Admin, Node, Watcher}
+var AwayParts = []Part{Database, Storage, Tracker, Console, Admin, Node, Watcher}
 
 // SettingsFile is the one settings file: owner root, mode 0600, KEY=VALUE lines with comments. A secret is NAME=value or
 // NAME_FILE=path.
@@ -36,16 +40,17 @@ const (
 	RegionID      = "PAPERBOAT_REGION_ID"   // ID of the first region in addresses (for example mumbai), fixed once created
 	NodeID        = "PAPERBOAT_NODE_ID"     // full ID of this machine's node (for example mumbai-1), fixed once created
 
+	// TrackerHost is the public name of the error tracker pbh runs, errors.<domain> when missing. The server reads it too.
+	TrackerHost = "PAPERBOAT_ERROR_TRACKER_HOST"
+	// TrackerDatabase is the tracker's own database when the owner had to make it on their own database server.
+	TrackerDatabase = "PAPERBOAT_ERROR_TRACKER_DATABASE_DSN"
+
 	DNSProvider = "PAPERBOAT_DNS_PROVIDER" // the libdns module's name; its fields follow DNSPrefix
 
 	ServerImage    = "PAPERBOAT_SERVER_IMAGE" // without a version, which always comes from the signed list
 	RegistryUser   = "PAPERBOAT_REGISTRY_USER"
 	RegistryToken  = "PAPERBOAT_REGISTRY_TOKEN"
 	ReleaseChannel = "PAPERBOAT_RELEASE_CHANNEL" // stable (default) or next
-
-	BackupSchedule  = "PAPERBOAT_BACKUP_SCHEDULE"   // none (default), hourly, daily, weekly, or a cron line
-	BackupAnySecond = "PAPERBOAT_BACKUP_ANY_SECOND" // true also sends every change
-	BackupKeepDays  = "PAPERBOAT_BACKUP_KEEP_DAYS"
 
 	// DatabaseClients are the addresses of the server machines a database alone on its machine lets in, separated by commas.
 	DatabaseClients = "PAPERBOAT_DATABASE_CLIENTS"
@@ -60,33 +65,32 @@ const (
 	UpgradeSteps = "PAPERBOAT_UPGRADE_STEPS"
 	AddressURL   = "PAPERBOAT_SELFHOST_ADDRESS_URL" // answers this machine's public address; built in when missing
 	Debug        = "PAPERBOAT_DEBUG"
-	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors
+	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors, and the node's programs send their server none
 
 	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
-	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
-	DocsURL          = "PAPERBOAT_DOCS_URL"
-	SupportEmail     = "PAPERBOAT_SUPPORT_EMAIL"
-	StatusURL        = "PAPERBOAT_STATUS_URL"         // the status page
-	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // with which the admin panel writes on it
+	// Where the pages report; pbh makes these two from the server's error tracker, nobody writes them.
+	ConsoleSentryDSN = "PAPERBOAT_CONSOLE_SENTRY_DSN"
+	AdminSentryDSN   = "PAPERBOAT_ADMIN_SENTRY_DSN"
+	StatusAdminURL   = "PAPERBOAT_STATUS_ADMIN_URL"   // the status page the admin panel writes on
+	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // goes to that address only
 	StripeDashboard  = "PAPERBOAT_STRIPE_DASHBOARD_URL"
 )
 
 // Prefixes of settings whose fields depend on another setting: the DNS company, the place of the backups (a second one is
-// optional), the S3 storage that is not Garage. The rest of the name is the field in capitals: PAPERBOAT_DNS_API_TOKEN.
+// optional). The rest of the name is the field in capitals: PAPERBOAT_DNS_API_TOKEN.
 const (
-	DNSPrefix         = "PAPERBOAT_DNS_"
-	BackupToPrefix    = "PAPERBOAT_BACKUP_TO_"
-	BackupAlsoPrefix  = "PAPERBOAT_BACKUP_ALSO_TO_"
-	StorageToS3Prefix = "PAPERBOAT_STORAGE_"
+	DNSPrefix        = "PAPERBOAT_DNS_"
+	BackupToPrefix   = "PAPERBOAT_BACKUP_TO_"
+	BackupAlsoPrefix = "PAPERBOAT_BACKUP_ALSO_TO_"
 )
 
 var settings = map[string]bool{
 	PartsHere: true, ServerAddress: true, Address: true, RegionName: true, RegionID: true, NodeID: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
-	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
+	DatabaseClients: true, TrackerDatabase: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
-	PagesSentryDSN: true, DocsURL: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
+	StatusAdminURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
 
 // PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.
@@ -94,7 +98,7 @@ func PbhReads(name string) bool {
 	if settings[name] {
 		return true
 	}
-	for _, prefix := range []string{DNSPrefix, BackupToPrefix, BackupAlsoPrefix, StorageToS3Prefix} {
+	for _, prefix := range []string{DNSPrefix, BackupToPrefix, BackupAlsoPrefix} {
 		if strings.HasPrefix(name, prefix) && len(name) > len(prefix) {
 			return true
 		}
@@ -108,8 +112,35 @@ const ShownSettingsFile = "settings-file.json"
 
 // PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
 // that runs a page without it.
-var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL", "PAPERBOAT_POSTHOG_CAPTURE_KEY",
-	"PAPERBOAT_POSTHOG_CAPTURE_HOST", PagesSentryDSN, DocsURL, SupportEmail, StatusURL, StripeDashboard}
+var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL",
+	ConsoleSentryDSN, AdminSentryDSN, StatusAdminURL, StripeDashboard}
+
+// StorageKeys are how the server signs in to the file storage pbh runs on another machine, which made them and gives them to the server.
+type StorageKeys struct {
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
+
+// TrackerMachine is the machine without the server that runs the error tracker, or is about to.
+type TrackerMachine struct {
+	ID      string `json:"id"`
+	Address string `json:"address"`
+}
+
+// TrackerSetupFile is what pbh apply leaves in the server's state directory for that machine: a TrackerSetup.
+const TrackerSetupFile = "tracker-machine.json"
+
+// TrackerSetup is what Machine needs to run the error tracker; the server hands it to nobody else.
+type TrackerSetup struct {
+	Machine    string          `json:"machine"`
+	Host       string          `json:"host"`       // the tracker's public name
+	Email      string          `json:"email"`      // of its first account
+	Connection string          `json:"connection"` // its database's connection string
+	CA         []byte          `json:"ca,omitempty"`
+	Keys       json.RawMessage `json:"keys"`
+}
 
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
 type ShownSetting struct {

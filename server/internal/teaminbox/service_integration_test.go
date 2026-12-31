@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
@@ -222,7 +223,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	mailOff, _ := NewReceiptWorker(service, nil, time.Millisecond)
+	mailOff, _ := NewReceiptWorker(service, &SMTPReceiptSender{Mail: &transactionalmail.Service{DB: store}}, time.Millisecond)
 	if err = mailOff.DeliverOne(ctx); err != nil {
 		t.Fatal(err)
 	}

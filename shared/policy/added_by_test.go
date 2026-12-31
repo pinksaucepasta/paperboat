@@ -59,7 +59,7 @@ func TestAddedByRefusals(t *testing.T) {
 		{rule("added-by:group:ops"), team(), "/rules/0/dst/0 unknown_group"},
 		{rule("added-by:user:ana@example.test"), personal(), "/rules/0/dst/0 team_only"},
 		{`{"approve_new_machines": {"except": ["group:ops"]}}`, team(), "/approve_new_machines/except/0 unknown_group"},
-		{`{"config_sync": [{"dst": ["added-by:group:ops"], "repository": "https://git.example.test/c.git"}]}`, team(), "/config_sync/0/dst/0 unknown_group"},
+		{`{"config_sync": [{"dst": ["added-by:group:ops"], "repository": "acme/prod"}]}`, team(), "/config_sync/0/dst/0 unknown_group"},
 	} {
 		if _, _, errs := Validate([]byte(c.src), c.inv, Limits{}); !slices.Equal(codes(errs), []string{c.want}) {
 			t.Errorf("%s: %v, want %s", c.src, codes(errs), c.want)
@@ -85,7 +85,7 @@ func TestAddedByHoldsAfterTheyLeft(t *testing.T) {
     {"src": ["*"], "dst": ["added-by:group:ops"], "deny": ["files"]},
     {"src": ["*"], "dst": ["added-by:user:bo@example.test"], "deny": ["terminal"]},
     {"src": ["*"], "dst": ["added-by:user:bo@example.test", "added-by:group:ops"], "allow": ["managed_ssh"]}],
-  "config_sync": [{"dst": ["added-by:group:ops"], "repository": "https://git.example.test/c.git"}]}`
+  "config_sync": [{"dst": ["added-by:group:ops"], "repository": "acme/prod"}]}`
 	stored, err := Internalize([]byte(src), inv)
 	if err != nil {
 		t.Fatal(err)

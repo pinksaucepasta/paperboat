@@ -36,18 +36,18 @@ All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments. Everything on one machine, with the DNS at Cloudflare:
 
 ```sh
-PAPERBOAT_PARTS=database,storage,server,console,admin,node,watcher
+PAPERBOAT_PARTS=database,storage,tracker,server,console,admin,node,watcher
 PAPERBOAT_DOMAIN=example.com
 PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
 PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 ```
 
-- **A database or file storage elsewhere:** take `database` or `storage` out of `PAPERBOAT_PARTS` and give
-  `PAPERBOAT_DATABASE_DSN`, or `PAPERBOAT_STORAGE_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and
-  `_PATH_STYLE`.
-- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
-  choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
+- **A database elsewhere:** take `database` out of `PAPERBOAT_PARTS` and give `PAPERBOAT_DATABASE_DSN`.
+- **Your own file storage:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
+  `PAPERBOAT_PARTS`.
+- **The console, the admin panel, the file storage, the error tracker or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
+  choose it and run the command it shows on the machine. All but the watcher need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page
@@ -58,7 +58,7 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
   so no secret is in the container's environment or on a command line.
 - **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
   `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
-  `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
+  `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_DIAGNOSTICS_*` (the storage it runs) and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
   your own Sentry or GlitchTip; pbh's own switch is `PAPERBOAT_TELEMETRY`). A name neither pbh nor
   the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
 - **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
@@ -150,7 +150,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh admin machine PARTS` | Print the install command for the machine of the `console`, the `admin` panel or the `watcher`, for when the admin panel is not there yet to give it. |
 | `pbh maintenance` | `on`, `off` or `status`: nothing works for users while it is on, and everything says why. |
 | `pbh status` | Show the service state. |
-| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
+| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `tracker`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
 | `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
 | `pbh restart [part]` | Restart the service, or only one part. |
 | `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |

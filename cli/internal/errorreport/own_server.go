@@ -230,48 +230,12 @@ func serverReport(event *sentry.Event) (clientreport.Report, bool) {
 	if event == nil || event.Type != "" || len(event.Exception) != 1 || event.Level == sentry.LevelInfo {
 		return clientreport.Report{}, false
 	}
-	tags := event.Tags
-	r := clientreport.Report{
-		SupportReference: cmp.Or(tags["support_reference"], supportref.New()), Component: tags["component"], Release: event.Release,
-		Operation: clientreport.Operation(tags["operation"]), Stage: clientreport.Stage(tags["stage"]),
-		Code:  clientreport.Code(cmp.Or(tags["code"], event.Exception[0].Type)), // Capture sends its classification as the type only
-		Cause: cmp.Or(tags["cause"], "internal"), ErrorType: cmp.Or(tags["error_type"], "error"),
-		SourceFile: tags["source_file"], SourceFunction: tags["source_function"],
-	}
-	r.SourceLine, _ = strconv.Atoi(tags["source_line"])
-	r.Errno, _ = strconv.Atoi(tags["errno"])
-	r.HTTPStatus, _ = strconv.Atoi(tags["http_status"])
-	if r.Errno > 65535 { // a Windows status, which the server has no room for
-		r.Errno = 0
-	}
-	if chain := tags["error_chain"]; chain != "" {
-		r.ErrorChain = strings.Split(chain, ",")
-	}
-	if stack := event.Exception[0].Stacktrace; stack != nil && (r.SourceFile == "" || r.Code == "process_panic") {
-		if frame := failedFrame(stack.Frames, r.Code == "process_panic"); frame.Filename != "" {
-			r.SourceFile, r.SourceFunction, r.SourceLine = reporting.SafeSourceFile(frame.Filename), reporting.SafeSourceFunction(frame.Function), frame.Lineno
-		}
-	}
+	r := clientreport.FromEvent(event)
+	r.SupportReference = cmp.Or(r.SupportReference, supportref.New())
+	r.Operation, r.Stage = clientreport.Operation(r.Operation), clientreport.Stage(r.Stage)
+	r.Code = clientreport.Code(r.Code)
+	r.Cause, r.ErrorType = cmp.Or(r.Cause, "internal"), cmp.Or(r.ErrorType, "error")
 	return r, r.Valid()
-}
-
-// failedFrame is where a failure happened. A live stack (safeStack) has its innermost call first, and a panic's own
-// function after runtime.gopanic; the stack of an earlier crash (CrashFrames) has it last.
-func failedFrame(frames []sentry.Frame, crashed bool) sentry.Frame {
-	if crashed {
-		if i := slices.IndexFunc(frames, func(f sentry.Frame) bool { return f.Function == "runtime.gopanic" }); i >= 0 {
-			frames = frames[i:]
-		} else {
-			frames = slices.Clone(frames)
-			slices.Reverse(frames)
-		}
-	}
-	for _, frame := range frames {
-		if frame.Filename != "" && frame.Function != "panic" && !strings.HasPrefix(frame.Function, "runtime.") {
-			return frame
-		}
-	}
-	return sentry.Frame{}
 }
 
 // CaptureApp reports an error the app's own code (not the core) met: its type and where it was thrown, under the

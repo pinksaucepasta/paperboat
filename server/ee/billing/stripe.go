@@ -60,7 +60,7 @@ type StripeCheckoutInput struct {
 
 type StripeSubscription struct {
 	ID, CustomerID, PriceID, ItemID, Status string
-	// AddonItemID and AddonPriceID are the SSO/SCIM add-on item of the subscription, when it has one.
+	// AddonItemID and AddonPriceID are the SAML add-on item of the subscription, when it has one.
 	AddonItemID, AddonPriceID string
 	CheckoutOperation         string
 	Quantity                  int

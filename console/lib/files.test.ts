@@ -10,6 +10,7 @@ import {
   sharedTooLarge,
   shareNewFiles,
   storedNames,
+  teamMachineCarries,
   waitingText,
   type InboxFile,
   type InboxRequest,
@@ -529,4 +530,11 @@ test("a folder on a machine that is not signed in as the person is not carried b
   )
   await expect(send.done).rejects.toThrow(/Run pb login there/)
   expect(uploads).toEqual([])
+})
+
+test("a team's machine carries files for the team's computers and teammates', not for one's own", () => {
+  expect(teamMachineCarries({ owner_team_id: "team-1", owner_account: "me" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "mate" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "me" }, "me")).toBe(false)
+  expect(teamMachineCarries({}, "me")).toBe(false)
 })

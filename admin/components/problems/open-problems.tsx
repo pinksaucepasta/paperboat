@@ -21,7 +21,6 @@ import { lasted, PROBLEMS_STALE, useProblems, type Problem, type Watched } from 
 import { useKeptRows } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
-import { cn } from "@/lib/utils"
 import { TextSkeleton } from "@/components/skeletons"
 
 const iso = (ms: number) => new Date(ms).toISOString()

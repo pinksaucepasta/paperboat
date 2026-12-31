@@ -36,6 +36,7 @@ func TestCommandSurfacePreserved(t *testing.T) {
 		"pbh update-apply":    {"state-dir": defaultState, "request": "", "to": ""},
 		"pbh update-task":     {"state-dir": defaultState, "id": "", "kind": "", "to": "", "short-stop": "false"},
 		"pbh update-settle":   {"state-dir": defaultState},
+		"pbh tracker-machine": {"state-dir": defaultState, "id": "", "address": ""},
 		"pbh database":        {},
 		"pbh version":         {},
 		"pbh admin":           {},
@@ -59,7 +60,7 @@ func TestCommandSurfacePreserved(t *testing.T) {
 			}
 		}
 	}
-	for _, hidden := range []string{"database", "update-task", "update-settle"} {
+	for _, hidden := range []string{"database", "update-task", "update-settle", "tracker-machine"} {
 		child := findChild(root, hidden)
 		if child == nil || !child.Hidden {
 			t.Errorf("%s is not a hidden command", hidden)

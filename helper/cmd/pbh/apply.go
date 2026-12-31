@@ -202,6 +202,11 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy, "console": &images.Console, "admin": &images.Admin}); err != nil {
 		return err
 	}
+	c.Tracker, c.TrackerPages = "", nil
+	if slices.Contains(here, installation.Tracker) {
+		c.Tracker = trackerHost(file)
+		c.TrackerPages = slices.DeleteFunc([]string{images.Console, images.Admin}, func(image string) bool { return image == "" })
+	}
 	c.Images = images // their defaults are this pbh release's own, so applying after a self-update upgrades
 	for part, image := range map[installation.Part]*string{installation.Console: &c.Images.Console, installation.Admin: &c.Images.Admin} {
 		if !slices.Contains(here, part) {
@@ -293,9 +298,13 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 			}
 		}
 	}
+	away, err := trackerAway(dir, file)
+	if err != nil {
+		return err
+	}
 	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
-		dsn, err := databaseHere(ctx, dir, file, !check && !noService, out)
+		dsn, err := databaseHere(ctx, dir, file, away, !check && !noService, out)
 		if err != nil {
 			return err
 		}
@@ -305,15 +314,23 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	} else if certificates, err = databaseElsewhere(ctx, dir, file, !noService && (!check || existing), extra); err != nil {
 		return err
 	}
-	if err := addStorage(dir, c, file, check, extra); err != nil {
+	if err := addStorage(dir, c, check, extra); err != nil {
 		return err
+	}
+	trackers, err := addTracker(ctx, dir, c, file, away, !check && !noService, extra[databaseSetting], extra)
+	if err != nil {
+		return err
+	}
+	pages, err := pageTrackers(file, trackerHost(file), trackers)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
 	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	maps.Copy(env.secrets, certificates)
-	if env.pages, err = pageSettings(file); err != nil {
+	if env.pages, err = pageSettings(file, pages); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if check {
@@ -341,7 +358,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 			upgrade: upgrade, restoring: restoring, databaseHere: databaseIn(file), schemaSkewOK: srcBool(src, "schema-skew-ok")}, noService, out); err != nil {
 			return err
 		}
-		if err := containers.WriteShownSettings(dir, shownSettings(file, known)); err != nil || noService || restoring {
+		if err := containers.WriteShownSettings(dir, append(shownSettings(file, known), shownPageTrackers(pages)...)); err != nil || noService || restoring {
 			return err
 		}
 		// The server serves: nothing after this may take it back.
@@ -468,26 +485,9 @@ func addDNS(file *settings.File, extra map[string]string) error {
 	return nil
 }
 
-// addStorage gives the server the place of its files: the storage pbh runs here, or the owner's own S3.
-func addStorage(dir string, c containers.ServerConfig, file *settings.File, check bool, extra map[string]string) error {
-	for _, s := range file.All() {
-		name := strings.TrimSuffix(s.Name, "_FILE")
-		if !strings.HasPrefix(name, installation.StorageToS3Prefix) {
-			continue
-		}
-		if !containers.KnownStorageSetting(name) {
-			return commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
-		}
-		if c.Storage {
-			return commandError(fmt.Sprintf("%s: %s names the file storage on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, s.Name))
-		}
-	}
+// addStorage gives the server the storage pbh runs here. Another S3 is set in the admin panel.
+func addStorage(dir string, c containers.ServerConfig, check bool, extra map[string]string) error {
 	if !c.Storage {
-		own, err := containers.OwnStorage(file.Value)
-		if err != nil {
-			return commandError(settingsPath + ": " + err.Error())
-		}
-		maps.Copy(extra, own)
 		return nil
 	}
 	if _, err := os.Stat(containers.StorageFolder(dir)); check && err != nil {
@@ -511,12 +511,19 @@ var installDatabase = database.Install
 
 // databaseHere is the connection string of the database pbh runs on this machine. It is installed only with install; otherwise it
 // is the one the server uses already, "" before there is one.
-func databaseHere(ctx context.Context, dir string, file *settings.File, install bool, out io.Writer) (string, error) {
+func databaseHere(ctx context.Context, dir string, file *settings.File, away *awayTracker, install bool, out io.Writer) (string, error) {
 	if file.Get(databaseSetting)+file.Get(databaseSetting+"_FILE") != "" {
 		return "", commandError(fmt.Sprintf("%s names the database on this machine and %s another one: take one of them out of %s", installation.PartsHere, databaseSetting, settingsPath))
 	}
 	if !install {
 		return containers.ReadServerSecret(dir, containers.SecretFile(databaseSetting))
+	}
+	if away != nil {
+		own := file.Get(installation.Address)
+		if m, err := containers.LoadMachine(dir); own == "" && err == nil {
+			own = m.Address
+		}
+		return openDatabase(ctx, away, own, out)
 	}
 	dsn, err := installDatabase(ctx, out)
 	if err != nil {
@@ -530,10 +537,17 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 	shown := []installation.ShownSetting{}
 	for _, s := range file.All() {
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
-		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken || name == installation.TrackerDatabase ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
-		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
-			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		hidden = hidden || strings.HasPrefix(name, installation.DNSPrefix) && name != installation.DNSProvider
+		if strings.HasPrefix(name, backupPrefix) { // one line for each place, without its keys
+			if !strings.HasSuffix(name, "_TYPE") {
+				continue
+			}
+			s.Value, hidden = describePlace(file, strings.TrimSuffix(name, "TYPE")), false
+		}
+		if name == sentryDSN { // where it is, without its key
+			s.Value, hidden = shownTracker(file), false
 		}
 		if hidden {
 			s.Value = ""

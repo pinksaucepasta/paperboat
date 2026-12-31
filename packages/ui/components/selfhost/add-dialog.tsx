@@ -13,7 +13,6 @@ import { PortList, ServerPortsSection } from "@/components/selfhost/server-ports
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 
 /** The dialog scrolls; its buttons stay at the bottom edge. */
 const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"

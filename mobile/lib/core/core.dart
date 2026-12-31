@@ -124,8 +124,8 @@ abstract class Core {
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();
 
-  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `forbidden` (the team needs an
-  /// SSO sign-in on the web console) or `invalid_request`.
+  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `company_sign_in` (the
+  /// team needs company sign-in first) or `invalid_request`.
   Future<Workspace> setWorkspace(String id);
 
   /// The selected workspace's Usage page (`usage.get`) for [period] (none: the console's default), or a [machine]'s

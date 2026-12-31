@@ -1,12 +1,16 @@
 "use client"
 
-import { PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
+import { PauseIcon, PlayIcon, RecordIcon, TextAlignLeftIcon, TrashIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useDeferredValue, useState } from "react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import { useApiQuery, useMachine } from "@/lib/api"
-import { captureMatcher, type ReplayEdit } from "@/lib/inspector/capture"
+import { withReplays, type ReplayEdit } from "@/lib/inspector/capture"
 import { pageFailure, useInspectorChannel, type ChannelPhase, type InspectorScope } from "@/lib/inspector/channel"
+import type { Draft } from "@/lib/inspector/edit"
 import { useCaptureFeed, type Capture, type OpenRequest } from "@/lib/inspector/feed"
+import { harOf } from "@/lib/inspector/har"
+import { captureMatcher } from "@/lib/inspector/search"
 import {
   hostOf,
   isRouting,
@@ -17,34 +21,26 @@ import {
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
-import {
-  CaptureDetail,
-  CaptureRow,
-  cells,
-  durationMs,
-  OpenRow,
-  type Replay,
-} from "@/components/tunnels/inspector-detail"
+import { CaptureDetail, exportEntries, type DetailTab } from "@/components/tunnels/inspector-detail"
+import { CaptureList, LoadingCaptures } from "@/components/tunnels/inspector-list"
+import { durationMs } from "@/components/tunnels/inspector-result"
+import { InspectorSearch } from "@/components/tunnels/inspector-search"
+import type { Secrets } from "@/components/tunnels/inspector-signature"
 import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
-import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Switch } from "@/components/switch"
+import { KeptPart, KeptWidth } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { isOver } from "@/components/tunnels/tunnel-status"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
-import { Label } from "@/components/label"
-import { ListTable } from "@/components/list-table"
+import { RowMenuButton, type Entry } from "@/components/row-menus"
+import { count } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
-import { KeptPart, KeptWidth } from "@/components/kept"
-import { TextSkeleton } from "@/components/skeletons"
-import { useCount } from "@/lib/last-count"
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
-const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none: "No answer" }
 const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over 1 MB", "10000000": "Over 10 MB" }
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
@@ -170,13 +166,7 @@ function State({ title, detail, children }: { title: string; detail: React.React
   )
 }
 
-const filterLabels = {
-  method: "Method",
-  status: "Status",
-  duration: "Duration",
-  response: "Response size",
-  request: "Request size",
-}
+const filterLabels = { duration: "Duration", response: "Response size", request: "Request size" }
 
 /** The connection being opened: the list as it was the last time, or a line that says so. */
 function Connecting({ title, detail }: { title: string; detail: string }) {
@@ -191,58 +181,23 @@ function Connecting({ title, detail }: { title: string; detail: string }) {
       </p>
       <div inert className="contents">
         <ListToolbar
-          search={{ value: "", onChange: () => {}, placeholder: "Search path, headers, body" }}
+          searchField={<InspectorSearch value="" onChange={() => {}} records={[]} />}
           filters={[
             ...(address ? [{ key: "route", label: "Address", value: "any", required: true }] : []),
             ...Object.entries(filterLabels).map(([key, label]) => ({ key, label, value: undefined })),
           ].map((filter) => ({ ...filter, options: { any: "\u2007".repeat(address) }, onChange: () => {} }))}
         >
-          <div className="flex items-center gap-2 text-sm sm:gap-3">
-            {["Capture", "Bodies"].map((label) => (
-              <Label key={label} className="flex items-center gap-1.5">
-                <Switch disabled />
-                {label}
-              </Label>
-            ))}
-          </div>
           <Button variant="outline" size="lg" aria-label="Pause">
             <PauseIcon />
             <span className="max-sm:hidden">Pause</span>
           </Button>
-          <DangerButton aria-label="Clear">
-            <TrashIcon data-icon="inline-start" />
-            <span className="max-sm:hidden">Clear</span>
-          </DangerButton>
+          <RowMenuButton label="More for all requests" entries={[]} />
         </ListToolbar>
         <div className={panes}>
-          <ListTable>
-            {tableHead}
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {Array.from({ length: rows }, (_, row) => (
-                <tr key={row} className={cells}>
-                  <td>
-                    <TextSkeleton line="" className="w-10" />
-                  </td>
-                  <td>
-                    <TextSkeleton line="" className="w-40" />
-                  </td>
-                  <td>
-                    <TextSkeleton line="" className="w-8" />
-                  </td>
-                  <td className="hidden md:table-cell">
-                    <TextSkeleton line="justify-end" className="w-10" />
-                  </td>
-                  <td className="hidden sm:table-cell">
-                    <TextSkeleton line="justify-end" className="w-10" />
-                  </td>
-                  <td className="hidden md:table-cell">
-                    <TextSkeleton line="justify-end" className="w-10" />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </ListTable>
-          <div className="max-lg:hidden">
+          <div className={listPane}>
+            <LoadingCaptures rows={rows} />
+          </div>
+          <div className="min-w-0 max-lg:hidden lg:pl-5">
             <KeptPart name="detail" />
           </div>
         </div>
@@ -260,9 +215,21 @@ const phaseText = (machine: string): Record<Exclude<ChannelPhase, "ready">, [str
   gone: ["Tunnel not found", "This tunnel no longer exists."],
 })
 
-/** The status the visitor got: 502 when the service didn’t answer, 0 for a private connection. */
-const statusOf = (record: Capture) =>
-  record.response_status || (record.error_code === "opaque_native_connection" ? 0 : 502)
+/** Hands the captures to the browser as a file; nothing of them goes anywhere else. */
+function exportHar(records: Capture[], secrets: boolean) {
+  const version = process.env.NEXT_PUBLIC_SENTRY_RELEASE || "dev"
+  const file = new Blob([JSON.stringify(harOf(records, version, secrets), null, 2)], { type: "application/json" })
+  const link = document.createElement("a")
+  link.href = URL.createObjectURL(file)
+  link.download = records.length === 1 ? "request.har" : "requests.har"
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+  toast.success(`Exported ${count(records.length, "request", "requests")}`, {
+    description: secrets
+      ? "It has every cookie, token and signature. Share it with care."
+      : "Sign-in, cookies, signatures and secrets in addresses were removed. Bodies weren’t changed.",
+  })
+}
 
 function Inspector({
   scope,
@@ -290,16 +257,43 @@ function Inspector({
   const feed = useCaptureFeed(channel, scope, paused)
   const [picked, setPicked] = useState("")
   const [first, setFirst] = useState("")
-  const [method, setMethod] = useShellState<string>("tunnels/inspector-page.tsx:method")
-  const [status, setStatus] = useShellState<string>("tunnels/inspector-page.tsx:status")
+  const [tab, setTab] = useState<DetailTab>("response")
+  // Edits in progress by request: another row can be looked at meanwhile, and the request may leave the list.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [secrets, setSecrets] = useState<Secrets>({})
   const [response, setResponse] = useShellState<string>("tunnels/inspector-page.tsx:response")
   const [request, setRequest] = useShellState<string>("tunnels/inspector-page.tsx:request")
   const [slower, setSlower] = useShellState<string>("tunnels/inspector-page.tsx:slower")
   const [search, setSearch] = useShellState("tunnels/inspector-page.tsx:search", "")
   const text = useDeferredValue(search.trim())
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
+  const now = useNow(10_000)
+  const { records, load } = feed
   useCount("address", routeFilter ? address.length : 0)
-  useCount("requests", channel.phase === "ready" ? Math.min(feed.records.length, 20) : undefined)
+  useCount("requests", channel.phase === "ready" ? Math.min(records.length, 20) : undefined)
+  // Only a filter by time has to look at every request again as time passes.
+  const clock = /(^|\s)(after|before):/i.test(text) ? now : 0
+  const shown = useMemo(() => {
+    const matches = captureMatcher(text, clock)
+    return records.filter(
+      (record) =>
+        (!response || record.response_bytes > Number(response)) &&
+        (!request || record.request_bytes > Number(request)) &&
+        (!slower || durationMs(record) > Number(slower)) &&
+        matches(record),
+    )
+  }, [records, text, clock, response, request, slower])
+  /** The request on screen, for what ends after it was left. */
+  const shownId = useRef("")
+  const select = useCallback((id: string) => {
+    setPicked(id)
+    setTab((current) => (current === "compare" ? "response" : current))
+  }, [])
+  const pickedRecord = records.find((record) => record.id === picked) ?? drafts[picked]?.record
+  const current = pickedRecord ?? shown.find((record) => record.id === first) ?? shown[0]
+  useEffect(() => {
+    shownId.current = current?.id ?? ""
+  }, [current?.id])
   // Until one is picked the newest request at that moment is shown; it stays while others arrive.
   if (feed.records.length > 0 && !feed.records.some((record) => record.id === first)) setFirst(feed.records[0].id)
 
@@ -315,26 +309,12 @@ function Inspector({
     return <State title={title} detail={channel.phase === "denied" && channel.message ? channel.message : detail} />
   }
 
-  const matches = captureMatcher(text)
-  const shown = feed.records.filter(
-    (record) =>
-      (!method || record.method === method) &&
-      (!status ||
-        (status === "none"
-          ? !record.response_status && statusOf(record) > 0
-          : String(statusOf(record)).startsWith(status[0]))) &&
-      (!response || record.response_bytes > Number(response)) &&
-      (!request || record.request_bytes > Number(request)) &&
-      (!slower || durationMs(record) > Number(slower)) &&
-      matches(record),
-  )
-  const filtered = Boolean(method || status || slower || response || request || text)
-  const pickedRecord = feed.records.find((record) => record.id === picked)
-  /** Narrowing the list lets go of the picked request, so what is open is one of those listed. */
+  const filtered = Boolean(slower || response || request || text)
+  /** Narrowing the list lets go of the picked request, so what is open is one of those listed; an edit stays open. */
   const narrow =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
-      setPicked("")
+      setPicked((id) => (drafts[id] ? id : ""))
       set(value)
     }
 
@@ -346,12 +326,80 @@ function Inspector({
     }
   }
   const replay = async (id: string, edit?: ReplayEdit) => {
-    const { replay_record_id } = await feed.replay(id, edit)
-    if (replay_record_id) setPicked(replay_record_id)
+    const { replay_record_id, loaded } = await feed.replay(id, edit)
+    if (!replay_record_id) {
+      toast.success("Replayed", { description: "Its answer couldn’t be kept to show here." })
+      return
+    }
+    setDraft(id)
+    if (!loaded) {
+      toast.success("Replayed", { description: "It appears in the list once it’s loaded." })
+      return
+    }
+    toast.success("Replayed")
+    // Someone who went on to another request meanwhile stays there.
+    if (shownId.current !== id) return
+    setPicked(replay_record_id)
+    setTab("compare")
+    // The button that had the focus is gone with the edit: the tab that shows the outcome takes it.
+    requestAnimationFrame(() => document.getElementById("request-tab-compare")?.focus())
   }
+  const setDraft = (id: string, draft?: Draft) => {
+    if (draft) setPicked(id)
+    setDrafts((current) => {
+      const next = { ...current }
+      if (draft) next[id] = draft
+      else delete next[id]
+      return next
+    })
+  }
+  const back = () => {
+    setPicked("")
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-capture-id="${CSS.escape(picked)}"] button`)?.focus(),
+    )
+  }
+  const menu: Entry[] = [
+    ...(channel.canReplay
+      ? ([
+          {
+            kind: "check",
+            label: "Capture",
+            icon: RecordIcon,
+            checked: feed.capture === "on",
+            disabled: false,
+            onChange: (on) => void policy(on, feed.bodies),
+          },
+          {
+            kind: "check",
+            label: "Bodies",
+            icon: TextAlignLeftIcon,
+            checked: feed.bodies,
+            disabled: feed.capture !== "on",
+            onChange: (on) => void policy(true, on),
+          },
+          { kind: "separator" },
+        ] satisfies Entry[])
+      : []),
+    ...exportEntries((withSecrets) => exportHar(shown, withSecrets)).map((entry) => ({
+      ...entry,
+      disabled: shown.length === 0,
+    })),
+    ...(channel.canReplay
+      ? ([
+          { kind: "separator" },
+          { kind: "item", label: "Clear", icon: TrashIcon, destructive: true, onSelect: () => setClearing(true) },
+        ] satisfies Entry[])
+      : []),
+  ]
 
   return (
-    <section className="flex flex-col gap-3" data-inspector-phase={channel.phase} data-capture={feed.capture}>
+    <section
+      className="flex flex-col gap-3"
+      data-inspector-phase={channel.phase}
+      data-capture={feed.capture}
+      data-can-replay={channel.canReplay}
+    >
       {channel.phase !== "ready" && (
         <p className="text-sm text-muted-foreground" role="status">
           {routing ? phases[channel.phase][1] : waiting}
@@ -359,23 +407,9 @@ function Inspector({
       )}
       <div className={pickedRecord ? "max-lg:hidden" : undefined}>
         <ListToolbar
-          search={{ value: search, onChange: narrow(setSearch), placeholder: "Search path, headers, body" }}
+          searchField={<InspectorSearch value={search} onChange={narrow(setSearch)} records={records} />}
           filters={[
             ...(routeFilter ? [routeFilter] : []),
-            {
-              key: "method",
-              label: filterLabels.method,
-              value: method,
-              options: Object.fromEntries(METHODS.map((name) => [name, name])),
-              onChange: narrow(setMethod),
-            },
-            {
-              key: "status",
-              label: filterLabels.status,
-              value: status,
-              options: STATUSES,
-              onChange: narrow(setStatus),
-            },
             {
               key: "duration",
               label: filterLabels.duration,
@@ -400,25 +434,6 @@ function Inspector({
           ]}
           summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
         >
-          {channel.canReplay && (
-            <div className="flex items-center gap-2 text-sm sm:gap-3">
-              <Label className="flex items-center gap-1.5">
-                <Switch checked={feed.capture === "on"} onCheckedChange={(on) => void policy(on, feed.bodies)} />
-                Capture
-              </Label>
-              <Label
-                className="flex items-center gap-1.5"
-                title="Keep request and response bodies on the machine; needed to replay"
-              >
-                <Switch
-                  checked={feed.bodies}
-                  disabled={feed.capture !== "on"}
-                  onCheckedChange={(on) => void policy(true, on)}
-                />
-                Bodies
-              </Label>
-            </div>
-          )}
           <Button
             variant="outline"
             size="lg"
@@ -428,12 +443,7 @@ function Inspector({
             {paused ? <PlayIcon /> : <PauseIcon />}
             <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
           </Button>
-          {channel.canReplay && (
-            <DangerButton aria-label="Clear" onClick={() => setClearing(true)}>
-              <TrashIcon data-icon="inline-start" />
-              <span className="max-sm:hidden">Clear</span>
-            </DangerButton>
-          )}
+          <RowMenuButton label="More for all requests" entries={menu} />
         </ListToolbar>
       </div>
       {feed.missed > 0 && (
@@ -469,16 +479,26 @@ function Inspector({
           )}
         </p>
       ) : (
-        <Panes
-          machine={machine}
-          open={filtered ? [] : feed.open}
-          shown={shown}
-          picked={pickedRecord}
-          first={shown.find((record) => record.id === first) ?? shown[0]}
-          onSelect={setPicked}
-          load={feed.load}
-          onReplay={channel.canReplay ? replay : undefined}
-        />
+        <Panes open={filtered ? [] : feed.open} shown={shown} picked={pickedRecord} current={current} onSelect={select}>
+          {current && (
+            <CaptureDetail
+              key={current.id}
+              record={current}
+              pair={pairOf(current, records)}
+              tab={tab}
+              onTab={setTab}
+              draft={drafts[current.id]}
+              onDraft={setDraft}
+              secrets={secrets}
+              onSecrets={setSecrets}
+              machine={machine}
+              load={load}
+              onReplay={channel.canReplay ? replay : undefined}
+              onExport={exportHar}
+              onBack={back}
+            />
+          )}
+        </Panes>
       )}
       <ConfirmAction
         open={clearing}
@@ -487,94 +507,53 @@ function Inspector({
         description={`Every captured request for ${hostOf(address) || "this tunnel"} is deleted from the machine.`}
         action="Clear"
         pending="Clearing…"
-        mutation={{ mutationFn: feed.clear, onSuccess: () => setPicked("") }}
+        mutation={{
+          mutationFn: feed.clear,
+          onSuccess: () => {
+            setPicked("")
+            setDrafts({})
+          },
+        }}
       />
     </section>
   )
 }
 
-const panes = "grid items-start gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]"
+/** What Compare shows for a request: a replay with its original, an original with its newest replay. */
+function pairOf(record: Capture, records: Capture[]) {
+  const original = record.replay_of ? records.find((each) => each.id === record.replay_of) : record
+  const replay = record.replay_of ? record : records.find((each) => each.replay_of === record.id)
+  return original && replay && { original, replay }
+}
 
-const tableHead = (
-  <>
-    <colgroup>
-      <col className="w-20" />
-      <col />
-      <col className="w-14" />
-      <col className="hidden w-18 md:table-column" />
-      <col className="hidden w-18 sm:table-column" />
-      <col className="hidden w-20 md:table-column" />
-    </colgroup>
-    <thead className="sticky top-0 border-b border-divider bg-background text-left text-xs text-muted-foreground">
-      <tr className="[&>th]:h-8 [&>th]:px-2 [&>th]:font-normal [&>th:first-child]:pl-3 [&>th:last-child]:pr-3">
-        <th>Method</th>
-        <th>Path</th>
-        <th>Status</th>
-        <th className="hidden text-right md:table-cell">Size</th>
-        <th className="hidden text-right sm:table-cell">Duration</th>
-        <th className="hidden text-right md:table-cell">Time</th>
-      </tr>
-    </thead>
-  </>
-)
+const panes = "grid items-start lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]"
+const listPane = "max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 lg:min-h-80 lg:border-r lg:border-divider"
+
 /** The list with the picked request beside it; on a small screen the picked request takes the list's place. */
 function Panes({
-  machine,
   open,
   shown,
   picked,
-  first,
+  current,
   onSelect,
-  load,
-  onReplay,
+  children,
 }: {
-  machine: string
   open: OpenRequest[]
   shown: Capture[]
   picked?: Capture
-  first?: Capture
+  current?: Capture
   onSelect: (id: string) => void
-  load: (id: string) => Promise<Capture>
-  onReplay?: Replay
+  children: React.ReactNode
 }) {
-  const current = picked ?? first
+  const rows = useMemo(() => withReplays(shown), [shown])
   return (
     <div className={panes}>
-      <div className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 ${picked ? "max-lg:hidden" : ""}`}>
-        <ListTable className="tabular-nums" data-inspector-list>
-          {tableHead}
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {open.map((request) => (
-              <OpenRow key={request.id} request={request} />
-            ))}
-            {shown.map((record) => (
-              <CaptureRow
-                key={record.id}
-                record={record}
-                selected={record.id === current?.id}
-                onSelect={() => onSelect(record.id)}
-              />
-            ))}
-          </tbody>
-        </ListTable>
-        {shown.length === 0 && open.length === 0 && (
-          <p className="py-12 text-center text-sm text-muted-foreground">No requests match</p>
-        )}
+      <div className={`${listPane} ${picked ? "max-lg:hidden" : ""}`}>
+        <CaptureList open={open} rows={rows} selected={current?.id} onSelect={onSelect} />
       </div>
-      {current && (
-        <div className={`min-w-0 ${picked ? "" : "max-lg:hidden"}`}>
-          <KeptPart name="detail">
-            <CaptureDetail
-              key={current.id}
-              record={current}
-              machine={machine}
-              load={load}
-              onReplay={onReplay}
-              onBack={() => onSelect("")}
-            />
-          </KeptPart>
-        </div>
-      )}
+      <div className={`min-w-0 lg:pl-5 ${picked ? "" : "max-lg:hidden"}`}>
+        <KeptPart name="detail">{children ?? null}</KeptPart>
+      </div>
     </div>
   )
 }

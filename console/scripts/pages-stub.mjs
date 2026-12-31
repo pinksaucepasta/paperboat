@@ -82,6 +82,7 @@ const agent = (n, client_name, write_toolsets, used) => ({
   connected_at: ago(n * day),
   last_used_at: used ? ago(used) : null,
   write_toolsets,
+  needs_approval: client_name === "opencode",
 })
 /** Named as the apps name themselves. */
 export const agents = [
@@ -117,6 +118,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     architecture: "arm64",
     runtime_versions: { paperboatd: "0.9.0" },
     can_manage: true,
+    can_maintain: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
     capabilities: {
@@ -136,7 +138,11 @@ const machine = (id, alias, platform, online, over = {}) =>
 const machines = [
   machine("m1", "homelab", "linux", true),
   machine("m2", "macbook", "darwin", true),
-  machine(longMachine, realName, "linux", true, { assigned_ip: "127.100.1.3" }),
+  machine(longMachine, realName, "linux", true, {
+    assigned_ip: "127.100.1.3",
+    ownership: "team",
+    owner_team_id: "acme",
+  }),
   machine("m4", "old-thinkpad", "windows", false),
 ]
 /** An app machine: one machine running the Paperboat app, listed with the computers. */
@@ -525,12 +531,32 @@ const apiToken = (id, name, over) =>
     last_used_at: ago(2 * hour),
     ...over,
   })
+const teamAgents = [
+  {
+    id: "consent_1",
+    name: "claude-code",
+    account_id: "acc_1",
+    email: "ben@example.test",
+    display_name: "Ben Osei",
+    needs_approval: false,
+    mine: false,
+  },
+  {
+    id: "consent_2",
+    name: "cursor",
+    account_id: "me",
+    email: "ana@example.test",
+    display_name: "Ana Kovač",
+    needs_approval: true,
+    mine: true,
+  },
+].map((agent) => ({ ...agent, connected_at: ago(9 * day), last_used_at: ago(hour) }))
 const apiTokens = [
   apiToken("tok_1", "ci-runner", {
     scope: [{ dst: ["tag:prod"], allow: ["terminal", "exec"] }],
     permissions: { machines: "read", tunnels: "change", config_sync: "read", logs: "read" },
   }),
-  apiToken("tok_2", "backup-job", {}),
+  apiToken("tok_2", "backup-job", { needs_approval: true, mine: true }),
   // Every permission there is.
   apiToken("tok_3", "release-bot", {
     scope: [
@@ -655,6 +681,7 @@ const invitations = [
     expires_at: ahead(12 * day),
     created_at: ago(2 * day),
     last_sent_at: ago(2 * day),
+    from_directory: false,
     delivery_state: "sent",
   }),
   named("TeamInvitationSummary", {
@@ -669,6 +696,7 @@ const invitations = [
     expires_at: ahead(3 * day),
     created_at: ago(5 * day),
     last_sent_at: null,
+    from_directory: false,
     delivery_state: "failed",
   }),
 ]
@@ -765,9 +793,7 @@ const personalProducts = [
 const teamProducts = [
   product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
   product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
-  product("sso-month", "SSO", "team_addon", 10000, "month"),
-  product("scim-month", "SCIM", "team_addon", 10000, "month"),
-  product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
+  product("addon-saml-month", "SAML", "team_addon", 12500, "month"),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const billing = (over) =>
@@ -1043,6 +1069,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
         "replay",
         ...(workspace !== "personal" ? ["record", "recording_view"] : []),
         "publish_service",
+        "public_tunnel",
         "exit_node",
       ],
       tunnel: ["inspect", "replay"],
@@ -1078,11 +1105,12 @@ function asRole(role, path, data) {
       })),
     }
   if (path === "billing/workspaces/teams/acme") return { ...data, can_manage: role === "billing" }
-  if (path === "teams/acme/identity") return { ...data, can_manage: admin }
+  if (path === "teams/acme/identity") return { ...data, can_manage: admin, can_map_admins: role === "owner" }
   if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
-  if (path === "machines" && !admin) return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false })) }
-  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false }
+  if (path === "machines" && !admin)
+    return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false, can_maintain: false })) }
+  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false, can_maintain: false }
   return data
 }
 
@@ -1094,8 +1122,8 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         account_id,
         granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
         policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
-        blocked: [],
-        blocked_ports: account_id === "" ? "22,8000-8100" : "",
+        blocked: account_id === "acc_2" ? ["private_access"] : [],
+        always: account_id === me.id ? ["tunnel_manage"] : [],
       })),
     }
   const empty = scenario === "empty"
@@ -1201,6 +1229,9 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return {
         ...answerFor(path),
         issuer: "https://api.example.test",
+        support_email: "help@example.test",
+        usage_statistics: { host: "https://stats.example.test", key: "phc_check" },
+        status_url: "https://status.example.test",
         installer_base_url: "https://get.example.test",
         shared_file_max_bytes: 2 ** 31,
         features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "github", "mail"],
@@ -1307,9 +1338,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       ).filter((row) => !ownOnly || row.owner_account === me.id)
       return paged(rows, url)
     }
+    case "config-sync/team-requests":
+      return { items: empty ? [] : state.teamSyncRequests }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
-      const rows =
+      const withTeamRequest = (row) => {
+        const request = state.teamSyncRequests.find((each) => each.machine_id === row.machine_id)
+        return request ? { ...row, team_request: request } : row
+      }
+      const rows = (
         scenario === "unsynced"
           ? [{ ...idleSync, machine_id: "m1", environment_id: "env_m1", alias: "homelab" }]
           : wanted === "disabled"
@@ -1319,6 +1356,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
               : at
                 ? [...syncs, idleSync]
                 : syncs
+      ).map(withTeamRequest)
       return paged(
         pick(rows, rows, (row) => row.machine_id),
         url,
@@ -1544,11 +1582,16 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           : [
               ["101", "acme/dotfiles", "Ana Kovač", 40, "connected", 4],
               ["102", "acme/server-config", "Ben Osei", 12, "ended", 1],
+              ["git_1", "on-site", "Ben Osei", 3, "connected", 2],
             ].map(([repository_id, display_name, connected_by, age, state, machine_count]) =>
               named("TeamConfigRepository", {
+                provider: repository_id === "git_1" ? "git" : "github",
                 repository_id,
                 display_name,
-                url: `https://github.example.test/${display_name}.git`,
+                url:
+                  repository_id === "git_1"
+                    ? "ssh://git@git.example.test/ops/on-site.git"
+                    : `https://github.example.test/${display_name}.git`,
                 default_branch: "main",
                 connected_by,
                 connected_at: ago(age * day),
@@ -1558,14 +1601,54 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
               }),
             ),
       }
+    case "teams/acme/agents":
+      return paged(empty ? [] : teamAgents, url)
     case "teams/acme/bucket":
-      return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
+      return null
+    case "teams/acme/identity/log":
+      return {
+        items: [
+          {
+            at: ago(hour),
+            source: "directory",
+            action: "user_created",
+            subject: "ana@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(2 * hour),
+            source: "directory",
+            action: "user_deactivated",
+            subject: "ben@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(3 * hour),
+            source: "directory",
+            action: "group_changed",
+            subject: "Engineering",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(26 * hour),
+            source: "sign_in",
+            action: "sign_in",
+            subject: "carol@other.test",
+            ok: false,
+            answer: "this address is not in one of the team's domains",
+          },
+        ],
+      }
     case "teams/acme/identity":
       return named("TeamIdentityStatus", {
         organization: true,
         can_manage: true,
-        sso_addon: true,
-        scim_addon: true,
+        can_map_admins: true,
+        paid: true,
+        saml_addon: true,
         sso: {
           required: false,
           jit: true,
@@ -1574,6 +1657,12 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           session_max_seconds: 2592000,
           exempt: [me.id],
           exempt_max: 3,
+          kind: "saml",
+          allow_private_accounts: false,
+          oidc: null,
+          oidc_untested: null,
+          callback_url: "https://console.example.test/login/team/acme/callback",
+          sign_in_url: "https://console.example.test/login/team/acme",
           connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }],
           domains: [
             { domain: "example.test", state: "verified" },
@@ -1581,11 +1670,17 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           ],
         },
         directory: {
-          directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" },
+          enabled: true,
+          source: "scim",
+          google: null,
+          tested: null,
+          base_url: "https://api.example.test/scim/v2",
+          others_made: [],
+          tokens: [{ id: "sct_1", created_at: ago(40 * 24 * hour), last_used_at: ago(hour) }],
           users: 42,
           groups: [
-            { id: "g1", name: "Engineering", role: "member" },
-            { id: "g2", name: "Platform", role: "admin" },
+            { id: "g1", name: "Engineering", role: "member", members: 31 },
+            { id: "g2", name: "Platform", role: "admin", members: 4 },
           ],
           mapped_only: false,
           synced_at: ago(hour),
@@ -1634,14 +1729,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       text: "Anyone who can open this repository can read the synced files, old versions included.",
     }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
-    return m[1] === longMachine
+    return m[1] === longMachine || m[1] === "m2" || m[1] === "m4"
       ? {
           matched: true,
           team_id: "acme",
           target: "machine:*",
-          repository: "https://github.example.test/acme/server-config.git",
+          repository: "acme/server-config",
           branch: "main",
           state: "connected",
+          sync: "pull_only",
           allow_other_repository: false,
           read_only: true,
         }
@@ -1817,6 +1913,19 @@ const state = {
   recordingShares: {},
   policy: {},
   shares: ["m1", "m2", longMachine].map((machine) => ({ team: "acme", machine })),
+  teamSyncRequests: [
+    named("ConfigTeamSyncRequest", {
+      machine_id: "m2",
+      machine_name: "macbook",
+      team_id: "acme",
+      team_name: "Acme",
+      repository_id: "repo_team_1",
+      repository_name: "acme/server-config",
+      branch: "main",
+      changed: false,
+      replaces: { repository_id: "repo_1", name: "ana/dotfiles", branch: "main" },
+    }),
+  ],
 }
 const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 
@@ -1927,6 +2036,7 @@ function change(method, path, body) {
     )
     return openTerminals[0]
   }
+  if (method === "POST" && path === "me/activity") return {}
   if (method === "PATCH" && path === "me/preferences") return Object.assign(preferences, body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
     if (tunnels.some((row) => row.name === body.name))
@@ -2112,6 +2222,13 @@ function change(method, path, body) {
     if (action === "rename") team.display_name = team.name = name
     return team
   }
+  if (method === "PUT" && (m = path.match(/^machines\/([^/]+)\/config-assignment\/team-request$/))) {
+    const index = state.teamSyncRequests.findIndex((each) => each.machine_id === m[1])
+    if (index < 0 || state.teamSyncRequests[index].repository_id !== body.repository_id)
+      return { refused: 409, code: "config_team_request_changed", message: "This request changed. Check it again." }
+    state.teamSyncRequests.splice(index, 1)
+    return { noContent: true }
+  }
 }
 const essential = /^(me|workspaces|auth\/csrf|client-configuration|announcements|billing\/)/
 
@@ -2128,17 +2245,17 @@ export const server = createServer((request, response) => {
     const send = (status, body, headers = {}) => {
       // A server without plans pauses nothing for one.
       if (selfhosted && Array.isArray(body?.data?.items))
-        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
+        body.data.items = body.data.items.map((row) =>
+          row.paused_by_plan
+            ? { ...row, paused_by_plan: false }
+            : row.access_token === false
+              ? { ...row, access_token: row.provider === "github" }
+              : row,
+        )
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(
-        selfhosted
-          ? text
-              .replaceAll('"role":"billing"', '"role":"auditor"')
-              .replaceAll('"access_token":false', '"access_token":true')
-          : text,
-      )
+      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
@@ -2160,6 +2277,7 @@ export const server = createServer((request, response) => {
           complete(schemaOf(path), {
             data: {
               ...answer(path, url, scenario, wrote),
+              usage_statistics: undefined,
               features: selfhostFeatures
                 .filter((name) => mail || name !== "mail")
                 .map((name) => (newApp && name === "github_token" ? "github" : name)),
@@ -2179,11 +2297,18 @@ export const server = createServer((request, response) => {
     if (wrote) {
       const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
+      if (changed?.noContent) {
+        response.writeHead(204, { "cache-control": "no-store" })
+        return response.end()
+      }
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
     const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
     const plain = answer(path, url, scenario, wrote, workspace, teamEmpty)
+    // pb-stub=teamprivate: Acme allows private access.
+    if (plain && path === "teams/acme" && request.headers.cookie?.includes("pb-stub=teamprivate"))
+      return send(200, { data: { ...plain, allow_private_access: true } })
     const data =
       plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)

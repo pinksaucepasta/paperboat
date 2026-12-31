@@ -27,14 +27,28 @@ func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, met
 	if err != nil {
 		return Session{}, err
 	}
+	return s.createSessionTx(ctx, tx, userID, method, rules.Lifetime())
+}
+
+// CreateCompanySessionTx signs userID in on this browser after the company sign-in of team.
+func (s *Service) CreateCompanySessionTx(ctx context.Context, tx *db.Tx, userID, team string) (Session, error) {
+	session, err := s.createSessionTx(ctx, tx, userID, "company", s.sessionPolicy.LoginLifetime)
+	if err != nil {
+		return Session{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE sessions SET company_team_id=$2 WHERE id=$1`, session.ID, team)
+	return session, err
+}
+
+func (s *Service) createSessionTx(ctx context.Context, tx *db.Tx, userID, method string, lifetime time.Duration) (Session, error) {
 	now := s.now()
-	session := Session{ID: newID("session"), UserID: userID, Token: newToken(), CSRFToken: newToken(), ExpiresAt: now.Add(rules.Lifetime()), SignedInAt: now}
+	session := Session{ID: newID("session"), UserID: userID, Token: newToken(), CSRFToken: newToken(), ExpiresAt: now.Add(lifetime), SignedInAt: now}
 	hash := tokenHash(session.Token)
-	if err = tx.Queries().CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: session.ID, UserID: userID, SessionHash: hash, CsrfHash: tokenHash(session.CSRFToken), ExpiresAt: session.ExpiresAt}); err != nil {
+	if err := tx.Queries().CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: session.ID, UserID: userID, SessionHash: hash, CsrfHash: tokenHash(session.CSRFToken), ExpiresAt: session.ExpiresAt}); err != nil {
 		return Session{}, err
 	}
 	client := audit.ClientFrom(ctx)
-	if _, err = tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, browserName(client.UserAgent), client.IP); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, browserName(client.UserAgent), client.IP); err != nil {
 		return Session{}, err
 	}
 	return session, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_in", ResourceType: "user", ResourceID: userID,

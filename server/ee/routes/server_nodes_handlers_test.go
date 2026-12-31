@@ -55,6 +55,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
+	cfg.HTTP.AdminOrigin = "http://localhost:3200"
 	nodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
 	router := httpapi.NewRouter(httpapi.Options{Config: cfg, OperatorAuth: operators, OperatorAudit: audit.NewWriter(store),
 		Extend: func(mux *http.ServeMux, opts httpapi.Options) { registerServerNodes(mux, opts, nodes) },
@@ -63,7 +64,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	csrf := ""
 	request := func(method, path, body string, withCSRF bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Origin", "http://localhost:3000")
+		r.Header.Set("Origin", "http://localhost:3200")
 		r.Header.Set("Content-Type", "application/json")
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)

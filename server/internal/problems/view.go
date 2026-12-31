@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 const (
@@ -40,8 +41,11 @@ type List struct {
 
 func (p Problem) entry(now time.Time) Entry {
 	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
-	if p.Key == "update:available" {
+	switch p.Key {
+	case "update:available":
 		out.Link = "/settings?tab=updates"
+	case "links:privacy", "storage:none", "storage:key":
+		out.Link = "/settings?tab=server"
 	}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil
@@ -74,7 +78,11 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		return out, fmt.Errorf("read the last check: %w", err)
 	}
 	out.CheckedAt = out.CheckedAt.UTC()
-	if s.Mail.Enabled() {
+	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return out, err
+	}
+	if mailOn {
 		to, err := s.recipients(ctx)
 		if err != nil {
 			return out, err

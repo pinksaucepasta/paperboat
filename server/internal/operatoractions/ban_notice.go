@@ -9,15 +9,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // noticeBannedTx tells the person whose account (or the owner whose team) was banned what happened, why and how to
 // appeal. It is queued in the ban's transaction under the ban's id, so a replay never mails twice.
 func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID, subject, reason string) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	var address string
 	err := tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1 AND email_verified AND primary_email<>''`, account).Scan(&address)
 	if operatorNoRowsOnly(err) {
@@ -26,15 +24,16 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 	if err != nil {
 		return err
 	}
-	message := bannedMessage(s.mail, address, subject, reason, banID, s.ownAccounts)
+	to, err := links.Read(ctx, tx)
+	if err != nil {
+		return err
+	}
+	message := bannedMessage(s.mail, to.SupportEmail, address, subject, reason, banID, s.ownAccounts)
 	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("account-banned:"+banID), message)
 	return err
 }
 
 func (s *Service) noticeBannedTeamTx(ctx context.Context, tx *db.Tx, team, banID, subject, reason string) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM paperboat.team_member_ids_with_permission($1,'settings.manage') recipient(account_id)
  JOIN paperboat.users u ON u.id=recipient.account_id WHERE u.email_verified AND u.primary_email<>'' ORDER BY u.id`, team)
 	if err != nil {
@@ -54,8 +53,12 @@ func (s *Service) noticeBannedTeamTx(ctx context.Context, tx *db.Tx, team, banID
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	to, err := links.Read(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, r := range list {
-		message := bannedTeamMessage(s.mail, r.address, subject, reason, banID, s.ownAccounts)
+		message := bannedTeamMessage(s.mail, to.SupportEmail, r.address, subject, reason, banID, s.ownAccounts)
 		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("team-banned:"+banID+":"+r.account), message); err != nil {
 			return err
 		}
@@ -71,18 +74,18 @@ func boundedMailID(id string) string {
 	return "notice:" + hex.EncodeToString(sum[:])
 }
 
-func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
-	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because the ban applies to your account.", ownAccounts)
+func bannedMessage(policy config.TransactionalMail, support, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
+	return composeBannedMessage(policy, support, address, subject, reason, banID, "You got this because the ban applies to your account.", ownAccounts)
 }
 
-func bannedTeamMessage(policy config.TransactionalMail, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
-	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because you are an owner or admin of the banned team.", ownAccounts)
+func bannedTeamMessage(policy config.TransactionalMail, support, address, subject, reason, banID string, ownAccounts bool) transactionalmail.Message {
+	return composeBannedMessage(policy, support, address, subject, reason, banID, "You got this because you are an owner or admin of the banned team.", ownAccounts)
 }
 
-func composeBannedMessage(policy config.TransactionalMail, address, subject, reason, banID, why string, ownAccounts bool) transactionalmail.Message {
+func composeBannedMessage(policy config.TransactionalMail, support, address, subject, reason, banID, why string, ownAccounts bool) transactionalmail.Message {
 	appeal := "reply to this email"
-	if policy.SupportEmail != "" {
-		appeal = "write to " + policy.SupportEmail
+	if support != "" {
+		appeal = "write to " + support
 	}
 	lead := fmt.Sprintf("Paperboat banned %s because it broke the Terms of Service or the Acceptable Use Policy.", subject)
 	if ownAccounts {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
@@ -72,16 +74,18 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addre
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, bindErr))
 			return
 		}
-		r = bound
+		if r, ok = inHostTeam(w, bound, request.Actor); !ok {
+			return
+		}
 		input := document.request()
 		if input.Subdomain != "" { // a refusal says that the name is taken, as an address change does
-			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.AccountID); !ok {
+			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.Authority()); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}
 		}
 		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
-		r = withSSONamed(r, request.Actor.AccountID, usermachines.SSOSubject{Machine: request.Actor.HostID})
+		r = withSSONamed(r, request.Actor.Authority(), usermachines.SSOSubject{Machine: request.Actor.HostID})
 		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
 			writeTunnelError(w, r, err)
@@ -136,13 +140,79 @@ func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []
 		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope")
 		return tunnelapi.RequestContext{}, false
 	}
+	actor := tunnelapi.Actor{
+		AccountID: claims.UserID, ActorID: claims.UserID, MachineID: claims.MachineID, HostID: claims.MachineID,
+		Role: "user", Scopes: []string{"tunnels:write"},
+	}
+	if claims.OwnerTeamID != "" { // a team's machine acts for its team, never for whoever added it
+		actor.HostTeamID, actor.ActorID = claims.OwnerTeamID, claims.MachineID
+		if asked, ok := r.Context().Value(askedByKey{}).(mint.CredentialClaims); ok {
+			if asked.MachineID != claims.MachineID || asked.IdempotencyKey != idempotencyKey || !askedForBody(asked, body) {
+				writeAskedByInvalid(w, r)
+				return tunnelapi.RequestContext{}, false
+			}
+			actor.ActorID = asked.AccountID
+		}
+	}
 	return tunnelapi.RequestContext{
-		Actor: tunnelapi.Actor{
-			AccountID: claims.UserID, ActorID: claims.UserID, MachineID: claims.MachineID, HostID: claims.MachineID,
-			Role: "user", Scopes: []string{"tunnels:write"},
-		},
+		Actor:     actor,
 		RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}, true
+}
+
+// askedByKey holds the verified claims of the credential a person's request reached the machine with.
+type askedByKey struct{}
+
+// askedByPerson verifies the credential in sharedtunnel.AskedByHeader: the control plane asked the machine in that person's name
+// (tunneldispatch), so on a team's machine the tunnel is made with their rights.
+func askedByPerson(signer *mint.Provider, issuer string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token := r.Header.Get(sharedtunnel.AskedByHeader); token != "" {
+			if signer == nil {
+				writeAskedByInvalid(w, r)
+				return
+			}
+			claims, err := signer.VerifyCredential(token, issuer, "tunnel_create", time.Now().UTC())
+			if err != nil || claims.AccountID == "" {
+				writeAskedByInvalid(w, r)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), askedByKey{}, claims))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// askedForBody reports whether a machine's create request is the one the person asked for: the fields the control plane passed
+// on, not others that the machine put in their name.
+func askedForBody(asked mint.CredentialClaims, body []byte) bool {
+	var document tunnelCreateDocument
+	if !decodeTunnelJSON(body, &document) {
+		return false
+	}
+	passed, err := document.passedOn()
+	digest := sha256.Sum256(passed)
+	return err == nil && hex.EncodeToString(digest[:]) == asked.RequestHash
+}
+
+func writeAskedByInvalid(w http.ResponseWriter, r *http.Request) {
+	writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The request this machine was asked with could not be verified. Try again.", "unchanged", false, "retry")
+}
+
+// inHostTeam selects the team that owns the machine when its request names no workspace: a team's machine makes tunnels in no
+// other, and a request that names another one is refused with the way to make it.
+func inHostTeam(w http.ResponseWriter, r *http.Request, actor tunnelapi.Actor) (*http.Request, bool) {
+	if actor.HostTeamID == "" {
+		return r, true
+	}
+	if scope, selected := workspace.FromContext(r.Context()); selected {
+		if scope.TeamID != actor.HostTeamID {
+			writeTunnelAPIError(w, r, http.StatusForbidden, "machine_team_owned", "This machine belongs to team "+actor.HostTeamID+", so its tunnels are that team's. Run the command again with --workspace "+actor.HostTeamID+".", "unchanged", false, "select_machine_team")
+			return r, false
+		}
+		return r, true
+	}
+	return r.WithContext(workspace.WithContext(r.Context(), workspace.Scope{ID: actor.HostTeamID, TeamID: actor.HostTeamID})), true
 }
 
 func tunnelGet(service tunnelv1.API) http.HandlerFunc {
@@ -234,7 +304,7 @@ func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addres
 			return
 		}
 		if patch.Subdomain != nil {
-			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.AccountID); !ok {
+			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.Authority()); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}
@@ -383,6 +453,14 @@ type tunnelServiceDocument struct {
 	Port int    `json:"port"`
 	// Name is what a read of a route says; a request that sends it back is not refused for it.
 	Name string `json:"name,omitempty"`
+}
+
+// passedOn is the create document as the control plane sends it to a machine: written anew, with the fields this server knows.
+func (d tunnelCreateDocument) passedOn() ([]byte, error) {
+	if d.Service != nil {
+		d.Service = &tunnelServiceDocument{ID: d.Service.ID, Port: d.Service.Port}
+	}
+	return json.Marshal(d)
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
@@ -545,10 +623,9 @@ func hostTeamOwned(err error) *tunnelv1.HostTeamOwnedError {
 	return nil
 }
 
-// hostTeamOwnedMessage tells the owner why a machine of theirs may not create tunnels and the two ways out.
+// hostTeamOwnedMessage says who can allow tunnels on a machine a team owns.
 func hostTeamOwnedMessage(team string) string {
-	return "This machine belongs to team " + team + ", so it gets tunnel access only from that team's machine grants (team roles alone grant none). " +
-		"Ask a team owner or admin to grant it (pb team machine grant), or move it back to your account (pb team machine transfer-to-personal)."
+	return "This machine belongs to team " + team + ", and the team's policy doesn't allow this tunnel on it. Ask a team owner or admin to allow tunnels there in the policy."
 }
 
 func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
@@ -645,8 +722,8 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// publicationNotGranted answers somebody who may manage a machine or tunnel of another account.
-const publicationNotGranted = "You manage this through sharing, so you cannot open it to more people. Choose private access (a new tunnel can also use team access), or ask its owner."
+// publicationNotGranted answers somebody who may not open a tunnel to more people.
+const publicationNotGranted = "You can't open this tunnel to more people: it is on somebody else's machine, or a policy rule doesn't allow it there. Choose private access (a new tunnel can also use team access), or ask its owner or a team admin."
 
 // writeTemporaryTunnel refuses what a temporary tunnel does not take: its settings and its one route are its command's.
 func writeTemporaryTunnel(w http.ResponseWriter, r *http.Request, err error) {

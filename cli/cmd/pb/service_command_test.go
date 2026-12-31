@@ -32,7 +32,7 @@ type serviceFake struct {
 	requests map[string][]map[string]any
 }
 
-const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"shared":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
+const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"can_maintain":true,"shared":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
 
 func newServiceFake(t *testing.T) (*serviceFake, string) {
 	t.Helper()
@@ -95,7 +95,7 @@ func runServiceCLIIn(ctx context.Context, t *testing.T, serverURL string, args .
 // sshEndingsConfig is the client configuration `pb service publish` reads the shown ssh ending from.
 const sshEndingsConfig = `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test","ssh_endings":["box-example.test","example.test"]}}`
 
-const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","can_manage":true,"reachable_by_you":true}`
+const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","can_manage":true,"can_maintain":true,"reachable_by_you":true}`
 
 func TestParseServiceTarget(t *testing.T) {
 	for _, tc := range []struct{ in, kind, target string }{

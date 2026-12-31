@@ -140,24 +140,24 @@ func PasswordVaultProtection(raw []byte) (VaultProtection, error) {
 	return VaultProtection{WriterPublic: h.WriterPublic, SharingPublic: h.SharingPublic, Password: h.Password, RecoveryEpoch: h.RecoveryEpoch, Recovery: h.Recovery}, nil
 }
 
-// deriveVaultCredential derives a credential's key pairs from what the person knows: the hybrid key pair the vault key is
-// wrapped for (private, public) and the signing key.
-func deriveVaultCredential(ctx context.Context, head VaultHead, d VaultCredential, secret []byte) (private, public []byte, signer ed25519.PrivateKey, err error) {
-	var root []byte
+// vaultRoot is what a password, stretched, or a recovery code comes down to: everything that opens the vault with it is
+// derived from these 32 bytes.
+func vaultRoot(ctx context.Context, d VaultCredential, secret []byte) ([]byte, error) {
 	if d.Kind == 1 {
-		root, err = passwordRoot(ctx, secret, d.Salt)
-	} else {
-		if ctx == nil {
-			return nil, nil, nil, ErrInvalid
-		}
-		if err = ctx.Err(); err == nil {
-			root, err = parseVaultRecoveryCode(secret)
-		}
+		return passwordRoot(ctx, secret, d.Salt)
 	}
-	if err != nil {
-		return nil, nil, nil, err
+	if ctx == nil {
+		return nil, ErrInvalid
 	}
-	defer clear(root)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return parseVaultRecoveryCode(secret)
+}
+
+// deriveVaultCredential derives a credential's key pairs from its root: the hybrid key pair the vault key is wrapped for
+// (private, public) and the signing key.
+func deriveVaultCredential(head VaultHead, d VaultCredential, root []byte) (private, public []byte, signer ed25519.PrivateKey, err error) {
 	info := string(credentialContext(head, d))
 	ikm, err := hkdf.Key(sha256.New, root, nil, info+"/hpke", 32)
 	if err != nil {
@@ -184,7 +184,12 @@ func makeVaultCredential(ctx context.Context, head VaultHead, kind, epoch uint64
 			return VaultCredential{}, err
 		}
 	}
-	private, public, signer, err := deriveVaultCredential(ctx, head, d, secret)
+	root, err := vaultRoot(ctx, d, secret)
+	if err != nil {
+		return VaultCredential{}, err
+	}
+	defer clear(root)
+	private, public, signer, err := deriveVaultCredential(head, d, root)
 	if err != nil {
 		return VaultCredential{}, err
 	}
@@ -350,12 +355,12 @@ func SealProtectedVault(ctx context.Context, head VaultHead, previous DocumentID
 }
 
 func OpenPasswordVault(ctx context.Context, expected VaultHead, password, raw []byte) ([]byte, error) {
-	return openCredentialVault(ctx, expected, password, raw, 1)
+	return openCredentialVault(ctx, expected, raw, 1, func(d VaultCredential) ([]byte, error) { return vaultRoot(ctx, d, password) })
 }
 func OpenRecoveryVault(ctx context.Context, expected VaultHead, code, raw []byte) ([]byte, error) {
-	return openCredentialVault(ctx, expected, code, raw, 2)
+	return openCredentialVault(ctx, expected, raw, 2, func(d VaultCredential) ([]byte, error) { return vaultRoot(ctx, d, code) })
 }
-func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []byte, kind uint64) ([]byte, error) {
+func openCredentialVault(ctx context.Context, expected VaultHead, raw []byte, kind uint64, rootOf func(VaultCredential) ([]byte, error)) ([]byte, error) {
 	if len(raw) == 0 || len(raw) > MaximumVaultBytes || expected.ID == (DocumentID{}) || DocumentID(sha256.Sum256(raw)) != expected.ID {
 		return nil, ErrVaultUnlock
 	}
@@ -375,11 +380,16 @@ func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []
 		d = *h.Recovery
 		wrapped = b.RecoveryWrap
 	}
-	private, public, signer, err := deriveVaultCredential(ctx, expected, d, secret)
+	root, err := rootOf(d)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
+		return nil, ErrVaultUnlock
+	}
+	defer clear(root)
+	private, public, signer, err := deriveVaultCredential(expected, d, root)
+	if err != nil {
 		return nil, ErrVaultUnlock
 	}
 	defer clear(private)

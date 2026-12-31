@@ -19,7 +19,6 @@ import (
 // server ignores what it does not know, a new field that narrows access must be fail-closed: a new route
 // or a capability the sender checks first (shared/capver), never a silently ignorable body field.
 var strictDecoders = map[string]string{
-	"cmd/paperboat-watchdog/main.go:run":                                  "operator config file",
 	"internal/controlplane/config_repository_access.go:replay":            "server-minted grant read back from its own database",
 	"internal/controlplane/helper_proof.go:strictProofJSON":               "signed helper proof claims",
 	"internal/controlplane/machine_proof.go:strictCanonicalMachineJSON":   "signed machine proof claims",
@@ -36,6 +35,7 @@ var strictDecoders = map[string]string{
 	"internal/mint/mint.go:strictCredentialJSON":                          "server-minted credential claims",
 	"internal/tunnelapi/common.go:Decode":                                 "server-minted signed cursor",
 	"internal/releases/current.go:validAssetTargetCustom":                 "our own TUF publication; released updaters before 2026.11.18 refuse unknown fields",
+	"ee/routes/company_sign_in_handlers.go:smallJSON":                     "web-app bodies",
 	"ee/servernodes/enroll.go:ServeHTTP":                                  "server-node bootstrap between server builds of one deploy",
 	"internal/tunnelv1/cursor.go:Decode":                                  "server-minted signed cursor",
 	"internal/tunnelv1/resources_service.go:decode":                       "server-minted signed cursor",

@@ -222,8 +222,10 @@ func writeTunnelErrorDetails(w http.ResponseWriter, r *http.Request, status int,
 }
 
 func writeTunnelErrorFull(w http.ResponseWriter, r *http.Request, status int, code, diagnosticCode, message, outcome string, retryable bool, repairAction string, details map[string]any, causes ...error) {
-	if ssoRefusal(r, status, code, causes...) {
-		status, code, diagnosticCode, message, repairAction, causes = http.StatusForbidden, "team_sso_required", "team_sso_required", ssoRequiredMessage, "sign_in", nil
+	if yes, team := ssoRefusal(r, status, code, causes...); yes {
+		status, repairAction, causes = http.StatusForbidden, "sign_in", nil
+		code, message, details = ssoAnswer(r, team)
+		diagnosticCode = code
 	}
 	httpaccess.NoteCode(r.Context(), code)
 	captureSupportFailure(r, status, diagnosticCode, sentry.NewStacktrace(), causes...)

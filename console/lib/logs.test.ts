@@ -153,7 +153,7 @@ test("targets with a page link to it; others stay text", () => {
 })
 
 test("refusal codes read as words", () => {
-  expect(reasonText("team_sso_required")).toBe("Needs an SSO sign-in")
+  expect(reasonText("team_sso_required")).toBe("Needs company sign-in")
   expect(reasonText("some_new_code")).toBe("Some new code")
   expect(reasonText(undefined)).toBe("")
 })

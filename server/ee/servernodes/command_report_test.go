@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
+	"github.com/pinksaucepasta/paperboat/server/internal/commandreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
@@ -27,7 +27,7 @@ func TestClaimEndpointFailureIsOneEventPerStreak(t *testing.T) {
 		}
 	}))
 	defer tracker.Close()
-	reports, err := jobmonitor.New(jobmonitor.Config{Enabled: true, LogsOnly: true, DSN: strings.Replace(tracker.URL, "http://", "http://public@", 1) + "/1",
+	reports, err := commandreport.New(commandreport.Config{Enabled: true, DSN: strings.Replace(tracker.URL, "http://", "http://public@", 1) + "/1",
 		Release: "enroll-test", Environment: "test", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)

@@ -208,6 +208,7 @@ adds
 admin
 admin_accounts
 admin_callback_url
+admin_group_owner_only
 admin_origin
 admin_panel
 admin_ranges
@@ -245,6 +246,7 @@ age_s
 age_seconds
 agent
 agent-skill
+agent_approval_required
 agent_refused
 agent_request_closed
 agent_skill
@@ -278,6 +280,7 @@ allow_only
 allow_or_deny
 allow_other_repository
 allow_private_access
+allow_private_accounts
 allow_sleep
 allowance
 allowance_bytes
@@ -872,6 +875,7 @@ builder
 buildinfo
 built
 built-in
+bun
 bundle
 bundle-max-bytes
 bundle_created
@@ -937,6 +941,7 @@ can_continue
 can_create
 can_edit
 can_manage
+can_map_admins
 can_retry
 can_reuse_runtime_identity
 can_wake
@@ -1139,6 +1144,7 @@ change
 change-account
 change_type
 changed
+changed_at
 changed_cursor
 changed_route_ids
 changes
@@ -1334,6 +1340,30 @@ committed_offset
 common
 companies
 company
+company_account_first
+company_connected_elsewhere
+company_domain_invalid
+company_domain_lapsed
+company_domain_lookup_failed
+company_domain_missing
+company_domain_record_missing
+company_domain_taken
+company_no_access
+company_no_email
+company_not_company_address
+company_oidc_active
+company_one_review
+company_other_user
+company_provider_invalid
+company_provider_refused
+company_provider_unreachable
+company_saml_active
+company_sign_in
+company_sign_in_expired
+company_sign_in_off
+company_still_required
+company_test
+company_work_only
 compare
 comparing
 comparison_complete
@@ -1426,6 +1456,7 @@ configuring
 confirm
 confirm_abused_service
 confirm_email
+confirm_email_first
 confirm_interactive_access
 confirm_total_loss
 confirmation
@@ -1548,6 +1579,7 @@ continue
 contract
 control
 control-plane
+control_ca
 control_ca_file
 control_config_credentials
 control_config_repository_access_operations
@@ -1784,6 +1816,7 @@ decode_failures
 decoded_bytes
 decoding
 decrypt
+decrypted
 decryption
 dedicated
 deep
@@ -1888,6 +1921,9 @@ detect
 detected
 detection
 determine
+dev
+dev-code
+dev-reset
 development
 device
 device_code
@@ -1912,6 +1948,7 @@ device_type_override
 devicedetect
 devices
 devicetype
+devstack
 diagnose
 diagnostic
 diagnostic_bundle
@@ -1966,9 +2003,11 @@ direction_found
 directly
 directories
 directory
-directory_id
+directory_google_on
 directory_managed
+directory_read
 directory_required
+directory_scim_on
 directory_url
 disable
 disable_certs
@@ -2077,10 +2116,12 @@ domain_not_in_workspace
 domain_not_verified
 domain_other_purpose
 domain_quarantined
+domain_remove
 domain_reserved
 domain_state
 domain_status
 domain_verification
+domain_verify
 domains
 domains_per_temporary_tunnel
 domains_ready
@@ -2783,6 +2824,7 @@ fresh
 freshness
 friendly_name
 from
+from_directory
 from_segment
 from_sequence
 from_sshd
@@ -2899,7 +2941,14 @@ goes
 going
 gone
 good
+google
 google_cloud_dns
+google_directory
+google_directory_read
+google_directory_read_failed
+google_key_invalid
+google_read
+google_refused
 goose_db_version
 got
 grace
@@ -2956,6 +3005,7 @@ guest
 h2
 h2c
 h3
+half
 half-close
 half_close
 hand
@@ -3397,6 +3447,7 @@ installation_not_found
 installation_report_stale
 installation_report_unavailable
 installation_revoked
+installation_settings
 installation_signature_refused
 installation_unauthorized
 installed
@@ -3544,6 +3595,7 @@ invalid_subdomain
 invalid_subject
 invalid_support_lookup
 invalid_support_reference
+invalid_sync
 invalid_target
 invalid_team_bucket
 invalid_team_inbox_request
@@ -3775,6 +3827,7 @@ lazy_registration_denied
 lazy_runtime
 lazyaccess
 lazyre
+lead
 leading
 leads
 leaf
@@ -4184,6 +4237,10 @@ mail_id
 mail_mode
 mail_not_failed
 mail_off
+mail_password_needed
+mail_server
+mail_server_unavailable
+mail_test_failed
 mail_unavailable
 main
 main_existed
@@ -4555,6 +4612,7 @@ needed
 needed_bytes
 needs
 needs_action
+needs_approval
 needs_full
 needs_login
 needs_name
@@ -4830,6 +4888,9 @@ offset
 offset_conflict
 often
 oidc
+oidc_remove
+oidc_untested
+oidclogin
 old
 old_close
 old_connection
@@ -4851,6 +4912,7 @@ once
 one
 one-label
 one-shot
+one-time
 one_label_wildcard
 one_time
 ones
@@ -4873,6 +4935,7 @@ open_udp_ports
 openat
 opened
 opener
+openid
 opening
 opens
 openssh
@@ -5018,6 +5081,7 @@ other_proxy
 other_server
 other_user
 others
+others_made
 otpauth_uri
 otpauth_url
 out
@@ -5036,6 +5100,7 @@ output_stream_open_failed
 output_symlink
 outside
 outside_container
+outside_home
 outside_recipe_reach
 outside_token_scope
 outside_validity
@@ -5144,6 +5209,7 @@ panic
 panic_recovery
 panicked
 paperboat
+paperboat-dev
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -5160,6 +5226,8 @@ paperboat_checkout_operation
 paperboat_config
 paperboat_database_dsn
 paperboat_database_dsn_file
+paperboat_dev_database
+paperboat_dev_domain
 paperboat_diagnostic_persistence_available
 paperboat_diagnostic_queue_dropped_total_snapshot
 paperboat_diagnostic_records_dropped_total_snapshot
@@ -5307,10 +5375,6 @@ paperboat_server_tunnel_lease_cleanup_total
 paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
-paperboat_smtp_host
-paperboat_smtp_password
-paperboat_smtp_port
-paperboat_smtp_username
 paperboat_state_directory
 paperboat_team
 paperboat_topup_operation
@@ -5503,6 +5567,7 @@ persistent_port
 persists
 person
 person_opens_it_with
+person_required
 personal
 personal_access_token
 personal_auto_enabled
@@ -5768,6 +5833,7 @@ private_domains
 private_https_listen_address
 private_key
 private_key_ciphertext
+private_key_id
 private_key_passphrase
 private_key_pem
 private_name_unavailable
@@ -5877,6 +5943,7 @@ protocol_rejected
 protocol_version
 protocols
 prove
+proved
 proven
 provide
 provided
@@ -5889,6 +5956,7 @@ provider_failure
 provider_github
 provider_http_error
 provider_id
+provider_id_taken
 provider_in_use
 provider_outcome_uncertain
 provider_outcome_unknown
@@ -6093,6 +6161,7 @@ reaches
 read
 read-only
 read/write
+read_at
 read_committed
 read_error
 read_failed
@@ -6533,6 +6602,7 @@ repository_contents_write
 repository_credentials_required
 repository_id
 repository_ids
+repository_name
 repository_not_allowed
 repository_not_private
 repository_path
@@ -6972,6 +7042,9 @@ safety_code
 said
 same
 same_client
+saml
+saml_addon
+saml_addon_cents
 sample
 sampled_at
 sampler
@@ -6993,9 +7066,12 @@ schema_version
 schemagen
 scheme
 scim
-scim_addon
-scim_addon_cents
-scim_needs_addon
+scim_burst
+scim_off
+scim_per_minute
+scim_token
+scim_token_limit
+scim_token_remove
 scope
 scope-file
 scope_documents
@@ -7011,6 +7087,7 @@ scope_type
 scoped
 scopes
 scopes_invalid
+scopes_supported
 scp
 scp_download
 scp_upload
@@ -7143,6 +7220,7 @@ sends
 sendto
 sent
 sent_at
+sent_to
 sentry
 sentry_api_token
 sentry_delivery_failed
@@ -7204,6 +7282,7 @@ servernodes
 servers
 servers_on
 servers_on_by_file
+serversettings
 serves
 serves_detached
 serves_foreground
@@ -7366,7 +7445,6 @@ side_effects
 sids
 sign
 sign-in
-sign-on
 sign_in
 sign_in_burst
 sign_in_due
@@ -7378,6 +7456,7 @@ sign_in_providers
 sign_in_ranges
 sign_in_saved
 sign_in_unavailable
+sign_in_url
 sign_ms
 signal
 signature
@@ -7426,11 +7505,7 @@ small
 smaller
 smallest
 smtp
-smtp_host
 smtp_idempotency_header
-smtp_password
-smtp_port
-smtp_username
 smtpmail
 snapshot
 snapshot_apply
@@ -7532,20 +7607,17 @@ sshnames
 ssl
 sso
 sso-exempt
-sso_addon
-sso_addon_cents
 sso_exempt
 sso_exempt_limit
 sso_exempt_max
-sso_needs_addon
+sso_needs_plan
+sso_needs_saml_addon
 sso_not_ready
 sso_organization_conflict
 sso_provider_rejected
 sso_provider_unavailable
 sso_required
 sso_review_required
-sso_scim
-sso_scim_addon_cents
 sso_session_default
 sso_session_max
 sso_session_min
@@ -7593,7 +7665,6 @@ starting
 starting_after
 starts
 starts_at
-starttls
 startup
 startup_params
 startuptype
@@ -7795,6 +7866,7 @@ sync_revision
 sync_revision_floor
 sync_uncertain
 syncs
+syncs_from
 syntax
 sys_vendor
 syscall
@@ -7870,6 +7942,8 @@ team
 team-id
 team-slug
 team_addon
+team_agents
+team_approval_required
 team_authority
 team_ban
 team_billing_failed
@@ -7877,18 +7951,23 @@ team_billing_reconcile
 team_bucket_unavailable
 team_buckets
 team_changed
+team_company_failures
+team_company_identities
+team_company_log
 team_config_repositories
 team_create
 team_created
 team_creation
 team_creation_admins_only
 team_directory_group_roles
+team_domain_proofs
 team_entitlement_expiry
 team_entitlement_required
 team_entitlements_failed
 team_epoch
 team_generation
 team_get
+team_google_directory
 team_id
 team_id_reserved
 team_identity_state
@@ -7912,12 +7991,15 @@ team_jit_requests
 team_limit
 team_machine_requests
 team_members
+team_name
 team_name_taken
 team_not_entitled
 team_not_found
+team_oidc_providers
 team_only
 team_owned
 team_plan_required
+team_policy
 team_private_access_off
 team_receipt_smtp
 team_receipt_too_large
@@ -7929,6 +8011,11 @@ team_resource_bindings
 team_retention_cleanup
 team_retention_failed
 team_scim
+team_scim_expected
+team_scim_groups
+team_scim_members
+team_scim_tokens
+team_scim_users
 team_sso
 team_sso_domains
 team_sso_required
@@ -8147,6 +8234,7 @@ token_payload
 token_sha256
 token_shape
 token_type
+token_url
 tokens
 told
 tolerance
@@ -8441,6 +8529,7 @@ uid
 unable
 unauthenticated
 unauthorized
+unauthorized_client
 unavailable
 unavailable_retryable
 unbalanced
@@ -8933,6 +9022,7 @@ wl-copy
 won't
 word
 work
+work_only
 worker
 worker-local
 worker_account_deletion
@@ -8957,6 +9047,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_github_token_notices
+worker_google_directory
 worker_id
 worker_installation_certificates
 worker_installation_health
@@ -8991,6 +9082,7 @@ worker_service_scope
 worker_stale_nodes
 worker_stall_timeout
 worker_team_billing
+worker_team_config_sync
 worker_team_entitlements
 worker_team_identity
 worker_team_inbox
@@ -9082,6 +9174,7 @@ wrote
 ws
 wsarecv
 wsasend
+wsl
 wss
 x509
 xclip

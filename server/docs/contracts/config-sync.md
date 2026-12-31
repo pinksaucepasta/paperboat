@@ -30,6 +30,9 @@ preserves the registered identity. An active custom connection cannot change its
 disconnect first to revoke its assignments and grants before selecting a new branch. Embedded URL passwords, HTTP userinfo, queries,
 fragments and traversals are rejected. SSH usernames identify remote accounts.
 
+Files name a repository by its `display_name`, unique among an account's or a team's connected ones. `pb config sync
+apply` resolves it to the ID; `url` beside it says only where this machine reaches that repository.
+
 Custom grants use the distinct `machine_repository` registration capability and return
 `transport` (`https`, `http`, `ssh`, `local`), exact authorized endpoint, branch,
 read/write capability and expiry with empty username/password. Machines resolve their

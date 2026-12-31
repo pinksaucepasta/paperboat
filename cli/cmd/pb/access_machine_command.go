@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	daemonpb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/spf13/cobra"
@@ -117,8 +118,13 @@ func newProductionAccessMachineRuntime(command *cobra.Command, selector string) 
 	if err != nil {
 		return nil, "", &accessMachineStepError{step: "reaching the local Paperboat service", action: "Run `pb daemon start`, then retry.", cause: err}
 	}
-	if err := waitForMachineService(command.Context(), locator, machine.ID, port); err != nil {
-		err = explainTeamPrivateAccess(command.Context(), client, machine, err)
+	err = accessPortBlocked(command.Context(), locator, client, machine.ID, port)
+	if err == nil {
+		if err = waitForMachineService(command.Context(), locator, machine.ID, port); err != nil {
+			err = explainTeamPrivateAccess(command.Context(), client, machine, err)
+		}
+	}
+	if err != nil {
 		if rejection, refused := err.(commandRejection); refused {
 			// The refusal is the whole answer; only a failed cleanup may accompany it.
 			rejection.cause = locator.Close()
@@ -203,6 +209,19 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	// Ctrl-C ends the session as a cancellation (exit 130), as `pb access tunnel` does; a cleanup failure outranks it.
 	return command.Context().Err()
+}
+
+// accessPortBlocked refuses at once a port the daemon does not offer because an access rule closes it: no wait brings it.
+func accessPortBlocked(ctx context.Context, locator machineLocator, grants tunnellease.NativePrivateGrantIssuer, machine string, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(config.PeerConnectTimeoutMilliseconds)*time.Millisecond)
+	defer cancel()
+	if address, err := locator.ResolveMachine(ctx, machine); err == nil && slices.Contains(address.GetForwardedPorts(), int32(port)) {
+		return nil
+	}
+	if refusal := tunnellease.BlockedPort(ctx, grants, machine, port); refusal != nil {
+		return commandRejection{reason: commandRejectPrivateAccessPortBlocked, detail: refusal.Message}
+	}
+	return nil
 }
 
 // A just-started service is reachable only once the daemon publishes its forward. Wait on the

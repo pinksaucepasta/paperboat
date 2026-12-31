@@ -279,6 +279,15 @@ export function revokeApiToken(workspace: string, id: string) {
   )
 }
 
+/** The person's own word, after signing in at the company, for a token from before the team required that. */
+export function approveApiToken(workspace: string, id: string) {
+  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}/approve", "post">>(
+    "Approving the token",
+    `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}/approve`,
+    { method: "POST" },
+  )
+}
+
 /** Machine actions in the order the console lists them; `*` is all of them. */
 export const machineActions = [
   "terminal",
@@ -306,12 +315,19 @@ export const actionLabels: Record<string, string> = {
   record: "Record sessions",
   recording_view: "Watch recordings",
   publish_service: "Publish a service",
+  public_tunnel: "Open a tunnel to everyone",
   exit_node: "Use as exit node",
+  terminal_watch: "Watch shared terminals",
+  terminal_control: "Type in shared terminals",
+  machine_manage: "Look after the machine",
 }
 
 export const reasonLabels: Record<string, string> = {
   owner: "The machine’s owner always has access",
   manager: "Managers can publish services unless denied",
+  opener: "The person who shares the terminal decides",
+  admin: "Owners and admins look after every team machine",
+  not_team_owned: "The machine is a member’s own",
   rule: "Allowed by a rule",
   denied_by_rule: "Denied by a rule",
   no_rule: "No rule allows it",
@@ -324,7 +340,7 @@ export const reasonLabels: Record<string, string> = {
 
 export const guardrailLabels: Record<string, string> = {
   team_suspended: "The team is suspended",
-  team_sso_required: "Must sign in with team SSO first",
+  team_sso_required: "Needs company sign-in",
   membership_inactive: "The member is not active in this workspace",
   machine_not_in_workspace: "The machine is not in this workspace",
   team_not_entitled: "The team’s plan does not include this",
@@ -419,6 +435,8 @@ export function readOnlyNote(policy: Policy) {
 export const configSyncProblems: Record<string, string> = {
   required: "Add a target.",
   unknown_target: "Use machine:* or a tag this policy defines.",
-  invalid_repository: "Use a Git URL (https://, ssh://, user@host:path) or an absolute path.",
+  unknown_repository: "Use the name of a connected repository.",
   invalid_branch: "Not a valid Git branch name.",
+  invalid_sync: "Only pull_only, and only for a GitHub repository the team connected.",
+  team_only: "Only in a team's policy.",
 }

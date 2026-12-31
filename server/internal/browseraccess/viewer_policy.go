@@ -141,26 +141,7 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 		if generation >= 9007199254740991 {
 			return ErrCapacity
 		}
-		generation++
-		_, err = tx.Exec(ctx, `
-INSERT INTO browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
-ON CONFLICT(resource_kind,resource_id) DO UPDATE SET
- owner_account_id=EXCLUDED.owner_account_id,audience=EXCLUDED.audience,team_id=EXCLUDED.team_id,
- allowed_emails=EXCLUDED.allowed_emails,email_domain=EXCLUDED.email_domain,generation=EXCLUDED.generation,
- updated_by_account=EXCLUDED.updated_by_account,updated_at=EXCLUDED.updated_at`,
-			in.ResourceKind, in.ResourceID, target.owner, policy.Audience,
-			nullString(policy.TeamID), policy.AllowedEmails, nullString(policy.EmailDomain), generation, in.ActorAccountID, now)
-		if err != nil {
-			return err
-		}
-		if err = audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: in.ActorAccountID, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
-			ResourceType: "tunnel", ResourceID: in.ResourceID, Metadata: map[string]any{"audience": string(policy.Audience)}}); err != nil {
-			return err
-		}
-		// Sign-ins on every route of it.
-		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$3 WHERE revoked_at IS NULL AND resource_kind=$1 AND resource_id=$2`, in.ResourceKind, in.ResourceID, now)
-		if err != nil {
+		if err = saveViewerPolicyTx(ctx, tx, audit.NewWriter(s.db), in.ActorAccountID, target.owner, policy, generation+1, now); err != nil {
 			return err
 		}
 		out = ViewerPolicy{ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
@@ -170,6 +151,65 @@ ON CONFLICT(resource_kind,resource_id) DO UPDATE SET
 		return setViewerPolicyServingState(ctx, tx, &out, now)
 	})
 	return out, err
+}
+
+// saveViewerPolicyTx stores who may open the resource, logs it and ends every sign-in at it, so somebody taken off is out at
+// once, also of a page they have open.
+func saveViewerPolicyTx(ctx context.Context, tx *db.Tx, writer *audit.Writer, actor, owner string, policy ViewerPolicy, generation int64, now time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
+ON CONFLICT(resource_kind,resource_id) DO UPDATE SET
+ owner_account_id=EXCLUDED.owner_account_id,audience=EXCLUDED.audience,team_id=EXCLUDED.team_id,
+ allowed_emails=EXCLUDED.allowed_emails,email_domain=EXCLUDED.email_domain,generation=EXCLUDED.generation,
+ updated_by_account=EXCLUDED.updated_by_account,updated_at=EXCLUDED.updated_at`,
+		policy.ResourceKind, policy.ResourceID, owner, policy.Audience,
+		nullString(policy.TeamID), policy.AllowedEmails, nullString(policy.EmailDomain), generation, actor, now)
+	if err != nil {
+		return err
+	}
+	if err = writer.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
+		ResourceType: policy.ResourceKind, ResourceID: policy.ResourceID, Metadata: map[string]any{"audience": policy.Audience}}); err != nil {
+		return err
+	}
+	// Sign-ins on every route of it.
+	_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$3 WHERE revoked_at IS NULL AND resource_kind=$1 AND resource_id=$2`, policy.ResourceKind, policy.ResourceID, now)
+	return err
+}
+
+// SetRecipePeopleTx makes the list of a tunnel a recipe machine made exactly the recipe's people; none leaves its owner
+// alone. A tunnel that is not private any more has no such list. It also reaches a paused tunnel. The account needs the
+// right to change the list by hand; machine says that its recipe's machine asks, which cannot sign in to a team's SSO. The
+// caller holds teams.LockReads or more.
+func SetRecipePeopleTx(ctx context.Context, tx *db.Tx, writer *audit.Writer, account, tunnelID string, people []string, machine bool, now time.Time) error {
+	in := SetViewerPolicyRequest{ResourceKind: "tunnel", ResourceID: tunnelID, Audience: AudienceOwner}
+	if len(people) > 0 {
+		in.Audience, in.AllowedEmails = AudienceSpecificEmails, people
+	}
+	policy, err := normalizeViewerPolicy(in)
+	if err != nil {
+		return err
+	}
+	var owner, mode string
+	if err = tx.QueryRow(ctx, `SELECT account_id,access_mode FROM tunnels WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, tunnelID).Scan(&owner, &mode); err != nil {
+		return mapMissing(err)
+	}
+	if mode != "private" {
+		return nil
+	}
+	if machine {
+		_, err = policyRight(ctx, tx, account, tunnelID, true, false)
+	} else {
+		err = requirePolicyManager(ctx, tx, account, tunnelID, true, false)
+	}
+	if err != nil {
+		return err
+	}
+	var generation int64
+	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT generation FROM browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1),0)`, tunnelID).Scan(&generation); err != nil {
+		return err
+	}
+	return saveViewerPolicyTx(ctx, tx, writer, account, owner, policy, generation+1, now)
 }
 
 // setViewerPolicyServingState says how far the edges are with the tunnel's web routes: ready once every one is served.
@@ -288,7 +328,7 @@ func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, pers
 // policyRight is the account's right itself (accessrights), which an access key it made also rests on: a key is used without
 // its maker, so it does not wait for their next sign-in.
 func policyRight(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) (accessrights.Right, error) {
-	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	right, _, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
 	if errors.Is(err, accessrights.ErrNoRight) {
 		return right, ErrNotAuthorized
 	}
@@ -309,7 +349,7 @@ func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, own
  LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$1 AND m.active
  WHERE t.team_id=$5 AND t.deleted_at IS NULL AND NOT t.suspended
   AND (t.owner_account=$1 OR m.account_id=$1)
-  AND ($1=$4 OR team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'settings.manage'))
+  AND ($1=tunnel_maker($3) OR team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'settings.manage'))
 )`, actor, kind, id, owner, team).Scan(&allowed)
 	if err != nil {
 		return err
@@ -436,17 +476,19 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 	}
 	var actorEmail string
 	var emailVerified, actorActive, ownerActive bool
-	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',owner.status='active' FROM users actor JOIN users owner ON owner.id=$2 WHERE actor.id=$1`, account, a.owner).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',`+ownerStands+` FROM users actor WHERE actor.id=$1`, account, a.owner, a.machine).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
 		return a, mapMissing(err)
 	}
 	if !actorActive || !ownerActive {
 		return a, ErrNotAuthorized
 	}
-	if account != a.owner {
+	if account != a.maker {
 		switch p.Audience {
 		case AudiencePublic:
 		case AudienceOwner:
-			return a, ErrNotAuthorized
+			if !a.machineMade { // one the team's machine made is its team's own: the team's rules decide below
+				return a, ErrNotAuthorized
+			}
 		case AudienceTeam:
 			if err = teams.Lock(ctx, tx); err != nil {
 				return a, err
@@ -483,7 +525,7 @@ WHERE t.team_id=$1 AND t.deleted_at IS NULL AND NOT t.suspended`, p.TeamID, acco
 	}
 	// On a private resource that a Team governs, a listed viewer must also pass that Team's own rules: the list
 	// narrows who may open it and never adds someone the Team would refuse.
-	if account != a.owner && a.nativeMode == "private" && a.kind == "tunnel" {
+	if a.kind == "tunnel" && (a.nativeMode == "private" && (account != a.maker || a.onTeamHost) || a.machineMade && p.Audience == AudienceOwner) {
 		team, teamErr := privateGoverningTeam(ctx, tx, a)
 		if teamErr != nil {
 			return a, teamErr

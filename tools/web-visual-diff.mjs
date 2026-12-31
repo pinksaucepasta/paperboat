@@ -258,7 +258,10 @@ async function shoot(tree, look, out, port) {
     executablePath: process.env.PW_CHROMIUM,
   });
   const found = {};
-  const photograph = async (title, { origin, path, act, cookies, prepare }) => {
+  const photograph = async (
+    title,
+    { origin, path, act, cookies, prepare, selfHosted },
+  ) => {
     const name = `${title}-${look}`;
     if (!new RegExp(process.env.ONLY ?? "").test(name)) return;
     const notes = (found[name] = []);
@@ -279,6 +282,14 @@ async function shoot(tree, look, out, port) {
         ),
       );
       await prepare?.(context);
+      // What PAPERBOAT_SELF_HOSTED=true makes of this script (packages/ui/lib/runtime-config.ts): the self-hosted look.
+      if (selfHosted)
+        await context.route("**/runtime-config.js", (route) =>
+          route.fulfill({
+            contentType: "text/javascript",
+            body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+          }),
+        );
       const page = await context.newPage();
       page.on("pageerror", (error) =>
         notes.push(`page error: ${error.message.slice(0, 120)}`),
@@ -347,6 +358,7 @@ async function shoot(tree, look, out, port) {
         origin: origins.admin,
         path,
         act,
+        selfHosted: session.endsWith("-selfhost"),
         cookies: {
           "pb-operator-session": session,
           "pb-admin-csrf": "csrf-fixture",
@@ -394,6 +406,7 @@ async function shoot(tree, look, out, port) {
       origin: origins.console,
       path,
       act,
+      selfHosted: server?.startsWith("selfhost"),
       cookies: {
         "pb-stub": server,
         ...(!signedOut && {
@@ -601,6 +614,9 @@ export const lists = [
   ["config-start-command", "/machines/m1/config", syncForm("Use the command instead"), false, "personal", "", "unsynced"],
   ["config-start-offline", "/machines/m4/config"],
   ["config-change", "/machines/m1/config", syncForm("Change")],
+  ["config-request", "/machines/m2/config"],
+  ["config-request-accept", "/machines/m2/config", syncForm("Accept")],
+  ["config-request-bell", "/config", syncForm(/^Requests/)],
   ["config", "/config"],
   ["config-team", "/config", undefined, false, "acme"],
   ["recipes", "/recipes"],
@@ -724,6 +740,7 @@ export const lists = [
   ["team", "/team", undefined, false, "acme"],
   ["team-invitations", "/team", click("tab", /^Invitations/), false, "acme"],
   ["team-security", "/team?team=acme&tab=security", undefined, false, "acme"],
+  ["team-sign-in", "/team/sign-in?team=acme", undefined, false, "acme"],
   ["billing", "/billing"],
   ["billing-team", "/billing", undefined, false, "acme"],
   ["account", "/account"],

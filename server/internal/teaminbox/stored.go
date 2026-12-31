@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -285,6 +286,11 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 		if store.Config().Prefix != prefix {
 			return ErrConflict
 		}
+		if in.First > 0 {
+			if err := uploadGoesOnTx(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		for _, p := range m.Parts[in.First : in.First+in.Count] {
 			key, err := wire.PartKey(prefix, id, p.Index)
 			if err != nil {
@@ -296,10 +302,21 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 			}
 			out.URLs = append(out.URLs, authority)
 		}
-		_, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_upload_until=$2 WHERE request_id=$1`, id, s.now().Add(bucket.URLLifetime))
+		_, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_upload_until=$2,stored_restart=false WHERE request_id=$1`, id, s.now().Add(bucket.URLLifetime))
 		return err
 	})
 	return out, err
+}
+
+// uploadGoesOnTx is ErrRestart when the server's storage changed since the upload began, so that no send is half in one place and
+// half in another.
+func uploadGoesOnTx(ctx context.Context, tx *db.Tx, id string) error {
+	var restart bool
+	err := tx.QueryRow(ctx, `SELECT stored_restart FROM team_inbox_requests WHERE request_id=$1`, id).Scan(&restart)
+	if err == nil && restart {
+		return ErrRestart
+	}
+	return err
 }
 
 func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
@@ -309,6 +326,9 @@ func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
 			return err
 		}
 		if err := partyTx(ctx, tx, r, sender, teams.SSOGuardTx); err != nil {
+			return err
+		}
+		if err := uploadGoesOnTx(ctx, tx, id); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_uploaded=true,updated_at=$3
@@ -331,17 +351,19 @@ const senderSSODue = `NOT team_member_sso_ok(r.team_id,r.sender_account)`
 // team that its sender has files on.
 const recipientsMachine = `(d.owner_team_id IS NULL AND d.user_id=r.recipient_account OR d.owner_team_id=r.team_id AND r.sender_account=r.recipient_account)`
 
+// requestSourceAllowed is inboxSourceAllowed for a request r that was made.
+var requestSourceAllowed = strings.NewReplacer("$1", "r.source_machine_id", "$3", "r.sender_account").Replace(inboxSourceAllowed)
+
 // storedAuthorized is independent of sender reachability. Current membership,
 // machine custody and the original file grant remain required after upload.
-const storedAuthorized = storedParties + senderGranted + `))`
+var storedAuthorized = storedParties + senderGranted + `))`
 
 // storedKept is storedAuthorized, also while the sender's SSO sign-in is due: the files wait for it.
-const storedKept = storedParties + `(` + senderGranted + ` OR ` + senderSSODue + `)))`
+var storedKept = storedParties + `(` + senderGranted + ` OR ` + senderSSODue + `)))`
 
-const storedParties = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
+var storedParties = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
  AND EXISTS(SELECT 1 FROM user_machines d WHERE d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.owner_team_id IS NULL AND d.deleted_at IS NULL AND d.revoked_at IS NULL)
- AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-  OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
+ AND ` + requestSourceAllowed + `
  OR EXISTS(SELECT 1 FROM teams t
  JOIN team_members a ON a.team_id=t.team_id AND a.account_id=r.sender_account AND a.active
  JOIN team_members b ON b.team_id=t.team_id AND b.account_id=r.recipient_account AND b.active

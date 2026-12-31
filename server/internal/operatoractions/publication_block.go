@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
@@ -93,9 +94,6 @@ WHERE r.hostname=$1 ORDER BY (e.desired_state='active') DESC, e.updated_at DESC 
 
 // noticeBlockedTx mails the owning account that its address was taken down, once per block version.
 func (s *Service) noticeBlockedTx(ctx context.Context, tx *db.Tx, host, reason, reference string, version int64) error {
-	if !s.mailEnabled {
-		return nil
-	}
 	var creator, team string
 	err := tx.QueryRow(ctx, `SELECT coalesce(b.account_id,''),coalesce(route.owner_team_id,'')
 FROM paperboat.publication_blocks b
@@ -135,8 +133,12 @@ WHERE u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	to, err := links.Read(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, r := range list {
-		message := blockedMessage(s.mail, r.address, host, reason, reference, team != "", s.ownAccounts)
+		message := blockedMessage(s.mail, to.SupportEmail, r.address, host, reason, reference, team != "", s.ownAccounts)
 		key := boundedMailID(fmt.Sprintf("publication-blocked:%s:%d:%s", host, version, r.account))
 		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, key, message); err != nil {
 			return err
@@ -145,10 +147,10 @@ WHERE u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.
 	return nil
 }
 
-func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string, team, ownAccounts bool) transactionalmail.Message {
+func blockedMessage(policy config.TransactionalMail, support, address, host, reason, reference string, team, ownAccounts bool) transactionalmail.Message {
 	contact := "reply to this email"
-	if policy.SupportEmail != "" {
-		contact = "write to " + policy.SupportEmail
+	if support != "" {
+		contact = "write to " + support
 	}
 	why := "You got this because the disabled address belongs to your account."
 	if team {

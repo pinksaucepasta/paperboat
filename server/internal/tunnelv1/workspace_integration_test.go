@@ -239,8 +239,8 @@ func TestTeamAccessTunnelCreateInTeamWorkspaceOnPostgres(t *testing.T) {
 }
 
 // The page offers what the server takes. A team's tunnel says so and its maker can open it to the team, also on the team's
-// machine; there nobody opens one to anyone, a personal tunnel left on the machine stays private, and a teammate who
-// manages it can only close it.
+// machine, and there to anyone; a personal tunnel left on the machine stays private, and a teammate who manages one on another
+// member's personal machine can only close it.
 func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	ctx := context.Background()
@@ -336,11 +336,10 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=false WHERE team_id=$1`, team, owner)
 
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, host, team)
-	reads("a team's tunnel on the team's machine", owner, ids[0], team, "private people team")
-	reads("a manager who did not make it", member, ids[0], team, "private people team")
+	reads("a team's tunnel on the team's machine", owner, ids[0], team, "private people team public")
+	reads("a manager who did not make it", member, ids[0], team, "private people team public")
 	reads("a personal tunnel left on the team's machine", owner, ids[1], "", "private people")
 	refused("a personal tunnel to the team", open(owner, ids[1], AccessTeam, "personal-team"), ErrTeamAccessWithoutTeam)
-	refused("the team's tunnel to anyone", open(owner, ids[0], AccessPublic, "team-public"), ErrMachinePublicationDenied)
 
 	person := ctx
 	for name, token := range map[string]context.Context{"an API token": auth.WithAPIToken(person, "tok"), "a limited API token": auth.WithScopedToken(auth.WithAPIToken(person, "tok"), "tok")} {
@@ -355,7 +354,7 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	if err := open(member, ids[0], AccessTeam, "team-team"); err != nil {
 		t.Fatalf("the team's tunnel to the team, by a manager who did not make it: %v", err)
 	}
-	if view := reads("after opening it to the team", owner, ids[0], team, "private people team"); view.AccessMode != AccessTeam {
+	if view := reads("after opening it to the team", owner, ids[0], team, "private people team public"); view.AccessMode != AccessTeam {
 		t.Errorf("access = %q", view.AccessMode)
 	}
 	// Managing the machine's tunnels is the right; having made one is none.
@@ -374,7 +373,7 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 }
 
 // A member's temporary tunnel on the team's machine is renewed by that machine after the member's SSO sign-in ran out;
-// the member starts and stops none until they sign in again, and leaving the team ends it.
+// the member starts and stops none until they sign in again. The tunnel is the team's: it goes on when the member leaves.
 func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	ctx := context.Background()
@@ -400,6 +399,7 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.user_machines SET online=true,owner_team_id=$2 WHERE id=$1`, host, team)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, host, owner)
 	teamstest.SetMachineAccess(t, f.database, team, host, member, "tunnel_manage")
+	teamstest.SetMachineAccess(t, f.database, team, host, owner, "tunnel_manage") // somebody is left who may, once the maker leaves
 	scope, err := workspace.Parse(team)
 	if err != nil {
 		t.Fatal(err)
@@ -411,12 +411,12 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	hash := sha256.Sum256([]byte(id))
-	lease, err := store.CreateTunnelLeaseV1(selected, tunnelstore.CreateTunnelLeaseV1Input{OperationID: "op-" + id, LeaseID: id, AuditEventID: "audit-" + id, AccountID: member, ActorID: member, ActorType: "host", OwnerMachineID: host, OwnerSessionID: "session-" + id, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://" + testutil.EndpointLabel(id) + ".tunnel.example.test", LeaseDeadline: now.Add(time.Minute), RequestHash: hash[:], IdempotencyKey: id, CorrelationID: id, RequestID: id, SourceMachineID: host, Now: now})
+	lease, err := store.CreateTunnelLeaseV1(selected, tunnelstore.CreateTunnelLeaseV1Input{OperationID: "op-" + id, LeaseID: id, AuditEventID: "audit-" + id, AccountID: owner, ActorID: member, OnTeamHost: true, ActorType: "user", OwnerMachineID: host, OwnerSessionID: "session-" + id, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://" + testutil.EndpointLabel(id) + ".tunnel.example.test", LeaseDeadline: now.Add(time.Minute), RequestHash: hash[:], IdempotencyKey: id, CorrelationID: id, RequestID: id, SourceMachineID: host, Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	renew := func() error {
-		_, err := store.RenewTunnelLeaseV1(selected, tunnelstore.RenewTunnelLeaseV1Input{AccountID: member, ActorID: member, TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, LeaseDeadline: now.Add(2 * time.Minute), Now: now})
+		_, err := store.RenewTunnelLeaseV1(selected, tunnelstore.RenewTunnelLeaseV1Input{AccountID: owner, ActorID: member, TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, LeaseDeadline: now.Add(2 * time.Minute), Now: now})
 		return err
 	}
 	stands := func(want bool) {
@@ -425,7 +425,7 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 			t.Errorf("stands without the sign-in=%v, %v, want %v", got, err, want)
 		}
 	}
-	stands(false) // the ordinary check lets a signed-in maker's tunnel on
+	stands(true) // the tunnel is the team's
 	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '2 hours' WHERE team_id=$1 AND account_id=$2`, team, member)
 	if _, err := store.VerifyTunnelLeaseOwnerV1(selected, member, host, "private"); !errors.Is(err, tunnelstore.ErrOwnerNotFound) {
 		t.Errorf("a new tunnel without the sign-in: %v", err)
@@ -438,8 +438,13 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 		t.Errorf("a person's stop without the sign-in: %v", err)
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
+	stands(true)
+	if err := renew(); err != nil {
+		t.Errorf("renewal after its maker left the team: %v", err)
+	}
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, team)
 	stands(false)
 	if err := renew(); !errors.Is(err, tunnelstore.ErrNotFound) {
-		t.Errorf("renewal after leaving the team: %v", err)
+		t.Errorf("renewal for a suspended team: %v", err)
 	}
 }

@@ -112,6 +112,7 @@ const machine = (id, alias, platform) =>
     seat_state: "active",
     public_identity_key: "mock-key",
     can_manage: true,
+    can_maintain: true,
     shared: false,
     online: true,
     network_approved: true,

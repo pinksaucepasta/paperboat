@@ -87,6 +87,7 @@ export function TokenDialog({
   note,
   run,
   close,
+  source,
 }: {
   title: string
   url: string
@@ -97,6 +98,8 @@ export function TokenDialog({
   note: string
   run: (token: string) => Promise<unknown>
   close: () => void
+  /** Chooses another way than GitHub. */
+  source?: ReactNode
 }) {
   const [token, setToken] = useState("")
   return (
@@ -110,6 +113,7 @@ export function TokenDialog({
     >
       {() => (
         <>
+          {source}
           <p className="text-sm text-muted-foreground">Make an access token on GitHub, then paste it here.</p>
           <Button
             type="button"

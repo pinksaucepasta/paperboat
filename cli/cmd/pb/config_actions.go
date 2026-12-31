@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/spf13/cobra"
 )
 
@@ -244,6 +245,18 @@ func configStatus(c *command.Context) error {
 		for _, line := range append(configSkippedLines(item), configConflictLines(item)...) {
 			fmt.Fprintln(c.Writer, line)
 		}
+		if request := item.TeamRequest; request != nil && request.Replaces != nil {
+			from, to := configSyncNames(*request.Replaces, request.RepositoryName, request.Branch)
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s instead of %s. Run `pb config sync apply` on this machine to switch, or decline in the console.\n", request.TeamName, to, from)
+			continue
+		}
+		if request := item.TeamRequest; request != nil {
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s. Run `pb config sync apply` on this machine to accept, or `pb config unassign %s` to decline.\n", request.TeamName, request.RepositoryName, name)
+			continue
+		}
+		if item.TeamFailure != "" {
+			fmt.Fprintf(c.Writer, "  The team's config sync did not start: %s\n", item.TeamFailure)
+		}
 		switch item.ErrorCode {
 		case "configuration_changed":
 			fmt.Fprintln(c.Writer, "  Configuration changed; run pb config sync apply on this machine to approve it.")
@@ -258,10 +271,15 @@ func configStatus(c *command.Context) error {
 	return nil
 }
 
-// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash).
+// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash), and each one
+// the repository replaced ("on_conflict": "repository_wins").
 func configSkippedLines(item api.ConfigSyncEnvironmentState) []string {
 	lines := make([]string, 0, len(item.Skipped))
 	for _, skipped := range item.Skipped {
+		if skipped.Reason == "repository_won" {
+			lines = append(lines, fmt.Sprintf("  replaced %s: the repository's version won; the machine's own is kept there at %s", skipped.Path, skipped.Detail))
+			continue
+		}
 		reason := strings.ReplaceAll(skipped.Reason, "_", " ")
 		if skipped.Reason == "owned_by_other_user" && skipped.Detail != "" {
 			reason = "owned by " + skipped.Detail + ", not you, Administrators or SYSTEM"
@@ -539,25 +557,24 @@ func findConfigConflict(item api.ConfigSyncEnvironmentState, requested string) (
 	return api.ConfigSyncPathSummary{}, configSyncRefusal(fmt.Sprintf("%s has no configuration conflict at %q, so there is nothing to compare or resolve. Run `pb config status` to see current conflicts.", item.Alias, requested))
 }
 
-func resolveConfigRepository(items []api.ConfigRepository, requested string) (api.ConfigRepository, error) {
-	for _, item := range items {
-		if item.ID == requested {
-			return item, nil
+// namedConfigRepository finds a repository by its name, "owner/name" or "name". One's own comes before one a team's policy
+// gave a machine: that one is chosen by the policy, never by a name.
+func namedConfigRepository(items []api.ConfigRepository, name string) (api.ConfigRepository, error) {
+	for _, team := range []bool{false, true} {
+		var some []api.ConfigRepository
+		var names []string
+		for _, item := range items {
+			if (item.TeamID != "") == team {
+				some, names = append(some, item), append(names, item.DisplayName)
+			}
+		}
+		at, several := configsync.Named(name, names)
+		if several {
+			return api.ConfigRepository{}, configSyncRefusal(fmt.Sprintf("More than one connected repository is called %q. Write its whole name, like owner/name (see `pb config repository list`).", name))
+		}
+		if at >= 0 {
+			return some[at], nil
 		}
 	}
-	matches := make([]api.ConfigRepository, 0, 1)
-	for _, item := range items {
-		// A recipe names its repository by "owner/name" or by "name" (server recipes.repositoryNamesTx).
-		_, short, _ := strings.Cut(item.DisplayName, "/")
-		if strings.EqualFold(item.DisplayName, requested) || strings.EqualFold(item.ExternalRef, requested) || (short != "" && strings.EqualFold(short, requested)) {
-			matches = append(matches, item)
-		}
-	}
-	if len(matches) == 1 {
-		return matches[0], nil
-	}
-	if len(matches) > 1 {
-		return api.ConfigRepository{}, fmt.Errorf("config repository %q is ambiguous; use a stable repository ID", requested)
-	}
-	return api.ConfigRepository{}, fmt.Errorf("config repository %q was not found", requested)
+	return api.ConfigRepository{}, configSyncRefusal(fmt.Sprintf("No connected config repository is called %q. See `pb config repository list`, or connect it with `pb config repository connect`.", name))
 }

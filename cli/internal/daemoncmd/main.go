@@ -361,6 +361,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}
 	}
 	coordinatorConfig.DialMachine = access.DialMachine
+	coordinatorConfig.BlockedPort = access.BlockedPort
 	coordinatorConfig.DialService = lan.OpenService
 	coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
 	coordinatorConfig.OpenServicePackets = lan.OpenServicePackets
@@ -439,11 +440,12 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.
 		if _, isRecipe, _ := recipekey.Load(cfg.Path()); isRecipe && source.SourceMachineID != "" {
-			fetchRecipe, reportRecipe := recipeClients(cfg.ServerURL, authSource, controlTransport)
 			machineID := source.SourceMachineID
+			server := recipeClients(cfg.ServerURL, machineID, authSource, controlTransport)
 			machineSource, _ := configsync.DefaultMachineSourcePath()
-			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv}
-			go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
+			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machineID: machineID, machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv,
+				linkTunnel: server.linkTunnel, configRepository: server.configRepository}
+			go refreshRecipe(ctx, steps, applier, cfg.Path(), server.fetch, server.report, recipeEvents.Changed())
 			go func() {
 				defer safego.Report()
 				refreshRecipeEnvironment(ctx, applier, recipeEnvRefreshInterval)

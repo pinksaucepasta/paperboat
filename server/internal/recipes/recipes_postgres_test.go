@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -105,6 +106,25 @@ func refusal(t *testing.T, err error, code string) {
 	var r *auth.RecipeRefusal
 	if !errors.As(err, &r) || r.Code != code {
 		t.Fatalf("want %s, got %v", code, err)
+	}
+}
+
+// A recipe adds machines without its person: an account that a company's sign-in made makes none before its person signed in.
+func TestAnUnconfirmedAccountMakesNoRecipePostgres(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE paperboat.users SET made_by_company='team' WHERE id=$1`, f.account)
+	tok := f.token()
+	create := func() error {
+		_, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "confirm", Source: `{"max_machines": 1}`, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()})
+		return err
+	}
+	var confirm *emailpolicy.ConfirmFirstError
+	if err := create(); !errors.As(err, &confirm) {
+		t.Fatalf("made a recipe: %v", err)
+	}
+	f.exec(`UPDATE paperboat.users SET made_by_company=NULL WHERE id=$1`, f.account)
+	if err := create(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -28,7 +28,7 @@ const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activi
   result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
  FROM events WHERE created_at>=now()-make_interval(secs=>$2)
   AND ($3::bigint=0 OR cursor_sequence<$3)
-  AND ($4='' OR activity_machine_id=$4)
+  AND ($4='' OR activity_machine_id=$4 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'type'='machine' AND t->>'id'=$4))
   AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
   AND ($6='' OR event_type=ANY($15::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
   AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))
@@ -539,4 +539,36 @@ func TestRetentionReachesChunksOnPostgres(t *testing.T) {
 	prune()
 	kept("personal:pk_pro", 30)
 	kept("team:"+f.team, 365)
+}
+
+// A time an admin sets holds at the next prune of any server process, and a setting that cannot be read deletes nothing.
+func TestPruneFollowsTheLogDaysOfThePanel(t *testing.T) {
+	f := newPackedFixture(t, 400, 200)
+	own := config.Default().WithoutPlans().Business
+	f.service = New(f.store, own)
+	set := func(value string) {
+		f.exec(`INSERT INTO installation_settings(name,value,updated_by) VALUES('log_days',$1::jsonb,'operator_1') ON CONFLICT(name) DO UPDATE SET value=excluded.value`, value)
+	}
+	t.Cleanup(func() { f.exec(`DELETE FROM installation_settings WHERE name='log_days'`) })
+	prune := func() error {
+		for {
+			if n, err := f.service.Prune(f.t.Context()); err != nil || n == 0 {
+				return err
+			}
+		}
+	}
+	older := func(days int) int {
+		return f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-make_interval(days=>$1)`, days)
+	}
+	if err := prune(); err != nil || older(100) == 0 {
+		t.Fatalf("365 days keep everything: %v, %d left", err, older(100))
+	}
+	set(`"broken"`)
+	if err := prune(); err == nil || older(100) == 0 {
+		t.Fatalf("an unreadable setting: %v, %d left", err, older(100))
+	}
+	set(`{"audit_days":100,"network_days":30}`)
+	if err := prune(); err != nil || older(100) != 0 || older(60) == 0 {
+		t.Fatalf("100 days: %v, %d and %d left", err, older(100), older(60))
+	}
 }

@@ -39,6 +39,10 @@ type Machines struct {
 	TunnelDomain, RuntimeDomain string
 	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
 	ClientAddressKey string
+	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator.
+	// OwnTracker: the server reports to an error tracker of its owner, so no machine can run one for it.
+	OwnTracker bool
+	UseStorage func(ctx context.Context, operator string, keys installation.StorageKeys) error
 }
 
 const (
@@ -50,6 +54,7 @@ const (
 var (
 	ErrParts           = errors.New("name the parts the machine runs, each once; a command of the admin panel adds the console, the admin panel or the watcher")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
+	ErrOwnTracker      = errors.New("the server reports to an error tracker of its owner")
 	ErrRunsServer      = selfhost.ErrMachineRunsServer
 	ErrMachineNotFound = selfhost.ErrMachineNotFound
 	ErrMachine         = errors.New("the machine's description is invalid")
@@ -71,7 +76,7 @@ func many(part string) bool {
 
 // notOffered reports a part that no command under Servers adds: a node is added under Regions, the database before the server is set up.
 func notOffered(part string) bool {
-	return part != string(installation.Watcher) && !page(part)
+	return part != string(installation.Watcher) && !canLeave(part)
 }
 
 func validParts(parts []string) bool {
@@ -82,7 +87,7 @@ func validParts(parts []string) bool {
 		}
 		seen[part] = true
 	}
-	return len(parts) > 0 && (!seen[string(installation.Storage)] || seen[string(installation.Server)])
+	return len(parts) > 0
 }
 
 // CommandLine made a code with `pbh admin machine` on the server’s machine, before anybody can sign in to the admin panel. The code is
@@ -100,6 +105,9 @@ func InstallCommand(releaseURL, code, apiURL string) string {
 func (m *Machines) CreateCode(ctx context.Context, operator string, parts []string) (text string, expires time.Time, err error) {
 	if !validParts(parts) || operator != "" && slices.ContainsFunc(parts, notOffered) {
 		return "", expires, ErrParts
+	}
+	if operator != "" && m.OwnTracker && slices.Contains(parts, string(installation.Tracker)) {
+		return "", expires, ErrOwnTracker
 	}
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // never fails
@@ -284,8 +292,11 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
 		standby := pagesOf(code.parts)
+		withPages := len(standby) > 0
 		if whole {
 			standby = []string{}
+		} else if code.operator != "" && slices.Contains(code.parts, string(installation.Tracker)) { // until it answers there (Pages)
+			standby = append(standby, string(installation.Tracker))
 		}
 		switch {
 		case err != nil:
@@ -320,7 +331,7 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
 		}
-		if code.operator != "" && len(standby) > 0 {
+		if code.operator != "" && withPages {
 			out.ClientAddressKey = m.ClientAddressKey
 		}
 		if out.Node, err = m.node(ctx, tx, id, out.Parts, strings.TrimSpace(in.RegionName), in.RegionID, in.NodeID); err != nil || again {

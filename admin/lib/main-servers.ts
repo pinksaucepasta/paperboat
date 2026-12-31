@@ -11,12 +11,13 @@ export const partNames: Record<PartKind, string> = {
   admin: "Admin panel",
   database: "Database",
   storage: "File storage",
+  tracker: "Error tracker",
   node: "Tunnels and relay",
   watcher: "Watcher",
 }
 
 // Order for the Overview Servers panel; "node" lives under Regions and "watcher" is omitted.
-const overviewOrder = ["server", "database", "console", "admin", "storage"] as const
+const overviewOrder = ["server", "database", "console", "admin", "storage", "tracker"] as const
 const levelRank: Record<OpenProblem["level"], number> = { now: 0, today: 1, later: 2 }
 
 export type ServicePart = {

@@ -81,7 +81,7 @@ export function RenameRecordingDialog(rename: Rename) {
         <DialogHeader>
           <DialogTitle>Rename recording</DialogTitle>
         </DialogHeader>
-        {!unlocked && <EnvUnlock title="Names are encrypted. Enter your environment password to change this one." />}
+        {!unlocked && <EnvUnlock reason="Names are encrypted. Enter your environment password to change this one." />}
       </DialogContent>
     </Dialog>
   )

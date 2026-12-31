@@ -117,7 +117,7 @@ func machineRow(m row) row {
 
 func machineDetail(m row) row {
 	out := machineRow(m)
-	for name, value := range pick(m, "architecture", "ownership", "owner_team_id", "workspace_root", "assigned_ip", "can_manage", "network_approved", "permissions",
+	for name, value := range pick(m, "architecture", "ownership", "owner_team_id", "workspace_root", "assigned_ip", "can_manage", "can_maintain", "network_approved", "permissions",
 		"runtime_versions", "availability", "runtime_diagnostics", "enrolled_at", "last_seen_at", "update") {
 		out[name] = value
 	}

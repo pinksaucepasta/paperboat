@@ -19,6 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -68,9 +70,9 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	execute(`INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,$2,'x')`, operator, address)
 
 	at := time.Now().UTC()
-	service := &Service{Store: store, Audit: audit.NewWriter(store), DatabaseDSN: dsn, Now: func() time.Time { return at },
-		Mail:         config.TransactionalMail{SMTPHost: "smtp.example.test", SMTPPort: 587, SMTPUsername: "sender", From: "Paperboat <mail@example.test>", ConsoleOrigin: "https://console.example.test"},
-		MailPassword: "not-a-real-password"}
+	service := &Service{Store: store, Files: &ownstorage.Storage{DB: store, Here: &ownstorage.Place{Endpoint: "https://127.0.0.1:1", InternalAddress: "127.0.0.1:1"}}, Audit: audit.NewWriter(store), DatabaseDSN: dsn, Now: func() time.Time { return at },
+		Mail: config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}}
+	mailOff := mailtest.On(t, store)
 	request := func(id string, report installation.Report) (*http.Request, []byte) {
 		t.Helper()
 		body, err := json.Marshal(report)
@@ -103,17 +105,24 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	}
 	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
 	answer, err := service.Report(ctx, req, body)
-	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != "not-a-real-password" || !slices.Contains(answer.Watch.To, address) {
+	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != mailtest.Password || !slices.Contains(answer.Watch.To, address) {
 		t.Fatalf("watcher: %+v %v", answer.Watch, err)
+	}
+	// A password that can no longer be decrypted keeps no report from its answer.
+	execute(`UPDATE paperboat.installation_settings SET sealed='gone' WHERE name='mail_server'`)
+	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
+	if answer, err = service.Report(ctx, req, body); err != nil || answer.Watch == nil || answer.Watch.Mail.Host != "" {
+		t.Fatalf("watcher with a lost password: %+v %v", answer.Watch, err)
 	}
 	// Without a mail server the watcher is told that, not left with nothing to go by.
 	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
-	service.Mail.SMTPHost = ""
+	mailOff()
 	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
 	if answer, err = service.Report(ctx, req, body); err != nil || answer.Watch == nil || answer.Watch.Mail.Host != "" {
 		t.Fatalf("watcher without mail: %+v %v", answer.Watch, err)
 	}
-	service.Mail.SMTPHost = "smtp.example.test"
+	t.Cleanup(mailtest.On(t, store))
 	req, body = request(watcher, installation.Report{Version: "2026.12.30.1", Disks: []installation.Disk{{Path: "/", UsedBytes: 2, Bytes: 1}}})
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an impossible disk: %v", err)

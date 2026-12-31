@@ -14,8 +14,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -41,6 +43,9 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 	var out Recipe
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeWriteTx(ctx, tx, actor, ws); err != nil {
+			return err
+		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, actor); err != nil {
 			return err
 		}
 		var existing string
@@ -88,13 +93,17 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 }
 
 // Update replaces a recipe's file and raises its revision; the token stays. It returns the
-// recipe before and after, so the client can print what changed.
+// recipe before and after, so the client can print what changed. Tags and the people of its tunnels change here, for every
+// machine at once; the rest each machine applies.
 func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, in Input) (before, after Recipe, err error) {
 	r, err := parse(in)
 	if err != nil {
 		return Recipe{}, Recipe{}, err
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil { // before the recipe's row, as pairing takes them
+			return err
+		}
 		if err := s.authorizeWriteTx(ctx, tx, actor, ws); err != nil {
 			return err
 		}
@@ -129,6 +138,15 @@ func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, 
 			return err
 		}
 		if err := syncRecipeWrapsTx(ctx, tx, before.ID, before.AccountID, ws, r.Vaults(), in.Wraps); err != nil {
+			return err
+		}
+		if err := followTagsTx(ctx, tx, actor, before, r); err != nil {
+			return err
+		}
+		if err := choosePeopleTx(ctx, tx, actor, before, r); err != nil {
+			return err
+		}
+		if err := s.followPeopleTx(ctx, tx, actor, before, r); err != nil {
 			return err
 		}
 		if after, err = getTx(ctx, tx, before.ID, false); err != nil {
@@ -170,7 +188,7 @@ func (s *Service) checkWorkspaceTx(ctx context.Context, tx *db.Tx, creator strin
 			return nil, err
 		}
 		if !slices.Contains(known, r.Config.Repository) {
-			return nil, &NameError{Kind: "repository", Name: r.Config.Repository, Workspace: ws.ID, Known: known, Suggestion: recipe.Suggest(r.Config.Repository, known)}
+			return nil, &NameError{Kind: "repository", Name: r.Config.Repository, Workspace: ws.ID, Known: known, Suggestion: jsonfile.Suggest(r.Config.Repository, known)}
 		}
 	}
 	for _, v := range r.Vaults() {
@@ -179,7 +197,7 @@ func (s *Service) checkWorkspaceTx(ctx context.Context, tx *db.Tx, creator strin
 			return nil, err
 		}
 		if !slices.Contains(known, v) {
-			return nil, &NameError{Kind: "vault", Name: v, Workspace: ws.ID, Known: known, Suggestion: recipe.Suggest(v, known)}
+			return nil, &NameError{Kind: "vault", Name: v, Workspace: ws.ID, Known: known, Suggestion: jsonfile.Suggest(v, known)}
 		}
 	}
 	return rows, nil

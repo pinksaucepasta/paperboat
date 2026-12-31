@@ -148,7 +148,7 @@ export const templates = [
   "max_machines": 20,
   "remove_after_offline": "30m",
   "env": { "vaults": ["canary-env"] },
-  "tunnel": [{ "port": 3000, "ttl": "2h" }],
+  "tunnels": [{ "target": "3000", "ttl": "2h" }],
 }
 `,
   },
@@ -163,7 +163,7 @@ export const templates = [
   "expires": "365d",
   "remove_after_offline": "7d",
   "config": { "repository": "dotfiles" },
-  "tunnel": [{ "port": 8123, "private": true }],
+  "tunnels": [{ "target": "8123", "access": "private" }],
 }
 `,
   },

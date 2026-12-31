@@ -22,7 +22,7 @@ import { useCurrentMachine } from "@/components/machine-shell"
 import { ListOrEmpty } from "@/components/list-or-empty"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RowMenus } from "@/components/row-menus"
-import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
+import { linkAudience, madeBy, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { endsLabel, isOver, TunnelDot, tunnelStatusCell, tunnelWords } from "@/components/tunnels/tunnel-status"
@@ -67,7 +67,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
   const aliasOf = useMachineAlias()
   const now = useNow(30_000)
   const me = useApiQuery(meQuery).data
-  const who = (tunnel: Tunnel) => whoOpens(tunnel, me !== undefined && me.id !== tunnel.account_id).label
+  const who = (tunnel: Tunnel) => whoOpens(tunnel, me !== undefined && me.id !== madeBy(tunnel)).label
   const [search, setSearch] = useUrlFilter("q", "")
   const [wantedState, setState] = useUrlFilter("state", "live")
   const state: State = wantedState in states ? (wantedState as State) : "live"

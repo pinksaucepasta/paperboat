@@ -59,6 +59,9 @@ func writeConfigAssignmentFailure(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, controlplane.ErrAssignmentRepositoryRefused):
 		writeError(w, r, http.StatusConflict, configRepositoryRefusedCode, configRepositoryRefusedMessage)
 		return true
+	case errors.Is(err, controlplane.ErrRepositoryNameTaken):
+		writeError(w, r, http.StatusConflict, "repository_name_taken", configRepositoryNameTakenMessage)
+		return true
 	case errors.Is(err, controlplane.ErrAssignmentTeamReadOnly):
 		writeError(w, r, http.StatusConflict, "repository_read_only", "A team's repository is read only: this machine takes its files from it and writes nothing back. Use the mode pull_only.")
 		return true
@@ -158,7 +161,11 @@ func configRepositoryConnect(service *controlplane.ConfigAssignmentService) http
 			if writeConfigAssignmentFailure(w, r, err, "Repository is temporarily unavailable.") {
 				return
 			}
-			writeError(w, r, 400, "validation_failed", "Repository is invalid.")
+			message := configRepositoryAddressMessage
+			if errors.Is(err, controlplane.ErrAssignmentConflict) {
+				message = "This repository is connected with another branch. Disconnect it first, then connect it with the new one."
+			}
+			writeError(w, r, 400, "validation_failed", message)
 			return
 		}
 		writeJSON(w, 201, SuccessResponse{Data: repositoryResponse(item)})
