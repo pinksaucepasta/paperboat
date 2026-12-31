@@ -140,12 +140,42 @@ func TestAGoneProcessIsAskedAbout(t *testing.T) {
 	if has() != dead {
 		t.Fatal("news of another process moved the session")
 	}
-	client.processGone(host, dead)
-	for deadline := time.Now().Add(5 * time.Second); has() != next.startID; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the open stream still waits for a dead process")
+	hears := func(what string) {
+		t.Helper()
+		client.recordPeerStart(host, dead)
+		client.processGone(host, dead)
+		for deadline := time.Now().Add(5 * time.Second); has() != next.startID; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the open stream still waits for a dead process", what)
+			}
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) { // its background questions end
+			client.peerReadyMu.Lock()
+			_, asking := client.asking[host]
+			client.peerReadyMu.Unlock()
+			if !asking {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the questions do not end", what)
+			}
 		}
 	}
+	hears("a machine this engine dialled")
+	if err := client.SetPeerContacts(map[key.NodePublic]PeerContact{host: {Disco: next.lb.discoPublic(), Endpoints: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.30:1")}}}); err != nil {
+		t.Fatal(err)
+	}
+	client.peerReadyMu.Lock()
+	answered := client.peerReady[host]
+	client.peerReadyMu.Unlock()
+	if answered != nil {
+		t.Fatal("new addresses kept the answered question")
+	}
+	hears("after new addresses")
+	client.peerReadyMu.Lock()
+	delete(client.peerReady, host)
+	client.peerReadyMu.Unlock()
+	hears("a machine that only ever dialled this engine")
 }
 
 // What goes over a relay names the process it is for.

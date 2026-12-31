@@ -108,7 +108,7 @@ func (s *Server) processGone(peer key.NodePublic, process derpquic.Process) {
 	}
 	s.peerReadyMu.Lock()
 	w := s.peerReady[peer]
-	ask := s.peerStarts[peer] == process && w != nil && w.claimed
+	ask := s.peerStarts[peer] == process && (w == nil || w.claimed) // an unanswered question already asks
 	s.peerReadyMu.Unlock()
 	if ask {
 		s.askAgain(peer)
