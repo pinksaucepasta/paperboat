@@ -1629,6 +1629,27 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step("the numbers come from this server until a PostHog is connected", async () => {
+    const saved = selfhostReads["/v1/admin/settings/analytics"]
+    const before = structuredClone(saved)
+    const block = main().getByRole("heading", { name: "Analytics", exact: true }).locator("xpath=ancestor::section[1]")
+    try {
+      for (const [state, says, action] of [
+        ["own", "This server", "Connect PostHog"],
+        ["posthog", "https://eu.posthog.com, project 12345", "Analytics actions"],
+      ]) {
+        if (state === "own") for (const key of Object.keys(saved)) saved[key] = ""
+        else Object.assign(saved, before)
+        await open("/settings?tab=server")
+        await block.getByText(says, { exact: true }).waitFor()
+        await block.getByRole("button", { name: action }).waitFor()
+        await block.scrollIntoViewIfNeeded()
+        await shot(`analytics-block-${state}`)
+      }
+    } finally {
+      Object.assign(saved, before)
+    }
+  })
   await step("PostHog keeps its key only while its address stays", async () => {
     try {
       for (const width of [1280, 360]) {
