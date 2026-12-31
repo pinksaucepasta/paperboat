@@ -159,7 +159,7 @@ await step(
     await it.says(/No invitation was sent\./)
     await it.picture("payment-failed")
     expect(it.world.invited.length === 0, `invited: ${it.world.invited}`)
-    await it.dialog.getByRole("link", { name: "Open Billing" }).click()
+    await it.dialog.getByRole("button", { name: "Open Billing" }).click()
     await it.page.waitForURL(`${origin}/billing`)
     await it.invite()
     const kept = await it.dialog.getByLabel("Email addresses").inputValue()
