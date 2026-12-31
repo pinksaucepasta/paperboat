@@ -1,9 +1,6 @@
-// Headless check on a live console, ONE throwaway account without an ENV vault (tools/device-smoke/fresh_account.mjs signup DIR):
+// Headless check on a live console with a throwaway account without an ENV vault: the setup form survives a late and then
+// failing vault read, and a refused key rotation keeps its dialog open with the error.
 //   ORIGIN=<console origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node check-env-form-and-rotate-error.mjs
-// 1. The setup form keeps what is typed while the vault answer arrives late (CPU slowed) and every later refetch (tab focus)
-//    fails with 429: the form is never replaced by the error line and never reset.
-// 2. A personal key rotation the server refuses keeps its dialog open with the error named; the vault is locked behind it
-//    and the same password unlocks it again. Passwords are made here and never printed.
 import { randomBytes } from "node:crypto"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

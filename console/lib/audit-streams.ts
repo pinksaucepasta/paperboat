@@ -4,7 +4,7 @@ import { queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
-/** Team audit log streaming to a SIEM (F19, teams-business.md "Streaming to a SIEM"). */
+/** Team audit log streaming to a SIEM. */
 export type AuditStream = components["schemas"]["AuditStreamDestination"]
 export type AuditStreamInput = components["schemas"]["AuditStreamInput"]
 export type StreamKind = AuditStream["kind"]

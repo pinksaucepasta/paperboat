@@ -23,7 +23,7 @@ import org.json.JSONObject
 
 /**
  * The one Go core of the app process, shared by the Flutter UI and the VPN service (both run in this process, so the
- * VPN keeps the core alive while the UI is gone, like tailscale-android's App + IPNService).
+ * VPN keeps the core alive while the UI is gone).
  */
 object CoreHolder {
     @Volatile private var core: Core? = null
@@ -120,10 +120,7 @@ object CoreHolder {
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
         override fun terminalHistory(handle: String, data: ByteArray) = TerminalRegistry.model(handle).history(data)
 
-        /**
-         * Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go); as
-         * tailscale-android's App.getInterfacesAsJson (android/src/main/java/com/tailscale/ipn/App.kt:390).
-         */
+        /** Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go). */
         override fun interfaces(): String {
             val out = JSONArray()
             for (nif in Collections.list(NetworkInterface.getNetworkInterfaces() ?: return "[]")) {

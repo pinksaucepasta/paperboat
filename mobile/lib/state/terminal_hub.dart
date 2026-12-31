@@ -174,7 +174,7 @@ class TerminalHub extends ChangeNotifier {
     return t._reason == null ? ago : '${t._reason} $ago';
   }
 
-  // Like mosh's "Last contact Ns ago", the count goes up each second while a silent link is kept.
+  // The "last contact" count goes up each second while a silent link is kept.
   void _tick(Timer timer) {
     final counting = [
       for (final t in _tabs)

@@ -1,10 +1,7 @@
-// Headless check of the Environment page's places (F10-06): one list of every variable with what each is set for, the value
-// one machine uses, .env import, copy, move, search and change, on a console with ONE account that owns at least one machine
-// and has no environment password yet (or whose password is in PASSWORD_FILE).
+// Headless check of the Environment page's variable list (set, import, copy, move, search, change), with an account that
+// owns a machine and has no environment password (or has it in PASSWORD_FILE). No value or password is printed.
 //   ORIGIN=<console origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] \
-//     [WORKSPACE=<team id>] [PASSWORD_FILE=<mode 600 file keeping the password>] node check-env-places.mjs
-// Its variables are named PB_PLACES_<random>_* and removed at the end. No value or password is printed, and none may be in a
-// request or stay on the page. It also counts the requests each step makes and fails when a list needs more than one read.
+//     [WORKSPACE=<team id>] [PASSWORD_FILE=<mode 600 file>] node check-env-places.mjs
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 

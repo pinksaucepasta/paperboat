@@ -1,12 +1,7 @@
-// F6-06: a team owner sees pending Team Inbox requests on the console Files page and approves or declines them there.
-// Fixture (the caller makes it first, no devices needed here): a teammate runs `pb send` of two files with distinct
-// names to the owner's team machine, so two requests are pending; APPROVE_FILE and DECLINE_FILE are those names
-// (the machine must be online: it names the files; delivery of the approved bytes is the CLI driver's check).
-//   STATE=<owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace slug>
-//   APPROVE_FILE=<file name to approve> DECLINE_FILE=<file name to decline> node check-team-inbox.mjs
-// Steps: both requests are pending in GET /v1/team-inbox/requests and listed under "Waiting for you"; Approve on one
-// and Decline on the other each remove their row; the API then says approved (or consumed/completed: the server's approved -> consumed -> completed lifecycle) and declined; the
-// other request is untouched until its own button is pressed. File names and tokens are the only things printed.
+// A team owner approves and declines pending Team Inbox requests on the Files page. First a teammate runs `pb send` of two
+// files to the owner's online team machine.
+//   STATE=<owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<origin> TEAM=<team slug>
+//   APPROVE_FILE=<name> DECLINE_FILE=<name> node check-team-inbox.mjs
 import { chromium } from "playwright-core"
 
 const {

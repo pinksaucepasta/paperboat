@@ -18,13 +18,10 @@ import { ErrorReference } from "@/components/error-reference"
 type Issue = Data<"/v1/browser-access/issue", "post">
 
 /**
- * Sign-in for a private or team tunnel in the browser (F7-03). The edge sends a
- * signed-out browser here (/.paperboat/access/login?transaction_id=…, rewritten to this page); the
- * console session gate signs in first and returns here. The page asks the server for a handoff
- * and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
- * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the
- * edge's "Use a different account") signs this console session out first; the next sign-in returns to
- * this same address without `switch`.
+ * Sign-in for a private or team tunnel in the browser. The edge sends a signed-out browser here; the page asks the
+ * server for a handoff and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
+ * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the edge's "Use a
+ * different account") signs this console session out first.
  */
 export function AccessLogin() {
   const params = useSearchParams()

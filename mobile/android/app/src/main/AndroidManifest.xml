@@ -135,7 +135,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Quick Settings tile that turns the VPN on or off (tailscale-android's QuickToggleService entry). -->
+        <!-- Quick Settings tile that turns the VPN on or off. -->
         <service
             android:name=".vpn.PaperboatTileService"
             android:exported="true"

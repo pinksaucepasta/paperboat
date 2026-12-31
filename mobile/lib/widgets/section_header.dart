@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
 
-/// A quiet label above a group of rows (Tailscale's group names, the console's section headings).
+/// A quiet label above a group of rows.
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key, this.trailing});
 

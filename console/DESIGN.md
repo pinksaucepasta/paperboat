@@ -1,7 +1,6 @@
 # Console design rules
 
-The console should feel at home to Tailscale, Cloudflare Tunnel, NetBird and ngrok users: quiet,
-fast, obvious. These rules come from product review; follow them for every new screen.
+The console is quiet, fast and obvious. These rules come from product review; follow them for every new screen.
 
 ## Words
 
@@ -262,4 +261,4 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Motion
 
-No view transitions (React ViewTransition, startViewTransition, ::view-transition CSS); user decision 2026-11-11.
+No view transitions (React ViewTransition, startViewTransition, ::view-transition CSS).

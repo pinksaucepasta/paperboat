@@ -9,13 +9,10 @@ import 'models.dart' show ReportsTo;
 
 /// What the app sends to GlitchTip (project "mobile") or to the account's own server, and how much.
 ///
-/// Nothing a user typed, received or named leaves the device: exception messages (they can hold file names, machine
-/// names or terminal text), breadcrumbs, request data, the user and the device's name are removed; only the
-/// exception type and its stack frames stay. Each distinct error is sent once per process, and at most
-/// [maxEvents] events in all, so a failure that repeats in a loop is one event and a crash is one event (the same
-/// rule as the Go core: cli/internal/errorreport floods, cli/mobile Core.report streaks).
-/// Nothing is sent while [enabled] says no: the Settings switch, read for each event, so an event raised just as the
-/// switch went off is dropped too.
+/// Nothing a user typed, received or named leaves the device: exception messages (they can hold file, machine or
+/// terminal text), breadcrumbs, request data, the user and the device's name are removed; only the exception type and
+/// its stack frames stay. Each distinct error is sent once per process, and at most [maxEvents] in all, so a loop or a
+/// crash is one event. [enabled] is the Settings switch, read for each event.
 class ReportFilter {
   ReportFilter({this.maxEvents = 10, this.enabled = _always});
 
@@ -130,7 +127,7 @@ void reportToServer(Core core, SentryEvent event) {
 
 /// Keeps the app's reporting in step with [to] (the core's decision and the Settings switch), checked now and whenever
 /// [changes] notifies: Sentry is started for the place the reports go, and closed when that changes, which also stops
-/// the native Android SDK and drops what it queued. Tailscale has the same switch (SettingsView.kt).
+/// the native Android SDK and drops what it queued.
 Future<void> followReporting({
   required String dsn,
   required String release,

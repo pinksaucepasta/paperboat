@@ -11,7 +11,7 @@ import {
 } from "@/lib/terminal/browser-terminal-wasm"
 
 /**
- * The console side of a tunnel's inspector (PLAN F17). Captures stay on the machine: the
+ * The console side of a tunnel's inspector. Captures stay on the machine: the
  * server only issues per-action grants and a single-use ticket for a machine-scoped E2E channel;
  * every capture read and write travels inside that channel to the daemon's inspector API.
  */

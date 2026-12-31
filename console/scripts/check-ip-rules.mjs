@@ -1,9 +1,6 @@
-// Browser check for W-10 / W-11: IP rules and the flood-protection notice on lasting and temporary tunnel pages.
-//   STATE=<storage state of the owner> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TUNNEL=<tunnel id>
-//   [TEMPORARY=<temporary tunnel id>]  also checks its detail page
-//   node check-ip-rules.mjs
-// Saves rules through the chip inputs, reloads and sees them, shows the bad-entry error, restores the original rules,
-// and compares the flood notice with GET /v1/tunnels/<id>/status. Nothing secret is printed.
+// Browser check of IP rules and the flood-protection notice on tunnel pages; the original rules are restored.
+//   STATE=<owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TUNNEL=<tunnel id>
+//   [TEMPORARY=<temporary tunnel id>] node check-ip-rules.mjs
 import { chromium } from "playwright-core"
 
 const { STATE, CHROME, CONSOLE_ORIGIN: origin, TUNNEL: tunnel, TEMPORARY: temporary } = process.env

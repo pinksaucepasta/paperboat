@@ -1,11 +1,6 @@
-// Headless check for F10-07 (console vault setup, recovery code, recovery) on a live console, signed in as a
-// THROWAWAY account that has no ENV vault yet (tools/device-smoke/fresh_account.mjs signup DIR makes one).
-//   ORIGIN=<console origin> STATE=<the account's Playwright storage state> PW_CHROMIUM=<chromium> \
-//     [PW_MODULE=<playwright-core index.mjs>] node check-env-vault-recovery.mjs
-// Walks /environment: creates the vault in the browser (password + recovery code shown once), adds a variable,
-// recovers a locked vault with the code (new password, new code, old code dead, the variable still there),
-// changes the password, replaces the code, turns it off and on again. Passwords and codes are made here, never
-// printed, and must appear in no request the page sends. Prints PASS/FAIL per step; exits 1 when one failed.
+// Headless check of vault setup, recovery code and recovery on a live console, with a throwaway account without a vault.
+// Passwords and codes are made here, never printed, and must appear in no request.
+//   ORIGIN=<console origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node check-env-vault-recovery.mjs
 import { randomBytes } from "node:crypto"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

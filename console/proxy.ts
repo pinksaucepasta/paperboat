@@ -13,7 +13,7 @@ export function proxy(request: NextRequest) {
     headers.set("x-pb-path", request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.next({ request: { headers } })
   }
-  // An RSC fetch, prefetch or server action without a session starts no sign-in (G-02): a plain
+  // An RSC fetch, prefetch or server action without a session starts no sign-in: a plain
   // 401 makes the router fall back to a full page load, which then redirects once.
   if (!isDocumentNavigation(request.method, request.headers)) {
     return new NextResponse(null, { status: 401, headers: { "cache-control": "no-store" } })

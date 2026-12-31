@@ -14,10 +14,8 @@ import { Button } from "@/components/button"
 import { SectionHeading } from "@/components/section"
 
 /**
- * Transfers in progress (approved Team Inbox requests that are sending, paused or failed), to or
- * from your machines, with how far each got. Paused ones say what they wait for. Files that a machine or storage keeps
- * for a computer that is offline are listed until they arrive; their sender can cancel them. So are
- * files a phone has not collected.
+ * Transfers in progress to or from your machines, plus files that a machine or storage keeps for an offline computer or
+ * a phone (their sender can cancel them).
  */
 export function Transfers({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()

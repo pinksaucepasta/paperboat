@@ -1,15 +1,5 @@
-// Tiny mock control plane for the flow-state check (scripts/check-flow-state.mjs).
-// It answers what the console's pages need (shapes generated from
-// ../lib/api-responses.generated.json, so the console's response validation passes),
-// and treats any request carrying a session cookie as signed in: no WorkOS, no prod server.
-//
-// Run (from console/):
-//   node scripts/flow-state-mock.mjs            # listens on 127.0.0.1:4101 (MOCK_PORT to change)
-//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback \
-//     bun run dev -- --port 3101               # or: nice -n 15 bunx next build && nice -n 15 bunx next start --port 3101
-//   CONSOLE_ORIGIN=http://127.0.0.1:3101 PW_MODULE=/tmp/opencode/flowstate/node_modules/playwright-core/index.mjs \
-//     CHROME=$HOME/.cache/ms-playwright/chromium-1248/chrome-linux-arm64/chrome \
-//     node scripts/check-flow-state.mjs
+// Mock control plane for check-flow-state.mjs: any session cookie is signed in. Listens on 127.0.0.1:4101 (MOCK_PORT).
+//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback bun run dev -- --port 3101
 import http from "node:http"
 import { readFileSync } from "node:fs"
 

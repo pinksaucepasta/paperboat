@@ -63,10 +63,8 @@ export function MachineFiles() {
 const rowKey = (row: Row) => (row.note ? row.key : `${row.machine.id}/${row.file.id}`)
 
 /**
- * One machine's Paperboat Inbox: files sent from here, dropped into a terminal, sent with `pb send`,
- * or approved from a teammate. Files are browsed one machine at a time (picked from the list or the
- * header); the machine answers for its own Inbox live, nothing is stored, and an offline machine's
- * Inbox is unavailable until it is back.
+ * One machine's Paperboat Inbox. The machine answers for its own Inbox live and nothing is stored, so an offline
+ * machine's Inbox is unavailable until it is back.
  */
 export function FileList({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)

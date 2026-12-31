@@ -1,11 +1,8 @@
-// A stub control plane with believable rows for the pages people use every day: Tunnels, Terminals, Recordings,
-// Files, Config sync, Team, Usage, Billing, Account and CLI approval. Nothing real is read or sent.
-//   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
+// Stub control plane with believable rows for the everyday pages; nothing real is read or sent.
+//   node scripts/pages-stub.mjs     # 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
-// The pb-dev-session cookie picks the scenario: "rows" (default), "away" (rows, the phone not connected), "empty" (a new account), "many" (long names, several
-// pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
-// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy; in Acme a member), "admin", "billing", "auditor" (that role in Acme). Selecting the workspace works as in production
-// (pb-workspace: "personal" or "acme").
+// The pb-dev-session cookie picks the scenario: rows (default), away, empty, many, large, failing, slow, teams, noteam,
+// slowed, own, member, admin, billing, auditor. The pb-workspace cookie is "personal" or "acme".
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"

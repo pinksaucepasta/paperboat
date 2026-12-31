@@ -6,9 +6,8 @@ import { removeMachine, type Machine } from "@/lib/api"
 import { ConfirmAction } from "@/components/list-toolbar"
 
 /**
- * Removing a machine cannot be undone, so it asks for the machine's name, the way GitHub and
- * Vercel confirm deleting a repository or project. A phone is only signed out (it comes back by signing in), so it asks
- * for no name.
+ * Removing a machine cannot be undone, so it asks for the machine's name. A phone is only signed out (it comes back by
+ * signing in), so it asks for none.
  */
 export function RemoveMachineDialog({
   machine,

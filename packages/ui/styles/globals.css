@@ -8,7 +8,7 @@
 @custom-variant dark (&:is(.dark *, :where(html:not(.dark, [data-self-hosted]) .sign-in-card *)):not(:where(html.dark:not([data-self-hosted]) .sign-in-card *)));
 
 @theme inline {
-  /* Body 15px and secondary lines 13px (Tailscale sits at 16px, most dashboards at 14px/12px);
+  /* Body 15px and secondary lines 13px;
      monospace values are set a step below body because the mono face runs large. */
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;

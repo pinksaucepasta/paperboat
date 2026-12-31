@@ -1,14 +1,9 @@
-// Teams session recordings in the console: the key, list, replay and the terminal's REC control.
-//   STATE=<storage state of a team owner> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace id> [PW_MODULE]
-//   [MACHINE=<team machine id, online, with a recording key set up>]  terminal rows: start, REC, stop
-//   [RECORDING=<recording id> VAULT_PASSWORD_FILE=<file holding the owner's vault password>]  replay rows
-//   [TINY_RECORDING=<id of a recording under a second long> VAULT_PASSWORD_FILE]  a few keystrokes still replay with a length
-//   [OFFLINE_RECORDING=<recording id on an offline machine>]  the offline state
-//   [LONG_RECORDING=<id of a recording of tens of MB> VAULT_PASSWORD_FILE]  removing replay permission closes an open replay.
-//     DESTRUCTIVE: removing the team's only replay rule deletes the owner's sealed copy of the recording key (by design), and
-//     adding the rule back does not restore it. Run it last, on a team whose recording key you can set up again.
-//   node check-recordings.mjs
-// Rows without their variables are skipped and say so. Nothing secret is printed: no password, ticket or terminal text.
+// Teams session recordings in the console. Rows without their variables are skipped and say so; nothing secret is printed.
+//   STATE=<team owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace id> [PW_MODULE]
+//   [MACHINE=<online team machine with a recording key>] [RECORDING=<id> VAULT_PASSWORD_FILE=<file>]
+//   [TINY_RECORDING=<id under a second long>] [OFFLINE_RECORDING=<id>] [LONG_RECORDING=<id of tens of MB>] node check-recordings.mjs
+// LONG_RECORDING is DESTRUCTIVE: removing the only replay rule deletes the owner's copy of the recording key. Run it last,
+// on a team whose recording key you can set up again.
 import { readFileSync } from "node:fs"
 
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.
@@ -343,7 +338,7 @@ try {
     if (session) await ctx.request.delete(`${origin}/api/v1/terminal-sessions/${session}`).catch(() => {})
   } else skip("terminal rows", "MACHINE not set")
 
-  // 6. Removing the viewer's replay permission closes a replay that is still downloading (F25-05). The team's replay
+  // 6. Removing the viewer's replay permission closes a replay that is still downloading. The team's replay
   // rules become terminal rules in the policy file while the replay streams, then the file is put back.
   if (process.env.LONG_RECORDING && process.env.VAULT_PASSWORD_FILE) {
     const editor = await ctx.newPage()

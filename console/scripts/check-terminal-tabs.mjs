@@ -1,9 +1,5 @@
-// The terminal page's tabs, against scripts/pages-stub.mjs (its header says how to start the stub and the console): the
-// strip is under the breadcrumb, "+" shows a new terminal on the same machine before the server has answered, the arrow
-// (and a right click or long press on "+") offers every machine, a tab has its own menu, and the keyboard walks it all.
-// The stub has no machine behind it, so no terminal here reaches "attached"; that is check-terminal-rows.mjs.
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-terminal-tabs.mjs
+// The terminal page's tabs, against pages-stub.mjs (no machine behind it, so no terminal attaches).
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir>] node scripts/check-terminal-tabs.mjs
 import { mkdirSync } from "node:fs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"

@@ -1,4 +1,4 @@
-// Browser check for F13-02/F13-06. Paste into the console of a signed-in tab on /usage (7 days
+// Browser check of the Usage page. Paste into the console of a signed-in tab on /usage (7 days
 // selected) for the workspace to check. Reads the API for the same window and compares the
 // Direct / Relay / Edge cards with it, then compares billing "used" with relay + edge over the
 // allowance period: direct bytes are shown but never charged. Prints one row per check.

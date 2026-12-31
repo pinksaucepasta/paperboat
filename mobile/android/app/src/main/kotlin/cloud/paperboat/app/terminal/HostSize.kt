@@ -3,10 +3,8 @@ package cloud.paperboat.app.terminal
 import kotlin.math.max
 
 // The host gives the PTY the size of the window that was last active (hostruntime/session/window_size.go) and tells
-// every attached window with ESC [ 8 ; rows ; cols t in the output (manager_input.go). The console applies it
-// (console/lib/terminal/use-terminal-connection.ts: terminal.resize to the host size); tmux draws a client that
-// does not control the size at the window's size too. Ghostty ignores the request, so this reads it out of the byte
-// stream, in order with the output around it.
+// every attached window with ESC [ 8 ; rows ; cols t in the output (manager_input.go). Ghostty ignores the request,
+// so this reads it out of the byte stream, in order with the output around it.
 
 internal sealed interface Piece {
   class Output(val data: ByteArray) : Piece

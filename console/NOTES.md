@@ -25,14 +25,14 @@ owns it.
   feature). What a server has is `features` in `GET /v1/client-configuration`: show or offer an optional thing only when
   its name is there.
 
-- **API answers are checked at the boundary** (W-08). `lib/api-schema.d.ts` (types) and
+- **API answers are checked at the boundary**. `lib/api-schema.d.ts` (types) and
   `lib/api-responses.generated.json` (the shape of each answer's `data`) are generated from
   `server/docs/openapi.json` (`bun run api:types`, `bun run api:responses`); `bun run api:check` in `check` fails when
   either is stale. `api()` and the other readers call `checked()` (`lib/api-validate.ts`): unknown fields are ignored,
   a wrong type or a missing required field throws `ApiError` `invalid_response` naming the operation and field (the
   server prefetch drops such an answer so the browser shows the same error). Enums and limits are not checked, so
   new server values do not break pages. `scripts/check-api-shapes.ts` reads every documented parameterless GET through
-  the live console and validates it: it found `os_boot_id` and `tags` wrong in the document on 2026-11-16. Answers
+  the live console and validates it: it found `os_boot_id` and `tags` wrong in the document. Answers
   with no documented shape (`data` typed as anything) are not checked. Response types are the document's
   (`Schemas[...]`, `Data<path, method>`); nothing is hand-written except console-only wrappers. The
   console checks answers against the main branch's document, so deploy the server before the console that needs it.
@@ -78,7 +78,7 @@ owns it.
   `PATCH /v1/machines/{id}` after pairing because the installers cannot carry them.
 - **Docs.** Help → Docs is a placeholder until a docs site exists.
 
-## Gaps found while adding history, config, ENV and team controls (2026-11-16)
+## Gaps found while adding history, config, ENV and team controls
 
 - **Readiness is machine-only.** `GET /v1/tunnels/{id}/readiness` needs the owner machine's signed proof, so the
   console cannot read it; a temporary tunnel's page shows the lease state instead.
@@ -118,7 +118,7 @@ The sidebar has these sections; each needs the listed control-plane support.
   section shows "—" for an edge and "No relay times from <machine> in the last hour" until the machine
   reports. There are no sample numbers. Relay times come from the user daemon
   (`cli/internal/daemoncmd/relay_latency.go`, needs the user's CLI credential) and only 1 of 8 online
-  machines reported any on 2026-11-09, while all 8 reported edges. Needed: find why the others skip
+  machines reported any, while all 8 reported edges. Needed: find why the others skip
   (the reporter logs "relay latency report skipped" with the stage), and an API listing the account's relays (`GET /v1/edges` lists edges only)
   so Network can name Paperboat's relays without measurements. `scripts/check-network-latency.js` compares the page with the API.
 
@@ -209,7 +209,7 @@ Backend gaps against this (current behaviour in brackets):
 - Machine approval: built (`approve_new_machines`, `machine_requests`, share/approve/decline actions).
 - A default grant applied when a machine joins a team, settable at enrollment [grants are
   separate `POST /v1/teams/{id}/machine-grants`; a bound machine without one is unusable].
-- Team → personal transfer: server and CLI built (`transfer_to_personal`, back to the enroller, who must still be in the team); the console has no action for it yet (PLAN Log request).
+- Team → personal transfer: server and CLI built (`transfer_to_personal`, back to the enroller, who must still be in the team); the console has no action for it yet.
 - Moving wipes machine-scoped env values, ends sessions, stops public publications [the move is
   rejected while public tunnels exist; env handling unspecified].
 - Members leaving: what happens to machines they shared [unspecified].
@@ -227,7 +227,7 @@ uses and what it replaces.
   environment password (`lib/envvault/`): the CLI's own Go crypto (`cli/cmd/environmentvault-wasm`, built by
   `scripts/build-environment-vault-wasm.sh`) runs in a worker, and keys exist only in its memory (terminating the worker
   is the lock; 10 minutes idle or page leave).
-- A saved value is never shown, on purpose (user decision 2026-12-22): the engine has no action that returns one. Copy,
+- A saved value is never shown, on purpose: the engine has no action that returns one. Copy,
   move and .env import hand it sealed records or the typed text, and get sealed records back.
 - The list is one read (`GET /v1/environment/records`) and one engine call for every place; a change is one batch write
   (`records-write`) however many variables it sets. Nothing polls.
@@ -403,9 +403,8 @@ A stored request names them only on the receiving machine, and here while ENV is
 
 ## Access and Recipes (file editors)
 
-`/access` and `/recipes` are text-file editors, not forms (user decision 2026-11-21 removed only the
-experimental visual editor; commit 75c21a7d05 removed both pages by mistake and they were restored
-2026-12-02). Nothing was removed from the server or CLI side.
+`/access` and `/recipes` are text-file editors, not forms (only the experimental visual editor
+was removed).
 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
@@ -531,7 +530,7 @@ its member, machine, time and the access events instead.
 ## Machine details worth reporting in the heartbeat
 
 The machine payload carries capabilities, availability, runtime diagnostics and versions. A
-Tailscale-grade machine page would also need, reported by the daemon and stored per machine:
+fuller machine page would also need, reported by the daemon and stored per machine:
 
 - **Connectivity:** the daemon already measures per-peer latency and connection mode
   (`PeerStatus.LatencyMs` / `ConnectionMode` in `cli/internal/daemonrpc/backend.go`, shown by
@@ -589,7 +588,7 @@ feature, from the same audit log and usage reports. For them the console says `P
 most once a minute and under the same switches; it holds no page and nothing else. The server ignores it
 while the page reads PostHog. This is why the Settings switch is there on every server.
 
-Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
+Verified end to end: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
 tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,
 `machine_paired` and `tunnel_created` and that the analytics host answered each with HTTP 200
 (`private smoke receipt console-analytics-20261116.txt`). The check cannot read PostHog's own event list (no personal

@@ -138,7 +138,7 @@ await ctx.route("**/api/v1/**", async (route) => {
 
 const bell = page.getByRole("button", { name: /^Requests, \d+ waiting$/ })
 const refresh = async () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-// The stub records an answer when its request arrives; the page's own text can change before that (G-42 2026-12-03 read "inv-1 decline" for the machine's Accept).
+// The stub records an answer when its request arrives; the page's own text can change before that.
 const waitAnswer = async (answer) => {
   for (let i = 0; i < 150 && state.answers.at(-1) !== answer; i++) await page.waitForTimeout(100)
 }

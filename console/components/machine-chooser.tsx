@@ -19,11 +19,8 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/comp
 import { Table } from "@/components/data-table"
 
 /**
- * For pages that show one machine at a time (Files): the workspace's machines to pick from,
- * online first, in the machines table's row pattern (name, then status dot; offline ones say since
- * when under the name). Each row opens `href(id)`, the same URL the header's machine picker sets; offline
- * machines are listed too (the page says what it can't reach). Arrow keys move between rows and
- * Enter opens one. A workspace with one machine goes straight to it. `action` sits at the right of the search field.
+ * The machine list for pages that show one machine at a time (Files): online first, offline ones listed too. A
+ * workspace with one machine goes straight to it. `action` sits at the right of the search field.
  */
 export function MachineChooser({ href, action }: { href: (id: string) => string; action?: React.ReactNode }) {
   const router = useRouter()

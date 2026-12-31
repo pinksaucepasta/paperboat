@@ -4,14 +4,10 @@ import { maskLog } from "@/lib/log-line"
 import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
 
 /**
- * One configuration for the browser, Node and edge runtimes. Errors and sampled traces: no session replay, no breadcrumbs
- * (they would carry console output, clicks and request URLs), no user, cookie, header, body or query collection, no outgoing-request
- * spans or trace headers; every event goes through maskEvent and every transaction through maskTransaction (route name, ids
- * and timings only), and the page server's own log lines through maskLog. Budgets make a flood impossible whatever the cause: only so
- * many events, transactions and lines leave a process in a minute (the rest are dropped here, before the network).
- * Without PAPERBOAT_SENTRY_DSN the SDK is off and reports nothing. The release is the build's commit (next.config.ts).
+ * One configuration for the browser, Node and edge runtimes: errors and sampled traces only; no replay, breadcrumbs,
+ * user, cookies, headers, bodies or outgoing-request spans. Everything goes through the masks, and per-minute budgets
+ * make a flood impossible. Without PAPERBOAT_SENTRY_DSN the SDK is off. The release is the build's commit.
  */
-/** Integrations that collect request data, breadcrumbs, sessions, replay or feedback: never run here. */
 const dropped =
   /^(Breadcrumbs|HttpContext|BrowserSession|Console|Http|NodeFetch|Replay|ReplayCanvas|Feedback|GraphQLClient)$/
 

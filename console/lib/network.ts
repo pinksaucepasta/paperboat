@@ -18,10 +18,9 @@ import {
 import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 
 /*
- * A workspace's own servers (`/v1/selfhost/...`), each in a region the owner names (servers of one region back each other up).
- * An install line made here adds a Linux server, and the owner chooses what it runs: tunnels, a relay or both. Pools say which
- * servers to use: relays choose global and own, only own, or only global (account-only); tunnels are served by Paperboat's
- * regions or only by yours, per workspace. Pools name a server's two roles as installations.
+ * A workspace's own servers (`/v1/selfhost/...`), grouped in named regions; each Linux server runs tunnels, a relay or
+ * both. Pools choose relays (global and own, only own, or only global) and whether tunnels use Paperboat's regions or
+ * only yours.
  */
 
 export type Capability = "relay" | "tunnel"
