@@ -26,6 +26,7 @@ import {
 } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { limitOf, typists, undecidedText } from "@/lib/terminal/workspace-policy"
+import { setWorkspace } from "@/lib/workspace"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -199,7 +200,11 @@ function Share({
       <>
         <p className="text-sm" data-terminal-share-refused>
           Your{" "}
-          <Link href="/access" className="underline underline-offset-4">
+          <Link
+            href="/access"
+            className="underline underline-offset-4"
+            onClick={() => session.owner_team_id && setWorkspace(session.owner_team_id)}
+          >
             policy
           </Link>{" "}
           doesn’t allow sharing {rules.sharing === "off" ? "terminals" : "this terminal"}.

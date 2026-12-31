@@ -121,6 +121,8 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
         description={
           recovery.isPending ? (
             <Skeleton className="my-0.5 h-4 w-8" />
+          ) : recovery.isError ? (
+            "Couldn’t be read"
           ) : recovery.data ? (
             "On"
           ) : passkeys.known ? (
@@ -133,6 +135,10 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
         <span className="flex gap-2">
           {recovery.isPending ? (
             <Skeleton className="h-8 w-36" /> // whether there is one to replace is not known yet
+          ) : recovery.isError ? (
+            <Button variant="outline" onClick={() => void recovery.refetch()}>
+              Retry
+            </Button>
           ) : recovery.data ? (
             <>
               <Button variant="outline" onClick={() => onChange("replace")}>
