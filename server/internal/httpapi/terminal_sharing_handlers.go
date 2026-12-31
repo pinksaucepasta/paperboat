@@ -28,7 +28,8 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
-		if query.Owner != "shared" { // what is shared by email is in no workspace
+		// What is shared by email is in no workspace; a sign-in bound to one sees nothing outside it.
+		if _, pinned := workspace.Pinned(ctx); pinned || query.Owner != "shared" {
 			ctx = personalWorkspaceContext(ctx)
 		}
 		items, total, err := service.TerminalSessionInventory(ctx, account, usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, MachineID: machineID})
