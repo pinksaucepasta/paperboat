@@ -188,7 +188,10 @@ workflows:
       - ci: {name: server-shard-3, job: server, shard: "3", shards: "4"}
       - ci: {name: server-shard-4, job: server, shard: "4", shards: "4"}
       - ci: {name: scim, job: scim} # the team directory against scim2-tester and a real authentik; only when server/ee/teamidentity changed (tools/ci_reuse.py ONLY)
-      - ci: {name: console, job: console}
+      - ci: {name: console-shard-1, job: console, shard: "1", shards: "4"} # what each holds: bun_module in tools/ci-job.sh
+      - ci: {name: console-shard-2, job: console, shard: "2", shards: "4"}
+      - ci: {name: console-shard-3, job: console, shard: "3", shards: "4"}
+      - ci: {name: console-shard-4, job: console, shard: "4", shards: "4"}
       - ci: {name: admin, job: admin}
       - ci: {name: core-web, job: core-web} # the core image with console and admin: owner signs up, every page opens
       - ci: {name: smoke, job: smoke, size: medium}
@@ -218,7 +221,7 @@ workflows:
           events: true
           requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console-shard-1, console-shard-2, console-shard-3, console-shard-4, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-multi, skip-audit]
   skip:
     when:
       and:

@@ -345,14 +345,19 @@ bun_module() { # console and admin
     step "build $job" && (cd "$job" && bun run build) >/tmp/ci-output/build.log 2>&1 || { tail -n 60 /tmp/ci-output/build.log; failed=1; return 0; }
     install_chromium; loading_check; return 0
   fi
-  step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
-  step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
+  # The console's shards (SHARD=1..4): 1 the check and what pages show while they load, 2 to 4 the scripted browser checks.
+  if in_shard 1; then
+    step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
+    step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
+  fi
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "$job in a browser" && install_chromium
-  loading_check
+  if in_shard 1; then loading_check; fi
   mkdir -p /tmp/ci-output/shots
-  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; elif [ "$SHARD" != 1 ]; then console_browser; fi
 }
+
+in_shard() { [ -z "$SHARD" ] || [ "$SHARD" = "$1" ]; }
 
 loading_check() { # what the built console or admin shows while it loads, against the loaded page (tools/web-loading.mjs)
   step "$job while it loads"
@@ -370,16 +375,31 @@ install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_C
 
 console_browser() { # against stub servers, no real one
   in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
+  if in_shard 2; then console_own_servers; fi
+  if [ "$SHARD" = 2 ]; then return 0; fi
+  console_one_server
+}
+
+console_own_servers() { # checks that start a stub server and a console of their own
   mkdir -p /tmp/ci-output/shots; SHOTS=/tmp/ci-output/shots in_dir console node scripts/run-network-checks.mjs
   in_dir console timeout 600 node scripts/check-regions.mjs # its own stub and console
   in_dir console timeout 600 node scripts/check-private-domain.mjs # likewise
   mkdir -p /tmp/ci-output/shots/dns /tmp/ci-output/shots/dns-badges
   SHOTS=/tmp/ci-output/shots/dns in_dir console timeout 600 node scripts/check-dns-status.mjs # likewise
   SHOTS=/tmp/ci-output/shots/dns-badges in_dir console timeout 600 node scripts/check-dns-binding-badges.mjs # likewise
+  SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
+}
+
+console_one_server() { # checks against one stub server and one console
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
   (cd console && PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
+  if in_shard 3; then console_checks_a; fi
+  if in_shard 4; then console_checks_b; fi
+}
+
+console_checks_a() {
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/company in_dir console timeout 900 node scripts/check-company-sign-in.mjs
@@ -387,6 +407,9 @@ console_browser() { # against stub servers, no real one
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 900 node scripts/check-inspector.mjs /tmp/ci-output/shots/inspector
+}
+
+console_checks_b() {
   local terminal
   for terminal in size panes tabs details; do # against the same stub and console
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
@@ -395,7 +418,6 @@ console_browser() { # against stub servers, no real one
   ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/passkeys in_dir console timeout 900 node scripts/check-vault-passkeys.mjs # a name: no passkey belongs to an address
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
-  SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }
 
 visual_job() { # RUN=<before>..<after>: console and admin of two commits photographed against the same stubs (tools/web-visual-diff.mjs)

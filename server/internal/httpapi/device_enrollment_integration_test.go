@@ -24,6 +24,9 @@ func (f deviceEnrollmentFixture) authorize(body map[string]any, want int) device
 	if body["device_type"] == nil {
 		body["device_type"] = "desktop"
 	}
+	if body["device_type"] == "app" {
+		body["scopes"] = testAppScopes
+	}
 	raw, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/authorize", bytes.NewReader(raw))
 	req.RemoteAddr = "198.51.100.20:1234"

@@ -34,7 +34,7 @@ type scimFixture struct {
 func newSCIMFixture(t *testing.T, store *db.DB, name string) *scimFixture {
 	t.Helper()
 	x := name + fmt.Sprint(time.Now().UnixNano())
-	f := &scimFixture{t: t, store: store, seats: &fakeSeats{}, x: x, team: "scim-" + x, owner: "scim_owner_" + x, domain: x + ".test"}
+	f := &scimFixture{t: t, store: store, seats: &fakeSeats{db: store}, x: x, team: "scim-" + x, owner: "scim_owner_" + x, domain: x + ".test"}
 	f.person(f.owner, "owner@"+f.domain)
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'SCIM team')`, f.team, f.owner)
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, f.owner)
@@ -314,11 +314,20 @@ func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
 	if got := attributes["urn:ietf:params:scim:schemas:core:2.0:User"]; got != "active displayName emails externalId name userName" && got != "active displayName emails name userName" {
 		t.Fatalf("published for a user: %q", got)
 	}
-	if got := attributes["urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"]; got != "" {
-		t.Fatalf("published of the extension: %q", got)
+	const extension = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+	if _, there := attributes[extension]; there {
+		t.Fatalf("published: %v", attributes)
+	}
+	for _, item := range f.want(200, "GET", "/ResourceTypes", "")["Resources"].([]any) {
+		if item.(map[string]any)["schemaExtensions"] != nil {
+			t.Fatalf("an extension is offered: %v", item)
+		}
 	}
 
 	id := f.user("ann@" + f.domain)
+	if named := f.want(200, "GET", "/Users/"+id, "")["schemas"].([]any); len(named) != 1 || named[0] == extension {
+		t.Errorf("schemas of a person: %v", named)
+	}
 	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"G","externalId":"x","members":[{"value":"`+id+`"}]}`)["id"].(string)
 	for query, want := range map[string]string{
 		"/Users/" + id + "?attributes=userName":                                                "id schemas userName",
@@ -342,6 +351,17 @@ func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
 
 	// Not kept, and no reason to refuse a provider's standard settings.
 	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"nickName","value":"A"},{"op":"add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"X"}`))
+	for _, operation := range []string{`{"op":"add","path":"` + extension + `","value":{"department":"X"}}`, `{"op":"Replace","path":"` + extension + `","value":{}}`, `{"op":"remove","path":"` + extension + `"}`} {
+		f.want(200, "PATCH", "/Users/"+id, patch(operation))
+	}
+	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"`+extension+`","value":{}},{"op":"replace","path":"displayName","value":"Ann"}`)); out["displayName"] != "Ann" {
+		t.Errorf("the change after the extension: %v", out)
+	}
+	f.want(400, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"`+extension+`","value":"X"}`))
+	member := f.want(200, "GET", "/Groups/"+group, "")["members"].([]any)[0].(map[string]any)
+	if member["value"] != id || member["type"] != "User" || member["$ref"] != "https://api.example.test/scim/v2/Users/"+id {
+		t.Errorf("a member: %v", member)
+	}
 	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"remove","path":"name"}`)); out["name"] != nil {
 		t.Errorf("a removed name: %v", out["name"])
 	}
@@ -538,6 +558,65 @@ func TestPostgresSCIMMembership(t *testing.T) {
 		t.Fatalf("off: %+v %v", st.Directory, err)
 	}
 	f.want(401, "GET", "/Users", "")
+}
+
+// Who was in the team before the provider listed them keeps their role until a mapped group gives one; from then on it is the groups'.
+func TestPostgresSCIMKeepsTheRolePeopleHad(t *testing.T) {
+	store := testStore(t)
+	f := newSCIMFixture(t, store, "roles")
+	before := map[string]string{}
+	ids := map[string]string{}
+	for _, role := range []string{"admin", "billing", "auditor", "member"} {
+		account := "scim_" + role + "_" + f.x
+		f.person(account, role+"@"+f.domain)
+		f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true)`, f.team, account, role)
+		before[account], ids[role] = role, f.user(role+"@"+f.domain)
+	}
+	kept := func(when string) {
+		t.Helper()
+		for account, role := range before {
+			if got := f.role(account); got != role {
+				t.Fatalf("%s: %s is %q, was %q", when, account, got, role)
+			}
+		}
+	}
+	f.sync()
+	kept("first linked")
+	if n := f.count(`SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active AND directory_user_id IS NOT NULL`, f.team); n != 4 {
+		t.Fatalf("%d are linked", n)
+	}
+	f.want(200, "PATCH", "/Users/"+ids["admin"], patch(`{"op":"replace","value":{"displayName":"A"}}`))
+	f.sync()
+	kept("synced again")
+
+	member := func(op, id string) string {
+		return patch(`{"op":"` + op + `","path":"members","value":[{"value":"` + id + `"}]}`)
+	}
+	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Auditors"}`)["id"].(string)
+	f.maps(group, "auditor")
+	f.want(204, "PATCH", "/Groups/"+group, member("add", ids["admin"]))
+	f.sync()
+	admin := "scim_admin_" + f.x
+	if f.role(admin) != "auditor" || f.role("scim_billing_"+f.x) != "billing" {
+		t.Fatalf("a group names one of them: %q, the other %q", f.role(admin), f.role("scim_billing_"+f.x))
+	}
+	f.want(204, "PATCH", "/Groups/"+group, member("remove", ids["admin"]))
+	if f.sync(); f.role(admin) != "member" {
+		t.Fatalf("out of the group: %q", f.role(admin))
+	}
+	// A role that a group's invitation gave is no role they had.
+	ann := "scim_ann_" + f.x
+	f.person(ann, "ann@elsewhere"+f.x+".test")
+	annID := f.user("ann@elsewhere" + f.x + ".test")
+	f.want(204, "PATCH", "/Groups/"+group, member("add", annID))
+	f.sync()
+	if _, err := teams.NewService(store).Accept(context.Background(), ann, f.invitation(annID), teams.AcceptRequest{OperationID: "op_ann_" + f.x}); err != nil {
+		t.Fatal(err)
+	}
+	f.want(204, "PATCH", "/Groups/"+group, member("remove", annID))
+	if f.sync(); f.role(ann) != "member" {
+		t.Fatalf("invited by a group, out of it before the link: %q", f.role(ann))
+	}
 }
 
 // Thousands of people go in in batches, one page at a time comes out, and somebody whose removal has to wait keeps nobody else in.
