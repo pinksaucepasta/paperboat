@@ -22,8 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// MaxDesiredAddressRecords bounds one hostname's IPv4 and its IPv6 addresses, each: they are two DNS answers. The wildcard names fit their answer to it (app edge_wildcard_dns.go).
-const MaxDesiredAddressRecords = 16
+// MaxDesiredAddressRecords bounds one hostname's IPv4 and its IPv6 addresses, each: they are two DNS answers,
+// and 32 IPv6 addresses are about 960 bytes, below the 1,232 that pass every network. The wildcard names fit their answer to it (app edge_wildcard_dns.go).
+const MaxDesiredAddressRecords = 32
 
 type AddressRecordProvider interface {
 	ListAddressRecords(context.Context, string, string) ([]AddressRecord, error)

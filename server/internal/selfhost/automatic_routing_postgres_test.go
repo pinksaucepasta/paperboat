@@ -171,11 +171,12 @@ func TestAFullRegionRefusesOneMoreEdge(t *testing.T) {
 		name := fmt.Sprintf("full%d", i)
 		f.own(name, "account", f.owner, f.node(name, f.own1, 0))
 	}
-	want := "This region already has 8 edges, the most a region can have. Choose another region."
+	full := fmt.Sprintf("This region already has %d edges", edgesPerRegion)
+	want := full + ", the most a region can have. Choose another region."
 	if err := room(f.personal, f.own1); !errors.Is(err, ErrLimit) || err.Error() != want {
 		t.Fatalf("a full region: %v", err)
 	}
-	if join, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil || join.Notice != "This region already has 8 edges. The new node will run a relay only." {
+	if join, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil || join.Notice != full+". The new node will run a relay only." {
 		t.Fatalf("an install line for a full region: %q %v", join.Notice, err)
 	}
 	relayOnly := server("only", true)

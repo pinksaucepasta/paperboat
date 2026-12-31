@@ -108,25 +108,25 @@ func TestDesiredAddressPublicationValidationAndRecordMatching(t *testing.T) {
 	}
 }
 
-func TestDesiredAddressPublicationCapsAtSixteenAddressesOfAKind(t *testing.T) {
+func TestDesiredAddressPublicationCapsTheAddressesOfAKind(t *testing.T) {
 	now := time.Now()
 	desired := DesiredAddressPublication{Owner: "tunnel_1", Hostname: "*.example.test", ResourceGeneration: 1, ReadinessVersion: "ready-v1", ObservedAt: now, ValidUntil: now.Add(time.Minute)}
-	for i := range 16 {
+	for i := range MaxDesiredAddressRecords {
 		desired.Addresses = append(desired.Addresses, fmt.Sprintf("8.8.8.%d", i+1))
 	}
-	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 16 {
-		t.Fatalf("16 addresses: %d %v", len(addresses), err)
+	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != MaxDesiredAddressRecords {
+		t.Fatalf("a full set of IPv4: %d %v", len(addresses), err)
 	}
 	desired.IPv6ReachabilityVerified = true
-	for i := range 16 {
+	for i := range MaxDesiredAddressRecords {
 		desired.Addresses = append(desired.Addresses, fmt.Sprintf("2606:4700::%d", i+1))
 	}
-	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 32 {
-		t.Fatalf("16 of each kind: %d %v", len(addresses), err)
+	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 2*MaxDesiredAddressRecords {
+		t.Fatalf("a full set of each kind: %d %v", len(addresses), err)
 	}
-	desired.Addresses = append(desired.Addresses, "8.8.8.17")
+	desired.Addresses = append(desired.Addresses, fmt.Sprintf("8.8.8.%d", MaxDesiredAddressRecords+1))
 	if _, _, err := validateDesiredAddressPublication(desired); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("17 IPv4 addresses: %v", err)
+		t.Fatalf("one IPv4 address too many: %v", err)
 	}
 }
 
@@ -534,7 +534,7 @@ func TestAddressPublishWritesEveryAddressWithoutWaitingForResolverOnPostgres(t *
 	}
 }
 
-// A full set (nine addresses here: eight edges and a v6 one) is written, then replaced address by address, within one Publish.
+// Nine addresses are written, then replaced address by address, each within one Publish.
 func TestAddressPublishWritesNineAddressesOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
@@ -782,12 +782,12 @@ func TestAFullSetIsReplacedAlthoughOneAddressIsRefused(t *testing.T) {
 	if got := providerAddresses(&provider.fakeAddressProvider); !slices.Equal(got, want) {
 		t.Fatalf("after one run %v, want %v", got, want)
 	}
-	if provider.dead[0] != 32 || provider.dead[1] != 16 || provider.dead[2] != 0 {
+	if provider.dead[0] != 2*MaxDesiredAddressRecords || provider.dead[1] != MaxDesiredAddressRecords || provider.dead[2] != 0 {
 		t.Fatalf("dead addresses left at each creation: %v, want them gone after the first of each kind", provider.dead)
 	}
 	provider.refused = ""
 	desired.ObservedAt = desired.ObservedAt.Add(time.Second)
-	if err := reconciler.Reconcile(context.Background(), desired); !WaitingForDNS(err) || len(provider.records) != 32 {
+	if err := reconciler.Reconcile(context.Background(), desired); !WaitingForDNS(err) || len(provider.records) != 2*MaxDesiredAddressRecords {
 		t.Fatalf("once it is accepted: %d records, %v", len(provider.records), err)
 	}
 }
