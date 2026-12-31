@@ -82,7 +82,7 @@ server=(--network host --tmpfs /state:mode=0700 -e PAPERBOAT_STATE_DIRECTORY=/st
   -e PAPERBOAT_OPERATOR_EMAIL=owner@example.test)
 name=web-test-server
 docker run -d --name web-test-server "${server[@]}" web-test-core sh -c 'paperboat-server migrate && exec paperboat-server serve' >/dev/null
-for _ in $(seq 90); do curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/healthz 2>/dev/null && break; sleep 1; done
+for _ in $(seq 90); do curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/readyz 2>/dev/null && break; sleep 1; done # ready some moments after it answers
 curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/readyz || fail "the core server does not answer /readyz"
 start=$(date +%s)
 docker run -d --name web-test-console --network host "${tracker[@]}" -e PORT=3100 -e PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \

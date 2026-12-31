@@ -18,7 +18,8 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+# After a failure nothing stays either: the test with two machines runs next on this one.
+trap 'rc=$?; [ $rc -eq 0 ] || { diagnose; sudo timeout 300 pbh uninstall --remove-data --yes >/dev/null 2>&1 || true; }; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -558,7 +559,7 @@ given=$({ sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/s
 [ "$(sed 's,.*/,,' <<<"$given" | sort -u | tr -d '\n')" = 1234567 ] || fail "not every part was given an address: $(sed 's,.*/,,' <<<"$given" | tr '\n' ' ')"
 while read -r dsn; do
   key=${dsn#https://}
-  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d '{"level":"error","platform":"other","message":"from the install test"}' >/dev/null || fail "project ${dsn##*/} takes no error"
+  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d "{\"event_id\":\"$(openssl rand -hex 16)\",\"level\":\"error\",\"platform\":\"other\",\"message\":\"from the install test\"}" >/dev/null || fail "project ${dsn##*/} takes no error"
 done <<<"$given"
 until_reported server console admin edge relay pb app
 for _ in $(seq 60); do lines=$(tracker 'logs/?limit=200' | python3 -c 'import collections, json, sys; print(dict(collections.Counter(l["projectId"] for l in json.load(sys.stdin))))'); [[ $lines != *"1:"* ]] || break; sleep 2; done
@@ -573,13 +574,20 @@ import concurrent.futures, json, sys, time, urllib.request, uuid
 def send(i):
     body = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}}).encode()
     request = urllib.request.Request("http://127.0.0.1:3910/api/7/store/", body, {"X-Sentry-Auth": "Sentry sentry_version=7, sentry_key=" + sys.argv[1]})
-    try: return urllib.request.urlopen(request, timeout=60).status
+    if time.monotonic() - start > 120: return "not sent"
+    try: return urllib.request.urlopen(request, timeout=10).status
     except urllib.error.HTTPError as error: return error.code
+    except OSError as error: return type(error).__name__ # it may be too busy to answer; Paperboat may not
 start = time.monotonic()
 with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(send, range(4000)))
 print("measured: 4000 errors in", round(time.monotonic() - start), "s, answers", {c: codes.count(c) for c in set(codes)})
 FLOOD
 answers || fail "many errors stopped the server"
+docker stats --no-stream --format 'measured: after them the tracker uses {{.MemUsage}} and {{.CPUPerc}}' "$container"
+began=$SECONDS
+for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
+tracker issues/ >/dev/null || { docker logs --tail 60 "$container"; docker top "$container"; fail "the tracker does not answer after many errors"; }
+echo "measured: the tracker answered again after $((SECONDS - began)) s"
 docker stats --no-stream --format 'measured: the tracker uses {{.MemUsage}}' "$container"
 echo "measured: its database $(sudo runuser -u postgres -- psql -X -Atq -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d glitchtip -c 'select pg_size_pretty(pg_database_size(current_database()))'), its files $(sudo du -sh "$state/tracker" | cut -f1), its image $(docker image inspect -f '{{.Size}}' "$(docker inspect -f '{{.Image}}' "$container")" | numfmt --to=iec)"
 docker pause "$container" >/dev/null

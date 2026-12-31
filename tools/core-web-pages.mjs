@@ -33,7 +33,9 @@ async function silentTracker(page, app, origin, paths) {
   for (const path of paths) {
     const start = Date.now()
     await page.goto(origin + path, { timeout: 15000 })
-    await page.locator("h1").first().waitFor({ timeout: 15000 })
+    // Open: the page names itself (a title, or its entry in the header's path) and no placeholder is left.
+    await page.waitForFunction(() => [...document.querySelectorAll("h1, header [aria-current=page]")].some((h) => h.offsetParent)
+      && !document.querySelector("main [data-slot=skeleton]"), null, { timeout: 15000 })
     console.log(`${app} ${path}: open after ${Date.now() - start} ms with a silent error tracker`)
     await page.evaluate(() => { setTimeout(() => { throw new Error("silent tracker check") }) })
     await page.waitForTimeout(1000)

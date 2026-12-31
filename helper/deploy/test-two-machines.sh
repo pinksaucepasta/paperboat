@@ -69,8 +69,9 @@ for _ in $(seq 60); do there docker info >/dev/null 2>&1 && break; sleep 1; done
 there docker info >/dev/null || fail "Docker does not run on the second machine"
 address() { docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' "$1"; }
 there systemd-run --quiet --unit=registry socat TCP-LISTEN:5000,bind=127.0.0.1,fork,reuseaddr "TCP:$(address pb-test-registry):5000"
-there install -d "$lib"
-docker cp -q "$work/pbh" "machine-b:$lib/pbh"; docker cp -q "$work/images.json" "machine-b:$lib/images.json"; docker cp -q "$work/ca.crt" machine-b:/root/ca.crt
+downloaded() { there install -d "$lib"; docker cp -q "$work/pbh" "machine-b:$lib/pbh"; docker cp -q "$work/images.json" "machine-b:$lib/images.json"; }
+downloaded
+docker cp -q "$work/ca.crt" machine-b:/root/ca.crt
 line() { # [PART]: what the admin panel's line does on the machine
   local code; code=pbm_$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d =)
   sql "insert into paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) values(sha256('$code'),array['${1:-console}'],'operator_1',now()+interval '1 hour')"
@@ -155,7 +156,7 @@ echo "$ip s3.$domain" | sudo tee -a /etc/hosts >/dev/null # the test domain has 
 line storage >"$work/files" 2>&1 & joining=$!
 for _ in $(seq 90); do there test -s "$state/server/internal-ca.crt" && there sh -c 'docker ps -qf name=-storage' | grep -q . && break; sleep 2; done
 # Its certificate comes from its own test CA, which the server has to trust. Real ones come from a public one.
-there cat "$state/server/internal-ca.crt" | sudo tee "$state/server/data/test-ca.crt" >/dev/null
+there cat "$state/server/internal-ca.crt" | sudo install -m 0600 /dev/stdin "$state/server/data/test-ca.crt" # pbh's backup takes only files nobody else reads
 sudo "$lib/pbh" restart server
 wait "$joining" || fail "the storage was not added: $(cat "$work/files")"
 [ "$(sql "select value->>'endpoint' from paperboat.installation_settings where name='file_storage'")" = "https://s3.$domain" ] || fail "the server keeps its files elsewhere"
@@ -167,6 +168,7 @@ part files
 tracker() {
 step "the error tracker alone on the second machine, with its database here"
 there "$lib/pbh" uninstall --remove-data --yes >/dev/null
+downloaded # uninstall takes pbh away too
 sql "delete from paperboat.installation_machines where name='machine-b'"
 sudo sed -i -e '/^PAPERBOAT_SENTRY_DSN=/d' -e "s|@127.0.0.1:55432/|@$(address pb-test-postgres):5432/|" "$settings" # an address both machines reach
 sudo "$lib/pbh" apply

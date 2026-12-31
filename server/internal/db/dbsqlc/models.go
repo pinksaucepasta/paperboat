@@ -3529,9 +3529,10 @@ type TeamInvitation struct {
 }
 
 type TeamJitRequest struct {
-	TeamID    string
-	AccountID string
-	CreatedAt time.Time
+	TeamID     string
+	AccountID  string
+	CreatedAt  time.Time
+	RetryAfter sql.NullTime
 }
 
 type TeamMachineGrant struct {
@@ -3567,6 +3568,7 @@ type TeamMember struct {
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
 	DirectoryReturns     sql.NullString
+	DirectoryRoleKept    bool
 }
 
 type TeamOidcProvider struct {
@@ -4365,6 +4367,7 @@ type UserMachinePairing struct {
 	FailureCode                          sql.NullString
 	AliasExplicit                        bool
 	DeviceTypeDetected                   sql.NullString
+	ByTeamToken                          bool
 }
 
 type UserMachinePairingReset struct {

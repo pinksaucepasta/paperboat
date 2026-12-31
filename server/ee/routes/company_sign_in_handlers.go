@@ -42,6 +42,7 @@ var companyRefusals = map[error]refusal{
 	oidclogin.ErrRefused:              {401, "company_provider_refused", "The company's sign-in did not confirm who you are. Try again; if it stays, the team's admin checks the client ID and the client secret."},
 	oidclogin.ErrExpired:              {401, "company_sign_in_expired", "This sign-in took too long or was opened in another browser. Start again."},
 	teamidentity.ErrNoAccess:          {403, "company_no_access", "You have no access to this team. Ask one of its admins for an invitation."},
+	teamidentity.ErrAccessOff:         {403, "company_access_off", "Your company turned off your access to this team. If that is a mistake, ask its IT team."},
 	teamidentity.ErrWorkOnly:          {403, "company_work_only", "This team only allows work accounts."},
 	teamidentity.ErrNoEmail:           {403, "company_no_email", "The company's sign-in gave no confirmed work address. The team's admin adds the e-mail address to what the provider sends."},
 	teamidentity.ErrNotCompanyAddress: {403, "company_not_company_address", "This address is not in one of the team's domains. Use your work account."},

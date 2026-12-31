@@ -122,7 +122,7 @@ GROUPS = {
     "helper": (("helper",), ["helper"]),
     "server": (("server",), ["server-lint", *shards("server", 4)]),
     "scim": ((), ["scim"]),  # ONLY
-    "console": (("console",), ["console"]),
+    "console": (("console",), shards("console", 4)),
     "admin": (("admin",), ["admin"]),
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
