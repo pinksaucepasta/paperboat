@@ -42,16 +42,59 @@ var errUnchecked = errors.New("an HTTP request began too late to be checked")
 // else passes byte for byte. dial opens a further connection to the app; app is the first one.
 //
 // TLS passes unread: an app that does its own TLS gets no headers and must not trust any.
-// shortcut: an Icecast source (SOURCE /x HTTP/1.0, then raw audio) and an HTTP client that closes its sending side before
-// the answer do not work; pass such requests as bytes with a checked head when somebody needs it.
 func Serve(ctx context.Context, client, app net.Conn, dial func(context.Context) (net.Conn, error), who Visitor) error {
 	held, greeting, request := opening(client, app)
 	if request {
+		var source *http.Request
+		var body io.Reader
+		if source, body, held = openSource(held, client); source != nil {
+			return serveSource(client, body, app, source, who)
+		}
 		return serveHTTP(ctx, client, held, app, dial, who)
 	}
 	return Join(
 		&conn{Conn: client, reader: newGuard(io.MultiReader(bytes.NewReader(held), client))},
 		&conn{Conn: app, reader: io.MultiReader(bytes.NewReader(greeting), app)})
+}
+
+// openSource reads the head of a request that is followed by a stream of no stated length, which no HTTP server reads as a
+// body: an Icecast source, SOURCE or, since 2.4, PUT with "Expect: 100-continue". It returns nil and the bytes it
+// read when this is another request.
+func openSource(held []byte, client net.Conn) (*http.Request, io.Reader, []byte) {
+	method, _, _ := bytes.Cut(bytes.TrimLeft(held, " \t\r\n"), []byte(" "))
+	if string(method) != "SOURCE" && string(method) != http.MethodPut {
+		return nil, nil, held
+	}
+	var read bytes.Buffer
+	_ = client.SetReadDeadline(time.Now().Add(requestPause))
+	reader := bufio.NewReader(io.TeeReader(io.MultiReader(bytes.NewReader(bytes.TrimLeft(held, " \t\r\n")), io.LimitReader(client, holdLimit)), &read))
+	r, err := http.ReadRequest(reader)
+	_ = client.SetReadDeadline(time.Time{})
+	if err != nil || r.ProtoMajor != 1 || !strings.HasPrefix(r.RequestURI, "/") || strings.ContainsAny(r.Host, "\r\n\x00") ||
+		len(r.TransferEncoding) > 0 || r.Header["Content-Length"] != nil ||
+		r.Method == http.MethodPut && !strings.EqualFold(r.Header.Get("Expect"), "100-continue") {
+		return nil, nil, read.Bytes()
+	}
+	ahead, _ := reader.Peek(reader.Buffered())
+	return r, io.MultiReader(bytes.NewReader(ahead), client), nil
+}
+
+// serveSource passes such a request on with its head written anew, and joins the rest. An app that reads no stream there
+// could take what follows for its next request, so that is watched as after any other first line.
+func serveSource(client net.Conn, body io.Reader, app net.Conn, r *http.Request, who Visitor) error {
+	Strip(r.Header)
+	who.Set(r.Header)
+	if r.Host != "" {
+		r.Header.Set("Host", r.Host)
+	}
+	var head bytes.Buffer
+	fmt.Fprintf(&head, "%s %s %s\r\n", r.Method, r.RequestURI, r.Proto)
+	_ = r.Header.Write(&head)
+	head.WriteString("\r\n")
+	if _, err := app.Write(head.Bytes()); err != nil {
+		return err
+	}
+	return Join(&conn{Conn: client, reader: newGuard(body)}, app)
 }
 
 // opening reads the client's first bytes until they show whether it speaks HTTP. It stops as soon as the app speaks
@@ -464,7 +507,9 @@ func serveHTTP(ctx context.Context, client net.Conn, held []byte, app net.Conn, 
 			}
 		}),
 	}
-	connection := &conn{Conn: client, reader: io.MultiReader(bytes.NewReader(held), client), closed: sync.OnceFunc(func() { close(closed) })}
+	connection := &patientConn{closed: closed, wake: make(chan struct{}),
+		conn: conn{Conn: client, reader: io.MultiReader(bytes.NewReader(held), client), closed: sync.OnceFunc(func() { close(closed) })}}
+	server.ConnState = func(_ net.Conn, state http.ConnState) { connection.setBusy(state == http.StateActive) }
 	err := server.Serve(&oneConn{conn: connection, closed: closed})
 	select {
 	case app := <-first: // no request came through
@@ -629,6 +674,94 @@ type conn struct {
 }
 
 func (c *conn) Read(p []byte) (int, error) { return c.reader.Read(p) }
+
+// halfClosedWait is how long a client that closed its sending side is waited on after the last bytes of its answer: it
+// looks the same as one that has gone. A variable for tests.
+var halfClosedWait = 30 * time.Second
+
+// patientConn keeps the end of the client's sending side from http.Server while it answers a request: the server takes it
+// for a client that has gone and cancels the request, but such a client (`printf ... | nc`) may be waiting for the answer.
+type patientConn struct {
+	conn
+	closed <-chan struct{}
+	ended  time.Time // when the client's side ended; only Read uses it, one at a time
+
+	mu       sync.Mutex
+	busy     bool
+	wrote    time.Time
+	deadline time.Time
+	wake     chan struct{} // closed when busy or deadline changes
+}
+
+func (c *patientConn) Read(p []byte) (int, error) {
+	if c.ended.IsZero() {
+		n, err := c.conn.Read(p)
+		if err != io.EOF {
+			return n, err
+		}
+		if c.ended = time.Now(); n > 0 {
+			return n, nil
+		}
+	}
+	for {
+		c.mu.Lock()
+		busy, deadline, wake, until := c.busy, c.deadline, c.wake, c.ended
+		if c.wrote.After(until) {
+			until = c.wrote
+		}
+		c.mu.Unlock()
+		until = until.Add(halfClosedWait)
+		now := time.Now()
+		if !busy || !until.After(now) {
+			return 0, io.EOF
+		}
+		if !deadline.IsZero() {
+			if !deadline.After(now) {
+				return 0, os.ErrDeadlineExceeded
+			}
+			if deadline.Before(until) {
+				until = deadline
+			}
+		}
+		timer := time.NewTimer(until.Sub(now))
+		select {
+		case <-timer.C:
+		case <-wake:
+		case <-c.closed:
+			timer.Stop()
+			return 0, net.ErrClosed
+		}
+		timer.Stop()
+	}
+}
+
+func (c *patientConn) Write(p []byte) (int, error) {
+	n, err := c.conn.Write(p)
+	c.mu.Lock()
+	c.wrote = time.Now()
+	c.mu.Unlock()
+	return n, err
+}
+
+func (c *patientConn) setBusy(busy bool) { c.change(func() { c.busy = busy }) }
+
+func (c *patientConn) SetReadDeadline(t time.Time) error {
+	c.change(func() { c.deadline = t })
+	return c.conn.SetReadDeadline(t)
+}
+
+func (c *patientConn) SetDeadline(t time.Time) error {
+	c.change(func() { c.deadline = t })
+	return c.conn.SetDeadline(t)
+}
+
+func (c *patientConn) change(set func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	set()
+	close(c.wake)
+	c.wake = make(chan struct{})
+}
 
 func (c *conn) Close() error {
 	if c.closed != nil {

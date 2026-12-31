@@ -343,59 +343,138 @@ func TestAppThatSpeaksFirst(t *testing.T) {
 	}
 }
 
+// An Icecast source sends a request without a length and then audio for as long as it likes.
+func TestIcecastSourcesAreStreams(t *testing.T) {
+	for name, line := range map[string]string{
+		"SOURCE":          "SOURCE /live HTTP/1.0\r\n",
+		"PUT, since 2.4":  "PUT /live HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n",
+		"SOURCE, version": "SOURCE /live HTTP/1.1\r\nHost: a\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			heard := make(chan string, 2)
+			app := tcpApp(t, func(conn net.Conn) {
+				reader := bufio.NewReader(conn)
+				head := ""
+				for !strings.HasSuffix(head, "\r\n\r\n") {
+					part, err := reader.ReadString('\n')
+					if err != nil {
+						return
+					}
+					head += part
+				}
+				heard <- head
+				fmt.Fprint(conn, "HTTP/1.0 200 OK\r\n\r\n")
+				audio := make([]byte, 6)
+				_, _ = io.ReadFull(reader, audio)
+				heard <- string(audio)
+			})
+			peer, _ := connect(t, app, ada)
+			fmt.Fprint(peer, line+"ice-name: x\r\nPaperboat-User-Email: mallory\r\n\r\n")
+			response := make([]byte, len("HTTP/1.0 200 OK\r\n\r\n"))
+			if _, err := io.ReadFull(peer, response); err != nil {
+				t.Fatalf("no answer before the audio: %v", err)
+			}
+			fmt.Fprint(peer, "\xff\xfb\x00\n\xff\xfb")
+			head := <-heard
+			namesOnly(t, strings.ReplaceAll(head, ": ", "="), ada)
+			if !strings.HasPrefix(head, line[:strings.Index(line, "\n")]) || !strings.Contains(head, "Ice-Name: x") {
+				t.Errorf("head %q", head)
+			}
+			if audio := <-heard; audio != "\xff\xfb\x00\n\xff\xfb" {
+				t.Fatalf("audio %q", audio)
+			}
+		})
+	}
+}
+
+// A client may close its sending side and wait for the answer; one that has gone does not hold the app for ever.
+func TestClientThatClosesItsSendingSideGetsItsAnswer(t *testing.T) {
+	old := halfClosedWait
+	halfClosedWait = time.Second
+	t.Cleanup(func() { halfClosedWait = old }) // after every connection has ended
+	gone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/never" {
+			<-r.Context().Done()
+			close(gone)
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+		fmt.Fprint(w, "late")
+	}))
+	defer server.Close()
+	ask := func(path string) net.Conn {
+		peer, _ := connect(t, server.Listener.Addr().String(), ada)
+		fmt.Fprintf(peer, "GET %s HTTP/1.1\r\nHost: a\r\n\r\n", path)
+		_ = peer.(*net.TCPConn).CloseWrite()
+		return peer
+	}
+	if all, err := io.ReadAll(ask("/")); err != nil || !strings.HasSuffix(string(all), "late") {
+		t.Fatalf("answer %q, %v", all, err)
+	}
+	ask("/never")
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app still works for a client that sent nothing more")
+	}
+}
+
 const forged = "Host: a\r\nPaperboat-User-Email: mallory\r\n\r\n"
 
 // disguised are requests that are not recognised at once: the pieces are sent with a pause between them.
 var disguised = map[string][]string{
-	"a slow first line":    {"GE", "T / HTTP/1.1\r\n" + forged},
-	"a paused method":      {"BREW", " / HTTP/1.1\r\n" + forged},
-	"blank lines first":    {"\r\n\r\nGET / HTTP/1.1\r\n" + forged},
-	"tabs as separators":   {"GET\t/\tHTTP/1.1\r\n" + forged},
-	"a bare CR":            {"GET / HTTP/1.1\r" + forged},
-	"lower case version":   {"GET / http/1.1\r\n" + forged},
-	"no version":           {"GET /\r\n" + forged},
-	"no version, in steps": {"GET /\r\n", "Paperboat-User", "-Email: mallory\r\n\r\n"},
-	"a Latin-1 space":      {"GET\xa0/\xa0HTTP/1.1\r\n" + forged},
-	"CR as a separator":    {"GET\r/\rHTTP/1.1\r\n" + forged},
-	"odd separators":       {"GET\x0c/\x1cHTTP/1.1\r\n" + forged},
-	"words after it":       {"GET / HTTP/1.1 x\r\n" + forged},
-	"no such method":       {"G:ET / HTTP/1.1\r\n" + forged},
-	"a binary method":      {"\x00\xff / HTTP/1.1\r\n" + forged},
-	"a sea of blank lines": {strings.Repeat("\r\n", 600<<10) + "GET / HTTP/1.1\r\n" + forged},
-	"blank lines, paused":  {"\r\n", strings.Repeat("\r\n", 600<<10), "GET / HTTP/1.1\r\n" + forged},
-	"kept by an old line":  {"GET /a\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
-	"kept, folded":         {"GET /a\r\n x\r\nFrom me\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
-	"RTSP version":         {"GET / RTSP/1.1\r\n" + forged},
-	"RTSP URL":             {"OPTIONS rtsp://x/ RTSP/1.0\r\n" + forged},
-	"RTSP star":            {"OPTIONS * RTSP/1.0\r\n" + forged},
-	"ICE version":          {"SOURCE / ICE/1.0\r\n" + forged},
-	"POST, no version":     {"POST /p\r\n" + forged},
-	"star, no version":     {"OPTIONS *\r\n" + forged},
-	"bare LF, no version":  {"POST /p\n" + forged},
-	"CONNECT, no version":  {"CONNECT a:80\r\n" + forged},
-	"any version":          {"GET / FOO\r\n" + forged},
-	"LF in the method":     {"a\nGET / HTTP/1.1\r\n" + forged},
-	"NUL in the method":    {"\x00\nGET http://a/ X\r\n" + forged},
-	"LF in the target":     {"GET \n/ HTTP/1.1\r\n" + forged},
-	"LF in a POST":         {"POST a\nb HTTP/1.1\r\n" + forged},
-	"LF, any method":       {"FOO a\nb HTTP/1.1\r\n" + forged},
-	"LF as a separator":    {"GET\n/ HTTP/1.1\r\n" + forged},
-	"two LFs":              {"GET\n\n/ HTTP/1.0\r\n" + forged},
-	"POST, any target":     {"POST x\r\n" + forged},
-	"any method":           {"FOO x\r\n" + forged},
-	"any method, odd":      {"F@O\tx y\r\n" + forged},
-	"words of blanks":      {"\xa0 \xa0\r\n" + forged},
-	"two CRs":              {"a\r\r\nGET / X\r\n" + forged},
-	"the method PROXY":     {"PROXY /x y\r\n" + forged},
-	"PROXY, any target":    {"PROXY x\r\n" + forged},
-	"tab in the method":    {"a\tb /x y\r\n" + forged},
-	"a second request":     {"GET /a RTSP/1.1\r\nHost: a\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
-	"a second, paused":     {"GET /a RTSP/1.1\r\nHost: a\r\n\r\n", "GET /b HTTP/1.1\r\n" + forged},
-	"a folded name":        {"GET / FOO\r\nX: y\r\n Paperboat_User.Email : mallory\r\n\r\n"},
-	"a line over 1 MiB":    {"GE", "T /" + strings.Repeat("a", 1<<20) + " HTTP/1.1\r\n" + forged},
-	"PROXY version 1":      {"PROXY TCP4 192.0.2.1 192.0.2.2 1 2\r\nGET / HTTP/1.1\r\n" + forged},
-	"PROXY version 2":      {proxyPreface + "\x21\x11\x00\x0c123456789012GET / HTTP/1.1\r\n" + forged},
-	"PROXY version 2, 0":   {proxyPreface + "\x20\x00\x00\x00GET / HTTP/1.1\r\n" + forged},
+	"a slow first line":     {"GE", "T / HTTP/1.1\r\n" + forged},
+	"a paused method":       {"BREW", " / HTTP/1.1\r\n" + forged},
+	"blank lines first":     {"\r\n\r\nGET / HTTP/1.1\r\n" + forged},
+	"tabs as separators":    {"GET\t/\tHTTP/1.1\r\n" + forged},
+	"a bare CR":             {"GET / HTTP/1.1\r" + forged},
+	"lower case version":    {"GET / http/1.1\r\n" + forged},
+	"no version":            {"GET /\r\n" + forged},
+	"no version, in steps":  {"GET /\r\n", "Paperboat-User", "-Email: mallory\r\n\r\n"},
+	"a Latin-1 space":       {"GET\xa0/\xa0HTTP/1.1\r\n" + forged},
+	"CR as a separator":     {"GET\r/\rHTTP/1.1\r\n" + forged},
+	"odd separators":        {"GET\x0c/\x1cHTTP/1.1\r\n" + forged},
+	"words after it":        {"GET / HTTP/1.1 x\r\n" + forged},
+	"no such method":        {"G:ET / HTTP/1.1\r\n" + forged},
+	"a binary method":       {"\x00\xff / HTTP/1.1\r\n" + forged},
+	"a sea of blank lines":  {strings.Repeat("\r\n", 600<<10) + "GET / HTTP/1.1\r\n" + forged},
+	"blank lines, paused":   {"\r\n", strings.Repeat("\r\n", 600<<10), "GET / HTTP/1.1\r\n" + forged},
+	"kept by an old line":   {"GET /a\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"kept, folded":          {"GET /a\r\n x\r\nFrom me\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"RTSP version":          {"GET / RTSP/1.1\r\n" + forged},
+	"RTSP URL":              {"OPTIONS rtsp://x/ RTSP/1.0\r\n" + forged},
+	"RTSP star":             {"OPTIONS * RTSP/1.0\r\n" + forged},
+	"ICE version":           {"SOURCE / ICE/1.0\r\n" + forged},
+	"POST, no version":      {"POST /p\r\n" + forged},
+	"star, no version":      {"OPTIONS *\r\n" + forged},
+	"bare LF, no version":   {"POST /p\n" + forged},
+	"CONNECT, no version":   {"CONNECT a:80\r\n" + forged},
+	"any version":           {"GET / FOO\r\n" + forged},
+	"LF in the method":      {"a\nGET / HTTP/1.1\r\n" + forged},
+	"NUL in the method":     {"\x00\nGET http://a/ X\r\n" + forged},
+	"LF in the target":      {"GET \n/ HTTP/1.1\r\n" + forged},
+	"LF in a POST":          {"POST a\nb HTTP/1.1\r\n" + forged},
+	"LF, any method":        {"FOO a\nb HTTP/1.1\r\n" + forged},
+	"LF as a separator":     {"GET\n/ HTTP/1.1\r\n" + forged},
+	"two LFs":               {"GET\n\n/ HTTP/1.0\r\n" + forged},
+	"POST, any target":      {"POST x\r\n" + forged},
+	"any method":            {"FOO x\r\n" + forged},
+	"any method, odd":       {"F@O\tx y\r\n" + forged},
+	"words of blanks":       {"\xa0 \xa0\r\n" + forged},
+	"after an Icecast head": {"SOURCE /x HTTP/1.1\r\nHost: a\r\n\r\nGET / HTTP/1.1\r\n" + forged},
+	"in an Icecast head":    {"SOURCE /x HTTP/1.0\r\nX: y\r" + forged},
+	"two CRs":               {"a\r\r\nGET / X\r\n" + forged},
+	"the method PROXY":      {"PROXY /x y\r\n" + forged},
+	"PROXY, any target":     {"PROXY x\r\n" + forged},
+	"tab in the method":     {"a\tb /x y\r\n" + forged},
+	"a second request":      {"GET /a RTSP/1.1\r\nHost: a\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"a second, paused":      {"GET /a RTSP/1.1\r\nHost: a\r\n\r\n", "GET /b HTTP/1.1\r\n" + forged},
+	"a folded name":         {"GET / FOO\r\nX: y\r\n Paperboat_User.Email : mallory\r\n\r\n"},
+	"a line over 1 MiB":     {"GE", "T /" + strings.Repeat("a", 1<<20) + " HTTP/1.1\r\n" + forged},
+	"PROXY version 1":       {"PROXY TCP4 192.0.2.1 192.0.2.2 1 2\r\nGET / HTTP/1.1\r\n" + forged},
+	"PROXY version 2":       {proxyPreface + "\x21\x11\x00\x0c123456789012GET / HTTP/1.1\r\n" + forged},
+	"PROXY version 2, 0":    {proxyPreface + "\x20\x00\x00\x00GET / HTTP/1.1\r\n" + forged},
 }
 
 // A request that is disguised or sent in pieces never reaches the app with a forged name.
