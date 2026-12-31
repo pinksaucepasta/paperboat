@@ -892,12 +892,17 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
       <DangerRow
         title={owner ? "Delete team" : "Leave team"}
         description={
-          owner
-            ? "Members lose access, team ENV and config are deleted, and machines return to their owners." +
-              (sells ? " Cancel the plan in Billing first." : "")
-            : "You lose access to the team’s machines, environment and config."
+          team.suspended
+            ? owner
+              ? "Only support can delete a suspended team. If you are its only member, it also goes when you delete your account."
+              : "Nobody can leave a suspended team. Contact support."
+            : owner
+              ? "Members lose access, team ENV and config are deleted, and machines return to their owners." +
+                (sells ? " Cancel the plan in Billing first." : "")
+              : "You lose access to the team’s machines, environment and config."
         }
         action={owner ? "Delete team" : "Leave team"}
+        disabled={team.suspended}
         onAction={() => setOpen(true)}
       />
       {open && !owner && <LeaveDialog team={team} onClose={() => setOpen(false)} />}
