@@ -219,6 +219,11 @@ const overlap = (a, b) => {
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
 };
+/** How far a text went to the side. The web font is a little wider than its stand-in: then its middle or its right edge may be what stays. */
+const sideways = (a, b) => {
+  const [left, wider] = [a.x - b.x, a.w - b.w];
+  return Math.min(...(Math.abs(wider) <= b.w / 10 ? [left, left + wider / 2, left + wider] : [left]).map(Math.abs));
+};
 const unmoved = (a, b) => a.tag === b.tag && a.x === b.x && a.y === b.y && a.text === b.text;
 const say = (item) => `"${item.text || item.label || item.tag}" ${item.w}x${item.h}@${item.x},${item.y}`;
 /** What can be found again in another frame: a text or control that is there once. */
@@ -282,7 +287,7 @@ function judge(frames, shifts, since, way, page) {
     let top;
     for (const [key, item] of once(frame.items)) {
       const now = there.get(key);
-      const by = now ? Math.max(Math.abs(now.x - item.x), Math.abs(now.y - item.y)) : 0;
+      const by = now ? Math.max(sideways(now, item), Math.abs(now.y - item.y)) : 0;
       if (by > result.moved) result.moved = by;
       if (by > 2 && (!top || item.y < top.y)) top = item;
       if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}${at}; the first that moves is ${say(top)}`);
