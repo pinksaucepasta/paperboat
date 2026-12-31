@@ -82,7 +82,7 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	inner := http.StripPrefix(scimPath, server)
+	inner := describesItself(http.StripPrefix(scimPath, server))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		from := "scim:" + limits.Address(r)
@@ -122,6 +122,53 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 		s.serveSCIM(w, r, team, body, inner)
 	}), nil
 }
+
+// describesItself mends what the library answers about the server itself: only GET is there (RFC 7644, section 4), and an
+// address it has none of is left out, not empty.
+func describesItself(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, scimPath+"/")
+		kind, _, _ := strings.Cut(path, "/")
+		if kind != "ServiceProviderConfig" && kind != "ResourceTypes" && kind != "Schemas" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			writeSCIMError(w, http.StatusMethodNotAllowed, "This can only be read.")
+			return
+		}
+		if path != "ServiceProviderConfig" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		held := &heldAnswer{ResponseWriter: w}
+		next.ServeHTTP(held, r)
+		var config map[string]any
+		if json.Unmarshal(held.body.Bytes(), &config) == nil {
+			parts := []any{config}
+			schemes, _ := config["authenticationSchemes"].([]any)
+			for _, part := range append(parts, schemes...) {
+				fields, _ := part.(map[string]any)
+				for _, name := range []string{"documentationUri", "specUri"} {
+					if fields[name] == "" {
+						delete(fields, name)
+					}
+				}
+			}
+			_ = json.NewEncoder(w).Encode(config)
+			return
+		}
+		_, _ = w.Write(held.body.Bytes())
+	})
+}
+
+type heldAnswer struct {
+	http.ResponseWriter
+	body bytes.Buffer
+}
+
+func (h *heldAnswer) Write(p []byte) (int, error) { return h.body.Write(p) }
 
 // scimToken is the token of a request. Some providers send only a user name and a password: the token is the password then,
 // and the name says nothing.

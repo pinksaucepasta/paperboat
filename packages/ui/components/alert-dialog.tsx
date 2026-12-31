@@ -62,7 +62,7 @@ export function AlertDialogCancel({
 export function AlertDialogTitle({ className, ...props }: React.ComponentProps<typeof UiAlertDialogTitle>) {
   return (
     <UiAlertDialogTitle
-      className={cn("truncate", className as string | undefined)}
+      className={cn("max-w-full truncate", className as string | undefined)}
       title={wholeText(props.children as React.ReactNode)}
       {...props}
     />

@@ -82,23 +82,30 @@ func TestPostgresGroupsAtSignIn(t *testing.T) {
 	c.has(ada, "")
 	c.logged(1, "directory.member_removed", ada, reasonNoGroup)
 	c.is(true, "their account", `SELECT status='active' FROM paperboat.users WHERE id=$1`, ada)
-	if again := c.in("ada", []string{"IT"}); again != ada {
-		t.Fatalf("came back as %s, not %s", again, ada)
+	// Leaving ended what the company opens: she signs in to her account on the usual page first (auth.claimAccountTx).
+	var first *AccountFirstError
+	if _, err = c.comes("ada", []string{"IT"}); !errors.As(err, &first) {
+		t.Fatalf("back in a group, signed out: %v", err)
+	}
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, ada)
+	if again, err := c.signIn(ada); err != nil || again.Session != nil && again.Session.UserID != ada {
+		t.Fatalf("back in a group: %+v %v", again, err)
 	}
 	c.has(ada, "admin")
 
 	// Groups that cannot be read change nothing, and the admins see it until a sign-in works again.
-	c.person("subject-ada", "ada"+c.x+"@"+c.domain)
+	bea := c.in("bea", []string{"IT"})
+	c.person("subject-bea", "bea"+c.x+"@"+c.domain)
 	c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
 	c.issuer.Claims["_claim_sources"] = map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}
 	if _, err = c.signIn(""); err != nil {
 		t.Fatal(err)
 	}
-	c.has(ada, "admin")
+	c.has(bea, "admin")
 	if st, err := c.Status(c.ctx, c.owner, c.team); err != nil || st.Directory.Error == "" {
 		t.Fatalf("the admins do not see it: %+v %v", st.Directory, err)
 	}
-	c.in("ada", []string{"IT"})
+	c.in("bea", []string{"IT"})
 	if st, err := c.Status(c.ctx, c.owner, c.team); err != nil || st.Directory.Error != "" || st.Directory.Source != SourceSignIn {
 		t.Fatalf("after it works again: %+v %v", st.Directory, err)
 	}

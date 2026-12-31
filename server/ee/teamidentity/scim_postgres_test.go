@@ -285,6 +285,11 @@ func TestPostgresSCIMEntra(t *testing.T) {
 		if out := f.want(200, "GET", path, ""); out[field] == nil {
 			t.Fatalf("%s: %v", path, out)
 		}
+		f.want(405, "POST", path, "{}")
+	}
+	config := f.want(200, "GET", "/ServiceProviderConfig", "")
+	if scheme := config["authenticationSchemes"].([]any)[0].(map[string]any); config["documentationUri"] != nil || scheme["specUri"] != nil || scheme["name"] == "" {
+		t.Fatalf("an empty address: %v", config)
 	}
 }
 
@@ -293,7 +298,7 @@ func TestPostgresSCIMRefusals(t *testing.T) {
 	store := testStore(t)
 	a, b := newSCIMFixture(t, store, "teama"), newSCIMFixture(t, store, "teamb")
 	carol := "scim_carol_" + b.x
-	b.person(carol, "carol@"+b.domain)
+	b.connected(carol, "carol@"+b.domain)
 	id := b.user("carol@" + b.domain)
 	b.sync()
 	group := a.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"G"}`)["id"].(string)
