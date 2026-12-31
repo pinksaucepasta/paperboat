@@ -434,7 +434,7 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
 	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
-	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, ""); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
 		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
 	}
 	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
@@ -442,9 +442,16 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	}
 	f.service.fileTransferPolicy.RetentionSeconds = 604800
 	f.service.fileTransferPolicy.AutomaticMaxBatchBytes = 2000
-	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "")
 	if err != nil || maxBytes != 2000 {
 		t.Fatalf("an Inbox send up to %d bytes, %v; want the policy's Automatic bound", maxBytes, err)
+	}
+	// Asked about again while the machine copies: the same place. An id that is no send of this app is none.
+	if again, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, id); err != nil || again != id {
+		t.Fatalf("asked again: %q, %v, want %q", again, err, id)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "delivery_made_up"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a made-up delivery: %v", err)
 	}
 	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
 		t.Fatal(err)
@@ -727,7 +734,7 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine, ""); !errors.Is(err, teaminbox.ErrHoldRefused) {
 		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
 	}
 	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {

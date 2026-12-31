@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -145,6 +146,8 @@ func (s *Service) requireApp(ctx context.Context, userID, appID string) error {
 type BrowserAppDelivery struct {
 	DeliveryID string `json:"delivery_id"`
 	MachineID  string `json:"machine_id"`
+	// Copying: the machine still copies the Inbox file; the browser asks again with the delivery's id.
+	Copying bool `json:"copying,omitempty"`
 }
 
 // maxBrowserDeliveryFiles is phone_deliveries.file_count's bound (migration 573).
@@ -187,15 +190,25 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 // bytes pass through the browser or the server. It checks the app (this account's) and the
 // machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
 // machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
-// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
-func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound. again names the send that is
+// asked about once more while the machine copies.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID, again string) (deliveryID string, maxBytes int64, err error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return "", 0, err
 	}
 	if _, err := s.appHoldMachine(ctx, userID, machineID); err != nil {
 		return "", 0, err
 	}
-	id := newID("delivery")
+	id := cmp.Or(again, newID("delivery"))
+	if again != "" {
+		var there bool
+		if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM phone_deliveries WHERE id=$1 AND batch_id=$1 AND user_id=$2 AND phone_id=$3 AND source_machine_id=$4)`, again, userID, appID, machineID).Scan(&there); err != nil {
+			return "", 0, err
+		}
+		if !there {
+			return "", 0, ErrNotFound
+		}
+	}
 	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
 	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
 }
