@@ -522,7 +522,7 @@ func signedInAccount(command *cobra.Command) config.Account {
 	return savedAccount(cfg)
 }
 
-func savedAccount(cfg config.Config) config.Account {
+func savedAccount(cfg *config.Config) config.Account {
 	if cfg.ServerURL == "" {
 		return config.Account{}
 	}

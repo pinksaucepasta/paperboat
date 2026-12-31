@@ -3,7 +3,6 @@
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
