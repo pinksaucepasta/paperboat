@@ -64,11 +64,11 @@ func SignInCallback(service *auth.Service) http.HandlerFunc {
 			return
 		}
 		var open string // a broken or ended session is none
-		if user, _, err := service.AuthenticateRequest(r.Context(), r); err == nil {
-			open = user.ID
+		if _, session, err := service.AuthenticateRequest(r.Context(), r); err == nil {
+			open = session.ID
 		}
 		user, session, err := service.VerifyCallback(r.Context(), auth.CallbackInput{
-			User:        open,
+			Session:     open,
 			Code:        body.Code,
 			RedirectURI: body.RedirectURI,
 			State:       body.State,

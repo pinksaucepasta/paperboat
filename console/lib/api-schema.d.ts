@@ -11808,7 +11808,7 @@ export interface components {
             write_updated_at?: string | null;
             /** @description The name the client gave (MCP clientInfo), when known. */
             client_name?: string | null;
-            /** @description The agent gets nothing before its person approves it: asked where the address is in a domain of a team with an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url. */
+            /** @description The agent gets nothing before its person approves it: asked where the person's address is or was in a domain that ever had an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url. */
             needs_approval: boolean;
         };
         /** @description Public half of one generation of the team recording key. */

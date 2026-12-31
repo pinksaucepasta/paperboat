@@ -322,8 +322,9 @@ func TestAnAgentOfASAMLDomainWaitsForItsPersonPostgres(t *testing.T) {
 
 	older, olderToken := agent()
 	works("no SAML", olderToken)
-	f.exec(`INSERT INTO team_sso_domains(domain,team_id) VALUES($1,$2)`, domain, team)
-	f.exec(`INSERT INTO team_identity_state(team_id,connections) VALUES($1,'[{"id":"conn_1","state":"inactive"}]')`, team)
+	// Another team holds the domain by DNS: it counts all the same.
+	f.exec(`INSERT INTO team_sso_domains(domain,team_id,source) VALUES($1,'other-'||$2,'dns')`, domain, team)
+	f.exec(`INSERT INTO team_identity_state(team_id,domains,connections) VALUES($1,jsonb_build_array(jsonb_build_object('domain',$2::text,'state','verified')),'[{"id":"conn_1","state":"inactive"}]')`, team, domain)
 	works("a connection that was never active", olderToken)
 	f.exec(`UPDATE team_identity_state SET connections='[{"id":"conn_1","state":"active"}]' WHERE team_id=$1`, team)
 	waits("connected before SAML", olderToken)
@@ -333,8 +334,12 @@ func TestAnAgentOfASAMLDomainWaitsForItsPersonPostgres(t *testing.T) {
 		t.Error("an agent that waits is approved for the team")
 	}
 	f.exec(`UPDATE team_identity_state SET connections='[]' WHERE team_id=$1`, team)
-	f.exec(`DELETE FROM team_sso_domains WHERE team_id=$1`, team)
 	waits("SAML switched off again", token)
+	f.exec(`UPDATE users SET primary_email='person@other-'||$2::text, canonical_email='person@other-'||$2::text WHERE id=$1`, f.user, domain)
+	waits("the person has another address now", token)
+	if _, out := f.api(http.MethodGet, "/v1/mcp-clients", "", true, ""); !strings.Contains(fmt.Sprint(out), "needs_approval:true") {
+		t.Errorf("the list does not show who waits: %v", out)
+	}
 
 	approve := "/v1/mcp-clients/" + id + "/approve"
 	for who, bearer := range map[string]string{"pb": f.cliToken, "the agent": token} {

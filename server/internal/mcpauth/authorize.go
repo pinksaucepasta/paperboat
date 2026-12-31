@@ -29,8 +29,8 @@ var ErrApprovalWaits = errors.New("this AI agent waits for its person's approval
 // waitsSQL: the authorization a has to be approved in the console first. The hosted sign-in connects an agent, and a company
 // with SAML signs in there as anybody with an address in its domains, without this server hearing of it. Only the person can
 // approve: no company opens their own account here (package auth, company_account.go).
-const waitsSQL = `(a.approved_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.users u JOIN paperboat.saml_domains d
- ON d.domain=split_part(lower(u.primary_email),'@',2) WHERE u.id=a.user_id))`
+const waitsSQL = `(a.approved_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=a.user_id
+ AND (u.saml_reaches OR EXISTS(SELECT 1 FROM paperboat.saml_domains d WHERE d.domain=split_part(lower(u.primary_email),'@',2)))))`
 
 // approveForTeamsSQL: an agent connected right after the company sign-in of a team that requires one is approved there.
 const approveForTeamsSQL = `INSERT INTO paperboat.team_agents(team_id, consent_id, account_id, approved_at)

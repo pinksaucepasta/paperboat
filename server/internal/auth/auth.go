@@ -95,8 +95,8 @@ type SignInVerifier interface {
 }
 
 type CallbackInput struct {
-	// User is the account that is open in this browser, or empty.
-	User         string
+	// Session is the one that is open in this browser, or empty.
+	Session      string
 	Code         string
 	RedirectURI  string
 	State        string
@@ -228,7 +228,7 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 				return err
 			}
 			if existed {
-				if err = companyOpensTx(ctx, tx, accountID, input.User, connection); err != nil {
+				if err = companyOpensTx(ctx, tx, accountID, input.Session, connection); err != nil {
 					return err
 				}
 				// The company's word proves no mailbox: the account keeps its own address.
@@ -258,7 +258,9 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		}
 		err = q.CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: sessionID, UserID: user.ID, SessionHash: sessionHash, CsrfHash: csrfHash, ExpiresAt: expiresAt, WorkosSessionID: sql.NullString{String: profile.SessionID, Valid: profile.SessionID != ""}, WorkosSubject: sql.NullString{String: profile.Subject, Valid: true}, WorkosRefreshTokenCiphertext: refreshCiphertext, WorkosAccessExpiresAt: sql.NullTime{Time: profile.AccessExpiresAt, Valid: !profile.AccessExpiresAt.IsZero()}})
 		if err == nil && company {
-			_, err = tx.Exec(ctx, `UPDATE sessions SET by_company=true WHERE id=$1`, sessionID)
+			if _, err = tx.Exec(ctx, `UPDATE sessions SET by_company=true WHERE id=$1`, sessionID); err == nil {
+				_, err = tx.Exec(ctx, `UPDATE users SET saml_reaches=true WHERE id=$1 AND NOT saml_reaches`, user.ID)
+			}
 		}
 		if err != nil {
 			return err

@@ -3985,6 +3985,7 @@ type User struct {
 	TerminalTheme         string
 	PreferencesGeneration int64
 	MadeByCompany         sql.NullString
+	SamlReaches           bool
 }
 
 type UserCredential struct {

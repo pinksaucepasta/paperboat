@@ -36,11 +36,11 @@ func companyAuth(t *testing.T) (*db.DB, *Service, string) {
 	return store, NewService(store, nil, FakeSignInVerifier{}, []string{"test-company-key"}, true), fmt.Sprint(time.Now().UnixNano())
 }
 
-// callback signs in as whoever the hosted sign-in says, with the account open in the browser.
+// callback signs in as whoever the hosted sign-in says, with the session open in the browser.
 func callback(s *Service, profile SignInProfile, open string) (User, Session, error) {
 	service := *s
 	service.verifier = sessionLogoutVerifier{profile: profile}
-	return service.VerifyCallback(context.Background(), CallbackInput{Code: "code", User: open})
+	return service.VerifyCallback(context.Background(), CallbackInput{Code: "code", Session: open})
 }
 
 // A company sign-in made the account: the hosted sign-in finds it by the same confirmed address, once, and by no other. It is
@@ -127,8 +127,18 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
  ON CONFLICT (team_id) DO UPDATE SET connections=EXCLUDED.connections`, team, id)
 	}
 	connection("conn_1" + x)
+	samlFrom := func(session, subject, who string) (User, Session, error) {
+		return callback(s, SignInProfile{Subject: subject + x, Email: who + x + "@example.test", EmailVerified: true, AuthenticationMethod: "SSO", OrganizationID: org}, session)
+	}
 	saml := func(subject, who, open string) (User, error) {
-		user, _, err := callback(s, SignInProfile{Subject: subject + x, Email: who + x + "@example.test", EmailVerified: true, AuthenticationMethod: "SSO", OrganizationID: org}, open)
+		t.Helper()
+		var session string
+		if open != "" {
+			if err := store.Pool().QueryRow(ctx, `SELECT id FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL LIMIT 1`, open).Scan(&session); err != nil {
+				t.Fatal(err)
+			}
+		}
+		user, _, err := samlFrom(session, subject, who)
 		return user, err
 	}
 	first := func(what, subject, who, open string) {
@@ -167,10 +177,22 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
 	exec(`UPDATE paperboat.team_identity_state SET connections='[]' WHERE team_id=$1`, team)
 	first("no connection", "lisa", "lisa", "")
 	connection("conn_1" + x)
+	_, stale, err := samlFrom("", "lisa", "lisa")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if user := own("lisa"); user.ID != lisa.ID || !user.EmailVerified {
 		t.Fatalf("lisa's own sign-in: %+v", user)
 	}
 	first("lisa's own account now", "lisa", "lisa", "")
+	// The company's session was open when its sign-in began, and lisa took the account over meanwhile.
+	if user, _, err := samlFrom(stale.ID, "lisa", "lisa"); !errors.Is(err, ErrCompanyAccountFirst) {
+		t.Fatalf("the company came in with a session that lisa's own sign-in ended: %+v %v", user, err)
+	}
+	var reaches bool
+	if err := store.Pool().QueryRow(ctx, `SELECT saml_reaches FROM paperboat.users WHERE id=$1`, lisa.ID).Scan(&reaches); err != nil || !reaches {
+		t.Fatalf("an account a company signed in to is not marked: %v", err)
+	}
 }
 
 // A session that a company opened behind the hosted sign-in takes no address from its refresh either.

@@ -20,18 +20,30 @@ CREATE TABLE paperboat.team_agents (
 CREATE INDEX team_agents_consent ON paperboat.team_agents(consent_id);
 
 -- +goose StatementBegin
+-- The connection's own list, not team_sso_domains: another team may hold the domain there.
 CREATE FUNCTION paperboat.record_saml_domains() RETURNS trigger
  LANGUAGE plpgsql SET search_path TO 'paperboat', 'pg_catalog' AS $$
 BEGIN
- INSERT INTO saml_domains(domain) SELECT d.domain FROM team_sso_domains d JOIN team_identity_state s ON s.team_id=d.team_id
-  WHERE d.team_id=NEW.team_id AND s.connections @> '[{"state":"active"}]' ON CONFLICT DO NOTHING;
+ INSERT INTO saml_domains(domain) SELECT DISTINCT lower(d->>'domain') FROM jsonb_array_elements(NEW.domains) d
+  WHERE d->>'state'='verified' ORDER BY 1 ON CONFLICT DO NOTHING;
  RETURN NULL;
 END $$;
 -- +goose StatementEnd
-CREATE TRIGGER record_saml_domains AFTER INSERT OR UPDATE OF connections ON paperboat.team_identity_state
- FOR EACH ROW EXECUTE FUNCTION paperboat.record_saml_domains();
-CREATE TRIGGER record_saml_domains AFTER INSERT OR UPDATE ON paperboat.team_sso_domains
- FOR EACH ROW EXECUTE FUNCTION paperboat.record_saml_domains();
+CREATE TRIGGER record_saml_domains AFTER INSERT OR UPDATE OF domains, connections ON paperboat.team_identity_state
+ FOR EACH ROW WHEN (NEW.connections @> '[{"state":"active"}]') EXECUTE FUNCTION paperboat.record_saml_domains();
+
+-- A SAML connection can sign in as this person: it did, or their address was in one of its domains. A new address does not undo it.
+ALTER TABLE paperboat.users ADD COLUMN saml_reaches boolean NOT NULL DEFAULT false;
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.keep_saml_reach() RETURNS trigger
+ LANGUAGE plpgsql SET search_path TO 'paperboat', 'pg_catalog' AS $$
+BEGIN
+ NEW.saml_reaches := NEW.saml_reaches OR EXISTS(SELECT 1 FROM saml_domains WHERE domain=split_part(lower(OLD.primary_email),'@',2));
+ RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER keep_saml_reach BEFORE UPDATE OF primary_email ON paperboat.users
+ FOR EACH ROW WHEN (OLD.primary_email IS DISTINCT FROM NEW.primary_email) EXECUTE FUNCTION paperboat.keep_saml_reach();
 
 -- +goose StatementBegin
 -- Whether account signed in at the company of a team that requires it, not longer ago than the team allows.
