@@ -183,6 +183,9 @@ type inboxItem struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Folder     bool      `json:"folder,omitempty"`
 	Items      int       `json:"items,omitempty"` // what a delivered folder holds, at most inbox.CountLimit
+	// Who sent a delivered item, when the machine knows. The server never gets a listing.
+	SenderName    string `json:"sender_name,omitempty"`
+	SenderMachine string `json:"sender_machine,omitempty"`
 }
 
 // inboxListing is the Inbox, newest first, or one level of a folder in it, folders first and then by name. Total counts
@@ -210,7 +213,7 @@ func listInboxFolder(root, id string) (inboxListing, error) {
 func listingOf(files []inbox.File, total int, err error) (inboxListing, error) {
 	answer := inboxListing{Total: total, Items: make([]inboxItem, 0, len(files))}
 	for _, file := range files {
-		answer.Items = append(answer.Items, inboxItem{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt, Folder: file.Folder, Items: file.Items})
+		answer.Items = append(answer.Items, inboxItem{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt, Folder: file.Folder, Items: file.Items, SenderName: file.Sender.Name, SenderMachine: file.Sender.Machine})
 	}
 	return answer, err
 }

@@ -67,6 +67,7 @@ type Config struct {
 	SessionID   string
 	Path        string
 	Notify      func(string)
+	Sender      func(filetransfer.Manifest) Sender // who sent it; nil names nobody
 	PollSeconds int
 }
 
@@ -411,6 +412,9 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 		return err
 	}); err != nil {
 		return "", err
+	}
+	if i.config.Sender != nil {
+		_ = NoteSender(filepath.Join(root, filepath.Base(path)), i.config.Sender(manifest))
 	}
 	return path, nil
 }

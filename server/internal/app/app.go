@@ -835,6 +835,7 @@ func New(opts Options) (*App, error) {
 		Tickets:             browserterminal.TicketStore{DB: store},
 		HoldsCarrier:        browserterminal.CarrierHolder{DB: store}.Holds,
 		Authorizer:          browserterminal.MachineAuthorizer{Service: userMachineService, Inspector: inspectorHandlers.Access, Recordings: recordingService},
+		SenderNames:         userMachineService.SenderNames,
 		Signer:              mintKeys,
 		Issuer:              normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
 		AllowedOrigins:      append([]string(nil), opts.Config.HTTP.AllowedOrigins...),

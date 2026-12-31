@@ -33,6 +33,7 @@ final files = [
     name: 'backup.tar',
     size: 2048,
     receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+    from: 'Ana on laptop',
   ),
   const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
 ];
@@ -255,6 +256,7 @@ void main() {
     expect(core.calls, contains('machines.inbox m1 '));
     expect(find.text('backup.tar'), findsOneWidget);
     expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.textContaining('From Ana on laptop'), findsOneWidget);
 
     await tester.enterText(find.byType(SearchBar), 'backup');
     await tester.pump(const Duration(milliseconds: 400));

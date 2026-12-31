@@ -76,6 +76,7 @@ class RemoteFile {
     this.receivedAt,
     this.folder = false,
     this.items = 0,
+    this.from = '',
   });
 
   /// A file or folder received on this phone, listed as one of a machine's Inbox is.
@@ -96,6 +97,7 @@ class RemoteFile {
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
     folder: j['folder'] == true,
     items: asInt(j['items']),
+    from: asText(j['from']) ?? '',
   );
 
   final String id;
@@ -106,6 +108,9 @@ class RemoteFile {
 
   /// What a folder holds itself, counted up to 1,000.
   final int items;
+
+  /// Who sent it, when its machine knows: a person, a machine or both.
+  final String from;
 }
 
 /// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.

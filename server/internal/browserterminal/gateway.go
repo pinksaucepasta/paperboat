@@ -93,9 +93,11 @@ type Gateway struct {
 	RecordChannelFlow func(ctx context.Context, attachment, machine, node, actor string, expires time.Time)
 	// HoldsCarrier reports whether the edge process holds a valid carrier for the route the decision names: the
 	// browser may redeem its ticket at any edge that does. Nil refuses every admission.
-	HoldsCarrier   func(ctx context.Context, d Decision, nodeID, processEpoch string) (bool, error)
-	Tickets        TicketAuthority
-	Authorizer     Authorizer
+	HoldsCarrier func(ctx context.Context, d Decision, nodeID, processEpoch string) (bool, error)
+	Tickets      TicketAuthority
+	Authorizer   Authorizer
+	// SenderNames names who uploads through a terminal to the machine (usermachines.Service.SenderNames); nil names nobody.
+	SenderNames    func(ctx context.Context, account, machine, source string) (person, from string, err error)
 	Signer         *mint.Provider
 	Issuer         string
 	AllowedOrigins []string

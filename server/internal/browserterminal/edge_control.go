@@ -188,7 +188,14 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 		release()
 		return edgeAdmission{}, nil, err
 	}
-	credential, err := issuer.Issue(mint.CredentialInput{Issuer: g.Issuer, Audience: "paperboat-machine", Subject: ticket.subjectID(), JTI: jti, IssuedAt: now, CredentialClass: "browser_terminal_operation", WorkspaceID: decision.WorkspaceID, ActorAccountID: actorAccountID, Scopes: []string{scopeForRole(decision.Role)}, EnvironmentID: decision.EnvironmentID, AccountID: ticket.subjectID(), MachineID: decision.MachineID, UserID: ticket.subjectID(), SessionID: ticket.TerminalSessionID, BrowserAttachmentID: attachmentID, BrowserPublicKeySHA256: ticket.BrowserPublicKeySHA256, ExpectedGeneration: processGeneration, PolicyGeneration: decision.PolicyGeneration})
+	var name string
+	if g.SenderNames != nil && decision.Role == "owner" { // the only role that may upload
+		if name, _, err = g.SenderNames(ctx, actorAccountID, decision.MachineID, ""); err != nil {
+			release()
+			return edgeAdmission{}, nil, unavailableCause(err)
+		}
+	}
+	credential, err := issuer.Issue(mint.CredentialInput{Issuer: g.Issuer, Audience: "paperboat-machine", Subject: ticket.subjectID(), JTI: jti, IssuedAt: now, CredentialClass: "browser_terminal_operation", Name: name, WorkspaceID: decision.WorkspaceID, ActorAccountID: actorAccountID, Scopes: []string{scopeForRole(decision.Role)}, EnvironmentID: decision.EnvironmentID, AccountID: ticket.subjectID(), MachineID: decision.MachineID, UserID: ticket.subjectID(), SessionID: ticket.TerminalSessionID, BrowserAttachmentID: attachmentID, BrowserPublicKeySHA256: ticket.BrowserPublicKeySHA256, ExpectedGeneration: processGeneration, PolicyGeneration: decision.PolicyGeneration})
 	if err != nil {
 		release()
 		return edgeAdmission{}, nil, err

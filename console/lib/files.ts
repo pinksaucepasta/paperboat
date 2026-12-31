@@ -31,6 +31,9 @@ export type InboxFile = {
   folder?: boolean
   /** What a folder in the Inbox holds itself, counted up to 1,000. */
   items?: number
+  /** Who sent it, when the machine knows; each can be missing. */
+  sender_name?: string
+  sender_machine?: string
 }
 /**
  * A machine's Inbox right now, newest first (`total`; the list holds the newest 200), or one level of a folder in it
@@ -222,6 +225,12 @@ export const inboxFolderQuery = (machineId: string, workspace: string, folderId:
 export function inboxSize({ size, folder, items = 0 }: Pick<InboxFile, "size" | "folder" | "items">) {
   if (!folder) return formatBytes(size)
   return `${items.toLocaleString("en")}${items >= 1000 ? "+" : ""} ${items === 1 ? "item" : "items"}`
+}
+
+/** Who sent it, as a row says it; nothing when the machine does not know. */
+export function inboxFrom({ sender_name, sender_machine }: Pick<InboxFile, "sender_name" | "sender_machine">) {
+  const from = [sender_name, sender_machine].filter(Boolean).join(" on ")
+  return from && `From ${from}`
 }
 
 /** What several of an Inbox's files and folders are called together; one goes by its name. */

@@ -25,8 +25,8 @@ What is not obvious from the code: how the console and the server share work, an
   minutes on the page, the console says so. The server has no time of the change, so a reload starts the two minutes again.
 - **Relay times** come from the signed-in pb on the machine, edge times from its connection. A machine without that sign-in has
   no relay times.
-- **Moves.** Only the owner changes: personal to team, team to personal. A team's machine holds that team's ENV and no values of
-  the person who added it; they come back with the machine.
+- **Moves.** Only the owner changes: personal to team, team to personal. A team's machine holds only values saved in that
+  team's workspace, a person's own ones there included. Personal values stay behind and come back with the machine.
 
 ## ENV
 
@@ -59,8 +59,8 @@ What is not obvious from the code: how the console and the server share work, an
   limit of browser terminals meanwhile. A phone does not listen: a machine holds its files until the app collects them.
 - A file in an Inbox is sent by its own machine and the page may close. When that machine is not signed in as the viewer, the
   page passes the file on and has to stay open.
-- A request names its sender (`sender_name`). An Inbox does not: it is a folder on the machine, which keeps no record of who sent
-  a file.
+- A request names its sender (`sender_name`) only while both are in the team. A machine writes down who sent what arrives, by the
+  server's signature, beside the files in its Inbox; a file put there, renamed or changed by hand names nobody.
 - A request's file list is sealed. The row shows the number of files at once, and the names when the receiving machine opened it.
 
 ## Tunnels

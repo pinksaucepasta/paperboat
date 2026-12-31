@@ -576,7 +576,15 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			}
 			return
 		}
-		inboxConfig := inbox.Config{Client: client, MachineID: machineID, SessionID: sessionID, Path: inboxPath, Notify: notify}
+		own := savedAccount(d.cfg)
+		inboxConfig := inbox.Config{Client: client, MachineID: machineID, SessionID: sessionID, Path: inboxPath, Notify: notify,
+			Sender: func(sent filetransfer.Manifest) inbox.Sender {
+				sender := inbox.Sender{Machine: info.Machine}
+				if own.ID != "" && sent.InitiatingUserID == own.ID {
+					sender.Name = cmp.Or(own.DisplayName, own.Email)
+				}
+				return sender
+			}}
 		receiver, inboxErr := inbox.New(inboxConfig)
 		if inboxErr != nil {
 			if reference := reportTerminalAuxFailure(ctx, "delivery", "file_transfer_failed", inboxErr); reference != "" {

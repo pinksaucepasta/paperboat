@@ -112,10 +112,13 @@ type Claims struct {
 	CounterEpoch  string `json:"counter_epoch,omitempty"`
 	// Email and Name are the person a native_private credential connects, TokenName the API token or recipe that does
 	// instead (appidentity.FromClaims).
-	Email        string `json:"email,omitempty"`
-	Name         string `json:"name,omitempty"`
-	TokenName    string `json:"token_name,omitempty"`
-	Confirmation *struct {
+	Email     string `json:"email,omitempty"`
+	Name      string `json:"name,omitempty"`
+	TokenName string `json:"token_name,omitempty"`
+	// SourceMachineName is where a file_transfer credential sends from; Name is then who sends, as with
+	// browser_terminal_operation.
+	SourceMachineName string `json:"source_machine_name,omitempty"`
+	Confirmation      *struct {
 		JKT string `json:"jkt"`
 	} `json:"cnf,omitempty"`
 }

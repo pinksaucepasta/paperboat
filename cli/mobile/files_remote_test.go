@@ -239,7 +239,7 @@ func inboxList(w http.ResponseWriter, total int, items ...string) {
 
 func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
-		inboxList(w, 250, `{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z"}`,
+		inboxList(w, 250, `{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z","sender_name":"Ana","sender_machine":"laptop"}`,
 			`{"id":"fedcba9876543210","name":"photo.jpg","size":9,"received_at":"2026-12-01T09:00:00Z"}`)
 	})
 	out := call(t, c, "machines.inbox", `{"machineId":"mch_1","q":"REP"}`)
@@ -248,7 +248,7 @@ func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 		t.Fatalf("machines.inbox = %v", out)
 	}
 	row := items[0].(map[string]any)
-	if row["id"] != "0123456789abcdef" || row["name"] != "Report.pdf" || row["size"] != float64(5) || row["receivedAt"] != "2026-12-01T10:00:00Z" {
+	if row["id"] != "0123456789abcdef" || row["name"] != "Report.pdf" || row["size"] != float64(5) || row["receivedAt"] != "2026-12-01T10:00:00Z" || row["from"] != "Ana on laptop" {
 		t.Fatalf("row = %v", row)
 	}
 	if m.grants.Load() != 1 || m.streams.Load() != 1 || m.ended.Load() != 1 {
