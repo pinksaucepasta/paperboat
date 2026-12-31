@@ -563,14 +563,14 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	// The team's machine stays its exit node and the way into its networks when the account of whoever added it ends.
 	offer(team)
-	moved := publish("moved", "subnet", "192.168.31.0/24", "")
-	rule(false, member, "service", moved, "private_access", 80, 80)
+	behind := publish("moved", "subnet", "192.168.31.0/24", "")
+	rule(false, member, "service", behind, "private_access", 80, 80)
 	for _, status := range []string{"active", "suspended", "deleted"} {
 		exec(`UPDATE paperboat.users SET status=$2 WHERE id=$1`, publisher, status)
 		if _, err := exits(member); err != nil {
 			t.Errorf("the exit node, its adder %s: %v", status, err)
 		}
-		if _, err := grant(member, "machine_lan_service", moved, "192.168.31.17:80"); err != nil {
+		if _, err := grant(member, "machine_lan_service", behind, "192.168.31.17:80"); err != nil {
 			t.Errorf("the network behind it, its adder %s: %v", status, err)
 		}
 	}

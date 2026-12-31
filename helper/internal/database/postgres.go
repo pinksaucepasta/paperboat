@@ -741,6 +741,7 @@ func TrackerElsewhere(ctx context.Context, connection, password string) (string,
 		"grant " + trackerDB + " to current_user;",
 		"select 'create database " + trackerDB + " owner " + trackerDB + "' where not exists (select from pg_database where datname = '" + trackerDB + "')\\gexec\n",
 		"revoke all on database " + trackerDB + " from public;",
+		"revoke " + trackerDB + " from current_user;", // it was only needed to make the database: the server's user reads nothing of the tracker
 	} {
 		if _, err := Query(ctx, connection, sql); err != nil {
 			return "", manual

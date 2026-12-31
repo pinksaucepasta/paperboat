@@ -66,8 +66,7 @@ func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
 // The database opens for a new error tracker's machine while it gets ready and closes again when it never does or goes.
 func TestTheErrorTrackersMachineOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	now, real := time.Now(), dialPage
-	machines.Now = func() time.Time { return now }
+	real := dialPage
 	t.Cleanup(func() { dialPage = real })
 	dialPage = func(context.Context, string) error { return nil }
 	let := func(want string) {
@@ -75,6 +74,12 @@ func TestTheErrorTrackersMachineOnPostgres(t *testing.T) {
 		m, err := machines.TrackerMachine(ctx)
 		if err != nil || (m == nil) != (want == "") || m != nil && (m.ID != want || m.Address != "203.0.113.7") {
 			t.Fatalf("the database lets in %+v, want %q (%v)", m, want, err)
+		}
+	}
+	later := func(d time.Duration) { // the machines sign with the real time, so the join gets older instead
+		t.Helper()
+		if _, err := machines.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_join_codes SET used_at=used_at-$1::interval`, d); err != nil {
+			t.Fatal(err)
 		}
 	}
 	server, other := newTestMachine(t), newTestMachine(t)
@@ -105,7 +110,7 @@ func TestTheErrorTrackersMachineOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	let(other.id)
-	now = now.Add(trackerWait + time.Minute)
+	later(trackerWait + time.Minute)
 	let("")
 	if err := other.pages(ctx, machines, PagesRequest{}); err != nil { // pbh apply again
 		t.Fatal(err)
@@ -114,7 +119,7 @@ func TestTheErrorTrackersMachineOnPostgres(t *testing.T) {
 	if err := other.pages(ctx, machines, PagesRequest{Serve: []string{"tracker"}}); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(24 * time.Hour)
+	later(24 * time.Hour)
 	let(other.id)
 	if err := machines.Remove(ctx, "operator_1", other.id); err != nil {
 		t.Fatal(err)

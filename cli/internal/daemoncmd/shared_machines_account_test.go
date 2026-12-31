@@ -172,8 +172,13 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 	}
 	signedIn := true // it runs out after the pass: the Inbox read is the first to hear it
 	lookup.workspaces[1].SSOSignedIn = &signedIn
-	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || account.Workspaces[0].NeedsSignIn {
+	lookup.last = map[string][]api.UserMachine{"team-a": {{ID: "machine_a", Alias: "box", Permissions: []string{managedSSHPermission}}}}
+	_, before := lookup.held()
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || len(account.Workspaces[1].Machines) != 0 || account.Workspaces[0].NeedsSignIn {
 		t.Fatalf("account %+v: %v", account, err)
+	}
+	if _, after := lookup.held(); len(after["team-a"]) != 0 || len(lookup.sshMachines()) != 0 || len(before["team-a"]) != 1 {
+		t.Fatalf("the team's machines stay listed: %+v, or were taken from who reads them: %+v", after, before)
 	}
 	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
 		t.Fatalf("the mark is lost with the next pass: %+v: %v", account, err)

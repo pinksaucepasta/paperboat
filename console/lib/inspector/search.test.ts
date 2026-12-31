@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test"
-import shared from "../../../cli/cmd/pb/testdata/inspector_shared.json"
+import { readFileSync } from "node:fs"
 import type { Capture } from "./feed"
 import { harOf } from "./har"
 import { captureMatcher, completions } from "./search"
+
+// Read, not imported: the image build checks the types without the cli folder.
+const shared = JSON.parse(
+  readFileSync(new URL("../../../cli/cmd/pb/testdata/inspector_shared.json", import.meta.url), "utf8"),
+)
 
 const records = shared.records as unknown as Capture[]
 

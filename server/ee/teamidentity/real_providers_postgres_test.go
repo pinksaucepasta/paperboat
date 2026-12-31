@@ -200,7 +200,7 @@ func TestPostgresCompanySignInAtDex(t *testing.T) {
 	dex := image(t, "PAPERBOAT_TEST_DEX_IMAGE")
 	c := newCompany(t)
 	issuer, port := c.front()
-	hash, err := bcrypt.GenerateFromPassword([]byte(providerPassword), bcrypt.MinCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(providerPassword), bcrypt.DefaultCost) // Dex takes no cheaper one
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestPostgresCompanySignInAtEmulatedProviders(t *testing.T) {
 			c.company.Google = base
 			return OIDCSettings{Kind: KindGoogle}, []map[string]any{
 				{"email": "owner@" + c.domain, "email_verified": true, "hd": c.domain}, {"email": "lisa@" + c.domain, "email_verified": true, "hd": c.domain},
-				{"email": "private@" + c.domain, "email_verified": true}, {"email": "other@" + c.domain, "email_verified": true, "hd": "else.test"},
+				{"email": "private@" + c.domain, "email_verified": true, "hd": ""}, {"email": "other@" + c.domain, "email_verified": true, "hd": "else.test"},
 			}
 		})
 		c.setUp(in)

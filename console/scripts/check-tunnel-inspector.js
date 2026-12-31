@@ -31,7 +31,12 @@
   const ids = () => rows().map((row) => row.getAttribute("data-capture-id"))
   const listed = () =>
     rows()
-      .map((row) => row.innerText.replace(/\s+/g, " ").slice(0, 60))
+      .map((row) =>
+        [...row.cells]
+          .map((cell) => cell.textContent)
+          .join(" ")
+          .slice(0, 60),
+      )
       .join(" | ")
   const menuButton = () => document.querySelector('button[aria-label="More for all requests"]')
   const entry = (label) =>
