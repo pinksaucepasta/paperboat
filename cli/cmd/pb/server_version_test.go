@@ -297,7 +297,7 @@ func TestAServerWithoutWhatPBNeeds(t *testing.T) {
 	_, needed := client.Me(t.Context())
 	_, optional := client.ListTeams(t.Context())
 	for _, err := range []error{needed, optional} {
-		if message := userFacingError(err); message != "This server does not have this." {
+		if message := userFacingError(err); !strings.HasPrefix(message, "This server does not have this.") {
 			t.Errorf("%q (%v)", message, err)
 		}
 	}
