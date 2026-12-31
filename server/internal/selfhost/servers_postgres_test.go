@@ -467,6 +467,8 @@ func TestTheNodesOfAScopeAreLimitedByRole(t *testing.T) {
 				actor, scope, full = f.operator(), globalScope, "Paperboat already has %d %s for everyone"
 				regions = []string{f.globalRegion(), f.globalRegion(), f.globalRegion()}
 				f.service.Global = GlobalNode{TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test"}
+				// other tests of this database delete their nodes, not always the servers those were of
+				f.exec(`DELETE FROM paperboat.selfhost_servers v WHERE scope_kind='global' AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.server_id=v.server_id)`)
 			} else {
 				for _, region := range regions {
 					f.region(region, region)
