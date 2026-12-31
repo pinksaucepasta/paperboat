@@ -649,7 +649,7 @@ func (in *companySignIn) enterTx(ctx context.Context, tx *db.Tx, account string)
 		}
 		if !joined {
 			r := joinRequest{team: in.team, account: account}
-			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, in.team, account); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT(team_id,account_id) DO UPDATE SET signed_in_at=now()`, in.team, account); err != nil {
 				return nil, err
 			}
 			return &r, tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, in.team).Scan(&r.owner)

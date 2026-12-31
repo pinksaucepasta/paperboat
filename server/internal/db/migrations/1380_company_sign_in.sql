@@ -86,7 +86,7 @@ BEGIN
  WHERE t.workos_organization_id=organization AND t.sso_jit AND t.deleted_at IS NULL
   AND d.domain=lower(split_part(email, '@', 2))
   AND NOT EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=t.team_id AND m.account_id=account AND m.active)
- ON CONFLICT DO NOTHING;
+ ON CONFLICT(team_id, account_id) DO UPDATE SET signed_in_at=now();
  RETURN QUERY SELECT t.team_id FROM teams t WHERE t.workos_organization_id=organization AND t.deleted_at IS NULL
   AND record_company_signin(t.team_id, account);
 END $$;

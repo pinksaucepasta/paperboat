@@ -10824,7 +10824,7 @@ export interface paths {
         put?: never;
         /**
          * Make a code that adds your server to another workspace
-         * @description One use, 15 minutes.
+         * @description One use, 15 minutes. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_servers_serverid_share_code"];
         delete?: never;
@@ -10864,7 +10864,7 @@ export interface paths {
         put?: never;
         /**
          * Add a server with a code
-         * @description The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.
+         * @description The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
@@ -11450,7 +11450,7 @@ export interface paths {
         put?: never;
         /**
          * Make the install command for a new server
-         * @description The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again.
+         * @description The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_joins"];
         delete?: never;
