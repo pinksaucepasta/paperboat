@@ -428,7 +428,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         return true
     }
 
-    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    /** Asks for VPN consent when needed, then starts the foreground service. */
     private fun consentAndStart(result: MethodChannel.Result) {
         val consent = VpnService.prepare(activity)
         if (consent != null) {

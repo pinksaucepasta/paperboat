@@ -260,7 +260,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
 
-  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar (Gmail's pattern). In a
+  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar. In a
   /// team it says which, as the machines are the team's.
   Widget _searchBar(bool pinned) => SafeArea(
     bottom: false,

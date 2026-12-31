@@ -5,7 +5,7 @@ import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-
 import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
 
 const MiB = 1 << 20
-/** Copied from, not computed per byte: making tens of MiB one by one took seconds and ran into the test's time limit. */
+/** Large fixtures are copied from this block: computing each byte takes too long. */
 const pattern = Uint8Array.from({ length: MiB + 251 }, (_, i) => i % 251)
 
 /** A machine holding one file of `size` bytes whose byte i is i % 251, and the browser's store for it. */
