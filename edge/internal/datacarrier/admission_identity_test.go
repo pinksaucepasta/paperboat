@@ -164,8 +164,8 @@ func testExpectedAdmissionForRegistry(expiresAt time.Time) ExpectedAdmission {
 	}
 }
 
-// A refused carrier names why: nothing pulled yet, a machine this edge has no admission for, or
-// only expired admissions for it (prod 2026-11-05 logged a bare "TLS handshake failed").
+// A refused carrier names why: nothing pulled yet, a machine this edge has no admission for, or only
+// expired admissions for it.
 func TestExpectedAdmissionRegistryPeerBindingNamesTheRefusal(t *testing.T) {
 	known := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
 	known[0] = 1

@@ -221,10 +221,9 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-// Item 4 of the 2026-11-05 edge-deploy outage: an edge hands over to its replacement while a
-// host carrier and an existing temporary tunnel are in use. Every tunnel request during the switch is
-// answered, and the host is never without a live carrier: it dials the replacement on the edge
-// GOAWAY (TCP), keeps serving on the draining one, and the old carrier closes only after.
+// An edge hands over to its replacement while a host carrier and a temporary tunnel are in use. Every
+// tunnel request is answered and the host always has a live carrier: it dials the replacement on the
+// edge's GOAWAY, keeps serving on the draining one, and the old carrier closes only after.
 func TestEdgeHandoverKeepsTheLeaseAndTheHostCarrierUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

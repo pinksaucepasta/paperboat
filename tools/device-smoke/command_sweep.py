@@ -41,8 +41,8 @@ JSON_USES = {c: [] for c in (
     'team list', 'team invitations', 'tunnel list', 'tunnel policy list', 'update status', 'update settings', 'version',
     'doctor', 'daemon status', 'send destination')}
 
-# CHECKLIST rows written before a rename, checked under the command's current name (release A: the vault custody commands
-# moved from `pb env vault <x>` to `pb env <x>`; `pb env vault` now manages named vaults)
+# CHECKLIST rows written before a rename are checked under the command's current name (`pb env vault <x>` is now
+# `pb env <x>`; `pb env vault` manages named vaults)
 RENAMED = {'env vault ' + word: 'env ' + word for word in ('init', 'lock', 'password', 'recover', 'recovery', 'remove', 'reset', 'resume', 'unlock')}
 
 # a read-only use whose documented answer on a machine without delivered ENV is a refusal that names the way out

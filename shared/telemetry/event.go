@@ -5,8 +5,6 @@
 //
 // Producers validate before they emit (NewEvent, the New*Resource constructors);
 // readers decode tolerantly and only call Validate on what they choose to trust.
-//
-// Prior art: tailscale tailcfg (one package, imported by both ends of the wire).
 package telemetry
 
 import (

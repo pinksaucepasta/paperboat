@@ -72,7 +72,7 @@ func TestConfigurationReceiversDropUnknownScopes(t *testing.T) {
 	}
 }
 
-// X-27: a configuration issued by a server whose clock is 10 minutes ahead of the verifier's is accepted.
+// A configuration issued by a server whose clock is 10 minutes ahead of the verifier's is accepted.
 func TestConfigurationCheckToleratesTenMinutesOfClockSkew(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	ahead := validTestConfiguration(now.Add(10 * time.Minute))

@@ -41,8 +41,7 @@ const (
 const LocalHTTPSEnv = "PAPERBOAT_EDGE_LOCAL_HTTPS"
 
 // NodeMin and NodeMax bound the contiguous carrier and relay listeners (CarrierTCP to RelayQUIC). The host
-// firewall opens them and the edge guard limits them like 443 and the public range; both used to cover them
-// because they sat inside the public range.
+// firewall opens them and the edge guard limits them like 443 and the public range.
 const (
 	NodeMin = CarrierTCP
 	NodeMax = RelayQUIC

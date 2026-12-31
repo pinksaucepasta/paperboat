@@ -1,5 +1,5 @@
 #!/bin/bash
-# ssh_other_user.sh HOST BINARY  (check id: ssh-other-user, CHECKLIST F5-11)
+# ssh_other_user.sh HOST BINARY  (check id: ssh-other-user)
 #
 # Managed SSH applies only to the OS user who set pb up on the machine. Any other OS user reaches the machine
 # through the same Paperboat transport and authenticates with their own key, agent or password; we never refuse

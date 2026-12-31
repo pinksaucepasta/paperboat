@@ -63,8 +63,8 @@ def reset_phase(password):
                      raw=True, terminal=True, password=password)
     if '"reset":true' not in reset.replace(' ', ''):
         raise RuntimeError('reset did not report reset')
-    # Failure injection (make-before-break, 33a59051f): a pair interrupted after the reset must leave the old
-    # machine record, its name and its local address on the server; only a pair that works replaces it.
+    # Failure injection (make-before-break): a pair interrupted after the reset must leave the old machine record, its name
+    # and its local address on the server; only a pair that works replaces it.
     try:
         p.interrupt_pair(PB, ['pair', '--server', before['server_url'], '--enrollment-token-file', str(token),
                               '--name', alias], root, 'sigint', None)

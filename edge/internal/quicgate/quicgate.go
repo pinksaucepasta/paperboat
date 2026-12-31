@@ -1,6 +1,5 @@
-// Package quicgate bounds the unauthenticated QUIC handshakes one source address may have unfinished at once, and
-// decides when an address must prove itself with a Retry (RFC 9000 8.1.2). Prior art: quic-go's
-// Transport.VerifySourceAddress guidance ("under load" retry); ~/ref/cloudflared/quic runs quic-go with its defaults.
+// Package quicgate bounds the unauthenticated QUIC handshakes one source address may have unfinished at
+// once, and decides when an address must prove itself with a Retry (RFC 9000 8.1.2).
 package quicgate
 
 import (

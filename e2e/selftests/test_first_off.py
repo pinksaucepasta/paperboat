@@ -1,5 +1,5 @@
 """G-10/G-31: a phase wait that gives up says when the page first left its normal phases and what it showed then,
-not only what it showed when the wait ended (G-10 webkit after reload, 2026-12-04)."""
+not only what it showed when the wait ended (G-10 webkit after reload)."""
 import json
 import shutil
 import subprocess

@@ -356,10 +356,9 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 // browserTerminalFlushBound bounds how long an ending bridge keeps forwarding what the host already sent.
 const browserTerminalFlushBound = time.Second
 
-// flushHostFrames forwards frames the host sent before the end (its terminal_stream_end event carries the exit
-// status) ahead of the typed close: the host ends its stream right after that event and the control plane ends the
-// admission when it sees the session gone, and either end used to drop frames still queued here. It waits for the
-// host side to finish, at most browserTerminalFlushBound.
+// flushHostFrames forwards frames the host sent before the end (terminal_stream_end carries the exit
+// status) ahead of the typed close: the control plane can end the admission while they are still queued
+// here. It waits for the host side to finish, at most browserTerminalFlushBound.
 func flushHostFrames(ctx context.Context, browser *websocket.Conn, outbound <-chan []byte, hostDone <-chan struct{}) {
 	ctx, cancel := context.WithTimeout(ctx, browserTerminalFlushBound)
 	defer cancel()

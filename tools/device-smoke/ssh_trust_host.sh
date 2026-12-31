@@ -1,5 +1,5 @@
 #!/bin/bash
-# F5-04: a machine's SSH host key changes; pb ssh refuses it and names the pending identity, pb ssh trust-host
+# A machine's SSH host key changes; pb ssh refuses it and names the pending identity, pb ssh trust-host
 # trusts exactly that fingerprint, and pb ssh works again. Runs on the runner: ssh_trust_host.sh HOST CT_A CT_B PEER
 # (CT_A dials PEER, which runs in CT_B; the key rotation needs root in CT_B). A Windows PEER is not a container:
 # ROTATE_CMD="python3 ssh_windows_target.py rotate-host-key" SSH_NOP="exit 0" ssh_trust_host.sh HOST CT_A - PEER

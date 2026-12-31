@@ -232,8 +232,8 @@ func TestGatewayForwardsReadyLeaseToPrivateUpstream(t *testing.T) {
 	}
 }
 
-// A slow app's first-byte timeout is a net.Error (Timeout() true) joined with the stream reset it caused: it must not be
-// asked again, or the visitor waits two budgets (200 s) for the 504 (F7-08, found on a real temporary tunnel).
+// A slow app's first-byte timeout is a net.Error (Timeout() true) joined with the stream reset it caused:
+// it must not be asked again, or the visitor waits two budgets for the 504.
 func TestSlowAppAndCallerCancellationAreNotRepeated(t *testing.T) {
 	for _, err := range []error{errors.Join(ErrRuntimeRouteTransport, io.EOF, &runtimeRouteResponseHeaderTimeoutError{timeout: time.Second}), context.Canceled, context.DeadlineExceeded} {
 		if carrierWentAway(err) {

@@ -69,8 +69,8 @@ func serveTunnel(policy *Policy) *httptest.ResponseRecorder {
 	return response
 }
 
-// Live N=60 on anvit (2026-11-30): a fresh tunnel's route is still pending while its carrier already serves it;
-// holding pending routes refused 46 of 60 new tunnels. A pending route with a healthy carrier is served at once.
+// A fresh tunnel's route can still be pending while its carrier already serves it: a pending route with a
+// healthy carrier is served at once.
 func TestPendingTunnelRouteWithHealthyCarrierServes(t *testing.T) {
 	routes := route.NewRegistry()
 	activateTunnelGeneration(t, routes, 1, "pending")
@@ -84,8 +84,8 @@ func TestPendingTunnelRouteWithHealthyCarrierServes(t *testing.T) {
 	}
 }
 
-// Panel event D (2026-11-28): the first request to a new tunnel whose route was still pending; the device ended the
-// stream (unexpected EOF) and the visitor got 502 upstream_unavailable. It is a tunnel that is starting: retryable 503.
+// The first request to a tunnel whose route is still pending, when the device ends the stream (unexpected
+// EOF), is a tunnel that is starting: a retryable 503, not 502 upstream_unavailable.
 func TestPendingTunnelRouteCarrierEOFAnswersStarting(t *testing.T) {
 	routes := route.NewRegistry()
 	activateTunnelGeneration(t, routes, 1, "pending")
@@ -105,9 +105,8 @@ func TestReadyTunnelRouteCarrierEOFStaysBadGateway(t *testing.T) {
 	}
 }
 
-// G-17 (golden 2026-12-17): the machine of a served tunnel stopped. The holder edges kept its route pending and
-// answered 503 tunnel_starting for the 10 min its admission lived; another edge answered 404. With the server's offline
-// list naming the tunnel, every edge answers 503 tunnel_owner_offline at once: the lingering route and no route alike.
+// When a served tunnel's machine stops and the server's offline list names the tunnel, every edge answers
+// 503 tunnel_owner_offline at once, both with the lingering pending route and with none.
 func TestStoppedTunnelAnswersOfflineOnEveryEdge(t *testing.T) {
 	offline := func(host string) bool { return host == "tunnel.example.test" }
 	holder := route.NewRegistry()

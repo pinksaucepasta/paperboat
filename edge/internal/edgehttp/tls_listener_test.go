@@ -367,8 +367,8 @@ func (a *slowSnapshotAuthority) Snapshot(ctx context.Context) ([]connectorprotoc
 	}
 }
 
-// A drain closes the shared listener first: a connection it accepted just before still finishes its dispatch and
-// reaches the HTTP server, instead of being closed unanswered (edge handover 2026-11-12 22:28Z: a temporary tunnel 000).
+// A drain closes the shared listener first: a connection it accepted just before still finishes its
+// dispatch and reaches the HTTP server, instead of being closed unanswered.
 func TestSharedTLSCloseLetsAnAcceptedConnectionFinishItsDispatch(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -1,6 +1,5 @@
-// Package recipe is the recipe file (PLAN F26): its schema, validation with file:line:col errors
-// and did-you-mean suggestions, the canonical JSON the server stores, and the recipe token. The
-// CLI, the server and the console (through the server) use this one package.
+// Package recipe is the recipe file: its schema, validation with file:line:col errors and suggestions, the
+// canonical JSON the server stores, and the recipe token. The CLI, server and console use this package.
 package recipe
 
 import (

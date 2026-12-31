@@ -221,7 +221,7 @@ class Verdict(unittest.TestCase):
         return mock.Mock(**{'gone.side_effect': list(answers)})
 
     def test_a_failed_assertion_stays_fail_when_a_runner_is_lost_later(self):
-        # a non-independent step: its CheckFailed is not in failed_steps, yet it is a real assertion (G-47 on 12-08)
+        # a non-independent step: its CheckFailed is not in failed_steps, yet it is a real assertion
         for body in (self.broken_peer, lambda t: t.wait_until(lambda: False, 0, 'the peer answers')):
             record, evidence = self.execute(body, self.watch('linuxpool-2 does not answer over ssh'))
             self.assertEqual((record['verdict'], record['failed_steps']), (V.FAIL, []))

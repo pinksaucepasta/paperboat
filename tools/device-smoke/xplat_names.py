@@ -27,7 +27,7 @@ import xplat_fleet as fleet  # noqa: E402
 
 results = {}
 BAD = re.compile(r'panic|goroutine |Traceback|runtime error|nil pointer')
-# Names are sanitized like Tailscale, never refused (only an empty rename is refused).
+# Names are sanitized, never refused (only an empty rename is refused).
 SANITIZED = [('has space', 'has-space'), ('under_score', 'under-score'), ('ünïcode', 'unicode'), ("alice's-macbook", 'alices-macbook'),
              ('-leading', 'leading'), ('trailing.', 'trailing'), ('a' * 64, 'a' * 63), ('x/y', 'x-y'), ("Zoë's_Build.local", 'zoes-build-local')]
 LABEL = re.compile(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
@@ -129,7 +129,7 @@ def t_refused(src, dst, third, mid):
         assert done.rc == 0, 'pb machine add --name %r failed: %s' % (name, (done.text + done.errtext)[-200:])
     done = src.pb('machine', 'rename', mid, dst.alias, '--json', timeout=90)
     assert done.rc == 0 and alias_of(mid) == dst.alias, 'could not restore the name %s' % dst.alias
-    return 'empty rename refused; %d odd names sanitized like Tailscale at rename and enroll' % len(SANITIZED)
+    return 'empty rename refused; %d odd names sanitized at rename and enroll' % len(SANITIZED)
 
 
 def t_case(src, dst, third, mid):

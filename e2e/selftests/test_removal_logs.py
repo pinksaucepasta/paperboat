@@ -472,7 +472,7 @@ class PosixReads(unittest.TestCase):
                         self.assertNotIn(gone, text)
 
     def test_a_renewal_attempts_five_fields_reach_the_evidence_redaction_included(self):
-        """Made-up records in the shape pb d90985008d allows into diagnostics (cli/cmd/pb/reconnect_metadata.go). This
+        """Made-up records in the shape pb allows into diagnostics (cli/cmd/pb/reconnect_metadata.go). This
         shows only that the reads and the redaction keep such records; it cannot show that any build writes them."""
         record = ('{"schema":"paperboat.diagnostic-event/v1","at":"2026-12-01T14:11:55.1Z","category":"terminal",'
                   '"code":"reconnect_transport","severity":"%s","fields":{"component":"paperboat-daemon",'

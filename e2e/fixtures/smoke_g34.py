@@ -84,7 +84,7 @@ def credential_polls(t, machine_ids):
     return (None, problem) if problem else (credential_401s(log, machine_ids), None)
 
 
-# P-09: the machine's repository-access request for a repository GitHub no longer gives: a final 409, asked once
+# The machine's repository-access request for a repository GitHub no longer gives: a final 409, asked once
 UNREACHABLE_409 = re.compile(r'method=POST path=/v1/config/repository-access status=409\b.*?\bclaimed_machine_id=(\S+)'
                              r'.*?\bcode=repository_unreachable\b')
 

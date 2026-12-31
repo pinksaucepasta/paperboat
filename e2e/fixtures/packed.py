@@ -53,8 +53,8 @@ def machine(platform, label, host, kind, log):
             break
         drop_box(host.alias, name)
         said = done.stdout + done.stderr
-        # boxpool.sh's plain ssh met the busy jump host's channel refusal (ssh.REFUSED; golden G-35 windows #1,
-        # 2026-12-17): the box is dropped and made again, as SshHost.run asks that refusal again
+        # boxpool.sh's plain ssh can meet the busy jump host's channel refusal (ssh.REFUSED): the box is dropped and
+        # made again, as SshHost.run asks that refusal again
         if attempt < ssh.REFUSED_RETRIES and all(text.decode() in said for text in ssh.REFUSED):
             time.sleep(ssh.REFUSED_BACKOFF)
             continue

@@ -19,7 +19,7 @@ RECOVER_BOUND = 180  # choosing another repository wakes the machine at once: no
 SETTLE_SECONDS = 15  # the machine's last request is in the server log and its error in `config status`
 QUIET_SECONDS = 60  # a machine told "gone" asks again only when the owner acts (P-09): nothing for a minute
 CANDIDATE_BOUND = 180  # GitHub lists a new repository among the account's candidates
-# P-09 (L1, batch/l1-recipes-vault): the CLI's text of the server's 409 repository_unreachable, and `pb config status`'s line
+# The CLI's text of the server's 409 repository_unreachable, and `pb config status`'s line
 GONE_MESSAGE = ('The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the '
                 'console, or choose another repository with `pb config sync apply --repository <repository>`.')
 GONE_STATUS_LINE = ('Reconnect GitHub in the console, or choose another repository with pb config sync apply '
@@ -190,7 +190,7 @@ def run(t):
             f'config state {state.get("state")} {state.get("error_code")}'
         return True
 
-    # no `pb config sync apply --yes` here: it would hide a recipe [config] the daemon never applies (P-20)
+    # no `pb config sync apply --yes` here: it would hide a recipe [config] the daemon never applies
     with t.step('the recipe\'s [config] applies on its own', independent=True):
         t.wait_until(applied_on_its_own, SYNC_BOUND, 'the recipe\'s config to apply without a hand apply', interval=6)
 
@@ -244,7 +244,7 @@ def run(t):
             t.note('g34_credential_401s', str(count))
             t.equal(count, 0, f'POST /v1/config/credentials answered 401 for {alias}')
 
-    # P-09 last of the row's own steps: it points the machine at a throwaway repository, so nothing above may run after it
+    # Last of the row's own steps: it points the machine at a throwaway repository, so nothing above may run after it
     with t.setup('a throwaway private repository connected to the account (P-09)'):
         gone = gone_fixture(t, creator, target, api_token, repository_name, gh.Throwaway(t, t.unique('e2e-p09')))
     with t.step('a deleted config repository is final, named, and recovered by choosing another', independent=True):

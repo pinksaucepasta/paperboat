@@ -175,8 +175,7 @@ func (c *BrowserAccessClient) call(ctx context.Context, action string, input, ou
 		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrBrowserDenied}
 	case http.StatusOK:
 	default:
-		// The answer's responder and code are kept, so a report tells capacity from an outage (12-08: 503 bursts could
-		// not be told apart in the edge logs).
+		// The answer's responder and code are kept, so a report tells capacity from an outage.
 		data, _ := io.ReadAll(io.LimitReader(response.Body, (4<<10)+1))
 		defer clearControlBytes(data)
 		failure := answeredFailure(ctx, "/v1/edge/browser-access/"+action, response, data)

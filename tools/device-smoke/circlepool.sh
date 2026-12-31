@@ -33,8 +33,8 @@ CIRCLE_DIR=${CIRCLEPOOL_CONFIG_DIR:-$HOME/.config/paperboat-dev}
 OWNER=${CIRCLEPOOL_OWNER:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 LEAD=${CIRCLEPOOL_KEEP_LEAD:-1800}     # keep: seconds of lease a machine needs left to count (hosts live 60 min)
 INTERVAL=${CIRCLEPOOL_KEEP_INTERVAL:-120}
-# A job waits in CircleCI's queue while lane CI holds the plan's 30 concurrent jobs: 17 minutes median, 36 at most on
-# 2026-12-17. Its slot stays taken that long after the dispatch, so a queued job is never dispatched a second time.
+# A job can wait long in CircleCI's queue while other CI holds the plan's concurrent jobs. Its slot stays taken that long
+# after the dispatch, so a queued job is never dispatched a second time.
 QUEUE_WAIT=2700
 SSH_WAIT=${CIRCLEPOOL_SSH_WAIT:-$QUEUE_WAIT}
 
@@ -67,8 +67,8 @@ answers() { ssh -o BatchMode=yes -o ConnectTimeout=15 "circlepool-$1" true 2>/de
 slot() { [[ ${1:-} =~ ^$SLOT_RE$ ]] || die "machine number must be 1-$MAX"; }
 
 # port_ok N: the live jump host lets the runners' tunnel account listen on machine N's port (sshd PermitListen and the
-# tunnel key's permitlisten) and lets the controller open it (its key's permitopen). On 2026-12-17 it allowed 20 of the
-# 30 ports and ten CircleCI jobs ran without ever being reachable. The fix is pool_jump_host.sh render, never a hand edit.
+# tunnel key's permitlisten) and lets the controller open it (permitopen). A port it refuses gives a job that is never
+# reachable; the fix is pool_jump_host.sh render, never a hand edit.
 PROBE=5 # ssh's connect timeout; the listener is allowed when it still stands twice that long after the start
 port_ok() {
   local port=$((PORT_BASE + $1)) key=$CIRCLE_DIR/circlepool_tunnel out rc=0

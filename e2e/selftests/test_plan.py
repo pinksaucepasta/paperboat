@@ -95,7 +95,7 @@ class Order(unittest.TestCase):
 
 
 class Placement(unittest.TestCase):
-    """User rule 2026-12-17: a Linux machine is an unprivileged container, else a privileged one, else a real host, and a
+    """A Linux machine is an unprivileged container, else a privileged one, else a real host, and a
     real host only for a row that says in one line why it cannot run in any container (Row.real)."""
 
     def test_no_row_is_placed_heavier_than_it_needs_and_a_real_host_has_its_reason(self):

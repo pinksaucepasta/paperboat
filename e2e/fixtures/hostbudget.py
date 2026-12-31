@@ -46,9 +46,7 @@ FULL_SLOTS_MEMORY_KB = 7_500_000  # MemTotal: an "8 GB" VM reports about 8,070,0
 # Packed machines (plan.cell_env sets E2E_MACHINES for a cell whose rows allow it): the cell's Linux machines are
 # containers on a pool host it shares with other cells, each machine taking this many of the host's units.
 UNITS = {'plain': 1, 'systemd': 2}   # a stock container without systemd; a privileged systemd one
-# Measured on a circlepool host (2 vCPU, 7.8 GB, 2026-12-08): 60 plain and 10 systemd containers ran side by side idle, a
-# systemd one 50-140 MB. Running rows (14 plain containers, same day): 2.1 GB used, load 1.6. So 20 units on 8 GB;
-# the 2 vCPUs are why not more.
+# A 2 vCPU, 8 GB host runs 20 units: a systemd container takes 50-140 MB, and the 2 vCPUs are why not more.
 PACK_UNITS = 20                      # units of a pack host of unknown size (E2E_PACK_UNITS overrides every size)
 PACK_RESERVE_KB, UNIT_KB = 1_500_000, 320_000  # left to the host and docker; one unit with a row's activity
 PACK_MAX = 24                        # whatever the memory: the pool's bigger hosts have 4 vCPUs

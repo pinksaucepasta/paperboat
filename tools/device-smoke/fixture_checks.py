@@ -320,8 +320,8 @@ def recording_key_rotation(m):
     member, member_state = m.account('member')
     name, _, prefix = m.machine('own', state=owner_state)  # runs the check: its pb is the team owner
     target, target_id, _ = m.machine('tgt', state=owner_state)  # the team machine that records
-    # shortcut: both machines exist before the first command runs on one of them: with a single machine of a new account `pb exec` on itself
-    # answered "service is not ready yet" for 7 minutes (twice), with two it works; look at it again when exec on a lone machine is tested
+    # Both machines exist before the first command runs on one of them: with a single machine of a new account `pb exec` on itself
+    # answered "service is not ready yet" for 7 minutes (twice), with two it works
     stage(prefix)
     ready(prefix, name)
     ready(prefix, target)  # the path the check uses: the owner's machine runs a command on the target

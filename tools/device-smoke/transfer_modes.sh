@@ -1,5 +1,5 @@
 #!/bin/bash
-# transfer_modes.sh HOST BINARY  (F22-01)
+# transfer_modes.sh HOST BINARY 
 #
 # Pairs two fresh throwaway containers on HOST with BINARY (fresh_pair_lib.sh) and checks both transfer modes end
 # to end, client → target with the target's Inbox on automatic acceptance:
