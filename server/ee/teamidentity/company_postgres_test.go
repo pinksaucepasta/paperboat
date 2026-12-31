@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -22,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 const companyKey = "company-sign-in-test-encryption-key"
@@ -833,6 +836,21 @@ func TestPostgresCompanySignInOfSomebodyDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	out("removed again")
+
+	// Who deletes their own account stays out as well.
+	own := "own" + c.x + "@" + c.domain
+	f.want(204, "DELETE", "/Users/"+f.user(own), "")
+	c.is(false, "the address is kept", `SELECT EXISTS(SELECT 1 FROM paperboat.team_directory_removed WHERE team_id=$1 AND position(convert_to($2,'UTF8') IN address)>0)`, c.team, own)
+	user := auth.User{ID: c.account("company_own_"+c.x, own, true), PrimaryEmail: own, Status: "active"}
+	deletion := accountdeletion.New(c.db, usermachines.New(c.db, audit.NewWriter(c.db), usermachines.Policy{}, nil), config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	if err = deletion.Delete(c.ctx, user, time.Now(), own); err != nil {
+		t.Fatal(err)
+	}
+	c.person("own", own)
+	_, err = c.signIn("")
+	c.refused("deleted there and here", ErrAccessOff, err)
+	c.person("gone", email)
+
 	if _, err = c.StopSCIM(c.ctx, c.owner, c.team); err != nil {
 		t.Fatal(err)
 	}

@@ -266,6 +266,12 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 	for id, u := range read.users {
 		users, emails, active = append(users, id), append(emails, u.Email), append(active, !u.Suspended && !u.Archived)
 	}
+	named := []string{} // who is active, by address
+	for i, email := range emails {
+		if active[i] {
+			named = append(named, email)
+		}
+	}
 	groups, names := []string{}, []string{}
 	for id, name := range read.groups {
 		groups, names = append(groups, id), append(names, name)
@@ -329,7 +335,7 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 				return err
 			}
 		}
-		if err = removedTx(ctx, tx, team, gone); err != nil {
+		if err = removedTx(ctx, tx, team, gone, named); err != nil {
 			return err
 		}
 		// Members in no mapped group are not linked; who is gone at Google leaves all the same, and counts below.

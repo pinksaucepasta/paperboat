@@ -130,7 +130,6 @@ var eraseSteps = []struct{ name, query string }{
 
 	// A server with its own accounts; empty elsewhere.
 	{"unfinished sign-ins", `DELETE FROM pending_sign_ins WHERE user_id=$1`},
-	{"removed by a company", `DELETE FROM team_directory_removed WHERE email IN (SELECT lower(primary_email) FROM users WHERE id=$1 UNION ALL SELECT lower(email) FROM team_company_identities WHERE account_id=$1)`},
 	{"company accounts", `DELETE FROM team_company_identities WHERE account_id=$1`},
 	{"company log", `UPDATE team_company_log SET subject='' WHERE lower(subject)=(SELECT lower(primary_email) FROM users WHERE id=$1)`},
 	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},

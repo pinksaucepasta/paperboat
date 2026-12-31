@@ -310,8 +310,10 @@ func (h scimUsers) Create(r *http.Request, attributes scim.ResourceAttributes) (
 		if err := expectedTx(ctx, tx, team, id); err != nil {
 			return err
 		}
-		if err := removedTx(ctx, tx, team, nil); err != nil {
-			return err
+		if doc.active() {
+			if err := removedTx(ctx, tx, team, nil, []string{doc.email()}); err != nil {
+				return err
+			}
 		}
 		out, err = scimUser(ctx, tx, team, id)
 		return err
@@ -343,11 +345,13 @@ func (h scimUsers) store(r *http.Request, id string, change func(doc scimDoc) (s
 			return err
 		}
 		// Turned off under another address, as Entra renames whom it deletes: the one they sign in with stays off.
-		var gone []string
-		if !doc.active() && address != doc.email() {
+		var gone, active []string
+		if doc.active() {
+			active = []string{doc.email()}
+		} else if address != doc.email() {
 			gone = []string{address}
 		}
-		if err = removedTx(ctx, tx, team, gone); err != nil {
+		if err = removedTx(ctx, tx, team, gone, active); err != nil {
 			return err
 		}
 		if wasActive && !doc.active() {
@@ -388,7 +392,7 @@ func (h scimUsers) Delete(r *http.Request, id string) error {
 		if err != nil {
 			return err
 		}
-		if err = removedTx(ctx, tx, team, []string{email}); err != nil {
+		if err = removedTx(ctx, tx, team, []string{email}, nil); err != nil {
 			return err
 		}
 		if err = departTx(ctx, tx, team, id, address, reasonDeleted); err != nil {
@@ -402,17 +406,17 @@ func (h scimUsers) Delete(r *http.Request, id string) error {
 // shortcut: beyond it the longest gone are forgotten and could join by signing in; raise it when a team gets there.
 const maxRemoved = 100_000
 
-// removedTx remembers the addresses the directory deleted (accessOffSQL), and forgets those it has as active again.
-func removedTx(ctx context.Context, tx *db.Tx, team string, gone []string) error {
+// removedTx remembers the addresses the directory deleted (accessOffSQL), and forgets those it has as active.
+func removedTx(ctx context.Context, tx *db.Tx, team string, gone, active []string) error {
 	if len(gone) > 0 {
-		if _, err := tx.Exec(ctx, `INSERT INTO team_directory_removed(team_id,email) SELECT $1,e FROM unnest($2::text[]) e WHERE e<>'' ON CONFLICT DO NOTHING`, team, gone); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO team_directory_removed(team_id,address) SELECT k.team_id,`+removedAddressSQL("e")+` FROM team_scim k, unnest($2::text[]) e WHERE k.team_id=$1 AND e<>'' ON CONFLICT DO NOTHING`, team, gone); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM team_directory_removed WHERE team_id=$1 AND email IN (SELECT email FROM team_directory_removed WHERE team_id=$1 ORDER BY removed_at DESC OFFSET $2)`, team, maxRemoved); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM team_directory_removed WHERE team_id=$1 AND address IN (SELECT address FROM team_directory_removed WHERE team_id=$1 ORDER BY removed_at DESC OFFSET $2)`, team, maxRemoved); err != nil {
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM team_directory_removed r USING team_scim_users u WHERE r.team_id=$1 AND u.team_id=$1 AND u.active AND u.email=r.email`, team)
+	_, err := tx.Exec(ctx, `DELETE FROM team_directory_removed WHERE team_id=$1 AND address IN (SELECT `+removedAddressSQL("e")+` FROM team_scim k, unnest($2::text[]) e WHERE k.team_id=$1)`, team, active)
 	return err
 }
 
