@@ -129,7 +129,7 @@ func TestWorkspaceListSaysWhenATeamNeedsSSOPostgres(t *testing.T) {
 		needs, owner, member, exempt, fresh, plain)
 	execute(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, plain, owner)
 	service := New(store, "")
-	state := func(account, team string) (bool, *bool) {
+	state := func(account, team string) (bool, *bool, *time.Time) {
 		t.Helper()
 		items, err := service.List(ctx, account)
 		if err != nil {
@@ -137,19 +137,41 @@ func TestWorkspaceListSaysWhenATeamNeedsSSOPostgres(t *testing.T) {
 		}
 		for _, item := range items {
 			if item.ID == team {
-				return item.SSORequired, item.SSOSignedIn
+				return item.SSORequired, item.SSOSignedIn, item.SSOSignedInUntil
 			}
 		}
 		t.Fatalf("%s does not list %s: %+v", account, team, items)
-		return false, nil
+		return false, nil, nil
 	}
 	for account, want := range map[string]bool{owner: true, member: false, exempt: true, fresh: true} {
-		required, signedIn := state(account, needs)
+		required, signedIn, until := state(account, needs)
 		if !required || signedIn == nil || *signedIn != want {
 			t.Errorf("%s on the SSO team: required=%v signedIn=%v, want signed in %v", account, required, signedIn, want)
 		}
+		if (until != nil) != (account == fresh) || until != nil && (time.Until(*until) < 50*time.Minute || time.Until(*until) > 70*time.Minute) {
+			t.Errorf("%s on the SSO team: signed in until %v", account, until)
+		}
 	}
-	if required, signedIn := state(member, plain); required || signedIn != nil {
-		t.Errorf("a team without SSO says required=%v signedIn=%v", required, signedIn)
+	if required, signedIn, until := state(member, plain); required || signedIn != nil || until != nil {
+		t.Errorf("a team without SSO says required=%v signedIn=%v until=%v", required, signedIn, until)
+	}
+
+	// A sign-in, the first and a repeated one, tells that person's own devices to read the list again and nobody else's.
+	told := func(account string) (generation int64) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM account_topic_generations WHERE account_id=$1 AND topic='machine_access'),0)`, account).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		return generation
+	}
+	for _, sign := range []string{"first", "repeated"} {
+		before, others := told(member), told(fresh)
+		execute(`SELECT record_company_signin($1,$2)`, needs, member)
+		if told(member) <= before || told(fresh) != others {
+			t.Errorf("%s sign-in: own devices %d to %d, another member's %d to %d", sign, before, told(member), others, told(fresh))
+		}
+	}
+	if _, signedIn, until := state(member, needs); signedIn == nil || !*signedIn || until == nil {
+		t.Errorf("after the sign-in: signedIn=%v until=%v", signedIn, until)
 	}
 }
