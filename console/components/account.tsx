@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { api, clientConfigQuery, meQuery, useApiQuery, type Me } from "@/lib/api"
+import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
@@ -32,8 +32,6 @@ export function Account() {
   const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
   const ownBucket = useFeature("personal_bucket")
-  // Offered only where statistics go somewhere: an admin set the PostHog project they go to.
-  const statistics = Boolean(useApiQuery(clientConfigQuery).data?.usage_statistics)
   return (
     <>
       <Section title="Profile">
@@ -95,15 +93,13 @@ export function Account() {
             ]}
           />
         </SettingRow>
-        {statistics && (
-          <SettingRow
-            label="Share usage statistics"
-            htmlFor="usage-statistics"
-            description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
-          >
-            <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
-          </SettingRow>
-        )}
+        <SettingRow
+          label="Share usage statistics"
+          htmlFor="usage-statistics"
+          description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
+        >
+          <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
+        </SettingRow>
       </Section>
       {ownAccounts && <SignInMethodsSection />}
       {ownBucket && <PersonalStorage />}

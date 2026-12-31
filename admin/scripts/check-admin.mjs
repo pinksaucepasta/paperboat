@@ -547,12 +547,11 @@ try {
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
       await open("/analytics")
-      await has("Not available on this server")
-      await main()
-        .getByRole("button", { name: "Go to Overview" })
-        .or(main().getByRole("link", { name: "Go to Overview" }))
-        .waitFor()
-      await shot("not-on-this-server")
+      await has("From sign-up to first use")
+      await has("What they use")
+      expect((await p.getByRole("tab", { name: "Website" }).count()) === 0, "a Website tab")
+      expect((await main().getByText("PostHog").count()) === 0, "PostHog on a server without it")
+      await shot("analytics-own")
     } finally {
       await p.context().close()
       p = ours
@@ -571,6 +570,7 @@ try {
       ["/announcements", "Nothing announced yet."],
       ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
+      ["/analytics", "No numbers for this period yet."],
     ]
     try {
       for (const [path, said] of lists) {
@@ -1755,6 +1755,33 @@ try {
       }
     } finally {
       await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("the numbers come from this server until a PostHog is connected", async () => {
+    const saved = selfhostReads["/v1/admin/settings/analytics"]
+    const before = structuredClone(saved)
+    const block = main().getByRole("heading", { name: "Analytics", exact: true }).locator("xpath=ancestor::section[1]")
+    try {
+      for (const [state, says, action] of [
+        ["own", "This server", "Connect PostHog"],
+        ["posthog", "https://eu.posthog.com, project 12345", "Analytics actions"],
+      ]) {
+        if (state === "own") for (const key of Object.keys(saved)) saved[key] = ""
+        else Object.assign(saved, before)
+        await open("/settings?tab=server")
+        await block.getByText(says, { exact: true }).waitFor()
+        await block.getByRole("button", { name: action }).waitFor()
+        await block.scrollIntoViewIfNeeded()
+        await shot(`analytics-block-${state}`)
+      }
+      await block.getByRole("button", { name: "Analytics actions" }).click()
+      await p.getByRole("menuitem", { name: "Remove" }).click()
+      await dialog().getByText("The days PostHog was connected can show lower numbers.").waitFor()
+      await shot("analytics-remove")
+      await p.keyboard.press("Escape")
+      await dialog().waitFor({ state: "detached" })
+    } finally {
+      Object.assign(saved, before)
     }
   })
   await step("PostHog keeps its key only while its address stays", async () => {

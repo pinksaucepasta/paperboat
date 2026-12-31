@@ -1955,6 +1955,7 @@ function change(method, path, body) {
     )
     return openTerminals[0]
   }
+  if (method === "POST" && path === "me/activity") return {}
   if (method === "PATCH" && path === "me/preferences") return Object.assign(preferences, body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
     if (tunnels.some((row) => row.name === body.name))

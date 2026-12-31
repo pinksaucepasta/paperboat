@@ -411,6 +411,7 @@
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
   "fleet_daily": 34560000000000000,
+  "product_usage": 17280000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,
   "support_reports_per_account": 1000,

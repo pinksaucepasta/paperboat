@@ -21,7 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 )
 
-// ErrKeyNeeded: the stored secret key must not go to another host.
+// ErrKeyNeeded means: the stored secret key must not go to another host.
 var ErrKeyNeeded = errors.New("another S3 storage needs its secret key")
 
 // Invalid says what cannot be used.
@@ -29,7 +29,7 @@ type Invalid string
 
 func (e Invalid) Error() string { return string(e) }
 
-// LeftError: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
+// LeftError means: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
 type LeftError struct {
 	Recordings, Files, SupportFiles int
 	// Deletions could not be carried out in the old place before the change.

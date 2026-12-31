@@ -123,8 +123,22 @@ export function common(route: string): Properties {
 let currentRoute = ""
 export const setRoute = (route: string) => (currentRoute = route)
 
+let seenAt = 0
+
+/**
+ * Tells our own server that this person is here, at most once a minute: no page and nothing else. The admin panel's Analytics
+ * page counts from it on a server without PostHog.
+ */
+function seen() {
+  if (Date.now() - seenAt < 60_000) return
+  seenAt = Date.now()
+  // Not keepalive: lost with the page it is no loss.
+  void fetch("/api/v1/me/activity", { method: "POST" }).catch(() => {})
+}
+
 function send(account: string, event: string, properties: Properties) {
   if (!allowed()) return
+  seen()
   void serverReporting()
     .then((server) => {
       const to = server?.usage_statistics

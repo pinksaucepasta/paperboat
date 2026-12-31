@@ -18,10 +18,43 @@ import (
 
 const setting = "analytics"
 
-// ErrKeyNeeded: the stored personal API key must not go to another host.
+// Source answers the admin panel's Analytics page. Both sources give the same numbers.
+type Source interface {
+	Site(ctx context.Context, days int) (posthogquery.Site, error)
+	Console(ctx context.Context, days int) (posthogquery.Console, error)
+}
+
+// Sources picks the one that is set now: PostHog once an admin connected a project to read, this server's own counters until then.
+type Sources struct {
+	PostHog *posthogquery.Live
+	Own     Source
+}
+
+func (s Sources) Current(ctx context.Context) (Source, error) {
+	service, err := s.PostHog.Service(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if service.Configured() {
+		return service, nil
+	}
+	return s.Own, nil
+}
+
+// CountsOwn is whether the page shows this server's own counters, so that they must count. A PostHog that is down, or whose key
+// is refused or lost, is still the source: only an admin takes it away.
+func (s Sources) CountsOwn(ctx context.Context) (bool, error) {
+	service, err := s.PostHog.Service(ctx)
+	if errors.Is(err, ErrKeyLost) {
+		return false, nil
+	}
+	return err == nil && !service.Configured(), err
+}
+
+// ErrKeyNeeded means: the stored personal API key must not go to another host.
 var ErrKeyNeeded = errors.New("another PostHog needs its personal API key")
 
-// ErrKeyLost: the stored personal API key was encrypted with a key this server no longer has.
+// ErrKeyLost means: the stored personal API key was encrypted with a key this server no longer has.
 var ErrKeyLost = errors.New("the personal API key can no longer be decrypted")
 
 // Shown is what the admin panel shows: never the personal API key.
@@ -160,7 +193,7 @@ func Save(ctx context.Context, store *db.DB, admin string, in Input) (Shown, err
 	})
 }
 
-// Remove turns analytics off.
+// Remove takes PostHog away: no events are sent, and the page has the numbers of this server.
 func Remove(ctx context.Context, store *db.DB, admin string) error {
 	return change(ctx, store, func(ctx context.Context, tx *db.Tx, before Settings) error {
 		if before == (Settings{}) {

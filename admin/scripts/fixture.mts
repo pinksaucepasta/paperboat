@@ -1382,7 +1382,7 @@ function read(w: World, url: URL, session: string): unknown {
       return {
         observed_at: ago(3 * minute),
         days: n,
-        url: "https://posthog.example.test/project/1",
+        ...(scale && !session.includes("selfhost") && { url: "https://posthog.example.test/project/1" }),
         online: 31 * scale,
         daily_active: pair(318, 301),
         weekly_active: pair(1204, 1090),

@@ -2713,6 +2713,19 @@ type PrivateAccessIdempotency struct {
 	ExpiresAt      time.Time
 }
 
+type ProductUsageDay struct {
+	Feature   string
+	Day       time.Time
+	AccountID string
+	Hours     int32
+	SeenAt    time.Time
+}
+
+type ProductUsageProgress struct {
+	OnlyRow       bool
+	AuditSequence int64
+}
+
 type ProofNonce struct {
 	Signer    string
 	Nonce     string

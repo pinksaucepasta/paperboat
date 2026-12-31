@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
@@ -59,8 +60,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
-	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
@@ -110,7 +111,8 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	// Middleware wraps the routes of the build's edition around them all (server/ee); nil in the core.
 	Middleware        func(http.Handler) http.Handler
-	OperatorAnalytics *posthogquery.Live
+	OperatorAnalytics analytics.Sources
+	ProductUsage      *productusage.Recorder
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
@@ -1083,6 +1085,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		}
 		mux.Handle("GET /v1/me/preferences", withAuth(accountPreferencesGet(opts.AccountPreferences)))
 		mux.Handle("PATCH /v1/me/preferences", withAuth(requireCSRF(opts.Auth, accountPreferencesPatch(opts.AccountPreferences))))
+	}
+	if opts.ProductUsage != nil && opts.Auth != nil {
+		mux.Handle("POST /v1/me/activity", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, activitySeen(opts.ProductUsage))))
 	}
 	if opts.Announcements != nil && opts.Auth != nil {
 		mux.Handle("GET /v1/announcements", requireAuth(opts.Auth, announcementsGet(opts.Announcements)))
