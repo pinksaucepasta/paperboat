@@ -230,8 +230,8 @@ function Logs({ filter }: { filter: Record<string, string> }) {
           className: "hidden w-24 sm:table-cell xl:w-[12%]",
           cell: (l) => logParts[l.project as keyof typeof logParts] ?? l.project,
         },
-        { header: "Level", className: "w-24 xl:w-[12%]", cell: (l) => logLevels[l.level] ?? l.level },
-        { header: "Time", className: "w-28 sm:w-32 xl:w-[14%]", cell: (l) => <Time iso={l.at} relative /> },
+        { header: "Level", className: "w-20 sm:w-24 xl:w-[12%]", cell: (l) => logLevels[l.level] ?? l.level },
+        { header: "Time", className: "w-34 sm:w-32 xl:w-[14%]", cell: (l) => <Time iso={l.at} relative /> },
       ]}
     />
   )

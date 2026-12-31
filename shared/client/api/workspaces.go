@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -24,6 +25,8 @@ type Workspace struct {
 	// SSORequired: the team requires SSO; SSOSignedIn says whether this account's SSO sign-in for it is current.
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
+	// SSOSignedInUntil is when that sign-in runs out; nil when it does not.
+	SSOSignedInUntil *time.Time `json:"sso_signed_in_until,omitempty"`
 	// DefaultAccess is who can open a new tunnel created here without a choice (the policy's default_access).
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
 	// MachineDomains are the domains its machines' names work under, the one to show first at the front.

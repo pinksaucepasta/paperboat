@@ -103,7 +103,7 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		for _, machine := range machines {
 			names[machine.ID] = machine.Alias
 		}
-		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names, NeedsSignIn: workspace.NeedsSignIn()})
+		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names, NeedsSignIn: workspace.NeedsSignIn(), SignedInUntil: workspace.SSOSignedInUntil})
 	}
 	held := c.inbox
 	c.mu.Unlock()

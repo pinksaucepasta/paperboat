@@ -110,7 +110,7 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/v1/workspaces":
-			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":%t},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`, !due)
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":%t,"sso_signed_in_until":"2026-12-31T12:00:00Z"},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`, !due)
 		case due && r.URL.Query().Get("workspace") == "team-a":
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
@@ -134,7 +134,7 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		if err != nil || len(account.Workspaces) != 3 {
 			t.Fatalf("due %t: account %+v: %v", due, account, err)
 		}
-		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
+		if a, b := account.Workspaces[1], account.Workspaces[2]; a.NeedsSignIn != due || a.SignedInUntil == nil || b.SignedInUntil != nil || (len(a.Machines) == 0) != due || b.NeedsSignIn || len(b.Machines) != 1 {
 			t.Fatalf("due %t: team-a %+v, team-b %+v", due, a, b)
 		}
 		if lookup.answers("team-a") == due || !lookup.answers("team-b") {

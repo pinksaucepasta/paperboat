@@ -405,23 +405,25 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 // policyRepositoriesTx adds the config sync repositories config_sync may name, and those the stored file still names
 // after they were disconnected.
 func policyRepositoriesTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.Inventory) error {
-	query, key := `SELECT external_repository_id,display_name,num_nonnulls(installation_id,token_ciphertext)>0,false FROM team_config_repositories WHERE team_id=$1 ORDER BY 1`, w.TeamID
+	repositories := `SELECT external_repository_id AS id,display_name AS name,num_nonnulls(installation_id,token_ciphertext)>0 AS server_reads FROM team_config_repositories WHERE team_id=$1`
 	if w.TeamID == "" {
-		query, key = `SELECT id,display_name,false,false FROM control_config_repositories WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM 'team_repository' ORDER BY 1`, w.Owner
+		repositories = `SELECT id,display_name AS name,false AS server_reads FROM control_config_repositories WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM 'team_repository'`
 	}
-	rows, err := tx.Query(ctx, query, key)
+	col, key := w.column()
+	// One row without a repository when there is none: the stored file is read either way, and is empty while its first version is made.
+	rows, err := tx.Query(ctx, `SELECT coalesce((SELECT source FROM workspace_policies WHERE `+col+`=$1),''),coalesce(r.id,''),coalesce(r.name,''),coalesce(r.server_reads,false)
+ FROM (VALUES(1)) one LEFT JOIN (`+repositories+`) r ON true ORDER BY r.id`, key)
 	if err != nil {
 		return err
 	}
-	if inv.Repositories, err = pgx.CollectRows(rows, pgx.RowToStructByPos[policy.Repository]); err != nil {
-		return err
-	}
-	col, key := w.column()
-	var source string
-	if err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE `+col+`=$1`, key).Scan(&source); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) { // its first version is being made
-			return nil
+	var source, id, name string
+	var serverReads bool
+	if _, err = pgx.ForEachRow(rows, []any{&source, &id, &name, &serverReads}, func() error {
+		if id != "" {
+			inv.Repositories = append(inv.Repositories, policy.Repository{ID: id, Name: name, ServerReads: serverReads})
 		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	for _, r := range policy.StoredRepositories([]byte(source)) {
