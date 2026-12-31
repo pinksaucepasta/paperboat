@@ -240,6 +240,7 @@ aes
 affected
 after
 after_backoff
+after_days
 after_sequence
 afterwards
 again
@@ -434,6 +435,7 @@ approval_required
 approval_url
 approve
 approve_new_machines
+approve_waiting
 approved
 approved_at
 approved_bytes
@@ -603,6 +605,7 @@ auto
 auto-proxy
 auto_https
 automatic
+automatic_approval
 automatic_discovery_enabled
 automatic_max_batch_bytes
 automatic_off
@@ -4885,6 +4888,7 @@ not_started
 not_team_owned
 not_tunnel
 not_upgrade
+not_waiting
 note
 nothing
 notice
@@ -5615,6 +5619,7 @@ pending_invites
 pending_revocation
 pending_usage
 people
+people_waiting
 per
 per-address
 per-process
@@ -6497,6 +6502,7 @@ registration
 registration_action_unavailable
 registration_endpoint
 registration_list
+registrations_full
 registrations_off
 registry
 registry_expires_at
@@ -9196,6 +9202,7 @@ worker_operational_health
 worker_panic
 worker_peer_endpoints
 worker_peer_policy
+worker_people_waiting
 worker_plans
 worker_platform_certificates
 worker_presence

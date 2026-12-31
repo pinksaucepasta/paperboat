@@ -288,3 +288,12 @@ func TestAServerWithPlansSaysThatItsPrivacyPolicyIsMissing(t *testing.T) {
 		t.Fatalf("findings = %+v", out)
 	}
 }
+
+func TestPeopleWhoWaitAreOneProblem(t *testing.T) {
+	for n, title := range map[int]string{1: "1 person waits for approval", 7: "7 people wait for approval"} {
+		out := Findings(World{Now: testNow, Waiting: Waiting{Count: n, Newest: testNow}})
+		if len(out) != 1 || out[0].Key != peopleWaiting || out[0].Title != title || out[0].Level != Later {
+			t.Fatalf("findings = %+v", out)
+		}
+	}
+}

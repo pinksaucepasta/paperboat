@@ -130,6 +130,11 @@ address: when somebody's session ends there, the console and admin panel session
 Paperboat app, joined computers, API tokens and passwords of that person keep working. Not every provider sends this (Okta,
 Microsoft Entra ID and Google do not).
 
+Whoever then makes an account by themselves, with a password or through a provider, waits until an admin approves them. The
+bell of the admin panel says how many wait; approve or decline them under **Users**. Declining deletes the account, and
+who still waits after 30 days is declined. With a mail server set, admins get a mail about new people, and a person gets one once
+approved. People you invite never wait. To let everybody in at once, set **Approval** to **Automatic** under **Sign-in**.
+
 Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 

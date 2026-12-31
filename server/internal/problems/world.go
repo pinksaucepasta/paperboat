@@ -318,6 +318,13 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 			return w, nil, err
 		}
 	}
+	var newest *time.Time
+	if err = s.Store.Pool().QueryRow(ctx, `SELECT count(*),max(created_at) FROM paperboat.users WHERE status='waiting'`).Scan(&w.Waiting.Count, &newest); err != nil {
+		return w, nil, fmt.Errorf("count who waits for approval: %w", err)
+	}
+	if newest != nil {
+		w.Waiting.Newest = *newest
+	}
 	elsewhere := []Elsewhere{}
 	if !runs[installation.Database] {
 		database, err := s.database(ctx)

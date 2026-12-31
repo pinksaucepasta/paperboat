@@ -12183,9 +12183,10 @@
           },
           "status": {
             "type": "string",
-            "description": "active, suspended (banned) or deleted",
+            "description": "active, waiting (for an admin to approve them), suspended (banned) or deleted",
             "enum": [
               "active",
+              "waiting",
               "suspended",
               "deleted"
             ]
@@ -23895,9 +23896,10 @@
           },
           "status": {
             "type": "string",
-            "description": "active, suspended (banned) or deleted",
+            "description": "active, waiting (for an admin to approve them), suspended (banned) or deleted",
             "enum": [
               "active",
+              "waiting",
               "suspended",
               "deleted"
             ]
@@ -24644,9 +24646,10 @@
               "signed_in",
               "second_factor",
               "second_factor_setup",
-              "confirm_email"
+              "confirm_email",
+              "waiting"
             ],
-            "description": "What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa."
+            "description": "What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa. waiting: an admin of the server has to approve the account first; there is no session."
           },
           "joined_team": {
             "type": "object",
@@ -24840,6 +24843,7 @@
         "required": [
           "registrations",
           "registration_list",
+          "automatic_approval",
           "team_creation",
           "password",
           "second_factor_required",
@@ -24864,6 +24868,10 @@
               "maxLength": 320
             },
             "description": "Addresses (lisa@example.com), domains (*@company.com) and IP ranges (203.0.113.0/24); one match is enough."
+          },
+          "automatic_approval": {
+            "type": "boolean",
+            "description": "Who makes an account by themselves is in at once. Off: they wait for an admin (GET /v1/admin/accounts?state=waiting). Invited people never wait."
           },
           "join_team_id": {
             "type": "string",
@@ -49835,6 +49843,7 @@
               "maxLength": 128,
               "enum": [
                 "active",
+                "waiting",
                 "banned",
                 "deleted",
                 "password_only"
@@ -74865,7 +74874,7 @@
       "post": {
         "operationId": "post_v1_auth_password_sign_up",
         "summary": "Make an account",
-        "description": "With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Error codes: registrations_off, not_on_registration_list, password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.",
+        "description": "With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Where an admin approves new people, the state is waiting then and at every later sign-in. Error codes: registrations_off, not_on_registration_list, registrations_full (too many people wait for approval), password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -78217,7 +78226,8 @@
                         "rules",
                         "your_address",
                         "mail",
-                        "password_only"
+                        "password_only",
+                        "waiting"
                       ],
                       "properties": {
                         "rules": {
@@ -78234,6 +78244,11 @@
                           "type": "integer",
                           "minimum": 0,
                           "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who wait for approval."
                         }
                       }
                     }
@@ -78313,6 +78328,10 @@
                   "everyone_joins_confirmed": {
                     "type": "boolean",
                     "description": "Everyone together with a team needs it."
+                  },
+                  "approve_waiting": {
+                    "type": "boolean",
+                    "description": "With automatic_approval: also let in everybody who waits. Without it they go on waiting."
                   }
                 }
               }
@@ -78337,7 +78356,8 @@
                         "rules",
                         "your_address",
                         "mail",
-                        "password_only"
+                        "password_only",
+                        "waiting"
                       ],
                       "properties": {
                         "rules": {
@@ -78354,6 +78374,11 @@
                           "type": "integer",
                           "minimum": 0,
                           "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who wait for approval."
                         }
                       }
                     }
@@ -78869,6 +78894,228 @@
         "responses": {
           "204": {
             "description": "Confirmed. Their sign-ins stay."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{user_id}/approve": {
+      "post": {
+        "operationId": "post_v1_admin_users_user_id_approve",
+        "summary": "Let in a person who waits for approval",
+        "description": "They join the team for new people, and get a mail where the server sends mail. Error codes: not_waiting.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Approved. They can sign in."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{user_id}/decline": {
+      "post": {
+        "operationId": "post_v1_admin_users_user_id_decline",
+        "summary": "Decline a person who waits for approval",
+        "description": "Deletes the account, so its address is free again. Error codes: not_waiting.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined. The account is deleted."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/users/decline-waiting": {
+      "post": {
+        "operationId": "post_v1_admin_users_decline_waiting",
+        "summary": "Decline everybody who waits for approval",
+        "description": "Deletes the accounts of the first who wait. Call it again until nobody waits.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "waiting"
+                      ],
+                      "properties": {
+                        "waiting": {
+                          "type": "integer",
+                          "description": "How many still wait."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Error"

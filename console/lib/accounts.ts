@@ -26,6 +26,8 @@ export type RecoveryCodes = Data<"/v1/auth/second-factor/recovery-codes", "post"
 const refusals: Record<string, string> = {
   address_not_allowed: "Sign-in is not allowed from your network.",
   password_sign_in_off: "Password sign-in is off.",
+  approval_pending: "An admin of this server has to let you in.",
+  registrations_full: "This server takes no new accounts for now. Try again later.",
   registrations_off: "Registrations are off. Ask for an invitation.",
   not_on_registration_list:
     "This email isn’t on the invite list for this server. Ask the server admin for an invitation.",

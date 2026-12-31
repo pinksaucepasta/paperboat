@@ -46,7 +46,9 @@ type Service struct {
 	Tracker func(context.Context, string) ([]operatorreporting.Issue, error)
 	// ConsoleOrigin is looked at from outside when the console's machine goes silent.
 	ConsoleOrigin string
-	Files         *ownstorage.Storage
+	// AdminOrigin is where the mail about people who wait leads.
+	AdminOrigin string
+	Files       *ownstorage.Storage
 	// DatabaseDSN is only read for the database's address, never shown.
 	DatabaseDSN string
 	// Plans: this server sells plans, so it must have a privacy policy.
@@ -129,7 +131,11 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 
 // recipients are the operators who look after the machines.
 func (s *Service) recipients(ctx context.Context) ([]string, error) {
-	rows, err := s.Store.Pool().Query(ctx, `SELECT email FROM paperboat.operator_accounts WHERE status='active' AND role IN ('admin','operations') ORDER BY created_at,id LIMIT 20`)
+	return s.operators(ctx, "admin", "operations")
+}
+
+func (s *Service) operators(ctx context.Context, roles ...string) ([]string, error) {
+	rows, err := s.Store.Pool().Query(ctx, `SELECT email FROM paperboat.operator_accounts WHERE status='active' AND role=ANY($1) ORDER BY created_at,id LIMIT 20`, roles)
 	if err != nil {
 		return nil, fmt.Errorf("read who to tell: %w", err)
 	}

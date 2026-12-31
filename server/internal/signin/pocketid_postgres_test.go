@@ -146,7 +146,9 @@ func TestPocketID(t *testing.T) {
 	signOut := fmt.Sprintf("http://host.docker.internal:%d/", listener.Addr().(*net.TCPAddr).Port)
 	pocket.call(nil, "POST", "/api/admin/clients", map[string]any{"id": client, "backchannelLogoutURL": signOut, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
 	pocket.call(nil, "POST", "/api/admin/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	console := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
 		return pocket.trip(s, ctx, browser, p.ID, PurposeSignIn, p.CallbackURL, "")

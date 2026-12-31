@@ -239,7 +239,7 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 			}
 			return s.beginTx(ctx, tx, userID, who.method())
 		}
-		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
+		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil && !errors.Is(err, auth.ErrWaiting) {
 			return Outcome{}, err
 		}
 		return Outcome{}, ErrEmailTaken
@@ -247,10 +247,8 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Outcome{}, err
 	}
-	var invited bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($1)
-  AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND t.deleted_at IS NULL AND NOT t.suspended)
- OR EXISTS(SELECT 1 FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1 AND expires_at>now())`, who.email).Scan(&invited); err != nil {
+	invited, err := invitedTx(ctx, tx, who.email)
+	if err != nil {
 		return Outcome{}, err
 	}
 	if !invited && !p.registrations {

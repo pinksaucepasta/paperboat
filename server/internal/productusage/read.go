@@ -102,7 +102,7 @@ func (r *Reader) read(ctx context.Context, days int) (out posthogquery.Console, 
 		var signups, machines, used int64
 		if err := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE m),count(*) FILTER (WHERE m AND f) FROM (
  SELECT EXISTS(SELECT 1`+rows+`'`+machine+`' AND account_id=u.id) m,EXISTS(SELECT 1`+rows+`ANY($2) AND account_id=u.id) f
- FROM users u WHERE created_at>=$1 AND status<>'deleted') a`, now.AddDate(0, 0, -days), posthogquery.ActivationFeatures).Scan(&signups, &machines, &used); err != nil {
+ FROM users u WHERE created_at>=$1 AND status NOT IN ('deleted','waiting')) a`, now.AddDate(0, 0, -days), posthogquery.ActivationFeatures).Scan(&signups, &machines, &used); err != nil {
 			return err
 		}
 		out.Funnel = posthogquery.Funnel(signups, machines, used)
@@ -110,7 +110,7 @@ func (r *Reader) read(ctx context.Context, days int) (out posthogquery.Console, 
  SELECT u.created_at>=$1 AS recent,EXISTS(SELECT 1 FROM product_usage_days d WHERE d.feature='`+active+`' AND d.account_id=u.id
   AND (d.day>w.at::date OR d.day=w.at::date AND d.hours>>extract(hour FROM w.at)::int<>0)) AS stayed
  FROM users u CROSS JOIN LATERAL (SELECT u.created_at AT TIME ZONE 'UTC'+interval '7 days' AS at) w
- WHERE u.created_at>=$2 AND u.created_at<=$3 AND u.status<>'deleted') a`, now.AddDate(0, 0, -days), now.AddDate(0, 0, -2*days), now.AddDate(0, 0, -7)).Scan(
+ WHERE u.created_at>=$2 AND u.created_at<=$3 AND u.status NOT IN ('deleted','waiting')) a`, now.AddDate(0, 0, -days), now.AddDate(0, 0, -2*days), now.AddDate(0, 0, -7)).Scan(
 			&out.Retention.Size, &out.Retention.Retained, &out.Retention.PreviousSize, &out.Retention.PreviousRetained)
 	})
 	return out, err

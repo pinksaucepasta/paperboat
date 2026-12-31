@@ -857,7 +857,7 @@ func New(opts Options) (*App, error) {
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
-			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, PublicBaseURL: opts.Config.HTTP.PublicBaseURL, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
+			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, Accounts: accountDeletion, PublicBaseURL: opts.Config.HTTP.PublicBaseURL, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
 		if signIn.Passkeys, err = passkeys.Console(opts.Config.HTTP.BrowserLoginOrigin); err != nil {
 			_ = store.Close()
 			return nil, fmt.Errorf("passkeys of the console: %w", err)
@@ -925,7 +925,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail,
-		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, Files: fileStorage, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version,
+		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, Files: fileStorage, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version,
 		Plans: !opts.Config.Billing.Limits.NoPlans}
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
@@ -1120,6 +1120,9 @@ func New(opts Options) (*App, error) {
 		})
 	}), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_github_token_notices", periodicTunnelWorker(time.Hour, githubService.NotifyTokenExpiry), progress))
+	if signIn != nil {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_people_waiting", periodicTunnelWorker(time.Hour, signIn.DeclineOld), progress))
+	}
 	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))

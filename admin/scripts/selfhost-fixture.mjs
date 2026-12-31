@@ -13,6 +13,7 @@ export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "pers
 const rules = {
   registrations: "list",
   registration_list: ["*@example.test", "203.0.113.0/24"],
+  automatic_approval: false,
   team_creation: "admins",
   password: true,
   second_factor_required: false,
@@ -64,7 +65,7 @@ export const selfhostReads = {
     mail: true,
     passkeys: true,
   },
-  "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
+  "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3, waiting: 2 },
   "/v1/admin/settings/sign-in/providers": {
     items: [provider],
     next: {
@@ -185,6 +186,14 @@ export const selfhostReads = {
         link: "/servers",
         level: "today",
         since: ago(5 * hour),
+      },
+      {
+        problem_id: "p4",
+        title: "2 people wait for approval",
+        detail: "Users. Approve or decline them.",
+        link: "/users?state=waiting",
+        level: "later",
+        since: ago(20 * minute),
       },
       {
         problem_id: "p2",

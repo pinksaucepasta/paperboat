@@ -249,6 +249,11 @@ export const pages = [
       },
     ],
     ["selfhost-users", "/users"],
+    ["selfhost-users-waiting", "/users?state=waiting"],
+    ["selfhost-users-waiting-menu", "/users?state=waiting", menu(0)],
+    ["selfhost-users-approve", "/users?state=waiting", choose(0, "Approve")],
+    ["selfhost-users-decline", "/users?state=waiting", choose(0, "Decline")],
+    ["selfhost-users-decline-waiting", "/users?state=waiting", press("Decline all")],
     ["selfhost-invite", "/users", press("Invite person")],
     [
       "selfhost-invite-link",
@@ -280,6 +285,16 @@ export const pages = [
       async (p) => {
         await p.getByRole("button", { name: "Change", exact: true }).first().click()
         await p.getByRole("dialog").waitFor()
+      },
+    ],
+    [
+      "selfhost-join-automatic",
+      "/settings?tab=sign-in",
+      async (p) => {
+        await p.getByRole("button", { name: "Change", exact: true }).first().click()
+        await p.getByRole("dialog").getByLabel("Approval").click()
+        await p.getByRole("option", { name: "Automatic" }).click()
+        await p.getByText("Also approve the 2 people").waitFor()
       },
     ],
     ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],

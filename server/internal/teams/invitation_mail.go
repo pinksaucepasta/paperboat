@@ -68,11 +68,12 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 	url = strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/team"
 	button := "Sign in to view your team invitation"
 	if s.links {
-		// Somebody whose account has this confirmed address finds the invitation in the console. Anybody else gets a link, which
+		// Somebody whose account has this confirmed address finds the invitation in the console; it also lets in who still waits for
+		// an admin (signin.letInvitedInTx). Anybody else gets a link, which
 		// makes the account or, with its password, opens the one there is.
 		var known bool
 		var inviter string
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE status='active' AND email_verified AND paperboat.canonical_email_address(primary_email)=paperboat.canonical_email_address($2)),
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE status IN ('active','waiting') AND email_verified AND paperboat.canonical_email_address(primary_email)=paperboat.canonical_email_address($2)),
  (SELECT created_by FROM team_invitations WHERE invitation_id=$1)`, id, address).Scan(&known, &inviter); err != nil {
 			return "", err
 		}

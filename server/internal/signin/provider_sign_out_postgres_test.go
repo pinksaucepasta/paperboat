@@ -20,7 +20,9 @@ func TestAProviderEndsTheSessionsItBegan(t *testing.T) {
 	s, ctx := testService(t)
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 
 	come := func(claims map[string]any, purpose string) Outcome {
 		t.Helper()

@@ -35,6 +35,9 @@ var ErrLastAdmin = errors.New("the last admin of the server cannot delete their 
 // teamsMachines are the machines the account added to a team: they, their identity and their ENV key go on for the team.
 const teamsMachines = `SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL`
 
+// waits: the account waits for approval. Whoever made it need not own the address, so invitations for the address stay.
+const waits = `(SELECT status FROM users WHERE id=$1)='waiting'`
+
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
 var eraseSteps = []struct{ name, query string }{
@@ -93,7 +96,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1 AND NOT EXISTS (SELECT 1 FROM live_user_machines m WHERE m.environment_id=control_environments.id AND m.owner_team_id IS NOT NULL)`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
-	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1) AND NOT (invitation_id IS NOT NULL AND ` + waits + `)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},
@@ -131,7 +134,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"company accounts", `DELETE FROM team_company_identities WHERE account_id=$1`},
 	{"company log", `UPDATE team_company_log SET subject='' WHERE lower(subject)=(SELECT lower(primary_email) FROM users WHERE id=$1)`},
 	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},
-	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
+	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1) AND NOT (kind='invitation' AND ` + waits + `)`},
 	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
 	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
 	{"passkeys", `DELETE FROM sign_in_passkeys WHERE user_id=$1 OR operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1)`},
@@ -144,8 +147,8 @@ var eraseSteps = []struct{ name, query string }{
 
 // eraseTx performs the whole deletion. It returns OwnedTeamsError before changing anything when the
 // account owns a team with other members; any other error rolls the whole deletion back.
-func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked []string) error {
-	subject, email, deletedTeams, err := planTx(ctx, tx, userID, locked)
+func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) error {
+	subject, email, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 	if err != nil {
 		return err
 	}
@@ -174,6 +177,9 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 		EventType: "account.deleted", ResourceType: "account", ResourceID: userID, IdempotencyKey: "account.deleted:" + userID}); err != nil {
 		return fmt.Errorf("account deletion: record it: %w", err)
 	}
+	if status != "active" {
+		email = ""
+	}
 	if err := queueProviderJobsTx(ctx, tx, userID, subject, email, deletedTeams); err != nil {
 		return err
 	}
@@ -187,11 +193,11 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 
 // planTx locks what the deletion writes (the account's teams, then the account row) and decides it: the single-member
 // teams the account owns are deleted with it; a team it owns with other members blocks it (OwnedTeamsError).
-func planTx(ctx context.Context, tx *db.Tx, userID string, locked []string) (subject, email string, deletedTeams []string, err error) {
+func planTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) (subject, email string, deletedTeams []string, err error) {
 	if err := db.LockTeamsFor(ctx, tx, true, locked...); err != nil {
 		return "", "", nil, fmt.Errorf("account deletion: lock teams: %w", err)
 	}
-	subject, email, err = lockActiveUserTx(ctx, tx, userID)
+	subject, email, err = lockUserTx(ctx, tx, userID, status)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -240,9 +246,9 @@ var peerSteps = []string{"CLI client sessions", "peer network identities"}
 //
 // If the erase then fails, the account's sessions and peer identities stay ended: the safe side for an account its
 // owner asked to delete, and the retry completes the deletion.
-func (s *Service) erasePeerStateFirst(ctx context.Context, userID string, locked []string) error {
+func (s *Service) erasePeerStateFirst(ctx context.Context, userID, status string, locked []string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
-		_, _, deletedTeams, err := planTx(ctx, tx, userID, locked)
+		_, _, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 		if err != nil {
 			return nil
 		}
@@ -277,7 +283,7 @@ func accountTeams(ctx context.Context, q interface {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, email string, err error) {
+func lockUserTx(ctx context.Context, tx *db.Tx, userID, wanted string) (subject, email string, err error) {
 	var status string
 	err = tx.QueryRow(ctx, `SELECT workos_subject, primary_email, status FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&subject, &email, &status)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -286,7 +292,7 @@ func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, e
 	if err != nil {
 		return "", "", fmt.Errorf("account deletion: lock account: %w", err)
 	}
-	if status != "active" {
+	if status != wanted {
 		return "", "", ErrAccountNotActive
 	}
 	return subject, email, nil
@@ -404,7 +410,7 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 }
 
 // queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
-// subscription still active on the account or on a team it deleted, and the confirmation mail.
+// subscription still active on the account or on a team it deleted, and the confirmation mail to email ("": to nobody).
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
 	if subject != "" && subject != userID { // an account of this server itself has no provider behind it
 		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
@@ -434,6 +440,9 @@ func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email 
 		if err := queueJobTx(ctx, tx, userID, jobCancelNow, id, ""); err != nil {
 			return err
 		}
+	}
+	if email == "" {
+		return nil
 	}
 	return queueJobTx(ctx, tx, userID, jobConfirmation, confirmationMailID, email)
 }

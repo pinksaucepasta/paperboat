@@ -50,6 +50,12 @@ export const pages = [
     all(signIn("confirm@example.test"), (p) => p.getByRole("heading", { name: "Check your email" }).waitFor()),
     true,
   ],
+  [
+    "login-waiting",
+    "/login",
+    all(signIn("waiting@example.test"), (p) => p.getByText("You get an email then").waitFor()),
+    true,
+  ],
   ["login-failed", "/login/failed?ref=support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64", undefined, true],
   ["link-reset", "/link#token=reset", (p) => p.getByRole("heading", { name: "Choose a new password" }).waitFor(), true],
   [

@@ -147,7 +147,9 @@ func TestAProviderAccountIsKnownByItsSubject(t *testing.T) {
 	s, ctx := testService(t)
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 
 	email := address("oidc")
 	f.Claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true, "name": "Lisa"}
@@ -230,7 +232,9 @@ func TestAProviderMakesNoAccountsUnlessItMay(t *testing.T) {
 	s, ctx := testService(t)
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, false)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	email := address("new")
 	f.Claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": "true"}
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
@@ -466,7 +470,9 @@ func TestAnUnconfirmedAddressMakesAndTellsNothing(t *testing.T) {
 	s, ctx := testService(t)
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	_, taken := s.account(t, ctx)
 	for _, email := range []string{taken, address("free")} {
 		for _, claims := range []map[string]any{{}, {"email_verified": false}} {
@@ -493,7 +499,9 @@ func TestAProviderSwitchedOffMeanwhileSignsNobodyIn(t *testing.T) {
 	s, ctx := testService(t)
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	email := address("late")
 	f.Claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")

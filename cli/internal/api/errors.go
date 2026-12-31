@@ -276,6 +276,7 @@ var publicAPIMessages = map[string]string{
 	"repository_read_only":            "Machines only read a team's config repository. Set \"mode\": \"pull_only\" in this machine's config-sync.jsonc, or leave mode out, then run `pb config sync apply`.",
 	"ip_blocked":                      "Sign-in from this network is blocked. Contact Paperboat support and quote the reference shown with this error.",
 	"team_creation_admins_only":       "Only an admin of this server can make a team. Ask them to make one for you.",
+	"approval_pending":                "Waiting for approval. An admin of this server has to let you in.",
 	"address_not_allowed":             "This server does not allow signing in from this network. Use an allowed network, or ask the server's admin.",
 	"authorization_pending":           "Authorization is pending. Complete sign-in in the browser.",
 	"account_deletion_console_only":   "Deleting an account is done in the Paperboat console. Run `pb account delete` for the link.",

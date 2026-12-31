@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { InvitePerson } from "@/components/customers/accounts"
+import { DeclineWaiting, InvitePerson, waitingActions } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
 import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
@@ -27,6 +27,7 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
     revision: a.version,
   } as const
   if (a.status === "deleted") return []
+  if (a.status === "waiting") return waitingActions(a.id, customer.name)
   // Whoever can open this panel is shut out of it before a ban; the user's page says so.
   if (a.operator) return []
   return a.status === "suspended"
@@ -47,6 +48,7 @@ export default function UsersPage() {
   const sells = useFeature("billing")
   const own = useFeature("own_accounts")
   const [inviting, setInviting] = useState(false)
+  const [declining, setDeclining] = useState(false)
   const [typed, setQ, q] = useUrlSearch("q")
   const [plan, setPlan] = useUrlParam("plan")
   const [state, setState] = useUrlParam("state")
@@ -69,6 +71,7 @@ export default function UsersPage() {
               onChange: (v) => setState(v ?? ""),
               options: {
                 active: "Active",
+                ...(own && { waiting: "Waiting" }),
                 ...(sells && { unpaid: "Payment failed" }),
                 banned: "Banned",
                 ...(own && { password_only: "Password only" }),
@@ -89,6 +92,11 @@ export default function UsersPage() {
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}
         >
+          {own && admin && state === "waiting" && Boolean(list.data?.total) && (
+            <Button size="lg" variant="outline" onClick={() => setDeclining(true)}>
+              Decline all
+            </Button>
+          )}
           {own && admin && (
             <Button size="lg" onClick={() => setInviting(true)}>
               <PlusIcon data-icon="inline-start" />
@@ -97,6 +105,7 @@ export default function UsersPage() {
           )}
         </ListToolbar>
         {inviting && <InvitePerson open onOpenChange={setInviting} />}
+        {declining && <DeclineWaiting open onOpenChange={setDeclining} />}
         <CursorTable
           what="the users"
           list={list}
@@ -110,7 +119,13 @@ export default function UsersPage() {
                 <Name
                   href={userHref(a.id)}
                   title={a.display_name || a.primary_email || "Deleted user"}
-                  state={a.status === "suspended" ? { label: "Banned", bad: true } : undefined}
+                  state={
+                    a.status === "suspended"
+                      ? { label: "Banned", bad: true }
+                      : a.status === "waiting"
+                        ? { label: "Waiting" }
+                        : undefined
+                  }
                 />
               ),
             },

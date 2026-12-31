@@ -59,6 +59,7 @@ var Rules = map[string]Rule{
 	"privacy_missing":      {Today, 0},
 	"storage_missing":      {Today, 0},
 	"storage_key_lost":     {Today, 0},
+	"people_waiting":       {Later, 0}, // has its own mail (mailWaiting)
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -149,6 +150,22 @@ type AvailableUpdate struct {
 	Version string
 }
 
+// Waiting is how many people wait for approval, and when the newest made their account.
+type Waiting struct {
+	Count  int
+	Newest time.Time
+}
+
+func (w Waiting) title() string {
+	if w.Count == 1 {
+		return "1 person waits for approval"
+	}
+	return strconv.Itoa(w.Count) + " people wait for approval"
+}
+
+// peopleWaiting is the key of their problem: one for all of them.
+const peopleWaiting = "people:waiting"
+
 // World is everything the rules look at.
 type World struct {
 	Now             time.Time
@@ -165,6 +182,8 @@ type World struct {
 	Plans bool
 	// StorageKeyLost: the stored secret key can no longer be decrypted (ownstorage.ErrKeyLost).
 	StorageKeyLost bool
+	// Waiting are the people an admin has to let in (auth.StatusWaiting).
+	Waiting Waiting
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
 	// Errors is what the error tracker said; nil when this server has none.
@@ -454,6 +473,9 @@ func Findings(w World) []Finding {
 	}
 	if w.StorageKeyLost {
 		out = append(out, finding("storage_key_lost", "storage:key", "storage", "The file storage needs its secret key again", "Settings, Server. The saved key can no longer be read, so no file is stored or opened.", time.Time{}))
+	}
+	if w.Waiting.Count > 0 {
+		out = append(out, finding("people_waiting", peopleWaiting, "users", w.Waiting.title(), "Users. Approve or decline them.", time.Time{}))
 	}
 	if w.NoPrivacy {
 		out = append(out, finding("privacy_missing", "links:privacy", "links", "The privacy policy has no address", "Settings, Server. A server that sells plans must link one.", time.Time{}))

@@ -1756,13 +1756,15 @@ type InstallationEdition struct {
 }
 
 type InstallationHealth struct {
-	Singleton     bool
-	CheckedAt     time.Time
-	MailedNowAt   sql.NullTime
-	MailedMorning sql.NullTime
-	Disks         []byte
-	Elsewhere     []byte
-	Errors        []byte
+	Singleton           bool
+	CheckedAt           time.Time
+	MailedNowAt         sql.NullTime
+	MailedMorning       sql.NullTime
+	Disks               []byte
+	Elsewhere           []byte
+	Errors              []byte
+	MailedWaitingAt     sql.NullTime
+	MailedWaitingNewest sql.NullTime
 }
 
 type InstallationJoinCode struct {
