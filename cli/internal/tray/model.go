@@ -33,6 +33,8 @@ type Workspace struct {
 	Active bool   `json:"active"`
 	// NeedsSignIn: the team wants a company sign-in the account does not have.
 	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // Update is the part of paperboatd's update state (adminapi OpUpdateState, rootupdate.Status) the menu shows.
@@ -326,7 +328,7 @@ func accountItems(s State) []Item {
 		active := ""
 		for _, w := range s.Workspace {
 			name := w.Name
-			if w.NeedsSignIn {
+			if w.NeedsSignIn || w.SignedInUntil != nil && !s.Now.Before(*w.SignedInUntil) {
 				name += " (needs company sign-in)"
 			}
 			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: name, Checkbox: true, Checked: w.Active})

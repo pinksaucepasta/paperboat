@@ -465,6 +465,8 @@ type WorkspaceStatus struct {
 	Inbox    int               `json:"inbox"`
 	// NeedsSignIn: the team wants a company sign-in the account does not have.
 	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // maxWorkspaces bounds an account's workspaces in a snapshot.
