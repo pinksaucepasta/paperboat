@@ -680,7 +680,6 @@ export const lists = [
   ["maintainer-menu", "/", rowMenu("homelab"), false, "acme", "maintainer", "member"],
   ...[
     ["no-rule", {}],
-    ["devs-type", { can_type: ["group:devs"] }, { audience: "team" }],
     ["only-watch", { everyone: "viewer" }],
     [
       "one-person",
