@@ -52,6 +52,13 @@ func TestRouterServesActiveGenerationWhenPreviousOwnerCannotStart(t *testing.T) 
 	if snapshot, err := remote.Snapshot(created.ID); err != nil || snapshot.ID != created.ID {
 		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
 	}
+	// Once its process has ended no shell of it is left: what is missing is over, though it never starts again.
+	router.archive = func(_ context.Context, gen string, _ bool) (workloadbridge.ArchiveMetadata, error) {
+		return workloadbridge.ArchiveMetadata{Generation: gen, Ended: true}, nil
+	}
+	if _, all := listThroughBridge(t, remote); !all {
+		t.Fatal("an owner that has ended keeps the list from being whole")
+	}
 }
 
 // Closed records retained by retired generations cannot hold a process and

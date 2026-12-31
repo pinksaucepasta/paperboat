@@ -15,7 +15,7 @@ type ArchiveMetadata struct {
 	Available  bool               `json:"available"`
 	Generation string             `json:"generation"`
 	Snapshots  []session.Snapshot `json:"snapshots"`
-	LeftOut    bool               `json:"left_out,omitempty"` // the store has more than Snapshots
+	Ended      bool               `json:"ended,omitempty"`    // no process of the owner runs: nobody holds its store
 	HeldIDs    []string           `json:"held_ids,omitempty"` // when asked for: the sessions a live owner's store says it runs
 }
 

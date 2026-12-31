@@ -148,4 +148,15 @@ func TestPostgresRecordingsAfterAStorageChange(t *testing.T) {
 	if _, err := files.Save(f.ctx, admin, in); err != nil || !opens(whole, 0) {
 		t.Fatalf("another key = %v", err)
 	}
+	// Only a deletion is left and the old storage refuses it: it was tried, and the admin is told so.
+	held = s3.Objects()
+	f.exec(`DELETE FROM paperboat.session_recordings WHERE id=$1`, whole)
+	s3.Refuse("LIST")
+	if err := change("two", false); !errors.As(err, &left) || *left != (filestorage.LeftError{Deletions: 1}) || s3.Objects() != held {
+		t.Fatalf("a deletion that cannot be carried out = %v", err)
+	}
+	s3.Refuse("")
+	if err := change("two", false); err != nil || s3.Objects() >= held {
+		t.Fatalf("a deletion that can = %v, %d objects of %d", err, s3.Objects(), held)
+	}
 }
