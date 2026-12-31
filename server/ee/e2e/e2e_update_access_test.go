@@ -105,7 +105,13 @@ func TestE2EUpdateAccess(t *testing.T) {
 	first := worker(holder)
 	update(builds[0])
 	e.newStreams(second, updated, nil)
-	middle := worker(second)
+	// The new worker's addresses are published within a minute of the last change; until they are here a computer stays with the old one.
+	middle, began := worker(second), time.Now()
+	for middle == first && time.Since(began) < 2*time.Minute {
+		time.Sleep(6 * time.Second) // a command within 5 s shares the connection of the one before
+		middle = worker(second)
+	}
+	t.Logf("%s got the new worker %s after its first streams since the update", second, time.Since(began).Round(time.Second))
 	if middle == first {
 		out, _ := e.docker(second, "bash", "-c", `find /home/pbt /var/lib/paperboat* -path '*/diagnostics/*' -type f -name 'events-*.ndjson' | sort | xargs grep -hi 'underlay' | tail -n 150 | cut -c1-300; journalctl --no-pager -o short-unix | grep -i underlay | tail -n 150 | cut -c1-300`)
 		t.Logf("%s stayed with the first worker; the sessions of its pb:\n%s", second, out)
