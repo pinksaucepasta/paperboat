@@ -16,6 +16,10 @@ test("the server reads ahead only what the page asks and the role may see", () =
   expect(paths("/users/usr_1", as("admin", []))).toEqual(["/v1/admin/accounts/usr_1"])
   expect(paths("/overview?tab=problems", as("support"))).toEqual([])
   expect(paths("/settings?tab=updates", as("billing"))).toEqual([])
+  // Whether the list of allowed emails is there at all.
+  expect(paths("/settings?tab=sign-in", as("admin", ["own_accounts"]))).toEqual(["/v1/admin/settings/sign-in"])
+  expect(paths("/settings?tab=sign-in", as("admin"))).toEqual([])
+  expect(paths("/settings?tab=sign-in", as("support", ["own_accounts"]))).toEqual([])
   expect(paths("/users", as("admin"))).toEqual([])
   expect(paths("/users/%E0", as("admin"))).toEqual([])
 })
