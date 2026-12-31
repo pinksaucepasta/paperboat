@@ -94,6 +94,8 @@ if (app === "admin") {
         await route.fulfill({ response, body: `${await response.text()};document.documentElement.dataset.selfHosted=""` });
       });
     await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox }));
+    // A terminal that is being connected to: refused, as nothing answers here, it would say another thing each second.
+    if (path.startsWith("/terminals/")) await context.routeWebSocket(/.*/, () => {});
     await context.route("**/environment-vault/worker.js*", (route) =>
       route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(variables)})` }),
     );

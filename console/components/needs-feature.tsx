@@ -1,6 +1,7 @@
 "use client"
 
 import { NotOnThisServer } from "@/components/not-on-this-server"
+import { Undrawn } from "@/components/part"
 import { useFeatures } from "@/lib/features"
 import { useLastCount } from "@/lib/last-count"
 
@@ -14,6 +15,8 @@ export function NeedsFeature({ name, children }: { name: string; children: React
   if (features ? !features.includes(name) : has === 0)
     return (
       <main className="flex flex-1 flex-col">
+        {/* The page it stands for told nobody that it is drawn. */}
+        <Undrawn />
         <NotOnThisServer href="/" home="Machines" />
       </main>
     )

@@ -183,15 +183,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     <Section title="Public hostnames" action={addHostname(() => setAdding(true))}>
       {/* A hostname of one's own is a row only once both are here. */}
       {routes.isPending || domains.isPending ? (
-        Array.from({ length: Math.max(1, last) }, (_, index) => (
-          <RouteLine
-            key={index}
-            address={<TextSkeleton line="" className="w-48" />}
-            off={false}
-            service={<TextSkeleton line="" className="w-32" />}
-            actions={null}
-          />
-        ))
+        <HostnamesLoading rows={last} />
       ) : routes.isError ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
           Couldn’t load hostnames. <ErrorMessage error={routes.error} />
@@ -206,6 +198,18 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
       {adding && <RouteDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
     </Section>
   )
+}
+
+export function HostnamesLoading({ rows }: { rows: number }) {
+  return Array.from({ length: Math.max(1, rows) }, (_, index) => (
+    <RouteLine
+      key={index}
+      address={<TextSkeleton line="" className="w-48" />}
+      off={false}
+      service={<TextSkeleton line="" className="w-32" />}
+      actions={null}
+    />
+  ))
 }
 
 function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { tunnel: Tunnel; managed: string }) {

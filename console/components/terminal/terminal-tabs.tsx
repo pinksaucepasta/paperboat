@@ -24,6 +24,7 @@ import {
   TopBar,
   type PaneControls,
 } from "@/components/terminal/terminal-page"
+import { SurfaceLoading } from "@/components/terminal/terminal-surface"
 import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
 import { TextSkeleton } from "@/components/skeletons"
@@ -57,8 +58,16 @@ export function TerminalTabs(props: Props) {
 export function TerminalLoading() {
   const tabs = useLastCount(tabsKey, undefined) ?? 1
   return (
-    <div className="flex h-svh flex-col bg-background">
-      <TopBar actions={<Skeleton className="h-8 w-14 shrink-0" />}>
+    // Seen also while the page around it is not (ServerData): it is the same before and after.
+    <div className="visible flex h-svh flex-col bg-background">
+      <TopBar
+        actions={
+          <div className="flex shrink-0 items-center gap-2">
+            <Skeleton className="h-6 w-14 max-sm:hidden" />
+            <Skeleton className="h-8 w-14" />
+          </div>
+        }
+      >
         <span>
           <ListIcon aria-hidden className="size-4 sm:hidden" />
           <span className="max-sm:sr-only">Terminals</span>
@@ -76,6 +85,7 @@ export function TerminalLoading() {
           </span>
         ))}
       </div>
+      <SurfaceLoading />
     </div>
   )
 }

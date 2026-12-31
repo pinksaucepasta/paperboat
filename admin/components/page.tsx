@@ -79,7 +79,7 @@ export function RecordHeader({
         <div ref={line} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {loading
             ? Array.from({ length: Math.max(1, Math.round((height + 2) / 24)) }, (_, row) => (
-                <span key={row} className="flex h-[1lh] w-full items-center">
+                <span key={`loading-${row}`} className="flex h-[1lh] w-full items-center">
                   <KeptWidth name="facts" className="h-[0.8em] w-72 max-w-full" />
                 </span>
               ))

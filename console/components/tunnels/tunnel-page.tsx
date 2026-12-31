@@ -44,7 +44,7 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { addHostname, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addHostname, HostnamesLoading, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TrustCertificate } from "@/components/tunnels/trust-certificate"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
@@ -156,7 +156,7 @@ function LoadingTunnel() {
         <>
           {web && !temporary && (
             <Section title="Public hostnames" action={addHostname()}>
-              {lines(Math.max(1, hostnames), "h-12.25")}
+              <HostnamesLoading rows={hostnames} />
             </Section>
           )}
           {web && <Section title="Who can open it">{line(0)}</Section>}

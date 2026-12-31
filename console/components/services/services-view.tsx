@@ -101,7 +101,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       : []
   const count = items && items.length + shownExits.length
   const counted = "services:{workspace}:{machine}"
-  useLastCount(counted, q || type ? undefined : count)
+  const lastRows = useLastCount(counted, q || type ? undefined : count)
   // Which of the first rows have a second line, a bit each: an exit node has none, and a machine's own port also has its address.
   const loading = useMachineLoading()
   const twoLines = (has: (service: Service) => unknown) =>
@@ -172,7 +172,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         )
       }
       empty={empty ? undefined : "No services match"}
-      placeholders={5}
+      placeholders={lastRows || 5}
       countKey={counted}
       columns={[
         {
