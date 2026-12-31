@@ -410,6 +410,34 @@ func readOpenSSHTestFile(t *testing.T, path string) []byte {
 	return value
 }
 
+// Every machine pb can have fits in the file, which pb then still takes for its own and OpenSSH reads.
+func TestOpenSSHConfigHoldsAThousandWindowsMachines(t *testing.T) {
+	home := openSSHTestHome(t)
+	config := openSSHTestConfig(home)
+	config.Targets = thousandWindowsMachines()
+	for _, changed := range []bool{true, false} {
+		if result, err := InstallOpenSSHConfig(config); err != nil || result.Changed != changed {
+			t.Fatalf("install: %+v, %v", result, err)
+		}
+	}
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.Endings); err != nil {
+		t.Fatal(err)
+	}
+	size := len(readOpenSSHTestFile(t, filepath.Join(home, ".ssh", "paperboat_config")))
+	t.Logf("%d bytes for 1000 machines", size)
+	if size > maxOpenSSHConfigSize/8 { // the journal holds it twice, encoded
+		t.Fatalf("%d bytes", size)
+	}
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("OpenSSH client is not installed")
+	}
+	output, err := exec.Command(ssh, "-G", "-F", filepath.Join(home, ".ssh", "paperboat_config"), "-l", "ChristopherMontgomer", "machine-0999.machines.example.test").CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "identityagent "+config.AgentSocket) {
+		t.Fatalf("ssh -G: %v\n%s", err, output)
+	}
+}
+
 func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testing.T) {
 	owned := ownedOpenSSH{
 		Agent: `/run/pb/agent.sock`, Identity: `/home/u/.ssh/pb.pub`, ProxyCommand: "pb __ssh-proxy %h", KnownHostsCommand: "pb __known-hosts %H", LANKnownHostsCommand: "pb lan", CertificateCommand: "'/usr/local/bin/pb'",
@@ -425,7 +453,7 @@ func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testi
 	}
 	text := string(rendered)
 	// OpenSSH users are case-sensitive and ssh_config(5) patterns have only * ? and !: a Windows target lists the registered
-	// spelling, the lowercase and uppercase ones and those with one or two capitals; a Linux or macOS user stays exactly as registered.
+	// spelling, the lowercase and uppercase ones and those with a capital first letter and at most one more; a Linux or macOS user stays exactly as registered.
 	for _, want := range []string{
 		`Match host win-target.machines.example.test user "Tester,tester,TESTER,TEster,TeSter,`,
 		`Match host runner.machines.example.test user "runneradmin,RUNNERADMIN,Runneradmin,`,

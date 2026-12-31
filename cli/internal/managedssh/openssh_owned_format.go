@@ -61,6 +61,10 @@ type ownedOpenSSH struct {
 	CertificateCommand string
 }
 
+// maxOpenSSHConfigSize bounds each file pb reads in ~/.ssh. A thousand machines are about 2 MB, and the transaction journal
+// holds the fragment twice, encoded.
+const maxOpenSSHConfigSize = 32 << 20
+
 // CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
 // certificate helper again, a whole pb process per connection (P-15: 0.7-1.4 s); Tailscale turns it off for its own
 // ssh too (~/ref/tailscale/cmd/tailscale/cli/ssh.go:114, tailscale#10348).
@@ -135,8 +139,9 @@ func validCertificateCommand(command string) bool {
 }
 
 // matchUserPattern is the `Match user` pattern list for a registered account: the account as registered and, for an
-// AnyCaseUser target, its lowercase and uppercase spellings and those with one or two capitals ("Tester", "JohnSmith"):
-// OpenSSH has no case-insensitive pattern, and "?" for each letter would take other accounts of the same length.
+// AnyCaseUser target, its lowercase and uppercase spellings and those with a capital first letter and at most one more
+// ("Tester", "JohnSmith"): OpenSSH has no case-insensitive pattern, and "?" for each letter would take other accounts of
+// the same length. Two capitals anywhere would be 210 spellings of a long name, 9 KB for each machine.
 func matchUserPattern(target OpenSSHAliasTarget) string {
 	patterns := []string{target.User}
 	if target.AnyCaseUser {
@@ -149,12 +154,10 @@ func matchUserPattern(target OpenSSHAliasTarget) string {
 		add(lower)
 		add(strings.ToUpper(target.User))
 		letters := []rune(lower)
-		for first := range letters {
-			for second := first; second < len(letters); second++ {
-				spelling := slices.Clone(letters)
-				spelling[first], spelling[second] = unicode.ToUpper(spelling[first]), unicode.ToUpper(spelling[second])
-				add(string(spelling))
-			}
+		for second := range letters {
+			spelling := slices.Clone(letters)
+			spelling[0], spelling[second] = unicode.ToUpper(spelling[0]), unicode.ToUpper(spelling[second])
+			add(string(spelling))
 		}
 	}
 	return strings.Join(patterns, ",")
