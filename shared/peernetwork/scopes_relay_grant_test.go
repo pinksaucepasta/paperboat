@@ -29,9 +29,8 @@ func reciprocalExpiry(a, b []Scope) int64 {
 	return latest
 }
 
-// F21-164: more than 128 sessions between two endpoints. The cut must never end a pair a live session holds, so the
-// pair's lifetime over the reduced grants equals the one over every session, even when the longest-lived session has the
-// highest id (the document is sorted by id) and the two ends were built from the same set separately.
+// More than 128 sessions between two endpoints: the cut must never end a pair a live session holds, even
+// when the longest-lived session has the highest id and the two ends build the set separately.
 func TestRelayGrantScopesOverTheBoundKeepTheLongestLivedPair(t *testing.T) {
 	const grantExpiry = 100_000
 	expiry := func(i int) int64 { return int64(1_000 + (i*37)%900) } // spread, none the largest at the lowest id

@@ -21,8 +21,8 @@ func requireElevated(t *testing.T) {
 	}
 }
 
-// The OpenSSH installer re-points an existing sshd at its own binary and changes start types (Azure Windows Server
-// 2022, 2026-12-14); keepServices puts the recorded image and start type back through the real service manager.
+// The OpenSSH installer re-points an existing sshd at its own binary and changes start types; keepServices puts the
+// recorded image and start type back through the real service manager.
 func TestKeepServicesPutsBackAServiceTheInstallerRepointed(t *testing.T) {
 	requireElevated(t)
 	manager, err := mgr.Connect()

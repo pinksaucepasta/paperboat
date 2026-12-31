@@ -75,8 +75,8 @@ func (c *cutConn) Signal(string) error             { return nil }
 func (c *cutConn) CloseWrite() error               { c.eof = true; return nil }
 func (c *cutConn) Detach() error                   { return nil }
 
-// a test VM update check: exec_stdin output did not equal its input. The old forwarder dropped the chunk a cut
-// connection failed on, and bytes the transport had accepted but never delivered; the journal resends both.
+// A cut connection loses neither the chunk it failed on nor bytes the transport accepted but never delivered: the
+// journal resends both, so exec_stdin output equals its input.
 func TestExecStdinSurvivesAConnectionCutMidStream(t *testing.T) {
 	host := &hostStdin{}
 	// The first connection delivers the first 6 bytes, "accepts" the next chunk without delivering it, then fails.

@@ -28,9 +28,10 @@ func team() Inventory {
 		// bo published a LAN host through db1, cy a LAN range through web1, ana a name for a port of runner.
 		Services: []Service{
 			{ID: "sv-nas", Name: "nas", MachineID: "m-db1", Kind: "host", Publisher: "bo"},
-			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Publisher: "cy"},
+			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Target: "10.1.0.0/24", Publisher: "cy"},
 			{ID: "sv-app", Name: "app", MachineID: "m-runner", Kind: "port", Publisher: "ana"},
 		},
+		Repositories: []Repository{{ID: "41", Name: "acme/prod", ServerReads: true}, {ID: "42", Name: "acme/dotfiles", ServerReads: true}, {ID: "git_1", Name: "on-site"}},
 	}
 }
 
@@ -140,6 +141,16 @@ func TestTeamOnlyFieldsAreRefusedInAPersonalWorkspace(t *testing.T) {
 	_, errs := Compile(d, personal(), Limits{})
 	if got := codes(errs); !reflect.DeepEqual(got, []string{"/allow_private_access team_only", "/rules/0/dst/0 team_only"}) {
 		t.Fatalf("got %q", got)
+	}
+	// One person needs no groups: neither the key, empty or not, nor a source.
+	for src, want := range map[string][]string{
+		`{"groups": {}}`: {"/groups team_only"},
+		`{"groups": {"group:me": ["user:ana@example.test"]}, "rules": [{"src": ["group:me", "*"], "dst": ["machine:*"], "deny": ["files"]}]}`: {"/groups team_only", "/rules/0/src/0 team_only"},
+		`{"rules": [{"src": ["user:ana@example.test", "role:owner", "*"], "dst": ["machine:*"], "deny": ["files"]}]}`:                         nil,
+	} {
+		if _, _, errs := Validate([]byte(src), personal(), Limits{}); !slices.Equal(codes(errs), want) {
+			t.Errorf("%s: %q, want %q", src, codes(errs), want)
+		}
 	}
 }
 
@@ -253,6 +264,13 @@ func TestTeamDecideSeesTheMachinesOwnOff(t *testing.T) {
 	if d := c.Decide("bo", machine("m-web1"), ActionFiles, 0); !d.Allowed {
 		t.Fatalf("a service the machine keeps on follows the team rule: %+v", d)
 	}
+	inv.Machines[2].Off, inv.Machines[2].OwnerOff = nil, []string{ActionTerminal}
+	c = mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["terminal"]}]}`, inv)
+	for _, m := range inv.Members {
+		if d := c.Decide(m.AccountID, machine("m-web1"), ActionTerminal, 0); d.Allowed == (m.AccountID == inv.Machines[2].PersonalOwner) {
+			t.Fatalf("a deny for the owner alone: %s %+v", m.AccountID, d)
+		}
+	}
 }
 
 func TestTeamOwnershipGivesOnlyInspectorRights(t *testing.T) {
@@ -302,6 +320,35 @@ func TestPrivateAccessPortsAndTeamSwitch(t *testing.T) {
 	g := on.Enforced()[0]
 	if got := portsLabel(g.Ports); got != "22,80,443,1024-2999,4000-65535" {
 		t.Fatalf("ports %s", got)
+	}
+}
+
+// What allowing private access without ports would open is given or denied as a whole, never by samples of it.
+func TestDefaultPrivateAccessIsEveryDefaultPort(t *testing.T) {
+	allow := func(ports string) string {
+		return `{"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"]` + ports + `}`
+	}
+	deny := func(ports string) string {
+		return `{"src": ["*"], "dst": ["machine:db1"], "deny": ["private_access"]` + ports + `}`
+	}
+	for _, c := range []struct {
+		name          string
+		rules         []string
+		given, denied bool
+	}{
+		{"no rule", nil, false, false},
+		{"allowed", []string{allow("")}, true, false},
+		{"allowed but for one port in the middle", []string{allow(`, "ports": [80, 443, "1024-5431", "5433-65535"]`)}, false, false},
+		{"allowed, one port denied", []string{allow(""), deny(`, "ports": [5432]`)}, false, false},
+		{"only 22 allowed, and denied", []string{allow(`, "ports": [22]`), deny(`, "ports": [22]`)}, false, false},
+		{"denied", []string{deny("")}, false, true},
+		{"exactly the default ports denied", []string{deny(`, "ports": [80, 443, "1024-65535"]`)}, false, true},
+		{"the default ports denied but for one", []string{deny(`, "ports": [80, 443, "1024-5431", "5433-65535"]`)}, false, false},
+	} {
+		p := mustCompile(t, `{"allow_private_access": true, "rules": [`+strings.Join(c.rules, ",")+`]}`, team())
+		if given, denied := p.DefaultPrivateAccess("cy", "m-db1"); given != c.given || denied != c.denied {
+			t.Errorf("%s: given %v, denied %v", c.name, given, denied)
+		}
 	}
 }
 
@@ -586,6 +633,47 @@ func TestRecordingShares(t *testing.T) {
 		d, errs := Parse([]byte(src))
 		if len(errs) > 0 || d.RecordingShares() != want {
 			t.Errorf("%s: %q %v, want %q", src, d.RecordingShares(), errs, want)
+		}
+	}
+}
+
+func TestActionsByTargetMatchesAllActions(t *testing.T) {
+	team := ActionsByTarget(true)
+	seen := slices.Concat(team.Machine, team.Tunnel, team.Service, team.ENV)
+	want := []string{
+		ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess,
+		ActionInspect, ActionReplay, ActionRecord, ActionRecordingView, ActionPublishService, ActionPublicTunnel, ActionExitNode,
+		ActionTerminalWatch, ActionTerminalControl, ActionENVRead, ActionENVWrite,
+	}
+	for _, action := range want {
+		if !slices.Contains(seen, action) {
+			t.Errorf("ActionsByTarget(true) missing %q", action)
+		}
+	}
+	own := ActionsByTarget(false)
+	for _, action := range []string{ActionRecord, ActionRecordingView, ActionENVRead, ActionENVWrite} {
+		if slices.Contains(own.Machine, action) || slices.Contains(own.ENV, action) {
+			t.Errorf("ActionsByTarget(false) included team-only %q", action)
+		}
+	}
+	if !slices.Contains(own.Machine, ActionPublishService) || !slices.Contains(own.Machine, ActionExitNode) || !slices.Equal(own.Service, []string{ActionPrivateAccess}) {
+		t.Errorf("ActionsByTarget(false) = %+v", own)
+	}
+}
+
+// Every error starts with where it is, and an unknown field with the closest one.
+func TestErrorsSayWhereAndWhatWasMeant(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"{\n  \"groupes\": {}\n}", `line 2, column 3: unknown field "groupes"; allowed:`},
+		{"{\n  \"groupes\": {}\n}", `Did you mean "groups"?`},
+		{"{\"rules\": [\n  {\"src\": [\"role:member\"], \"dst\": 3, \"allow\": [\"exec\"]}]}", `line 2, column 35: must be a list`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"]}]}", `line 2, column 3: a config_sync rule needs "repository"`},
+		{"{\"tags\": {},\n \"tags\": {}}", `line 2, column 2: key "tags" appears more than once`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"], \"repository\": \"nope\"}]}", `line 2, column 40: no connected repository is called "nope"`},
+		{"{\"tags\": {\"tag:a/b\": 1}}", `line 1, column 22: must be a list`},
+	} {
+		if _, _, errs := Validate([]byte(c.src), team(), Limits{}); len(errs) == 0 || !strings.Contains(errs[0].Message, c.want) {
+			t.Errorf("%s\n got %v\nwant %s", c.src, errs, c.want)
 		}
 	}
 }

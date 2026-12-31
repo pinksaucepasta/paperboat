@@ -12,7 +12,7 @@ Recordings start only from the console (the web terminal's record control: an E2
 connection, console/lib/terminal/use-terminal-connection.ts controlRecording; there is no server HTTP call), so the
 start is --console-start-cmd: a command run as `CMD --team TEAM --session SESSION_ID` that must click Start recording
 for that attached session in the live console and exit 0 once the recording started. Unset, the first start FAILS.
-Promises asserted (CHECKLIST F25-11, F25-12; cli/cmd/pb/recordings_command.go):
+Promises asserted (cli/cmd/pb/recordings_command.go):
   replace: generation +1 with a copy for every viewer; older recordings STAY readable (sealed previous link); new ones work.
   reset:   generation +1 again, reported older_recordings_readable=false; recordings made before can be opened by no
            one (list/play/export of them fail, they stay listed); a recording made after works.

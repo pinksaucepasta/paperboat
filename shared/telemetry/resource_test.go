@@ -8,9 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
-// The health/event projections (NewHealthResource, ProjectHealthResource,
-// ProjectEventResource and HealthResource.JSON) were removed with their only
-// callers; the resource types and their Validate methods remain. These tests
+// These tests
 // build the live types directly and assert through Validate and SafeMetadata.
 func TestCanonicalEventAndLogRejectSecretsAndKeepCopies(t *testing.T) {
 	metadata := map[string]any{"generation": int64(3), "nested": map[string]any{"note": "safe"}}

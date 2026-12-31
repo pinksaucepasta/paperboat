@@ -22,9 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
 )
 
-// The app on macOS (variables for tests): Paperboat.app in /Applications, so Spotlight and Launchpad start it again
-// after Quit, and a LaunchAgent that starts it at every login in the Aqua session. The bundle is sealed with an
-// ad-hoc signature on this Mac (codesign ships with macOS) after each placement, as the pb binary itself is.
+// The app on macOS (variables for tests): Paperboat.app in /Applications, so Spotlight and Launchpad
+// start it again after Quit, and a LaunchAgent that starts it at every login. The bundle is sealed
+// with an ad-hoc signature after each placement, as the pb binary is.
 var (
 	trayDarwinApp     = "/Applications/Paperboat.app"
 	trayDarwinAgent   = "/Library/LaunchAgents/" + trayDarwinLabel + ".plist"

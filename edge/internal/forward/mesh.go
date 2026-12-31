@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +75,9 @@ type Config struct {
 	Injector    Injector
 	TCPInjector TCPInjector
 	UDPInjector UDPInjector
+	// ByWorkspace: a customer's node. Its peers are other customers' nodes too, so nothing a peer says counts: no names are sent or taken
+	// over a link, only the server says who holds what, and a visitor is forwarded and accepted only for a workspace both nodes serve.
+	ByWorkspace bool
 
 	DialTimeout, OpenTimeout, PeerInterval, SeedInterval time.Duration
 	// MaxPeerStale is how long the last good peer directory stays trusted while refreshes fail (default 5x PeerInterval);
@@ -107,6 +112,7 @@ type Mesh struct {
 	stop       context.CancelFunc
 	wg         sync.WaitGroup
 	links      map[Source]*link // per peer process
+	draining   map[*link]bool   // replaced ones and losing duplicates that still serve their visitors
 	companions map[companionKey]*companion
 	// inbound counts the forwarded visitors each peer node has open here over all its links (serveForward): MaxStreamsPerPeer
 	// bounds the node, not one link, or a duplicate or replacement link would give it the cap again.
@@ -128,8 +134,13 @@ type Mesh struct {
 	heldMu sync.Mutex
 	heldAt time.Time
 
+	quicInjector atomic.Pointer[QUICInjector]
+
 	seedMu   sync.Mutex
 	seededAt time.Time
+	nextSeed *seedRefresh // asked for and not begun (Refresh); under mu
+	// shared are the open forwards to and from other customers' nodes; applyPeers ends those of a workspace the peer left.
+	shared map[*sharedForward]struct{}
 	// seeded closes once the peer and holder state has loaded (see Starting); createdAt bounds that wait.
 	seeded    chan struct{}
 	seedOnce  sync.Once
@@ -177,7 +188,11 @@ func New(cfg Config) (*Mesh, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	m := &Mesh{cfg: cfg, dir: NewDirectory(2*cfg.SeedInterval, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, companions: map[companionKey]*companion{}, inbound: map[string]*atomic.Int64{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}}
+	seedTTL := 2 * cfg.SeedInterval
+	if cfg.ByWorkspace { // no watch keeps the names while the server is away: they last as long as the peers do
+		seedTTL = max(seedTTL, cfg.MaxPeerStale)
+	}
+	m := &Mesh{cfg: cfg, dir: NewDirectory(seedTTL, cfg.Now), handshakes: make(chan struct{}, maxPendingHandshakes), peersReady: make(chan struct{}), seeded: make(chan struct{}), createdAt: cfg.Now(), links: map[Source]*link{}, draining: map[*link]bool{}, companions: map[companionKey]*companion{}, inbound: map[string]*atomic.Int64{}, dialing: map[string]chan struct{}{}, instance: rand.Text(), linked: make(chan struct{}), pending: map[*pendingHandshake]struct{}{}, loops: map[string]*dialLoop{}, reported: map[string]bool{}, shared: map[*sharedForward]struct{}{}}
 	empty, _ := nodemesh.NewPeerSet(nil)
 	m.peers.Store(&empty)
 	return m, nil
@@ -309,6 +324,64 @@ func peerMatches(cur, peer nodemesh.Peer) bool {
 		(cur.ProcessEpoch == "" || cur.ProcessEpoch == peer.ProcessEpoch)
 }
 
+// sameDial reports whether a dial loop started for b still fits the directory's a. The workspaces may change under it.
+func sameDial(a, b nodemesh.Peer) bool {
+	a.Workspaces, b.Workspaces = nil, nil
+	return reflect.DeepEqual(a, b)
+}
+
+// sharedForward is one open forward between nodes of customers.
+type sharedForward struct {
+	peer, workspace string
+	end             func()
+}
+
+// workspace is the mark of the workspace whose key is key. A name this node holds itself has its own mark, or none yet: never that of
+// a wildcard over it, which can be another workspace's.
+func (m *Mesh) workspace(key string) string { return m.dir.Workspace(key, m.holds(key)) }
+
+func servesIn(set nodemesh.PeerSet, peerID, workspace string) bool {
+	peer, ok := set.Lookup(peerID)
+	return ok && workspace != "" && slices.Contains(peer.Workspaces, workspace)
+}
+
+// serves reports whether the node peerID and this one both serve the workspace whose key is key, as the server last said.
+func (m *Mesh) serves(peerID, key string) bool {
+	return servesIn(m.peerSet(), peerID, m.workspace(key))
+}
+
+// share records a forward of key with peerID, either way, and refuses one for a workspace they do not both serve. end is called once
+// that is no longer so; done forgets the forward and may be called more than once.
+func (m *Mesh) share(peerID, key string, end func()) (done func(), ok bool) {
+	if !m.cfg.ByWorkspace {
+		return func() {}, true
+	}
+	f := &sharedForward{peer: peerID, workspace: m.workspace(key), end: end}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !servesIn(m.peerSet(), peerID, f.workspace) { // under the lock: applyPeers stores the set before it looks for forwards to end
+		return nil, false
+	}
+	m.shared[f] = struct{}{}
+	return func() {
+		m.mu.Lock()
+		delete(m.shared, f)
+		m.mu.Unlock()
+	}, true
+}
+
+// mayForward is the holder's check that the peer may bring a visitor for key. The server's word may be a moment old, so it is asked
+// again once before a refusal.
+func (m *Mesh) mayForward(ctx context.Context, peerID, key string) bool {
+	if !m.cfg.ByWorkspace || m.serves(peerID, key) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, m.cfg.OpenTimeout)
+	defer cancel()
+	m.Refresh(ctx)
+	return m.serves(peerID, key)
+}
+
 func sleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -393,10 +466,10 @@ func (m *Mesh) applyPeers(ctx context.Context, set nodemesh.PeerSet) {
 	m.peers.Store(&set)
 	m.dir.SetPeers(set.Peers())
 	var stale []*link
-	var cut []context.CancelFunc
+	var cut []func()
 	m.mu.Lock()
 	for id, loop := range m.loops {
-		if p, ok := set.Lookup(id); !ok || p != loop.peer {
+		if p, ok := set.Lookup(id); !ok || !sameDial(p, loop.peer) {
 			loop.cancel()
 			delete(m.loops, id)
 		}
@@ -409,6 +482,11 @@ func (m *Mesh) applyPeers(ctx context.Context, set nodemesh.PeerSet) {
 	for h := range m.pending {
 		if h.stale(set) {
 			cut = append(cut, h.cancel)
+		}
+	}
+	for f := range m.shared {
+		if !servesIn(set, f.peer, f.workspace) {
+			cut = append(cut, f.end)
 		}
 	}
 	for _, p := range set.Peers() {

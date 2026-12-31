@@ -1,16 +1,9 @@
 /**
- * Product analytics (PostHog), explicit events, no SDK, no autocapture, no replay: PostHog's standard `$pageview`
- * and `$pageleave` (so its Web Analytics shows visitors, returning visitors, sessions, bounce, duration, entry and
- * exit pages, referrers, campaigns, browser, OS, device, country and city), `install_command_copied` and
- * `signup_clicked`. Every event carries `app: "site"`, the path only (no query string, no full address), the
- * referrer's domain, the page's utm_* values, and the coarse browser, OS and device class. The visitor is a random
- * id kept in localStorage (pb-visitor); the session is another, renewed after 30 minutes without an event, as
- * PostHog's own SDK does (pb-session). No cookies. Both only after the visitor accepts (notice.ts); before that, and
- * after Reject, events use PostHog's cookieless mode (distinct_id "$posthog_cookieless", visitor and session from a
- * daily-salted server hash, no country; the project's "Cookieless tracking" setting must be on, or PostHog drops
- * them). PostHog derives country and city for accepted visitors from the request address and discards the address.
- * The key and host are build settings (PUBLIC_POSTHOG_KEY, PUBLIC_POSTHOG_HOST); without them, or with Do Not
- * Track or Global Privacy Control, nothing is sent or stored. Never an email, anything typed or any other page content.
+ * Product analytics (PostHog), explicit events only, no SDK, autocapture, replay or cookies. Events carry the path
+ * without query, the referrer's domain, utm_* and coarse device facts; never an email or anything typed. Until the
+ * visitor accepts (notice.ts), and after Reject, events use PostHog's cookieless mode (the project setting must be on,
+ * or PostHog drops them); after Accept a random visitor id and a 30-minute session id live in localStorage. Without
+ * PUBLIC_POSTHOG_KEY and PUBLIC_POSTHOG_HOST, or with Do Not Track or Global Privacy Control, nothing is sent.
  */
 import { browserRefuses, choice } from "./notice"
 

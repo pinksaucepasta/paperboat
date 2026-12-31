@@ -1,8 +1,7 @@
-// Package capver is the one capability version every Paperboat binary (pb, pbh, edge, relay) sends
-// to the server on each HTTP request, so the server can tailor an answer to what its sender
-// understands (prior art: Tailscale tailcfg.CapabilityVersion, ~/ref/tailscale/tailcfg/tailcfg.go). It is the only
-// number Paperboat gates on. tailcfg.CurrentCapabilityVersion is still required only as tailcfg.Node.Cap on the netmap
-// cli/internal/peertransport builds, because vendored magicsock reads it (capVerIsRelayCapable); never gate on it.
+// Package capver is the one capability version every Paperboat binary (pb, pbh, edge, relay) sends on each
+// request, so the server can tailor its answer. It is the only number Paperboat gates on.
+// tailcfg.CurrentCapabilityVersion is only for tailcfg.Node.Cap on the netmap cli/internal/peertransport
+// builds, which vendored magicsock reads (capVerIsRelayCapable); never gate on it.
 package capver
 
 import (
@@ -10,11 +9,11 @@ import (
 	"strconv"
 )
 
-// Version rises by one whenever any binary starts to understand something new from the server, or
-// starts to send something new. It is never lowered or reused. Log each bump here:
+// Version rises by one whenever any binary starts to understand or send something new. It is never lowered
+// or reused. Log each bump here:
 //
-//	1: 2026-11-18, the launch release.
-//	2: 2026-11-19, signed peer documents carry home_relay (peernetwork minCapVersion); a build that sends 1 does not decode it.
+//	1: the launch release.
+//	2: signed peer documents carry home_relay (peernetwork minCapVersion); version 1 cannot decode it.
 const Version = 2
 
 // Header carries Version. A request without it comes from a build older than this package.

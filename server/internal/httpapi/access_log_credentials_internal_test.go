@@ -62,7 +62,7 @@ func TestCredentialLogEmptyWithoutCredentials(t *testing.T) {
 	}
 }
 
-// The ticket end line names its terminal session, so a browser terminal's tickets can be told apart (G-10).
+// The ticket end line names its terminal session, so a browser terminal's tickets can be told apart.
 func TestAccessLogNamesTerminalSession(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))

@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery, type Workspace } from "@/lib/api"
@@ -8,6 +9,7 @@ import { WorkspacePicker } from "@/components/workspace-picker"
 import { Section, SettingRow } from "@/components/section"
 import { ResourceAccess } from "@/components/tunnels/resource-access"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -41,20 +43,18 @@ export function ShareWithTeam({
       toast.success(active ? `Shared with ${team.name}` : `No longer shared with ${team.name}`)
     },
   })
-  if (inUse.length === 0 && others.length === 0) return null
+  const shows = inUse.length > 0 || others.length > 0
+  useCount("teams", Number(shows)) // for the page before it knows its tunnel
+  if (!shows) return null
   return (
     <Section title="Team">
       {inUse.map((entry) => (
         <div key={entry.id}>
           {!ownerTeam && (
             <SettingRow label={entry.name} description="Members you give access to can use it.">
-              <Button
-                variant="outline"
-                disabled={change.isPending}
-                onClick={() => change.mutate({ team: entry, active: false })}
-              >
+              <DangerButton disabled={change.isPending} onClick={() => change.mutate({ team: entry, active: false })}>
                 Stop sharing
-              </Button>
+              </DangerButton>
             </SettingRow>
           )}
           <ResourceAccess id={id} team={entry.id} />

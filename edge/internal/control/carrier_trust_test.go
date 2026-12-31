@@ -15,7 +15,7 @@ import (
 )
 
 // newTestProcessCarrierServerTrust mints one in-memory leaf/key for one edge
-// process, as the deleted production constructor did. Tests use it only as
+// process. Tests use it only as
 // scaffolding: the pin and chain a registration or admission binds.
 func newTestProcessCarrierServerTrust(nodeID, processEpoch, hostname string, now time.Time, lifetime time.Duration) (ProcessCarrierServerTrust, error) {
 	if strings.TrimSpace(nodeID) == "" || strings.TrimSpace(processEpoch) == "" || strings.TrimSpace(hostname) != hostname || hostname == "" || lifetime <= 0 || lifetime > MaxProcessCarrierServerCertificateLifetime {
@@ -66,10 +66,8 @@ func newTestProcessCarrierServerTrust(nodeID, processEpoch, hostname string, now
 	return ProcessCarrierServerTrust{Certificate: certificate, SPKISHA256: pin, CertificateChainPEM: chain}, nil
 }
 
-// Ported from the deleted NewProcessCarrierServerTrust test onto the live
-// ValidateCarrierServerCertificateChain: minting (and wrong-pin source) uses
-// the test helper above. The deleted constructor's process-uniqueness and leaf
-// lifetime assertions are dropped; validation of pin and hostname is live.
+// This test mints through the test helper above and validates pin and hostname against the live
+// ValidateCarrierServerCertificateChain.
 func TestProcessCarrierServerTrustIsProcessUniqueAndExactlyBound(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 	one, err := newTestProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, time.Hour)

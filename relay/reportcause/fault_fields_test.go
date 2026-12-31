@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// missingFaultFields is the deleted reporting.MissingFaultFields reproduced as a
-// test-only oracle: RequiredFaultFields absent from fault's json tags (else snake_case).
+// missingFaultFields is the test's own check: the RequiredFaultFields absent from fault's json tags (else
+// snake_case).
 func missingFaultFields(fault any) []string {
 	typ := reflect.TypeOf(fault)
 	have := map[string]bool{}

@@ -135,6 +135,21 @@ func TestUserCAFetchDoesNotBlockOnAKeyShareOfTheOwnerPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, _ := NewService(repository, testCertificates)
+	// A team's machine goes on when its enroller's account ends; a personal one does not.
+	for _, step := range []struct{ change, want string }{
+		{`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, "refused"},
+		{`WITH t AS (INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('cak-team-'||md5($1),$1,1)) UPDATE paperboat.user_machines SET owner_team_id='cak-team-'||md5($1) WHERE user_id=$1`, ""},
+		{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE user_id=$1`, "refused"},
+		{`DELETE FROM paperboat.teams WHERE owner_account=$1`, "refused"},
+		{`UPDATE paperboat.users SET status='active' WHERE id=$1`, ""},
+	} {
+		if _, err := store.SQL().ExecContext(ctx, step.change, user); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: user, UserMachineID: machine, MachineGeneration: 1, Now: now}); (err != nil) != (step.want != "") {
+			t.Errorf("after %s: %v, want %q", step.change, err, step.want)
+		}
+	}
 	holder, err := store.Pool().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

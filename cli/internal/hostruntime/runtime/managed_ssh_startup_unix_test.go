@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// F5-08: the last verified key stays through an outage at start and across a stop; recovery refreshes it.
+// The last verified key stays through an outage at start and across a stop; recovery refreshes it.
 func TestManagedSSHKeepsLastKeysDuringHTTPOutageAndRecovers(t *testing.T) {
 	key := managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
@@ -118,7 +118,7 @@ func TestManagedSSHInitialAuthorityPolicyAndLocalFailure(t *testing.T) {
 			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 				t.Fatal(readErr)
 			}
-			// F5-08: an unreachable authority keeps the last verified key; a rejection removes it.
+			// An unreachable authority keeps the last verified key; a rejection removes it.
 			if kept := bytes.Contains(raw, []byte(key)); kept != tc.retry {
 				t.Fatalf("key kept=%t after %s, want %t", kept, tc.name, tc.retry)
 			}

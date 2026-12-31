@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// BusyPath is the host child's work-socket route (P3) that says whether an SSH stream or a file transfer is open.
+// BusyPath is the host child's work-socket route that says whether an SSH stream or a file transfer is open.
 const BusyPath = "/v1/local/busy"
 
 const busyProbeTimeout = 5 * time.Second

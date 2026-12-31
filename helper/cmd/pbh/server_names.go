@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
-	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // serverNames are the names of the server's machine at its DNS company. The server makes their records once the machine has joined
@@ -44,7 +43,7 @@ func openServerNames(ctx context.Context, extra map[string]string, domain, addre
 	defer cancel()
 	zone, _, err := dnsrecords.Zone(lookup, net.DefaultResolver.LookupNS, domain)
 	if err != nil {
-		return nil, withMessage("nobody answers for the DNS of "+domain+": check PAPERBOAT_DOMAIN, or register the domain first; nothing was changed", err)
+		return nil, withMessage("no name server answers for "+domain+": check PAPERBOAT_DOMAIN, register the domain, or check this machine's network; nothing was changed", err)
 	}
 	return &serverNames{company: account.Company().Label, hosts: hosts, address: ip.Unmap(), list: func(ctx context.Context, name string) ([]dnsrecords.Record, error) {
 		if name == domain || strings.HasSuffix(name, "."+domain) {
@@ -64,7 +63,7 @@ func (n *serverNames) missing(ctx context.Context) ([]string, error) {
 	for _, host := range n.hosts {
 		records, err := n.list(ctx, host)
 		if err != nil {
-			return nil, commandError(fmt.Sprintf("the records of %s could not be read: %s. Check the key of %s in %s and run pbh apply again", host, err, installation.DNSProvider, settingsPath))
+			return nil, commandError(fmt.Sprintf("the records of %s could not be read: %s. Check the DNS key in %s and run pbh apply again", host, err, settingsPath))
 		}
 		here := false
 		for _, r := range records {

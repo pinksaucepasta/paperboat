@@ -72,7 +72,7 @@ def flow(kind, ctx, target, observers, controller):
     mine = [e for e in fresh if e.get('alias') == target.name]
     assert not mine or (mine[0].get('state') == 'disabled' and not mine[0].get('assignment_version') and not mine[0].get('mode')), 'the machine enrolled again inherited an assignment: %s' % json.dumps(mine)[:300]
     notes.append('enrolled again: no inherited assignment')
-    x.pbj(target, 'config', 'repository', 'credentials', 'set', ctx.repository_id, '--file', '-', input=json.dumps(
+    x.pbj(target, 'config', 'repository', 'credentials', 'set', x.NAME, '--file', '-', input=json.dumps(
         {'transport': 'http', 'auth': 'token', 'username': 'cfguser', 'password': ctx.password, 'allow_insecure_http': True}).encode())
     # the edits the old identity had applied are still on disk: with no sync base the new identity would report them as a
     # concurrent_update conflict and keep both sides (the safe outcome), so start the new one from a clean app folder

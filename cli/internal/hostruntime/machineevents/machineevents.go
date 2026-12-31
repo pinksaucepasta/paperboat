@@ -53,7 +53,8 @@ const (
 	// TopicRecordingPolicy moves when the machine's team recording policy or key changed.
 	TopicRecordingPolicy Topic = recording.Topic
 	TopicStoredFiles     Topic = "stored_files"
-	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine).
+	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine), and when
+	// any machine changes workspace.
 	TopicRecipe Topic = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for this account or changes state.
 	TopicTeamInbox Topic = "team_inbox"
@@ -67,10 +68,9 @@ const (
 )
 
 const (
-	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy. A topic's
-	// generation is stored and every wait compares it, so no change is missed, not even one made while waits failed:
-	// this is only the net under a mistake in that (Tailscale and Headscale send no refresh at all while a map stream is
-	// up). A refresh that failed is repeated with Retry, not after this.
+	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy.
+	// Every wait compares a stored generation, so no change is missed; this is only a safety net. A
+	// refresh that failed is repeated with Retry, not after this.
 	DefaultFallbackInterval = time.Hour
 	// requestTimeout exceeds the 55 s the server holds a request (machineevents.MaxWait), with room for the round trip.
 	requestTimeout = 70 * time.Second
@@ -205,6 +205,13 @@ func (h *Hub) Subscribe(topics ...Topic) *Subscription {
 	return sub
 }
 
+// Generation is the last one heard for topic, 0 before the first answer. It moves before the topic's subscribers wake.
+func (h *Hub) Generation(topic Topic) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.known[topic]
+}
+
 // Healthy reports whether the last wait request succeeded.
 func (h *Hub) Healthy() bool {
 	h.mu.Lock()
@@ -278,7 +285,7 @@ func (h *Hub) run(ctx context.Context) {
 			}
 			h.setHealthy(false)
 			// A refused wait (401) is this machine being revoked or signed out: every consumer refreshes now
-			// and learns it, instead of on its next periodic check seconds later (C036).
+			// and learns it, instead of on its next periodic check seconds later.
 			if errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus == http.StatusUnauthorized {
 				h.wakeAll()
 			}
@@ -315,10 +322,8 @@ func (h *Hub) run(ctx context.Context) {
 	}
 }
 
-// reconnectSpread is the window a first retry is spread over. A server rollout ends every held wait at once; with
-// the old 1-1.5 s retry ~300 daemons came back in the same half second, each followed by its consumers' refreshes
-// (68 req/s against 20 steady, 2026-11-16). Tailscale jitters its control client retries the same way
-// (util/backoff/backoff.go, used by control/controlclient/auto.go).
+// reconnectSpread is the window a first retry is spread over: a server rollout ends every held wait at
+// once, and without jitter all daemons would come back together.
 const reconnectSpread = 5 * time.Second
 
 // retryDelay is how long the wait loop sleeps after a failed wait: the first failure after a healthy stream is
@@ -465,7 +470,7 @@ func (w *signedWaiter) wait(ctx context.Context, topics map[Topic]int64) (map[To
 }
 
 // Subscription is one consumer's view of a topic. A nil Subscription is valid and means the consumer
-// polls at its own interval, as before machine events existed.
+// polls at its own interval.
 type Subscription struct {
 	hub  *Hub
 	wake chan struct{}

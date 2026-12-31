@@ -74,8 +74,8 @@ func (a *platformApplier) Apply(ctx context.Context, mode string) error {
 	return os.Remove(a.baselinePath)
 }
 
-// baselineRestored reports whether `pmset -g custom` shows want for every power source or, as for keep_awake, on
-// macOS 26 and later (which apply `disablesleep` but no longer report it there) the live value equals every one.
+// baselineRestored reports whether `pmset -g custom` shows want for every power source or, on macOS
+// 26 and later (which apply `disablesleep` but no longer report it there), the live value does.
 func baselineRestored(want, custom map[string]int, live func() (int, error)) bool {
 	matched := true
 	for source, value := range want {

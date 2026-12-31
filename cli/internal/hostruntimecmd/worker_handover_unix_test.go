@@ -22,7 +22,7 @@ import (
 
 const hostdGenerationHelperEnv = "PAPERBOAT_TEST_HOSTD_OLD_GENERATION"
 
-// L15 (update drops SSH terminals, cuts streams, refuses connections for up to 10 s): a host child restarted for an
+// So an update does not drop SSH terminals, cut streams or refuse connections, a host child restarted for an
 // update or reinstall must take the runtime listener over from the generation still serving. The old generation runs
 // in its own process, as after paperboatd restarts: a connection it accepted before the handover keeps working until
 // it finishes, every connection dialed throughout is accepted, and the old generation exits once its last connection

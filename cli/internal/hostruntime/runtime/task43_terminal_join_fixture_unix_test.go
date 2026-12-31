@@ -70,8 +70,8 @@ func (c *task43JoinCredentials) Proof(_ context.Context, operation, method, path
 
 // This consumer runs beside the real PostgreSQL-backed producer on the approved
 // Linux target. No mocked HTTP sender, authorization handler or audit store is used.
-func TestTask43ConnectedTerminalJoinConsumer(t *testing.T) {
-	dir := os.Getenv("PAPERBOAT_TASK43_DIR")
+func TestConnectedTerminalJoinConsumer(t *testing.T) {
+	dir := os.Getenv("PAPERBOAT_TEST_JOIN_DIR")
 	if dir == "" {
 		t.Skip("requires Task43 connected producer fixture")
 	}

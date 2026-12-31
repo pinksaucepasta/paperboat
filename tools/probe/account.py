@@ -77,8 +77,8 @@ def wait_pair_host(seconds=90):
 
 def run_pair(name):
     """`pb pair`, once more if the pair host's container died under it: exit 137 is docker killing every process of the container,
-    not a pb or probe timeout. 2026-11-19 08:30Z: systemd (PID 1, 255.4) aborted in manager_reload (the daemon-reload of pb's guard
-    install), init exited 255, docker restarted the container. The retry meets the half-made enrollment through pair()'s reset branch."""
+    not a pb or probe timeout. systemd can abort in the daemon-reload of pb's guard install; init then exits and docker
+    restarts the container. The retry meets the half-made enrollment through pair()'s reset branch."""
     args = ("pair", "--enrollment-token-file", "/home/pbt/token", "--name", name, "--json")
     rc, out = pb(*args, timeout=180)
     if rc == 137:
@@ -123,7 +123,7 @@ def revoke_probe_machines(state):
 
 def stop_pair_daemon():
     """Stop the pair host's daemon BEFORE its machine is revoked: a running daemon redials the edge for ~20 s after the revoke and every
-    redial is a carrier refusal (21 unknown_machine from this key and this host failed the edge gate of server roll 913, 2026-11-20).
+    redial is a carrier refusal, which counts against the edge gate of a server roll.
     A stopped or unregistered service is a no-op; the next run's `pb pair` installs and starts the daemon again."""
     problems = []
     try:

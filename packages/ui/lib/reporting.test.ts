@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -13,4 +13,23 @@ test("nothing is known while the server cannot be asked, and it is asked again",
   expect(await serverReporting()).toBeNull()
   globalThis.fetch = answer({ data: { features: ["own_accounts"] } })
   expect(await serverReporting()).toEqual({ features: ["own_accounts"] })
+})
+
+test("an open tab follows a changed PostHog within a minute", async () => {
+  const { serverReporting } = (await import(
+    `${import.meta.dir}/reporting.ts?changed`
+  )) as typeof import("@/lib/reporting")
+  const at = Date.now()
+  const now = spyOn(Date, "now").mockReturnValue(at)
+  try {
+    globalThis.fetch = answer({ data: { features: ["own_accounts"] } })
+    await serverReporting()
+    const changed = { features: [], usage_statistics: { host: "https://eu.example.test", key: "phc_2" } }
+    globalThis.fetch = answer({ data: changed })
+    expect(await serverReporting()).toEqual({ features: ["own_accounts"] })
+    now.mockReturnValue(at + 61_000)
+    expect(await serverReporting()).toEqual(changed)
+  } finally {
+    now.mockRestore()
+  }
 })

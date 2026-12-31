@@ -18,12 +18,10 @@ import (
 )
 
 // Saved accounts (CONTRACT.md accounts.list, account.switch). Every account signed in on this device has its own slot,
-// dataDir/accounts/<id>/: its profile and peer keys (profiles/), its server, workspace choice and pinned local domain.
-// Its received files are in Inbox/<id>/, and its secrets are the Keystore store's "<id>/" refs, listed in the slot's
-// secret-refs file so that removing the slot removes exactly those and nothing of another account. One slot is current
-// (accounts/current); the core works only in it, and a switch chooses another one and reopens the core. As Tailscale's
-// profiles (ipn/ipnlocal/profiles.go: one current profile, the others stay signed in; UserSwitcherView.kt switches
-// without signing in again).
+// dataDir/accounts/<id>/: its profile and peer keys, server, workspace choice and pinned local domain. Its received
+// files are in Inbox/<id>/, and its secrets are the Keystore store's "<id>/" refs, listed in the slot's secret-refs file
+// so removing the slot removes exactly those. One slot is current (accounts/current); the core works only in it, and a
+// switch chooses another and reopens the core; the others stay signed in.
 const (
 	accountsDir    = "accounts"
 	currentFile    = "current"
@@ -270,7 +268,7 @@ func (c *Core) accountsList(arguments) (any, error) {
 	items := []map[string]any{}
 	for _, a := range savedAccounts(c.dataDir, c.platform) {
 		items = append(items, map[string]any{
-			"id": a.slot, "email": a.profile.Account.Email, "displayName": a.profile.Account.DisplayName,
+			"id": a.slot, "accountId": a.profile.Account.ID, "email": a.profile.Account.Email, "displayName": a.profile.Account.DisplayName,
 			"serverUrl": a.issuer, "customServer": a.issuer != c.buildIssuer, "current": a.slot == c.slot,
 		})
 	}

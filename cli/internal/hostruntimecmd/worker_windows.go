@@ -149,9 +149,8 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 			return runtimeShutdownCause(ctx)
 		case err := <-control:
 			if errors.Is(err, errWorkerControlClosed) {
-				// The hostd closes the control input to stop this worker (Unix sends SIGINT): return so the
-				// deferred feature.Shutdown sends the final observation, the offline goodbye after a stop. The
-				// hostd kills the worker only after its stop grace; ignoring the close lost every goodbye (G-09).
+				// hostd closes the control input to stop this worker: return so the deferred Shutdown sends the final
+				// observation, the offline goodbye. hostd kills the worker only after its stop grace.
 				return nil
 			}
 			// Drained after a handover (nil), or a handover step failed.
@@ -362,7 +361,7 @@ func (w *windowsRuntimeWorker) Activate(ctx context.Context) (hostdproto.Status,
 }
 
 // exitFailure adds the worker's own last output to an end of its lifecycle output: the worker exited, and only its
-// stderr says why (a bare EOF rolled an update back on Windows test machine with no cause anywhere).
+// stderr says why (a bare EOF would roll an update back with no cause anywhere).
 func (w *windowsRuntimeWorker) exitFailure(err error) error {
 	if !errors.Is(err, io.EOF) || w.stderr == nil {
 		return err

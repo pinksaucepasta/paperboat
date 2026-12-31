@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { SectionPage } from "@/components/section-page"
-import { TeamPage, TeamsSkeleton } from "@/components/team/team-page"
+import { TeamPage, Teams } from "@/components/team/team-page"
 import { WithSession } from "@/components/with-session"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: sections.team.title }
 
@@ -19,6 +19,7 @@ const reads = (workspace: string) => {
       path,
       lists: { members: list("members"), grants: list("grants"), machines: list("machines") },
     },
+    { key: [...queryKeys.team(workspace), "machine-access"], path: list("machine-access"), field: "items" },
     { key: queryKeys.teamInvitations(workspace), path: `${path}/invitations`, field: "items" },
   ]
 }
@@ -28,9 +29,9 @@ export default function Page() {
     <WithSession reads={reads}>
       <SectionPage id="team">
         {/* TeamPage reads ?team= and ?tab= (useSearchParams), which a prerender can't know. */}
-        <Suspense fallback={<TeamsSkeleton />}>
+        <Part fallback={<Teams />}>
           <TeamPage />
-        </Suspense>
+        </Part>
       </SectionPage>
     </WithSession>
   )

@@ -625,8 +625,8 @@ func normalizeCarrierEndpoint(raw string) (string, string, string, error) {
 	return scheme, net.JoinHostPort(host, strconv.Itoa(portNumber)), host, nil
 }
 
-// attachmentFailureInterval spaces the records of one repeating dial failure: the carrier pool re-dials every second
-// while the edge refuses, and each attempt wrote an event (X-41: 10 in 7 s on a revoked machine).
+// attachmentFailureInterval spaces the records of one repeating dial failure: the carrier pool
+// re-dials every second while the edge refuses.
 const attachmentFailureInterval = 30 * time.Second
 
 var attachmentFailureLast sync.Map // failure class -> time of its last record

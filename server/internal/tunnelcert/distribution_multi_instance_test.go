@@ -19,8 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-52: a certificate action staged on one server instance is pulled and acknowledged by the edge on another,
-// and the staging instance sees the result. Before the shared store each instance kept its own pending map.
+// A certificate action staged on one server instance is pulled and acknowledged by the edge on another,
+// and the staging instance sees the result.
 func TestDistributionActionStagedOnOneInstanceIsPulledAndAckedOnAnother(t *testing.T) {
 	stagedOnOneInstanceAckedOnAnother(t, newMemoryDistributionActionStore(), "epoch_multi_001")
 }
@@ -74,7 +74,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 		return h
 	}
 	first, second := hub(), hub()
-	request := trk35DistributionRequest(1, now, identity)
+	request := faultDistributionRequest(1, now, identity)
 	if _, err := first.enqueue(context.Background(), "stage", request); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if !bytes.Equal(staged.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
 		t.Fatal("the other instance did not deliver the staged key")
 	}
-	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(staged)); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, faultDistributionAck(staged)); status != http.StatusNoContent {
 		t.Fatalf("ack on the other instance = %d", status)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -110,9 +110,9 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if _, err := first.enqueue(ctx, "activate", request); err != nil {
 		t.Fatal(err)
 	}
-	refusal := trk35DistributionAck(pullOne())
+	refusal := faultDistributionAck(pullOne())
 	refusal.Status, refusal.Code = "failed", "generation_conflict"
-	if status := trk35HandleDistributionAck(t, second, identity, refusal); refusal.Action != "activate" || status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, refusal); refusal.Action != "activate" || status != http.StatusNoContent {
 		t.Fatalf("refused %q = %d", refusal.Action, status)
 	}
 	if _, err := first.enqueue(ctx, "stage", request); err != nil {
@@ -122,13 +122,12 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if again.Action != "stage" || !bytes.Equal(again.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
 		t.Fatalf("after a refused activation the edge got %q, want the certificate again", again.Action)
 	}
-	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(again)); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, faultDistributionAck(again)); status != http.StatusNoContent {
 		t.Fatalf("ack of the certificate sent again = %d", status)
 	}
 }
 
-// F21-53: a distribution proof accepted by one server instance is a replay on every other one.
-// Before, each resolver kept its own in-memory nonce map, so a replay passed on another instance.
+// A distribution proof accepted by one server instance is a replay on every other one.
 func TestDistributionProofReplayIsRefusedOnAnotherInstance(t *testing.T) {
 	replayRefusedOnAnotherInstance(t, newTestNonces())
 }
@@ -282,7 +281,7 @@ func TestExactLeafIssuanceBudgetFollowsVerifiedDomainOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	issuer := &testExactLeafIssuer{testIssuer{err: ErrIssuerUnavailable}}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	now := time.Now().UTC().Truncate(time.Minute)
 	coordinator.config.Now = func() time.Time { return now }
 	coordinator.config.AdmitExactLeaf = admission.AdmitExactLeaf
@@ -302,7 +301,7 @@ func TestExactLeafIssuanceBudgetFollowsVerifiedDomainOnPostgres(t *testing.T) {
 	}
 	domain.LeafHostname = "next.example.test"
 	domain.EdgeTargets = []EdgeTarget{{NodeID: "edge_new", ProcessEpoch: "epoch-new", Generation: 1}}
-	if _, err := coordinator.Ensure(ctx, domain); !errors.Is(err, ErrIssuerRateLimited) || len(issuer.seen) != 16 {
+	if _, err := coordinator.Ensure(ctx, domain); !errors.Is(err, ErrLeafBudget) || len(issuer.seen) != 16 {
 		t.Fatalf("changing edge bypassed the issuance budget: issuer calls=%d, err=%v", len(issuer.seen), err)
 	}
 	other := domain

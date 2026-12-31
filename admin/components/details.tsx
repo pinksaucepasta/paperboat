@@ -11,7 +11,7 @@ export function Details({ rows }: { rows: Fact[] }) {
         <CaretRightIcon className="size-3.5 text-muted-foreground group-data-open:rotate-90" aria-hidden />
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-3">
-        <Facts rows={rows} />
+        <Facts rows={rows} single />
       </CollapsibleContent>
     </Collapsible>
   )

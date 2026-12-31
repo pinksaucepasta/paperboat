@@ -18,14 +18,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// Private access across an update. The server binds every private grant to the boot id and generation of the machine's
-// port announcement, so a worker that announced under a new boot id ended every private connection and exit node of the
-// machine until each client had a new grant (2026-12-24: 7 s to over 40 s). The worker of the host that takes over from
-// a running one therefore goes on with the announcement: same boot id, start time, generation, ports and port policy.
+// The server binds every private grant to the boot id and generation of the machine's port
+// announcement, so a worker with a new boot id ends every private connection until clients get new
+// grants. The worker taking over from a running one therefore continues the announcement.
 //
-// The announcement holds no secret and is no authority: the server still answers for every grant. It lies in an
-// owner-only file, and only a worker whose hostd just proved itself to the running generation on the handover socket
-// (peer uid and handover token, hostdproto.DialHandover) reads it. Every other start is a new boot.
+// The announcement is no secret and no authority. It lies in an owner-only file, and only a worker
+// whose hostd proved itself on the handover socket reads it.
 
 // TakeoverEnv is set by a hostd that holds the running generation's handover connection, for the worker it starts.
 const TakeoverEnv = "PAPERBOAT_HOSTD_TAKEOVER"

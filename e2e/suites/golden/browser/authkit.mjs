@@ -167,7 +167,7 @@ async function signUpForm(page, file, identity, seen, resend) {
   if (outcome.submitted.length > 1) identity.codes_tried = outcome.submitted.length
 }
 
-/** AuthKit may offer passkey enrollment after the password (seen 2026-12-01, as tools/device-smoke/console_session.mjs): skip it. */
+/** AuthKit may offer passkey enrollment after the password: skip it. */
 export async function skipPasskey(page) {
   if (!/passkey\/enroll/.test(page.url())) return
   await page.getByText(/skip for now/i).first().click({ timeout: 15000 }).catch(() => {})

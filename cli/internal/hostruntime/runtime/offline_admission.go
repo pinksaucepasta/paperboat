@@ -19,9 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 )
 
-// offlineAdmission records every offline session decision before the host acts on it (F21-11):
-// a start that cannot be recorded is refused, so audit fails closed. The decision is the carrier's own, from the
-// signed scopes it holds; a carrier that dispatches to a per-account worker forwards the admitted peer with the stream.
+// offlineAdmission records every offline session decision before the host acts on it: a start that
+// cannot be recorded is refused, so audit fails closed. The decision is the carrier's own, from its
+// signed scopes; a carrier that dispatches to a per-account worker forwards the admitted peer.
 func offlineAdmission(queue *offlineaudit.Queue, online func() bool) func(context.Context, native.OfflineAdmission) error {
 	if queue == nil {
 		return nil
@@ -141,7 +141,7 @@ func (s *offlineAuditService) Shutdown(ctx context.Context) error {
 
 const sshCapability = "managed_ssh"
 
-// admitOfflineSSH decides a managed SSH stream from the host's signed rules, which admit every SSH stream (D1). A
+// admitOfflineSSH decides a managed SSH stream from the host's signed rules, which admit every SSH stream. A
 // refusal is recorded as an ssh_session_refused (origin offline once Paperboat has not answered past the signed network's refresh hint); an
 // admitted session is recorded by managedssh.Host.Serve, which refuses an offline one whose start cannot be recorded.
 func admitOfflineSSH(queue *offlineaudit.Queue, request native.OfflineAdmission, online bool) error {
@@ -157,7 +157,7 @@ func admitOfflineSSH(queue *offlineaudit.Queue, request native.OfflineAdmission,
 	return errors.Join(refusal, err)
 }
 
-// SSHSessionAudit queues the start, refusal and end of every managed SSH session for upload (F5-12).
+// SSHSessionAudit queues the start, refusal and end of every managed SSH session for upload.
 func SSHSessionAudit(queue *offlineaudit.Queue) managedssh.SessionAudit {
 	if queue == nil {
 		return nil

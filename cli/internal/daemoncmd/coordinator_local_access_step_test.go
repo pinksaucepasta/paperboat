@@ -49,7 +49,7 @@ func TestResolveMachineRefusesASharedName(t *testing.T) {
 	if got, err := backend.ResolveMachine(t.Context(), "machine_team"); err != nil || got.GetAssignedIp() != "127.100.1.8" {
 		t.Fatalf("resolve by ID = %v, %v", got, err)
 	}
-	// pb resolve gets it as a refusal it can name, not a support reference (pbvm2 host1 live check, 2026-12-16).
+	// pb resolve gets it as a refusal it can name, not a support reference.
 	backend.SetAccount("user_test", "test")
 	_, err := daemonrpc.NewServer(backend).ResolveMachine(t.Context(), &daemonpb.MachineQuery{Query: "mobiletest-m1", AccountId: "user_test"})
 	if !errors.Is(rpcMachineFailure("generic", "mobiletest-m1", err), resolver.ErrMachineAmbiguous) {
@@ -57,8 +57,7 @@ func TestResolveMachineRefusesASharedName(t *testing.T) {
 	}
 }
 
-// A fresh Mac paired against a server that still leased 127.100.0.x (before migration 565): the machine left out of
-// local access is named, with the reason, instead of "a local access step failed (internal, errorString)".
+// A server still leasing 127.100.0.x: the machine left out of local access is named, with the reason.
 func TestCoordinatorAddressOutsideTheMachineBlockNamesItsStep(t *testing.T) {
 	names := &coordinatorNameClient{}
 	c, err := NewCoordinator(CoordinatorConfig{

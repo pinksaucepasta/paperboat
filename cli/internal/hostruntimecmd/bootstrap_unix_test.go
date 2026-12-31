@@ -19,9 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 )
 
-// stubPairingInstalled answers the pairingInstalled probe for one test and restores the real one after.
-// (Report §4 T3: the package-wide init() fake always answered installed, leaving installForPairing's
-// not-installed branch with zero coverage; tests stub per-test instead, so none runs a real privileged install.)
+// stubPairingInstalled answers the pairingInstalled probe for one test and restores it after, so no
+// test runs a real privileged install.
 func stubPairingInstalled(t testing.TB, installed bool, err error) {
 	t.Helper()
 	previous := pairingInstalled
@@ -205,7 +204,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	if err := restartEnrolledHost(t.Context(), stateRoot); err != nil {
 		t.Fatal(err)
 	}
-	// OpOnline: a new enrollment ends `pb daemon stop` (S5: a stopped, revoked machine signs in again).
+	// OpOnline: a new enrollment ends `pb daemon stop` (a stopped, revoked machine signs in again).
 	if strings.Join(ops, ",") != string(adminapi.OpRestartHost+","+adminapi.OpOnline+","+adminapi.OpStatus+","+adminapi.OpStatus) {
 		t.Fatalf("ops = %v", ops)
 	}

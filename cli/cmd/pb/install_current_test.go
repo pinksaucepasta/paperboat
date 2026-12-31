@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
-// B4 (L6 e2e plan): on Linux and macOS "already current" is paperboatd's own status plus the installed bytes.
+// On Linux and macOS "already current" is paperboatd's own status plus the installed bytes.
 func TestServiceRunsBuild(t *testing.T) {
 	source := installsource.Source{Version: "2026.12.9", SHA256: "ab"}
 	status := func(s adminapi.Status, err error) func(context.Context) (adminapi.Status, error) {

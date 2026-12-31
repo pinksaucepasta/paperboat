@@ -9,10 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 (hostinstall/update_state_windows_test.go, which ran on Windows only): the update
-// state an offline bundle is installed through, created new or already there, leaves release selection unblocked:
-// no deferral record appears (a stray or malformed deferral.json makes selection fail closed, tuf.go
-// ErrDeferralUnavailable). Guard: bundle.go stageBundle and ensureStateDir create folders only.
+// The update state an offline bundle is installed through leaves release selection unblocked: no
+// deferral record appears.
 func TestSuppliedBundleStatePreservesReleaseEligibility(t *testing.T) {
 	for name, existing := range map[string]bool{"new": false, "existing": true} {
 		t.Run(name, func(t *testing.T) {

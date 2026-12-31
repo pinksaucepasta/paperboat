@@ -65,6 +65,9 @@ type Config struct {
 	// AgentSkill is "off" when pb must not keep its skill in the AI agents' folders (internal/agentskill). Set with
 	// `pb config set agent-skill`.
 	AgentSkill string `json:"agent_skill,omitempty"`
+	// ClaudeConfigDirs are the CLAUDE_CONFIG_DIRs pb commands saw in the person's shells (one for each Claude account), the
+	// newest last, for the service, which has no such variable: the skill goes there too.
+	ClaudeConfigDirs []string `json:"claude_config_dirs,omitempty"`
 
 	// path is where this config was loaded from (or would be written to).
 	path                  string `json:"-"`
@@ -175,7 +178,7 @@ type ConnectConfig struct {
 	DialRetrySeconds    int `json:"dial_retry_seconds,omitempty"`
 	// TerminalOutputQueueChunks bounds buffered remote output events: pb connect's queue between the link and the screen and the
 	// daemon's queue before its local stream. What waits there is painted after a Ctrl-C however slow the screen is, so it
-	// stays at a couple of chunks (X-24: 256 chunks of 32 KiB were 8 MB, 14 s on a console painting 600 KB/s).
+	// stays at a couple of chunks.
 	TerminalOutputQueueChunks int `json:"terminal_output_queue_chunks,omitempty"`
 	// TerminalOutputBatchMilliseconds coalesces animation bursts before local rendering.
 	TerminalOutputBatchMilliseconds int `json:"terminal_output_batch_milliseconds,omitempty"`

@@ -9,7 +9,7 @@ machine's own file, for editors and AI agents that write it. The schema is built
 so this command works offline and needs no sign-in. Its $id names this release; each
 release also publishes it as config-sync.schema.json, which a file's "$schema" key can point at.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config sync schema [flags]
@@ -25,16 +25,6 @@ pb config sync schema [flags]
 
 ```
   -h, --help   help for schema
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

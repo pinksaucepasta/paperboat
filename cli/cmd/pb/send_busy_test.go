@@ -12,9 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 )
 
-// A receiver that already holds as many unfinished transfers as it accepts refuses with 429
-// resource_limit (F14-02 on test-b2): the send names the machine and how to clear it,
-// instead of a bare rate_limited.
+// A receiver that already holds as many unfinished transfers as it accepts refuses with 429 resource_limit: the send
+// names the machine and how to clear it, instead of a bare rate_limited.
 func TestADestinationAtItsTransferLimitSaysHowToClearIt(t *testing.T) {
 	err := destinationBusy("test-b2", fmt.Errorf("send batch: %w", &filetransfer.Error{Code: "resource_limit", StatusCode: 429}))
 	message := commandFailureMessage(err, classifyCommandFailure(err))
@@ -28,7 +27,7 @@ func TestADestinationAtItsTransferLimitSaysHowToClearIt(t *testing.T) {
 }
 
 // A running send whose destination is removed or revoked (the renewal answers 404 user_machine_not_found) stops at
-// once and says why, instead of waiting for a machine that never comes back (F14-02 review of 1f6c7685f).
+// once and says why.
 func TestARemovedDestinationStopsTheSendAndSaysSo(t *testing.T) {
 	cause := fmt.Errorf("file transfer authorization renewal failed: %w", &api.APIError{Status: 404, Code: "user_machine_not_found"})
 	err := destinationBusy("macl", destinationStorageFull("macl", destinationGone("macl", cause)))
@@ -43,7 +42,7 @@ func TestARemovedDestinationStopsTheSendAndSaysSo(t *testing.T) {
 	}
 }
 
-// F21-166: a destination at its 2-transfer limit makes a send wait its turn (and say so), not fail; a destination that stays busy
+// A destination at its 2-transfer limit makes a send wait its turn (and say so), not fail; a destination that stays busy
 // past the wait still ends in the busy refusal, a cancelled send stops, and any other error is returned at once.
 func TestASendQueuesWhileTheDestinationIsAtItsTransferLimit(t *testing.T) {
 	ctx := withTimings(context.Background(), func(timings *commandTimings) {

@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
 // A machine's tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
@@ -34,11 +36,11 @@ func TestPublicURLOpensOnlyHTTPS(t *testing.T) {
 // A machine row carries the effective device type, the detected one and the person's choice (null = Automatic).
 func TestMachineRowCarriesDeviceType(t *testing.T) {
 	chosen := "server"
-	row := machineRow(api.UserMachine{ID: "mch_1", DeviceType: "server", DeviceTypeDetected: "laptop", DeviceTypeOverride: &chosen, CanManage: true}, "", nil)
+	row := machineRow(api.UserMachine{ID: "mch_1", DeviceType: "server", DeviceTypeDetected: "laptop", DeviceTypeOverride: &chosen, CanManage: true}, "", "acct_me")
 	if row["deviceType"] != "server" || row["deviceTypeDetected"] != "laptop" || *row["deviceTypeOverride"].(*string) != "server" || row["canManage"] != true {
 		t.Fatalf("row = %v", row)
 	}
-	if auto := machineRow(api.UserMachine{ID: "mch_2"}, "", nil); auto["deviceTypeOverride"].(*string) != nil {
+	if auto := machineRow(api.UserMachine{ID: "mch_2"}, "", "acct_me"); auto["deviceTypeOverride"].(*string) != nil {
 		t.Fatalf("an Automatic machine's override = %v, want null", auto["deviceTypeOverride"])
 	}
 }
@@ -120,7 +122,7 @@ func TestRenameMachine(t *testing.T) {
 		code, name, want string
 	}{
 		{http.StatusBadRequest, "invalid_machine_name", "ssh", "“ssh” cannot be a machine name"},
-		{http.StatusConflict, "machine_name_conflict", "NAS", "A machine named nas already exists"},
+		{http.StatusConflict, "machine_name_conflict", "NAS", "refused"}, // the server's sentence says what has the name,
 		{http.StatusForbidden, "forbidden", "nas", "could not rename this machine"},
 	} {
 		status, code = test.status, test.code
@@ -130,20 +132,39 @@ func TestRenameMachine(t *testing.T) {
 	}
 }
 
-// A server without something the app cannot work without is told to update; other missing things are not.
-func TestAMissingEndpointAsksForAServerUpdateOnlyWhereTheAppCannotGoOn(t *testing.T) {
+// A newer app on an older server says so once, and with every failure the server's age can cause.
+func TestANewerAppSaysThatTheServerIsOlder(t *testing.T) {
+	previous := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = previous })
+	buildinfo.Version = "2026.12.30.1"
+	const notice = "This app 2026.12.30.1 is newer than your server (2026.12.23.3). Ask your admin to update it."
+	var refusal atomic.Pointer[string]
+	var named atomic.Value
+	named.Store("2026.12.23.3")
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/client/update-policy" {
-			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"2026.12.23.3"}}`)
+			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"`+named.Load().(string)+`"}}`)
 			return
 		}
-		refuse(w, http.StatusNotFound, "not_on_this_server")
+		if code := refusal.Load(); code != nil && r.URL.Path != "/v1/client-configuration" {
+			refuse(w, map[string]int{"not_on_this_server": 404, "forbidden": 403}[*code], *code)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","features":[],"installer_server_url":"https://api.example.test"}}`)
 	})
-	_, err := c.Call("machines.list", `{}`)
-	if err == nil || !strings.Contains(err.Error(), `"server_too_old"`) || !strings.Contains(err.Error(), c.issuer+" (version 2026.12.23.3)") {
-		t.Fatalf("machines.list = %v", err)
+	if first, again := call(t, c, "server.features", `{}`), call(t, c, "server.features", `{}`); first["notice"] != notice || again["notice"] != "" {
+		t.Fatalf("said %v, then %v", first["notice"], again["notice"])
 	}
-	if code := callCode(c, "server.features", `{}`); code != "not_on_this_server" {
-		t.Fatalf("server.features = %q", code)
+	for code, said := range map[string]bool{"not_on_this_server": true, "forbidden": false} {
+		refusal.Store(&code)
+		if _, err := c.Call("machines.list", `{}`); err == nil || strings.Contains(err.Error(), notice) != said {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+	named.Store("2026.12.30.1") // the admin updated it
+	missing := "not_on_this_server"
+	refusal.Store(&missing)
+	if _, err := c.Call("machines.list", `{}`); err == nil || strings.Contains(err.Error(), notice) {
+		t.Errorf("after the server's update: %v", err)
 	}
 }

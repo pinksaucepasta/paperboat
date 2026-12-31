@@ -16,7 +16,7 @@ it reports becomes one step.
              roles, machine access in the personal log, audit log search and export, audit streaming to an HTTPS receiver
              and to an S3 store (versitygw in a container on the cell's own host). Runs beside the other parts.
   SSO team   on the smoke's SSO FIXTURE TEAM (E2E_SSO_TEAM, default paperboat-smoke-sso: the WorkOS organization with the
-             fixture IdP's SAML connection and verified domain, the SSO and SCIM add-ons), under one cross-copy lock, the
+             fixture IdP's SAML connection and verified domain, the SAML add-on), under one cross-copy lock, the
              only steps copies take turns for: the cell's second account joins it, team_business.py --parts identity (SSO
              and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), directory
               provisioning of a throwaway directory user (fixtures/identity.py, F19-05/06), SSO sign-in (JIT on) and

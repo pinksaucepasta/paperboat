@@ -285,7 +285,7 @@ done
 
     # Host processes only: pb inside containers on the same runner is not an install on this host.
     LEFTOVERS = r'''
-for p in /usr/local/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for p in /usr/local/bin/pb "$HOME/.local/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
 for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /usr/lib/paperboat /var/lib/paperboat /var/lib/paperboat-machineguard /etc/paperboat /run/paperboat /run/paperboat-machineguard /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
   sudo -n test -e "$d" && echo "state $d"; done
 # the recipe ENV hook also edits shared files; a line or block of it left there is a leftover
@@ -305,17 +305,16 @@ true
         return self.without_plain_logs([line for line in out.stdout.splitlines() if line.strip()])
 
     def uninstall(self):
-        # The system install is root's (34c924797c): an unprivileged `pb uninstall` over ssh is refused with the exact
-        # command to re-run (`sudo -- /usr/local/bin/pb uninstall ...`, cli/internal/adminclient Command), so run that,
-        # with the harness user's passwordless sudo every other host command here already uses. This is also what a
-        # row's own uninstall step (G-26) and cleanup's uninstall check both judge.
+        # The system install is root's: an unprivileged `pb uninstall` over ssh is refused with the exact command to
+        # re-run (`sudo -- /usr/local/bin/pb uninstall ...`), so run that with the harness user's passwordless sudo.
+        # A row's own uninstall step and cleanup's uninstall check both judge this.
         return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --yes --json; fi', timeout=600)
 
     PURGE = r'''
 for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do sudo -n systemctl disable --now "$u"; done
 rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system/paperboat*
 sudo -n systemctl daemon-reload
-sudo -n rm -f /usr/local/bin/pb
+rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
 sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /usr/lib/paperboat /var/lib/paperboat /var/lib/paperboat-machineguard /etc/paperboat /run/paperboat /run/paperboat-machineguard
 sudo -n rm -f /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
@@ -323,7 +322,7 @@ true
 '''
 
     def purge(self):
-        """Remove what an earlier, finished lane left on a runner nobody holds. Not how a user uninstalls."""
+        """Remove what an earlier, finished run left on a runner nobody holds. Not how a user uninstalls."""
         self.sh(self.PURGE, timeout=180).ok()
 
     def cleanup(self):

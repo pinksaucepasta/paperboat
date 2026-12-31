@@ -157,7 +157,7 @@ def smoke_team():
 
 def sso_team():
     """The smoke's SSO fixture team: owned by the operator, its WorkOS organization has the verified domain and the active
-    SAML connection of the sso_idp fixture, and it has the SSO and SCIM add-ons."""
+    SAML connection of the sso_idp fixture, and it has the SAML add-on."""
     return config.setting('E2E_SSO_TEAM', 'SMOKE_SSO_TEAM', default='paperboat-smoke-sso')
 
 

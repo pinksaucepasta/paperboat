@@ -86,15 +86,11 @@ func TestSharedFolderPages(t *testing.T) {
 
 func TestSharedFolderFilesFollowTheRulesOfASharedFile(t *testing.T) {
 	root, id := sharedFolderFixture(t)
-	response, body := getShared(t, root, id, "/index.html")
-	if body != "<script>alert(1)</script>" || !strings.HasPrefix(response.Header.Get("Content-Security-Policy"), "sandbox;") || response.Header.Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatalf("html: %q %v", body, response.Header)
-	}
-	if response, body := getShared(t, root, id, "/docs/a%20b.txt"); body != "a b" || !strings.HasPrefix(response.Header.Get("Content-Disposition"), "inline") {
-		t.Fatalf("text: %q %v", body, response.Header)
-	}
-	if response, _ := getShared(t, root, id, "/docs/tool.exe"); !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment") {
-		t.Fatalf("exe: %v", response.Header)
+	for path, want := range map[string]string{"/index.html": "<script>alert(1)</script>", "/docs/a%20b.txt": "a b", "/docs/tool.exe": "MZ"} {
+		response, body := getShared(t, root, id, path)
+		if body != want || response.Header.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment") {
+			t.Fatalf("%s: %q %v", path, body, response.Header)
+		}
 	}
 	for _, path := range []string{"/../outside.txt", "/docs/../../outside.txt", "/%2e%2e/outside.txt", "/..%2Foutside.txt", "//outside.txt", "/out.txt", "/up/outside.txt", "/up/", "/missing", "/index.html/", "/docs//", "/."} {
 		response, body := getShared(t, root, id, path)
@@ -158,6 +154,52 @@ func TestSharedFolderZip(t *testing.T) {
 	head := fileRequest(t, root, id, "HEAD /?zip HTTP/1.1\r\nHost: x\r\n\r\n")
 	if head.StatusCode != http.StatusOK || head.Header.Get("Content-Type") != "application/zip" {
 		t.Fatalf("head: %d %v", head.StatusCode, head.Header)
+	}
+}
+
+// Entries chosen on a page come as one zip, a single file as itself; nothing that the page does not list can be chosen.
+func TestChosenEntriesOfASharedFolder(t *testing.T) {
+	root, id := sharedFolderFixture(t)
+	folder, _ := root()
+	_, page := getShared(t, root, id, "/")
+	for _, name := range []string{"index.html", ".env", "docs"} {
+		if !strings.Contains(page, `name="zip" value="`+name+`"`) {
+			t.Errorf("%s cannot be chosen", name)
+		}
+	}
+	for path, want := range map[string][]string{
+		"/?zip=index.html&zip=docs&zip=docs": {"docs/", "docs/.git/", "docs/.git/config", "docs/a b.txt", "docs/tool.exe", "index.html"},
+		"/docs/?zip=a+b.txt&zip=tool.exe":    {"a b.txt", "tool.exe"},
+		"/docs/?zip=.git":                    {".git/", ".git/config"},
+	} {
+		response, body := getShared(t, root, id, path)
+		got := zipNames(t, body)
+		slices.Sort(got)
+		if response.StatusCode != http.StatusOK || !slices.Equal(got, want) {
+			t.Errorf("%s: %d %q", path, response.StatusCode, got)
+		}
+	}
+	if response, _ := getShared(t, root, id, "/docs/?zip=a+b.txt"); response.StatusCode != http.StatusFound || response.Header.Get("Location") != "./a%20b.txt" {
+		t.Errorf("one file: %d %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	for _, path := range []string{"/?zip=..", "/?zip=.", "/?zip=", "/?zip=../outside.txt", "/?zip=docs/tool.exe", "/?zip=out.txt", "/?zip=up", "/?zip=index.html&zip=missing"} {
+		if response, body := getShared(t, root, id, path); response.StatusCode != http.StatusNotFound || strings.Contains(body, "outside") {
+			t.Errorf("%s: %d %q", path, response.StatusCode, body)
+		}
+	}
+	// Several shared items choose by the names their page gives them.
+	if err := os.WriteFile(filepath.Join(folder, "private.txt"), []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ids := id + "," + inboxtest.FileID("outside.txt")
+	if _, body := getShared(t, root, ids, "/?zip=site&zip=private.txt"); slices.Contains(zipNames(t, body), "private.txt") || slices.Contains(zipNames(t, body), "outside.txt") {
+		t.Errorf("chosen items: %q", zipNames(t, body))
+	}
+	if response, _ := getShared(t, root, ids, "/?zip=outside.txt"); response.Header.Get("Location") != "./outside.txt" {
+		t.Errorf("one item: %d %v", response.StatusCode, response.Header)
+	}
+	if response, _ := getShared(t, root, ids, "/?zip=private.txt"); response.StatusCode != http.StatusNotFound {
+		t.Errorf("an item not shared: %d", response.StatusCode)
 	}
 }
 

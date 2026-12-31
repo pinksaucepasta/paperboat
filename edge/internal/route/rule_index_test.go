@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Audit T7: the per-generation host index gives the same choice (and the same conflicts) as
+// The per-generation host index gives the same choice (and the same conflicts) as
 // scanning every rule, for exact, named and unnamed catch-all, wildcard and conflicting rules.
 func TestRuleIndexChoosesLikeTheFullScan(t *testing.T) {
 	rules := []RouteRule{

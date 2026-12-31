@@ -111,9 +111,8 @@ func (s *CertificateSelector) lookup(ctx context.Context, hostname string) (*tls
 	if err == nil || s.wildcard == nil {
 		return certificate, err
 	}
-	// A stopped, expired or unknown temporary tunnel under the platform wildcard still completes TLS, so the edge can
-	// show its branded "stopped or does not exist" page instead of dropping the handshake (ngrok and Cloudflare
-	// answer such names with an error page too). The wildcard already covers the name; nothing new is exposed.
+	// A stopped, expired or unknown temporary tunnel under the platform wildcard still completes TLS, so the
+	// edge can show its "stopped or does not exist" page. The wildcard already covers the name.
 	if canonical, wildcard, normalizeErr := tlscert.NormalizeHostname(hostname); normalizeErr == nil && !wildcard {
 		if fallback, fallbackErr := s.wildcard.WildcardCertificate(canonical); fallbackErr == nil && certificateCoversHost(fallback, canonical) {
 			return fallback, nil

@@ -2,7 +2,7 @@
 """F3-05: native terminals have no plan limit and closed sessions never count.
 
 Opens more terminals than the old 20-session limit, closes some, opens more in their place, and
-fails on any limit refusal or 409 on the way (2026-10-23: only the machine's protection
+fails on any limit refusal or 409 on the way (only the machine's protection
 ceiling of 256 remains, covered by TestRouterAttachesToEverySessionAtTheCeiling).
 Usage: session_limit.py TARGET. Creates smoke-limit-* sessions, then removes them all.
 """
@@ -30,7 +30,7 @@ CLOSE = 5
 def new(name, target):
     terminal = Terminal(winhost.terminal_argv(PB, ['connect', target, '--name', name, '--status-bar', 'off']), env=winhost.terminal_env(PB))
     try:
-        if windows_target.is_windows(PB, target):  # cmd.exe under ConPTY: no bracketed paste, no stty
+        if windows_target.is_windows(PB, target):  # PowerShell under ConPTY: no bracketed paste, no stty
             terminal.wait_windows_prompt()
             token = 'PB_READY_' + uuid.uuid4().hex
             terminal.send(windows_target.typed_marker(token) + '\r')

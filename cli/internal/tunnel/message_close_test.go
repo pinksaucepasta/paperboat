@@ -19,7 +19,7 @@ type nopStreamGroup struct{}
 func (nopStreamGroup) OpenStream(context.Context) (nativeStream, error) { return nil, nil }
 func (nopStreamGroup) Close() error                                     { return nil }
 
-// F21-164: a closed terminal must fully close its streams, not only send the FIN. A FIN-only stream kept the host's unread
+// A closed terminal must fully close its streams, not only send the FIN. A FIN-only stream kept the host's unread
 // output, which held the peer's shared QUIC connection window, and every other terminal on that peer stalled.
 func TestNativeMessageCloseFullyClosesEveryStream(t *testing.T) {
 	streams := []*closeRecordingStream{{}}

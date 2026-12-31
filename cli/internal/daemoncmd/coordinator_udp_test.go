@@ -127,7 +127,7 @@ func TestCoordinatorServesUDPPorts(t *testing.T) {
 	c, opened := startUDPCoordinator(t, names)
 	peers := func(udp []int32, ports string) []*daemonrpc.PeerUpdate {
 		return []*daemonrpc.PeerUpdate{{PeerId: "m_home", Alias: "Home", AssignedIp: "127.100.1.22", Approved: true, Online: true, UDPPorts: udp,
-			Services: []daemonrpc.ServiceUpdate{{ID: "svc_nas", Name: "nas", Address: "127.100.130.7", Ports: ports}}}}
+			Services: []daemonrpc.ServiceUpdate{{ID: "svc_nas", Name: "nas", Names: []string{"nas.home"}, Address: "127.100.130.7", Ports: ports}}}}
 	}
 	if err := c.replaceGuardedRoutes(t.Context(), peers([]int32{51821, 27015}, "53/udp")); err != nil {
 		t.Fatal(err)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# final_console_files.sh HOST CT_A CT_B: F6-06 on the live console. CT_A (user pbt, uid 1000, Docker host HOST) sends a
+# final_console_files.sh HOST CT_A CT_B: on the live console. CT_A (user pbt, uid 1000, Docker host HOST) sends a
 # unique file to CT_B's Inbox; check-files-machine.js then lists it on that machine's Files screen, downloads it (exact
 # bytes), deletes it through the row menu and confirm dialog, and checks an offline machine of the account says so.
 # Needs ORIGIN, STATE, PW_CHROMIUM, PW_MODULE (see console/scripts/run-console-check.mjs) and one offline machine on

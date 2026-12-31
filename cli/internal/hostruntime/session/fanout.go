@@ -130,11 +130,9 @@ func (f *Fanout) SetController(attachmentID string) {
 	notify(f.room)
 }
 
-// ownerWindowBytes bounds what a controlling owner has in flight (sent, not yet acknowledged). Compressed, a flood fits
-// the transport windows many times over, and the host's answer to Ctrl-C queues behind all of it: past the client's Ctrl-C
-// hold (8 MiB decoded) the cut no longer applies and the whole flood is painted (X-24: 18 MB, 20 s). The PTY blocks on write
-// instead, like the receive window of ttyd (libwebsockets pause) and tmux (client backlog), so the key is answered within
-// a window.
+// ownerWindowBytes bounds what a controlling owner has in flight. Past a client's Ctrl-C hold the cut
+// no longer applies and a whole flood is painted, so the PTY blocks on write instead and the key is
+// answered within one window.
 const ownerWindowBytes = 1 << 20
 
 // Acked records that the client has taken everything before next; it frees window for the PTY.
@@ -256,7 +254,7 @@ func (f *Fanout) SkipTo(attachmentID string, nextSequence uint64) error {
 	}
 	if !cursor.receiveOutput {
 		// A control-only attachment (a browser fed by the shared publisher) queues nothing, so its end never
-		// advances: every screen moves it to the current boundary (repeated screens under a flood, F3-13).
+		// advances: every screen moves it to the current boundary.
 		cursor.cursor, cursor.enqueuedEnd, cursor.ackedEnd, cursor.hasCursor, cursor.queuedBytes = nextSequence, nextSequence, nextSequence, true, 0
 		f.compactLocked()
 		return nil
@@ -286,19 +284,15 @@ func (f *Fanout) PublishedEnd() uint64 {
 	return f.published
 }
 
-// interruptDiscardThreshold is the backlog below which Ctrl-C leaves a viewer's queue alone: a prompt-sized tail
-// drains at once, only a flood is worth a resync (EternalTerminal flushes on interrupt from 64 KiB,
-// WriteBuffer.hpp FLUSH_THRESHOLD).
+// interruptDiscardThreshold is the backlog below which Ctrl-C leaves a viewer's queue alone: a
+// prompt-sized tail drains at once, only a flood is worth a resync.
 const interruptDiscardThreshold = 64 << 10
 
-// DiscardPendingOutput drops the terminal output queued for every attached viewer up to through, the PublishedEnd
-// taken when the interrupt arrived: the userspace counterpart of a tty flushing its output queue on VINTR. A viewer
-// whose backlog reaches interruptDiscardThreshold jumps to through and is marked lagged, the state a free runner gets
-// when it falls behind a flood: its stream then sends it the current screen in-band (dispatcher ErrAttachmentLagged),
-// which already holds everything the program printed after the interrupt, the shell's prompt above all, so the
-// emulator is never left mid-escape-sequence by the gap. History keeps the flood for replay. A viewer with a resize
-// (control event) among its pending output keeps its whole backlog: the screen resync carries no size change, and
-// skipping the event would leave that viewer at the wrong size. It returns the attachments it resynced.
+// DiscardPendingOutput drops output queued for every attached viewer up to through, the PublishedEnd
+// when the interrupt arrived, like a tty flushing on VINTR. A viewer with a large backlog jumps to
+// through and is marked lagged, so its stream sends the current screen in-band; history keeps the
+// flood. A viewer with a pending resize keeps its backlog, since the resync carries no size change. It
+// returns the attachments it resynced.
 func (f *Fanout) DiscardPendingOutput(through uint64) (resynced []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -312,8 +306,8 @@ func (f *Fanout) DiscardPendingOutput(through uint64) (resynced []string) {
 		if target > cursor.cursor {
 			lag = target - cursor.cursor
 		}
-		// A flood leaves megabytes in the transport that the cursor has already passed, so the queue here can be empty
-		// while the viewer is minutes behind (measured X-24: 19 MB painted after Ctrl-C): the recent rate decides too.
+		// A flood leaves megabytes in the transport that the cursor has already passed, so the queue can be
+		// empty while the viewer is far behind: the recent rate decides too.
 		flood := cursor.rate.now(now) >= interruptDiscardThreshold/2 // half: the window decays between the last chunk and the key
 		if lag < interruptDiscardThreshold && !flood || f.hasControlLocked(cursor.cursor, target) {
 			continue
@@ -635,12 +629,9 @@ func validOutputEvent(event history.Event) bool {
 	return event.EndSequence >= event.StartSequence && event.EndSequence-event.StartSequence == uint64(len(event.Data)) && len(event.Data) != 0
 }
 
-// waitBatchBytes bounds the output one wait returns: every wait is a round trip per viewer (worker -> hostd -> session
-// owner), so a flood returned one PTY read (<= 32 KiB) at a time cost 50 viewers ~7000 double hops for 4 MB (F21-164:
-// 90 s). Like tmux writing a client's whole buffer in one call (~/ref/tmux/tty.c tty_write_callback: evbuffer_write of
-// tty->out) and ttyd joining what is buffered (~/ref/ttyd/src/protocol.c pss->buffer), a wait returns all contiguous
-// queued output of one channel up to this bound,
-// which stays under one terminal frame (protocol.MaxBinaryFrame, 256 KiB).
+// waitBatchBytes bounds the output one wait returns. Every wait is a round trip per viewer, so a flood
+// returned one PTY read at a time would be very slow with many viewers: a wait returns all contiguous
+// queued output of one channel up to this, under one terminal frame.
 const waitBatchBytes = 128 << 10
 
 // batchLocked copies first (from offset) and the contiguous events after it on the same channel, up to waitBatchBytes
@@ -678,9 +669,8 @@ func (f *Fanout) eventAtLocked(sequence uint64) (history.Event, bool) {
 }
 
 func (f *Fanout) insertEventLocked(event history.Event) {
-	// Output arrives in order: an event that starts at or after every retained event's end is neither
-	// a duplicate nor overlapping and keeps the ring sorted, so it is appended without a scan or a
-	// re-sort (each chunk used to cost a full sort of the ring).
+	// Output arrives in order: an event starting at or after every retained end keeps the ring sorted, so
+	// it is appended without a scan or re-sort.
 	if event.StartSequence >= f.ringEnd {
 		f.ring = append(f.ring, event.Retain())
 		f.ringEnd = event.EndSequence

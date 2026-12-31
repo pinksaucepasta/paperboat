@@ -11,10 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// An update is confirmed only if the new version is no worse than the host was just before the swap (old
-// unixParticipantReady, 5de27f71b6 updated/activation_unix.go:723), and the rollback reason names the degraded
-// health items (old degradedSteps, hostruntimecmd/supplied_validate_unix.go:71). A release rolled back only because
-// the host lost its sign-in is not marked bad: a logout or a session revoked on the server would block it for good.
+// An update is confirmed only if the new version is no worse than the host was before the swap, and
+// the rollback reason names the degraded health items. A release rolled back only because the host
+// lost its sign-in is not marked bad: that would block it for good.
 func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 	ready := Health{State: "ready", Version: oldVersion, Machines: 3}
 	for name, tc := range map[string]struct {

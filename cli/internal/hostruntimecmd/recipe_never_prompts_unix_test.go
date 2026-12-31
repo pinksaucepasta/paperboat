@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// F26: a recipe install never asks for a password: without root or passwordless sudo it stops at once with what to
+// A recipe install never asks for a password: without root or passwordless sudo it stops at once with what to
 // do, and root runs privileged steps without sudo (minimal images have none).
 func TestRecipeInstallNeverPromptsAndRootSkipsSudo(t *testing.T) {
 	directory := t.TempDir()
@@ -29,7 +29,7 @@ func TestRecipeInstallNeverPromptsAndRootSkipsSudo(t *testing.T) {
 	if _, statErr := os.Stat(prompted); statErr == nil {
 		t.Fatal("the recipe preflight ran sudo without -n")
 	}
-	// The user sees the recipe text, not the interactive "run pair from a terminal" one (device check, rcp-l8).
+	// The user sees the recipe text, not the interactive "run pair from a terminal" one.
 	if message := (&installationStageError{Stage: "service_install", Cause: err}).Error(); message != recipeNeedsRootMessage {
 		t.Fatalf("pairing message = %q", message)
 	}

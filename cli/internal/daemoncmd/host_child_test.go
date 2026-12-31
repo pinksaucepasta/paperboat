@@ -83,9 +83,8 @@ func TestHostChildReportsAPartThatDoesNotStop(t *testing.T) {
 	}
 }
 
-// paperboatd restarting the host child (pb pair, set-user) closes the supervisor pipe: EOF is its designed stop
-// (contract A1), so the child exits cleanly instead of reporting a failure the user sees as "could not finish the
-// command" (container e2e, 2026-12-10). A read that fails is still a failure.
+// paperboatd restarting the host child (pb pair, set-user) closes the supervisor pipe: EOF is its designed stop, so the
+// child exits cleanly. A read that fails is still a failure.
 func TestHostChildSupervisorEOFIsACleanStop(t *testing.T) {
 	hostd := func(ctx context.Context) error { <-ctx.Done(); return errors.New("hostd was stopped while it served") }
 	pipe := func(readErr error) hostComponent {
@@ -133,7 +132,7 @@ func (p readFailingPipe) Read([]byte) (int, error)  { return 0, p.err }
 func (readFailingPipe) Write(b []byte) (int, error) { return len(b), nil }
 func (readFailingPipe) Close() error                { return nil }
 
-// The supervisor pipe (contract A1): "ready\n" only once the work socket listens; EOF from paperboatd ends the child.
+// The supervisor pipe: "ready\\n" only once the work socket listens; EOF from paperboatd ends the child.
 func TestHostChildSupervisorPipeReadyThenEOF(t *testing.T) {
 	childEnd, parentEnd, err := os.Pipe()
 	if err != nil {
@@ -221,8 +220,8 @@ func TestHostChildWaitsForEnrollment(t *testing.T) {
 	}
 }
 
-// paperboatd's credential arrives on a pipe as P2's HostEnrollment JSON; a terminal or /dev/null (a hand run) is
-// not waited for.
+// paperboatd's credential arrives on a pipe as hostEnrollment JSON; a terminal or /dev/null (a hand run) is not waited
+// for.
 func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testing.T) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
@@ -274,10 +273,9 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 	}
 }
 
-// L15: paperboatd restarting for an update or reinstall writes "retire", then its exit closes the supervisor pipe.
-// hostd (outlivesSupervisor) keeps serving until the next host child takes over and it ends by itself; the work
-// socket and config sync stop at once so the next host child can start theirs. A stop signal still ends hostd within
-// the stop limit, and a plain EOF (paperboatd stopping the child, or gone) still stops every part.
+// paperboatd restarting for an update or reinstall writes "retire", then closes the supervisor pipe. hostd keeps serving
+// until the next host child takes over; the work socket and config sync stop at once so that child can start theirs.
+// A stop signal still ends hostd within the stop limit, and a plain EOF stops every part.
 func TestHostChildSupervisorRetireLeavesHostdServing(t *testing.T) {
 	var othersStopped atomic.Int32
 	other := func(ctx context.Context) error { <-ctx.Done(); othersStopped.Add(1); return ctx.Err() }
@@ -354,9 +352,8 @@ func TestHostChildWaitsForThePreviousWorkSocket(t *testing.T) {
 	}
 }
 
-// win-diff-1 W3: "ready" used to mean only that the work socket listened, so paperboatd dropped the enrollment
-// before it was used; an enrollment that then failed left the machine signed out for good. Offered an enrollment,
-// the host child is ready only once enrolled; a failed enrollment is never ready (the next child gets the offer).
+// Offered an enrollment, the host child is ready only once enrolled, so paperboatd does not drop the enrollment before
+// it is used; a failed enrollment is never ready (the next child gets the offer).
 func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
 	listening := func(context.Context) error { return nil }
 	failed := errors.New("server unreachable")
@@ -377,9 +374,8 @@ func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
 	}
 }
 
-// G-47 2026-12-17: pb daemon restart waits for this "ready", which came once the work socket listened, while hostd
-// still started; the pb ssh run next found no published host keys and no peer listener. On an enrolled machine
-// (offered an enrollment or already paired) the host child is ready only once hostd serves.
+// pb daemon restart waits for "ready": on an enrolled machine the host child is ready only once hostd serves, so the
+// next command finds host keys and the peer listener.
 func TestHostChildOfAPairedMachineIsReadyOnlyOnceHostdServes(t *testing.T) {
 	listening := func(context.Context) error { return nil }
 	enrolled := func(context.Context) error { return nil }

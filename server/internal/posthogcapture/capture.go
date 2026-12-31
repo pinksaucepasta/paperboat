@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +19,7 @@ const (
 	queueSize      = 1000
 	batchSize      = 50
 	flushEvery     = 5 * time.Second
+	followEvery    = 15 * time.Second
 	requestTimeout = 5 * time.Second
 	dailyLimit     = 100_000
 	maxValue       = 64
@@ -28,10 +30,12 @@ const (
 var allowed = map[string]bool{"feature": true, "platform": true, "role": true, "via": true, "plan": true, "state": true}
 
 type Config struct {
-	Host   string // https origin of PostHog's capture endpoint
-	Key    string // the project's public capture key
-	Client *http.Client
-	Now    func() time.Time
+	Host string // https origin of PostHog's capture endpoint
+	Key  string // the project's public capture key
+	// Current reads both again while the client runs, so a change needs no restart; empty ones turn it off.
+	Current func(context.Context) (host, key string, err error)
+	Client  *http.Client
+	Now     func() time.Time
 }
 
 // Event is one product event. UUID lets PostHog merge a redelivered event with its first delivery (eventually: the
@@ -44,8 +48,11 @@ type Event struct {
 	Props    map[string]string
 }
 
+type target struct{ host, key string }
+
 type Client struct {
 	cfg   Config
+	to    atomic.Pointer[target] // nil: off
 	queue chan Event
 	now   func() time.Time
 	mu    sync.Mutex
@@ -53,12 +60,13 @@ type Client struct {
 	seen  map[string]bool
 }
 
-// New returns nil without a host and key; every method is a no-op on nil.
+// New returns nil when there is nothing to send to and never will be; every method is a no-op on nil.
 func New(cfg Config) *Client {
-	if cfg.Host == "" || cfg.Key == "" {
+	if (cfg.Host == "" || cfg.Key == "") && cfg.Current == nil {
 		return nil
 	}
 	c := &Client{cfg: cfg, queue: make(chan Event, queueSize), now: cfg.Now, seen: map[string]bool{}}
+	c.aim(cfg.Host, cfg.Key)
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -72,9 +80,31 @@ func New(cfg Config) *Client {
 	return c
 }
 
+func (c *Client) aim(host, key string) {
+	if host == "" || key == "" {
+		c.to.Store(nil)
+	} else {
+		c.to.Store(&target{strings.TrimRight(host, "/"), key})
+	}
+}
+
+// follow reads where events go now; when that cannot be read, it stays as it was.
+func (c *Client) follow(ctx context.Context) {
+	if c.cfg.Current == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if host, key, err := c.cfg.Current(ctx); err == nil {
+		c.aim(host, key)
+	}
+}
+
+func (c *Client) on() bool { return c != nil && c.to.Load() != nil }
+
 // Capture queues the event and reports whether it was accepted; a full queue drops it.
 func (c *Client) Capture(e Event) bool {
-	if c == nil || e.Name == "" || e.Distinct == "" {
+	if !c.on() || e.Name == "" || e.Distinct == "" {
 		return false
 	}
 	props := make(map[string]string, len(e.Props))
@@ -95,7 +125,7 @@ func (c *Client) Capture(e Event) bool {
 // CaptureDaily is Capture at most once per account, event and property set per UTC day: the hot paths that see
 // the same use every minute call this. The set is cleared each day and bounded; past the bound events are dropped.
 func (c *Client) CaptureDaily(e Event) bool {
-	if c == nil {
+	if !c.on() {
 		return false
 	}
 	day := c.now().UTC().Format("2006-01-02")
@@ -118,8 +148,11 @@ func (c *Client) Run(ctx context.Context) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	c.follow(ctx)
 	tick := time.NewTicker(flushEvery)
 	defer tick.Stop()
+	change := time.NewTicker(followEvery)
+	defer change.Stop()
 	var batch []Event
 	send := func(ctx context.Context) {
 		if len(batch) > 0 {
@@ -135,6 +168,8 @@ func (c *Client) Run(ctx context.Context) error {
 			}
 		case <-tick.C:
 			send(ctx)
+		case <-change.C:
+			c.follow(ctx)
 		case <-ctx.Done():
 			for len(c.queue) > 0 {
 				batch = append(batch, <-c.queue)
@@ -161,7 +196,7 @@ type wireEvent struct {
 	Properties map[string]any `json:"properties"`
 }
 
-func (c *Client) body(batch []Event) ([]byte, error) {
+func (c *Client) body(key string, batch []Event) ([]byte, error) {
 	out := make([]wireEvent, 0, len(batch))
 	for _, e := range batch {
 		at := e.At
@@ -175,16 +210,20 @@ func (c *Client) body(batch []Event) ([]byte, error) {
 		}
 		out = append(out, wireEvent{e.Name, e.Distinct, at.UTC().Format(time.RFC3339Nano), e.UUID, props})
 	}
-	return json.Marshal(map[string]any{"api_key": c.cfg.Key, "batch": out})
+	return json.Marshal(map[string]any{"api_key": key, "batch": out})
 }
 
 // deliver makes one attempt; a failure drops the batch (analytics never backs up the server).
 func (c *Client) deliver(ctx context.Context, batch []Event) {
-	body, err := c.body(batch)
+	to := c.to.Load()
+	if to == nil { // turned off meanwhile
+		return
+	}
+	body, err := c.body(to.key, batch)
 	if err != nil {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.cfg.Host, "/")+"/batch/", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to.host+"/batch/", bytes.NewReader(body))
 	if err != nil {
 		return
 	}

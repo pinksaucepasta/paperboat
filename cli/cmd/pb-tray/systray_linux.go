@@ -21,9 +21,9 @@ import (
 // trayIconBytes is the StatusNotifierItem pixmap: 24 px, the size panels draw it at without scaling (2 px a step).
 func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PanelPNG(icon, 24, ink) }
 
-// panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do
-// not recolour pixmaps (NetBird client/ui/tray_theme_linux.go), so it is read from the desktop: GNOME Shell's top bar
-// is dark in every style; elsewhere the desktop portal's colour scheme, then Xfce's GTK theme name.
+// panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do not
+// recolour pixmaps, so it is read from the desktop: GNOME Shell's top bar is dark in every style; elsewhere the desktop
+// portal's colour scheme, then Xfce's GTK theme name.
 func panelIsDark() bool {
 	desktop := strings.ToUpper(os.Getenv("XDG_CURRENT_DESKTOP"))
 	if strings.Contains(desktop, "GNOME") || strings.Contains(desktop, "UNITY") {

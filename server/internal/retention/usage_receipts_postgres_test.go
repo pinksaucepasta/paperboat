@@ -11,8 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Edge usage receipts are deleted by age, in bounded batches. They used to wait for acknowledged_at, which nothing ever
-// set: 311,028 receipts (237 MB) piled up in production in five weeks. A receipt inside the window stays, because it
+// Edge usage receipts are deleted by age, in bounded batches. A receipt inside the window stays, because it
 // answers a replay of the same operation.
 func TestRetentionDeletesUsageReceiptsPastTheirWindowOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

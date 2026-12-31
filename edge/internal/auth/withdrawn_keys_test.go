@@ -22,7 +22,7 @@ func withdrawn(t *testing.T, document []byte, ids ...string) []byte {
 	return out
 }
 
-// A key the server withdrew (F21-08 withdrawn_key_ids) is refused at once even while it is still listed; a
+// A key the server withdrew (withdrawn_key_ids) is refused at once even while it is still listed; a
 // document that would leave no key is refused and the last good set stays.
 func TestWithdrawnKeysAreRefusedWhileStillListed(t *testing.T) {
 	oldPublic, _, _ := ed25519.GenerateKey(rand.Reader)

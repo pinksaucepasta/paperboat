@@ -13,25 +13,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// The edge guard is the kernel's per-address connection limit on the public edge ports (edge abuse
-// plan, layer L1): it drops a source opening more than 100 connections a second (burst 200) and
-// resets a source holding more than 512 (4096 on the machine of a self-hosted server, where a whole office comes from one address
-// with the console and every computer), before the edge process spends anything on them. IPv4
-// sources count whole, IPv6 by /64. Only traffic arriving on a public interface (one that carries a
-// default route) counts: loopback, container and VM bridges (Docker, Podman, CNI, libvirt) and VPN
-// interfaces are never limited, so local services in the port range are untouched. pbh owns one
-// nftables table for it, applies it on install and on every service start (nftables rules do not
-// survive a reboot, and the public interfaces are found again), and deletes it on uninstall. Public UDP
-// tunnels have no limit in it: every packet of a stream nobody answers counts as new here, so the edge limits them. Managed
-// edges are pbh installations, so they get the same rules. Prior art: the nftables wiki's "meters"
-// per-source rate and connlimit examples.
-//
-// The public UDP range is open in the host firewall, but a packet to a port where nothing listens is dropped here: accepted,
-// it leaves a conntrack entry, and the NAT for this host's containers then moves their connection from that peer to another
-// outside port, so a pb in a container loses its direct connections (canary-b to canary-eu and canary-us, 2026-12-23). The
-// drop holds whatever the host firewall allows, also on a host without one. "socket transparent { 0, 1 }" is true for any
-// socket that takes the packet (kernel 4.19, nft 0.9.0); "socket wildcard" says the same but needs 5.10 and 0.9.7, and an
-// older nft refuses the whole file, the TCP limits with it.
+// The edge guard is the kernel's per-address connection limit on the public edge ports: it drops a source
+// opening more than 100 connections a second (burst 200) and resets one holding more than 512 (4096 next
+// to a self-hosted server, where a whole office shares one address). IPv4 counts whole, IPv6 by /64, and
+// only on public interfaces (those with a default route). pbh owns one nftables table, applied on install
+// and every service start (rules do not survive a reboot) and deleted on uninstall. UDP is limited by the edge.
+// A packet to a port of the public UDP range where nothing listens is dropped: accepted, it leaves a
+// conntrack entry, and the containers' NAT then moves their connection with that peer to another port.
+// "socket transparent { 0, 1 }" matches any socket (kernel 4.19, nft 0.9.0); "socket wildcard" needs a
+// newer nft, and an older one refuses the whole file, the TCP limits with it.
 
 const edgeGuardTable = "paperboat_edge_guard"
 
@@ -121,7 +111,7 @@ func applyEdgeGuard(ctx context.Context, run commander, paths hostPaths) (skippe
 	}
 	if _, err := run(ctx, "nft", "-f", paths.guard); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return "nftables (nft) is not installed; install it and rerun pbh install", nil
+			return "nftables (nft) is not installed; install it and run this command again", nil
 		}
 		return "", err
 	}
@@ -131,7 +121,7 @@ func applyEdgeGuard(ctx context.Context, run commander, paths hostPaths) (skippe
 // requireNft refuses an edge host without nftables, with the fix doctor names.
 func requireNft() error {
 	if _, err := exec.LookPath("nft"); err != nil {
-		return commandError("per-address connection limits need nftables, which is not installed; install nftables and run pbh install as root")
+		return commandError("per-address connection limits need nftables, which is not installed; install nftables and run this command again")
 	}
 	return nil
 }
@@ -154,7 +144,7 @@ func edgeGuardPresent(ctx context.Context, run commander) bool {
 func setupEdgeGuard(ctx context.Context, run commander, paths hostPaths, record *hostnetRecord, out io.Writer) error {
 	skipped, err := applyEdgeGuard(ctx, run, paths)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError("applying the per-address connection limits (nftables table "+edgeGuardTable+") failed; rerun pbh install as root"), err)
+		return fmt.Errorf("%w: %w", commandError("applying the per-address connection limits failed; check that nftables works and run this command again"), err)
 	}
 	record.Guard = skipped == ""
 	if record.Guard {

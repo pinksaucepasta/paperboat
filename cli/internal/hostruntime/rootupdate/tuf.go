@@ -115,8 +115,8 @@ func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now t
 	if err != nil {
 		return false, errors.Join(ErrDeferralUnavailable, err)
 	}
-	// A deferral covers only the release it was granted for (F14-09); a malformed grant, or another plan of this
-	// same version, still fails closed.
+	// A deferral covers only the release it was granted for; a malformed grant, or another plan of this
+	// version, fails closed.
 	if present && deferral.Version != index.Version && deferral.Validate() == nil {
 		present = false
 	}

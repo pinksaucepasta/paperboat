@@ -1,9 +1,6 @@
-// Browser check for the Domains section of the Network page (F8-02): add a workspace domain, show its DNS records, verify it
-// live, show the certificate, refuse nothing extra, remove it. Paste into a signed-in tab on /network/domains with
-// `window.__domain` set to a new name in a zone you control (e.g. wsd-<n>.<test zone>). The caller
-// creates the records the script publishes in `window.__dnsRecords` ([{type, name, value, purpose}];
-// the verification CNAME is enough) and sets `window.__dnsReady = true`. Prints the steps
-// (window.__checkSteps).
+// Browser check of Network > Domains: add, show the DNS records, verify, show the certificate, remove. Paste into a
+// signed-in tab on /network/domains with `window.__domain` set to a new name in a zone you control. Create the records in
+// `window.__dnsRecords` (the verification CNAME is enough), then set `window.__dnsReady = true`. Prints the steps.
 ;(async () => {
   const domain = window.__domain
   delete window.__domain

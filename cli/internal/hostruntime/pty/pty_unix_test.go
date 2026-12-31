@@ -279,8 +279,8 @@ func TestTerminateRetainsOwnedCleanupFailureAndRecovers(t *testing.T) {
 	}
 }
 
-// A paste into a program that never reads stdin fills the tty queue and blocks; Ctrl-C must still stop the program
-// at once, and the paste left in the queue must never reach the shell as commands (F3-11).
+// A paste into a program that never reads stdin fills the tty queue and blocks; Ctrl-C must still stop
+// the program at once, and the queued paste must never reach the shell as commands.
 func TestInterruptOvertakesAPasteTheProgramNeverReads(t *testing.T) {
 	// The shell survives SIGINT (a handler, so sleep keeps the default) and then reads what is left in the queue.
 	// stty min 0 time 1 makes dd return what is queued within 0.1 s (BSD dd has no iflag=nonblock).

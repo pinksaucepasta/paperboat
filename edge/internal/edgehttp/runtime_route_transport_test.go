@@ -124,8 +124,8 @@ func TestRuntimeRouteMatcherFencesReplacement(t *testing.T) {
 	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
 		t.Fatal(err)
 	}
-	// The same machine's newer carrier takes new requests; the old one's open stream drains instead of being cut
-	// (websocket close 1006, 12-04).
+	// The same machine's newer carrier takes new requests; the old one's open stream drains instead of being
+	// cut.
 	select {
 	case <-oldLease.Context().Done():
 		t.Fatal("replacement by the same machine's newer carrier cut the old carrier's open stream")

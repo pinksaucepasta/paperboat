@@ -3,9 +3,7 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"time"
 )
 
@@ -34,35 +32,31 @@ func (c *Client) ListHostedRelays(ctx context.Context) (HostedEdgePage, error) {
 }
 
 func (c *Client) listHostedRegions(ctx context.Context, route, what string) (HostedEdgePage, error) {
-	const pageSize = 100
 	invalid := errors.New("paperboat-server returned invalid " + what + " inventory")
 	all := HostedEdgePage{Items: []HostedEdge{}}
-	after := ""
-	for pageNumber := 0; pageNumber < 100; pageNumber++ {
-		path := fmt.Sprintf("%s?limit=%d&after=%s", route, pageSize, url.QueryEscape(after))
+	last := ""
+	err := clientapi.EachCursorPage(ctx, c.inventoryRequest(), route, nil, 200, func(fetch func(any) error) (int, string, error) {
 		var page HostedEdgePage
-		if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
-			return HostedEdgePage{}, err
+		if err := fetch(&page); err != nil {
+			return 0, "", err
 		}
-		if page.ObservedAt.IsZero() || len(page.Items) > pageSize {
-			return HostedEdgePage{}, invalid
+		if page.ObservedAt.IsZero() {
+			return 0, "", invalid
 		}
 		if all.ObservedAt.IsZero() {
 			all.ObservedAt = page.ObservedAt
 		}
 		for _, edge := range page.Items {
-			if edge.ID == "" || len(edge.ID) > 128 || edge.ID <= after || edge.Name == "" || len(edge.Name) > 128 || (edge.Status != "ready" && edge.Status != "draining" && edge.Status != "unavailable") {
-				return HostedEdgePage{}, invalid
+			if edge.ID == "" || len(edge.ID) > 128 || edge.ID <= last || edge.Name == "" || len(edge.Name) > 128 || (edge.Status != "ready" && edge.Status != "draining" && edge.Status != "unavailable") {
+				return 0, "", invalid
 			}
-			after = edge.ID
+			last = edge.ID
 			all.Items = append(all.Items, edge)
 		}
-		if page.NextCursor == "" {
-			return all, nil
-		}
-		if len(page.Items) == 0 || page.NextCursor != after {
-			return HostedEdgePage{}, errors.New("paperboat-server " + what + " inventory cursor did not advance")
-		}
+		return len(page.Items), page.NextCursor, nil
+	})
+	if err != nil {
+		return HostedEdgePage{}, err
 	}
-	return HostedEdgePage{}, errors.New("paperboat-server " + what + " inventory exceeds the supported page limit")
+	return all, nil
 }

@@ -492,20 +492,21 @@ func TestRuntimeTerminalJoinRequiresSignedHostAndDurableAudit(t *testing.T) {
 
 type fakeTerminalStateRepository struct {
 	environment, machine string
+	partial              bool
 	states               []usermachines.TerminalStateObservation
 	orders               []usermachines.TerminalSessionOrder
 	err                  error
 }
 
-func (s *fakeTerminalStateRepository) RecordTerminalStates(_ context.Context, environment, machine string, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
-	s.environment, s.machine, s.states = environment, machine, in
+func (s *fakeTerminalStateRepository) RecordTerminalStates(_ context.Context, environment, machine string, partial bool, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
+	s.environment, s.machine, s.partial, s.states = environment, machine, partial, in
 	return s.orders, s.err
 }
 
 // A heartbeat's terminal_sessions reach storage bound to the signed machine, and the answer carries what the host
 // must close or delete (no edge needed); a refusal never drops presence.
 func TestRuntimeObservationRecordsTerminalStates(t *testing.T) {
-	body := `{"environment_id":"env_a","resource_id":"machine_a","sampled_at":"2026-09-12T10:00:00Z","terminal_sessions":[{"id":"ts_a","state":"running"}]}`
+	body := `{"environment_id":"env_a","resource_id":"machine_a","sampled_at":"2026-09-12T10:00:00Z","terminal_sessions":[{"id":"ts_a","state":"running"}],"terminal_sessions_partial":true}`
 	for _, tc := range []struct {
 		err    error
 		reject string
@@ -523,7 +524,7 @@ func TestRuntimeObservationRecordsTerminalStates(t *testing.T) {
 		if w.Code != http.StatusAccepted || repo.recorded == nil {
 			t.Fatalf("status=%d recorded=%v: presence must be stored", w.Code, repo.recorded != nil)
 		}
-		if states.environment != "env_a" || states.machine != "machine_a" || len(states.states) != 1 || states.states[0].ID != "ts_a" || states.states[0].State != "running" {
+		if !states.partial || states.environment != "env_a" || states.machine != "machine_a" || len(states.states) != 1 || states.states[0].ID != "ts_a" || states.states[0].State != "running" {
 			t.Fatalf("stored %s/%s %+v", states.environment, states.machine, states.states)
 		}
 		if got := strings.Contains(w.Body.String(), tc.reject); tc.reject != "" && !got {

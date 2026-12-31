@@ -136,13 +136,13 @@ func TestRouteWorkerPublishesPendingRouteWhenItsCarrierConnects(t *testing.T) {
 		t.Fatal("route served before its carrier connected")
 	}
 
-	pair, err := newTRK35IntegrationCarrierPair(assignment, durable)
+	pair, err := newFaultIntegrationCarrierPair(assignment, durable)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pair.Close()
 	connected := time.Now()
-	if err := carriers.AttachReplica(pair.server, publicKey, thumbprint, trk35IntegrationReplicaState(assignment)); err != nil {
+	if err := carriers.AttachReplica(pair.server, publicKey, thumbprint, faultIntegrationReplicaState(assignment)); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -175,12 +175,12 @@ func TestCarrierConnectBurstCoalescesIntoOneWake(t *testing.T) {
 	t.Cleanup(func() { _ = carriers.Close(); _ = durable.Close() })
 	for _, suffix := range []string{"a", "b", "c"} {
 		assignment := durableWorkerAssignmentForTunnel(publicKey, thumbprint, suffix)
-		pair, err := newTRK35IntegrationCarrierPair(assignment, durable)
+		pair, err := newFaultIntegrationCarrierPair(assignment, durable)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = pair.Close() })
-		if err := carriers.AttachReplica(pair.server, publicKey, thumbprint, trk35IntegrationReplicaState(assignment)); err != nil {
+		if err := carriers.AttachReplica(pair.server, publicKey, thumbprint, faultIntegrationReplicaState(assignment)); err != nil {
 			t.Fatal(err)
 		}
 	}

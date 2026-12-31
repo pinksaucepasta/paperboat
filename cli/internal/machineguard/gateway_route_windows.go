@@ -12,10 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// One host gateway routed by the caller's OS user (PLAN 3b multi-account hosts, F23-01), as on Linux and macOS.
-// The guard owns one listener per gateway port. Each user's daemon registers a route for the port; every accepted
-// connection is attributed to the connecting process's user (connectionOwnerSID, fail closed) and queued on that
-// user's route, which its accept broker (transport_windows.go) serves like any protected listener.
+// One host gateway routed by the caller's OS user, as on Linux and macOS. The guard owns one listener per gateway port.
+// Each user's daemon registers a route for the port; every accepted connection is attributed to the connecting
+// process's user (connectionOwnerSID, fail closed) and queued on that user's route, which its accept broker
+// (transport_windows.go) serves like any protected listener.
 const gatewayRouting = true
 
 type sharedGateway struct {
@@ -28,6 +28,9 @@ type sharedGateway struct {
 	crl      func(path string) []byte // the CA's revocation list for its CRL path, answered by the guard on port 80
 	release  func(*sharedGateway)     // called once the last route is closed, under the guard lock
 }
+
+// store: Windows has no descriptor store; a replaced guard's daemons bind their ports again.
+func (*sharedGateway) store() {}
 
 // gatewayRoute is one user's registration on a gateway port: the listener of its lease.
 type gatewayRoute struct {

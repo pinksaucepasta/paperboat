@@ -16,8 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 )
 
-// F7-05 device finding: a WebSocket through a public temporary tunnel ended in 502. The
-// public path (inspector enabled, disabled or saturated) must hand the 101 and
+// The public temporary tunnel path (inspector enabled, disabled or saturated) must hand the 101 and
 // the frames through to a real RFC 6455 echo origin.
 func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 	const key = "dGhlIHNhbXBsZSBub25jZQ=="

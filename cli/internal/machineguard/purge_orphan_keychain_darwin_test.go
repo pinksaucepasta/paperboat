@@ -22,8 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// Restored from main 15fc66e584 purge_darwin_test.go TestPurgeDarwinRetiresOrphanCertificatesInIsolatedKeychain:
-// real security enumeration and deletion in a task-owned keychain. Purge has no retained CA records, as after an
+// Real security enumeration and deletion in a task-owned keychain. Purge has no retained CA records, as after an
 // interrupted cleanup: it removes every owned root and keeps a foreign certificate with the same common name.
 func TestPurgeDarwinRetiresOrphanCertificatesInIsolatedKeychain(t *testing.T) {
 	root := t.TempDir()

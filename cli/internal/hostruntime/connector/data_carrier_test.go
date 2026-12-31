@@ -213,8 +213,7 @@ func TestDataCarrierAuthorizationFailurePreservesCauseWithoutRawText(t *testing.
 	}
 }
 
-// newTestDataCarrierServer builds a server carrier the way the deleted
-// NewDataCarrierServer wrapper did, through the live newDataCarrier.
+// newTestDataCarrierServer builds a server carrier through newDataCarrier.
 func newTestDataCarrierServer(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, admission DataCarrierAdmission) (*DataCarrier, error) {
 	if err := admission.validate(); err != nil {
 		return nil, err

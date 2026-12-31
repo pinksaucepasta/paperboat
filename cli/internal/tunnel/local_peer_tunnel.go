@@ -42,7 +42,7 @@ func (t LocalPeerTunnel) request(info resolver.ConnectInfo, consumer, operationI
 		request = localapi.PeerStreamRequest{Workspace: "personal", Schema: localapi.PeerStreamSchemaV1, MachineID: info.MachineID, EnvironmentID: info.Terminal.EnvironmentID, MachineGeneration: info.MachineGeneration, Consumer: consumer, OperationID: operationID, Deadline: serverclock.Now().Add(time.Minute).UTC(), MaximumBytes: 1 << 40, Payload: encoded, Resume: true}
 	} else if info.Terminal.Auth.Offline {
 		// Paperboat was unreachable when the terminal was resolved: the host admits this one new session from its own
-		// signed scopes (F21-11), so the stream carries no credential for the daemon to obtain.
+		// signed scopes, so the stream carries no credential for the daemon to obtain.
 		request = localapi.PeerStreamRequest{Workspace: "personal", Schema: localapi.PeerStreamSchemaV1, MachineID: info.MachineID, EnvironmentID: info.Terminal.EnvironmentID, MachineGeneration: info.MachineGeneration, Consumer: consumer, OperationID: operationID, Deadline: deadline.UTC(), MaximumBytes: 1 << 40, Payload: encoded, Offline: true}
 	} else if info.Terminal.Auth.Token == "" {
 		request, err = localapi.NewPendingPeerStreamRequest(info.MachineID, info.Terminal.EnvironmentID, info.MachineGeneration, consumer, operationID, deadline, 1<<40, encoded)

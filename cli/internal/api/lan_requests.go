@@ -19,3 +19,10 @@ func (c *Client) MachineLANRequests(ctx context.Context, operation string) (wire
 func (c *Client) ReportLANDiscovery(ctx context.Context, operation string, report wire.DiscoveryReport) error {
 	return c.doWithHeaders(ctx, http.MethodPost, "/v1/runtime-discoveries", report, nil, http.Header{"Idempotency-Key": {operation}})
 }
+
+// ReportLANSighting posts what the machine's own scan sees (report.Seen) and reads what the server moved.
+func (c *Client) ReportLANSighting(ctx context.Context, operation string, report wire.DiscoveryReport) (wire.SightingAnswer, error) {
+	var out wire.SightingAnswer
+	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/runtime-discoveries", report, &out, http.Header{"Idempotency-Key": {operation}})
+	return out, err
+}

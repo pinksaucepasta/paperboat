@@ -12,14 +12,10 @@ const departingAccess = `SELECT a.id,a.user_id,a.cli_client_session_id,a.user_ma
  OR a.team_id=$1 AND a.user_machine_id=ANY(ARRAY(SELECT m.id FROM user_machines m WHERE m.user_id=$2 AND m.owner_team_id IS NULL))
  OR a.terminal_session_id=ANY(ARRAY(SELECT t.id FROM user_machine_terminal_sessions t WHERE t.owner_account=$2 AND t.owner_team_id=$1)))`
 
-// fenceDepartingRelayTx makes the relays drop every grant the account's endpoints hold, whether or not one had an open
-// access session: such a grant pairs with the team's machines until it expires. An endpoint gets its next grant with its
-// next configuration, which no longer has the team. The team's machines keep theirs, also those the account enrolled.
-// A team that ends as a whole needs no fence: its members' logins name it (peer_network_identities.relay_teams).
-//
-// It runs before the departure's own writes and locks what their triggers reach in the order of every other writer: API
-// tokens and recipes, CLI sessions, access sessions, then the identities by key (db.RevokeMachinesPeerCredentialsTx).
-// Someone who is not a member any more is not fenced again.
+// fenceDepartingRelayTx makes the relays drop every grant the account's endpoints hold, open session or not: such a
+// grant pairs with the team's machines until it expires. A team that ends as a whole needs no fence. It runs before the
+// departure's own writes and locks in the order of every other writer: API tokens and recipes, CLI sessions, access
+// sessions, then identities by key. Someone no longer a member is not fenced again.
 func fenceDepartingRelayTx(ctx context.Context, tx *db.Tx, team, account string) error {
 	for _, q := range []string{
 		`SELECT 1 FROM api_tokens WHERE team_id=$1 AND account_id=$2 AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE`,

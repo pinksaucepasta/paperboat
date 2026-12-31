@@ -1,14 +1,9 @@
-// Teams session recordings in the console: the key, list, replay and the terminal's REC control.
-//   STATE=<storage state of a team owner> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace id> [PW_MODULE]
-//   [MACHINE=<team machine id, online, with a recording key set up>]  terminal rows: start, REC, stop
-//   [RECORDING=<recording id> VAULT_PASSWORD_FILE=<file holding the owner's vault password>]  replay rows
-//   [TINY_RECORDING=<id of a recording under a second long> VAULT_PASSWORD_FILE]  a few keystrokes still replay with a length
-//   [OFFLINE_RECORDING=<recording id on an offline machine>]  the offline state
-//   [LONG_RECORDING=<id of a recording of tens of MB> VAULT_PASSWORD_FILE]  removing replay permission closes an open replay.
-//     DESTRUCTIVE: removing the team's only replay rule deletes the owner's sealed copy of the recording key (by design), and
-//     adding the rule back does not restore it. Run it last, on a team whose recording key you can set up again.
-//   node check-recordings.mjs
-// Rows without their variables are skipped and say so. Nothing secret is printed: no password, ticket or terminal text.
+// Teams session recordings in the console. Rows without their variables are skipped and say so; nothing secret is printed.
+//   STATE=<team owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace id> [PW_MODULE]
+//   [MACHINE=<online team machine with a recording key>] [RECORDING=<id> VAULT_PASSWORD_FILE=<file>]
+//   [TINY_RECORDING=<id under a second long>] [OFFLINE_RECORDING=<id>] [LONG_RECORDING=<id of tens of MB>] node check-recordings.mjs
+// LONG_RECORDING is DESTRUCTIVE: removing the only replay rule deletes the owner's copy of the recording key. Run it last,
+// on a team whose recording key you can set up again.
 import { readFileSync } from "node:fs"
 
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.
@@ -57,7 +52,7 @@ try {
   if (list.status === 409)
     log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
   else {
-    const rows = list.body?.data?.recordings ?? []
+    const rows = list.body?.data?.items ?? []
     if (rows.length === 0)
       log(
         await page
@@ -105,7 +100,7 @@ try {
         .locator("[data-recording-id]")
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
       log(
-        JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)),
+        JSON.stringify(tab) === JSON.stringify((own.body?.data?.items ?? []).map((r) => r.id)),
         "a machine's tab lists only its recordings",
         first.machine_name,
       )
@@ -211,17 +206,22 @@ try {
         await clock(),
       )
     }
+    // It stays unlocked across page loads; a check started with a locked one unlocks it.
+    const unlock = async () => {
+      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.getByRole("button", { name: "Unlock" }).click()
+    }
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
       await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, {
         waitUntil: "networkidle",
         timeout: 120000,
       })
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
+      await unlock()
       const tinyReady = await page
         .locator("main[data-recording-phase=ready]")
         .waitFor({ timeout: 120000 })
@@ -246,15 +246,6 @@ try {
         )
         log((await page.locator(".terminal-host").innerHTML()).length > 0, "a very short recording shows its output")
       }
-    }
-    // A full navigation locks the vault again: unlock before the error states, which sit behind it.
-    const unlock = async () => {
-      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
     }
     await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, {
       waitUntil: "networkidle",
@@ -328,9 +319,9 @@ try {
     let live
     for (let i = 0; i < 20 && !live; i++) {
       await page.waitForTimeout(1000)
-      live = (
-        await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
-      ).body?.data?.recordings?.find((r) => r.state === "recording")
+      live = (await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)).body?.data?.items?.find(
+        (r) => r.state === "recording",
+      )
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()
@@ -347,7 +338,7 @@ try {
     if (session) await ctx.request.delete(`${origin}/api/v1/terminal-sessions/${session}`).catch(() => {})
   } else skip("terminal rows", "MACHINE not set")
 
-  // 6. Removing the viewer's replay permission closes a replay that is still downloading (F25-05). The team's replay
+  // 6. Removing the viewer's replay permission closes a replay that is still downloading. The team's replay
   // rules become terminal rules in the policy file while the replay streams, then the file is put back.
   if (process.env.LONG_RECORDING && process.env.VAULT_PASSWORD_FILE) {
     const editor = await ctx.newPage()

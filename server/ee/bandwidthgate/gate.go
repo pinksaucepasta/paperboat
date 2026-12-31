@@ -1,10 +1,7 @@
-// Package bandwidthgate answers one question for hot paths that must never wait on billing:
-// is every workspace an account can use throttled (its fair-use bandwidth used, no operator lift)? It is one read-only
-// statement (MVCC: no write, no row lock, so it cannot queue behind usage debits) with a
-// short timeout and a per-account cache. A failure answers "not denied" (fail open) unless the
-// account was answered "denied" within knownDeniedHold, and starts one longer background lookup
-// that caches the real answer: connectivity never waits on billing, a slow lookup cannot reopen
-// an account known to be over its allowance, and a slow database only delays enforcement.
+// Package bandwidthgate answers, for hot paths that must never wait on billing, whether every workspace an account can
+// use is throttled (fair-use bandwidth used, no operator lift). It is one read-only statement with a short timeout and
+// a per-account cache. A failure answers "not denied" unless the account was answered "denied" within knownDeniedHold,
+// and starts a longer background lookup: a slow database only delays enforcement.
 package bandwidthgate
 
 import (
@@ -234,12 +231,9 @@ func (g *Gate) refreshInBackground(account string, at time.Time) {
 	}()
 }
 
-// DeniedAmong answers for many accounts at once (a relay's connected accounts). Cached answers
-// are free; at most maxFresh uncached accounts are looked up, concurrently (16 at a time), each
-// under its own lookup timeout (Denied's), so an account later in the batch is never failed open
-// by the time earlier ones took; the call lasts at most maxFresh/16 timeouts. An account whose
-// lookup fails counts as not denied this round (it is looked up on a later one). The result lists
-// the denied accounts, sorted.
+// DeniedAmong answers for many accounts at once (a relay's connected accounts). At most maxFresh uncached accounts are
+// looked up, 16 at a time, each under its own timeout. An account whose lookup fails counts as not denied this round.
+// The result lists the denied accounts, sorted.
 func (g *Gate) DeniedAmong(ctx context.Context, accounts []string, at time.Time, maxFresh int) []string {
 	if g == nil || len(accounts) == 0 {
 		return nil
@@ -292,13 +286,9 @@ func (g *Gate) Cached(account string) (denied, known bool) {
 	return e.denied, true
 }
 
-// Lookup is the uncached read. A workspace is exhausted when a current usage period's
-// consumption (summed over its budget segments) reached the included bytes and, for a paid
-// period, no top-up credit remains; a workspace with no period yet is not exhausted. The
-// account is denied only when its personal workspace and every active team are exhausted.
-// Lookup answers for a key: a workspace ID ("personal:<account>" or "team:<team>") is denied when
-// that workspace is out of allowance; an account ID is denied when every workspace the account
-// can use is.
+// Lookup is the uncached read. A workspace is exhausted when a current usage period's consumption reached the included
+// bytes and, for a paid period, no top-up credit remains; with no period yet it is not. A workspace key
+// ("personal:<account>" or "team:<team>") is denied when exhausted; an account ID when every workspace it can use is.
 func (g *Gate) Lookup(ctx context.Context, key string, at time.Time) (bool, error) {
 	return g.lookupExhausted(ctx, key, at, "bool_and")
 }

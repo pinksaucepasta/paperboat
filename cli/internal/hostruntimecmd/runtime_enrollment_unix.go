@@ -31,8 +31,7 @@ func currentInstallSource() (string, installsource.Source, error) {
 }
 
 // liveExecutable is this process's executable, or the installed runtime binary once that file is gone:
-// `pb login --fresh` reinstalls pb and then pairs in the same process, and the reinstall moved the running
-// binary to releases/pb.rollback and removed it (F13-02: ENOENT, "host runtime command failed").
+// `pb login --fresh` reinstalls pb and pairs in the same process.
 func liveExecutable(running func() (string, error), installed string) (string, error) {
 	path, err := running()
 	if err != nil {

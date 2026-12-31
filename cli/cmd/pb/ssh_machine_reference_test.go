@@ -11,9 +11,8 @@ import (
 
 const referenceTestMachineID = "machine_0247b287-39ae-4033-b870-1893b378d0c9"
 
-// Regression FIXTURES 2026-11-22: pb scp and pb rsync passed a machine_<id> operand to OpenSSH unresolved while
-// pb ssh and pb sftp resolved it. Every managed SSH command accepts the same machine references: the machine
-// name, its namespaced alias, and the stable machine ID.
+// Every managed SSH command accepts the same machine references: the machine name, its namespaced alias, and the
+// stable machine ID.
 func TestManagedSSHCommandsAcceptSameMachineReferences(t *testing.T) {
 	names := func() sshnames.Endings { return managedToolTestNames }
 	for _, test := range []struct{ name, operand, target string }{

@@ -1,6 +1,6 @@
 #!/bin/bash
 # revoke_client.sh up HOST NAME BINARY | down HOST NAME [MACHINE_ID]
-# The fresh throwaway client R of ssh-control-outage (F5-08) and ssh-live-revoke (F5-10): a disposable systemd container NAME
+# The fresh throwaway client R of ssh-control-outage and ssh-live-revoke: a disposable systemd container NAME
 # (image SMOKE_CT_IMAGE, default test-systemd; user SMOKE_CT_USER/SMOKE_CT_UID, default pbt/1000; docker SMOKE_CT_DOCKER, default "sudo -n docker"; passwordless sudo and ip for that user) on HOST with BINARY installed and paired as a machine of the SAME
 # account the smoke runs as, i.e. the account HOST's own /usr/local/bin/pb is signed in to (as ssh_live_revoke.sh's cli mode).
 #   up    prints one JSON line {"name","machine_id","command"}. `command` is REVOKE_CLIENT_CMD: a shell prefix that

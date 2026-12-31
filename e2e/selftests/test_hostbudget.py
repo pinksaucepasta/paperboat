@@ -69,7 +69,7 @@ class DeclaredNeed(unittest.TestCase):
             'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
             'E2E_G32_EU_REGION': 'eu', 'E2E_EGRESS_ECHO_URL': 'https://echo.example.test',
             'E2E_RELEASE_CONFIG': str(release),
-            # fixtures a pool host or CI runner has no smoke config for (oracle has it, which hid this)
+            # fixtures a pool host or CI runner has no smoke config for
             'E2E_GITHUB_CONFIG_REPO': 'owner/config.example.test',
             'E2E_GITHUB_OTHER_REPO': 'owner/other.example.test', 'E2E_GITHUB_FIXTURE_STATE': str(world.directory / 'state.json'), 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
         placed.start()
@@ -93,10 +93,10 @@ class DeclaredNeed(unittest.TestCase):
         except Exception as problem:  # the fakes end most bodies somewhere after their claims
             stopped = problem
         finally:
+            takes = world.takes()
+            t.run_cleanups()  # before the real clock is back: the cleanups wait for fake devices
             for patch in reversed(patches):
                 patch.stop()
-            takes = world.takes()
-            t.run_cleanups()
         held = [path.name for path in world.locks.glob('*') if (path / 'owner').exists()]
         self.assertEqual(held, [], 'every claim is freed by the cleanups')
         return takes, stopped, (t.dir / 'transcript.log').read_text()
@@ -215,8 +215,8 @@ class Reservation(unittest.TestCase):
         (self.world.locks / name / 'owner').write_text(owner + '\n')
 
     def test_it_takes_all_or_nothing_and_says_so_when_the_queue_budget_is_gone(self):
-        self.lock('linuxpool-1', 'another lane')
-        self.lock('linuxpool-2', 'another lane')
+        self.lock('linuxpool-1', 'another job')
+        self.lock('linuxpool-2', 'another job')
         with self.assertRaisesRegex(V.SetupError, r'could not get 2 Linux host\(s\) at once.*holding none'):
             self.reserve(2)
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-2'])
@@ -239,7 +239,8 @@ class Reservation(unittest.TestCase):
                 raise V.SetupError('does not answer over ssh')
         bad = 'linuxpool-2'
         self.t.runner_wait = context.RunnerWait(queue_seconds=60)
-        with mock.patch.object(pool.random, 'shuffle', lambda names: names.sort()):
+        with (mock.patch.object(pool.random, 'shuffle', lambda names: names.sort()),
+              mock.patch.object(context.RunnerWait, 'queued', fast_queued)):
             claims = self.reserve(2, prepare)
         self.assertEqual(sorted(claim.name for claim in claims), ['linuxpool-1', 'linuxpool-3'])
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-3'])
@@ -278,7 +279,7 @@ class Reservation(unittest.TestCase):
         self.assertEqual(self.take(1), 1)
 
     def test_it_holds_nobody_back_while_it_cannot_fit(self):
-        self.lock('linuxpool-3', 'another lane')
+        self.lock('linuxpool-3', 'another job')
         self.entry('old', 3, hostbudget.PRIORITY_AFTER + 1)
         self.assertEqual(self.take(1), 1)
 
@@ -397,7 +398,7 @@ class BrowserSlots(unittest.TestCase):
         slot = self.cell()[0]
         self.assertTrue(slot.renew())
         self.assertIn(('renew', slot.name, hostbudget.SLOT_SESSION), self.calls)
-        (self.world.locks / slot.name / 'owner').write_text('another lane\n')  # it expired and was taken
+        (self.world.locks / slot.name / 'owner').write_text('another job\n')  # it expired and was taken
         self.assertFalse(slot.renew())
         self.assertTrue(slot.lost)
         slot.release()

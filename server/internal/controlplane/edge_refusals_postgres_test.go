@@ -139,11 +139,6 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	for _, r := range rules {
 		got[r.Hostname] = r
 	}
-	// Free-owned publications are marked for the edge's request rates; the tunnel of a paid personal plan is not (and, with no
-	// lists, is not listed at all).
-	if !got["a.example.test"].FreeRequests || !got["b.example.test"].FreeRequests || got["p.example.test"].FreeRequests {
-		t.Fatalf("free marks = %+v", rules)
-	}
 	if len(got) != 3 || len(got["a.example.test"].Allow) != 1 || len(got["b.example.test"].Allow) != 1 || len(got["p.example.test"].Deny) != 1 || got["p.example.test"].Deny[0] != "203.0.113.0/24" {
 		t.Fatalf("rules = %+v", rules)
 	} // A list on a paid public link marks its own route only, and never as the Free plan's gate.
@@ -323,14 +318,14 @@ func TestHostedLimitsReachPaperboatEdgesAndNeverCustomerOwnedOnesPostgres(t *tes
 		if limits.Validate() != nil {
 			t.Errorf("%s edge: invalid set %+v", kind, limits)
 		}
-		// A Paperboat edge is sent every limit; a customer-owned one is sent the zero set: no byte pacing, no Free request rates.
+		// A Paperboat edge is sent every limit; a customer-owned one is sent the zero set: no byte pacing.
 		if customerOwned && limits != (edgelimits.IngressLimits{}) {
 			t.Errorf("%s edge was sent limits: %+v", kind, limits)
 		}
-		if !customerOwned && (limits.Publication == (edgelimits.Limit{}) || limits.Account == (edgelimits.Limit{}) || limits.FreeRequests == (edgelimits.FreeRequests{})) {
+		if !customerOwned && (limits.Publication == (edgelimits.Limit{}) || limits.Account == (edgelimits.Limit{})) {
 			t.Errorf("%s edge was not sent every limit: %+v", kind, limits)
 		}
-		_, throttled, _, _, _, _, err := service.ingressProjection(ctx, node, "epoch_"+x+"_hostedlimits", true)
+		_, throttled, _, _, _, _, err := service.ingressProjection(ctx, node, "epoch_"+x+"_hostedlimits", true, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

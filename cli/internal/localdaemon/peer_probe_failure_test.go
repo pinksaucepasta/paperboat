@@ -35,7 +35,7 @@ func TestNativeProbeRejectsOnlyProvenAuthorityFailures(t *testing.T) {
 	}
 }
 
-// X-43: an inspector call the target refuses is a permission failure; a transport failure is not.
+// An inspector call the target refuses is a permission failure; a transport failure is not.
 func TestInspectorFailureTypesOnlyProvenRefusals(t *testing.T) {
 	refused := fmt.Errorf("open: %w", &native.AdmissionRefusal{Code: native.AdmissionDenied, Err: errors.New("reset")})
 	if got := inspectorFailure(refused); !localapi.IsPermissionFailure(got) || !errors.Is(got, tailnet.ErrAdmission) {

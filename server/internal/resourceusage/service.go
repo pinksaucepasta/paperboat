@@ -14,8 +14,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 const MaxWindow = config.ResourceBandwidthWindow
@@ -31,22 +33,6 @@ type Query struct {
 	RouteID, MachineID                      *string
 	Limit, Offset, PathLimit, PathOffset    int
 }
-type Pagination struct {
-	Limit      int   `json:"limit"`
-	Offset     int   `json:"offset"`
-	Total      int64 `json:"total"`
-	NextOffset *int  `json:"next_offset"`
-}
-
-func page(limit, offset int, total int64) Pagination {
-	p := Pagination{Limit: limit, Offset: offset, Total: total}
-	if int64(offset)+int64(limit) < total {
-		n := offset + limit
-		p.NextOffset = &n
-	}
-	return p
-}
-
 type Bytes struct {
 	Upload   int64 `json:"upload_bytes"`
 	Download int64 `json:"download_bytes"`
@@ -66,8 +52,8 @@ type Resource struct {
 	MachineID   string `json:"machine_id"`
 	MachineName string `json:"machine_name"`
 	Bytes
-	Paths          []Path     `json:"paths"`
-	PathPagination Pagination `json:"path_pagination"`
+	Paths          []Path            `json:"paths"`
+	PathPagination paging.Pagination `json:"path_pagination"`
 }
 type PathTotal struct {
 	Mode    string `json:"mode"`
@@ -88,14 +74,15 @@ type Coverage struct {
 	Note   string `json:"note"`
 }
 type Result struct {
-	Start      time.Time  `json:"start"`
-	End        time.Time  `json:"end"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	Coverage   Coverage   `json:"coverage"`
-	Totals     Totals     `json:"totals"`
-	Resources  []Resource `json:"resources"`
-	Series     []Point    `json:"series"`
-	Pagination Pagination `json:"pagination"`
+	Start      time.Time         `json:"start"`
+	End        time.Time         `json:"end"`
+	UpdatedAt  time.Time         `json:"updated_at"`
+	Coverage   Coverage          `json:"coverage"`
+	Totals     Totals            `json:"totals"`
+	Resources  []Resource        `json:"items"`
+	Series     []Point           `json:"series"`
+	Pagination paging.Pagination `json:"pagination"`
+	Total      int               `json:"total"`
 }
 
 // BandwidthDebiter charges hosted relay bytes to the workspace's pool (the same allowance as edge traffic) inside the transaction that
@@ -111,6 +98,8 @@ type Service struct {
 	Debiter BandwidthDebiter
 	// Analytics is optional (nil: off): first uses of a feature go to product analytics.
 	Analytics *posthogcapture.Client
+	// Uses counts the same in the server's own database.
+	Uses *productusage.Recorder
 }
 
 func New(store *db.DB) *Service { return &Service{Store: store} }
@@ -214,7 +203,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			return err
 		}
 		out.Coverage.Edge = !q.Start.Before(now.Add(-MaxWindow))
-		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && reported > 0 && reported >= expected && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
+		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
 		if !out.Coverage.Native {
 			out.Coverage.Note += fmt.Sprintf(" Reporting %d of %d machines; %d bytes were not recorded and %d bytes expired before reporting.", reported, expected, unrecorded, expired)
 			if incomplete {
@@ -279,7 +268,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 				index = len(out.Resources)
 				indexes[key] = index
 				r.Paths = []Path{}
-				r.PathPagination = page(q.PathLimit, q.PathOffset, totalPaths)
+				r.PathPagination = *paging.Offsets(q.PathLimit, q.PathOffset, q.PathLimit, int(totalPaths))
 				out.Resources = append(out.Resources, r)
 			}
 			if mode.Valid {
@@ -291,7 +280,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err != nil {
 			return err
 		}
-		out.Pagination = page(q.Limit, q.Offset, total)
+		out.Pagination, out.Total = *paging.Offsets(q.Limit, q.Offset, q.Limit, int(total)), int(total)
 		return nil
 	})
 	return out, err
@@ -330,16 +319,14 @@ var detailQuery = `WITH src AS MATERIALIZED (
           AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
         ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`
 
-// Whole UTC days inside the window come from day rows of bandwidth_hourly, the remaining whole UTC hours from its hour rows;
-// a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as Stripe metering
-// and Cloudflare analytics do). Only the partial hours at the window's edges, at most two hours of rows, come from the reports
-// themselves, so a window that does not start or end on the hour is exact. Reports are kept for ResourceBandwidthExactWindow;
-// a partial hour before that is its whole hour row, placed by its last report (last_end). Bucket rows report their start as
-// interval_end, which every reader groups by. The hashes find a workspace's rows; its id on the path decides.
+// Whole UTC days of the window come from day rows of bandwidth_hourly and the remaining whole hours from hour rows,
+// kept by a trigger. Only the partial hours at the edges come from the reports themselves, so any window is exact.
+// Before ResourceBandwidthExactWindow a partial hour is its whole hour row, placed by last_end. Bucket rows report
+// their start as interval_end. The hashes find a workspace's rows; its id on the path decides.
 const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
 const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
 
-// Day rows only when the series is by day (aggregateUsage: windows over 48 hours); a shorter window reads hour rows only.
+// Day rows only when the series is by day (Get: windows over 48 hours); a shorter window reads hour rows only.
 const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
 const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
 const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`

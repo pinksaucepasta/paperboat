@@ -157,7 +157,7 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 		if node := info.IDs.EdgeNodeID; node != "" {
 			writer.Header().Set(edgeNodeHeader, node)
 		}
-		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference}
+		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference, host: request.Host}
 		wrappedRequest := request.Clone(WithRequestTelemetryInfo(requestContext, lifecycle.info))
 		if request.Body != nil {
 			wrappedRequest.Body = &requestBody{ReadCloser: request.Body, add: lifecycle.addIngress}
@@ -744,6 +744,7 @@ type requestResponseWriter struct {
 	wroteHead atomic.Bool
 	// supportReference is this request's one support reference.
 	supportReference string
+	host             string // the request's Host header
 }
 
 func (w *requestResponseWriter) paperboatSupportReference() string {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A scripted SCIM identity provider for the F19 directory checks (PLAN F19-05/06).
+"""A scripted SCIM identity provider for the F19 directory checks.
 
 Acts as the IdP of a WorkOS "Custom SCIM v2.0" directory: it creates users and groups and changes
 them the way Okta or Entra ID do (group members are added with PATCH, users are suspended with

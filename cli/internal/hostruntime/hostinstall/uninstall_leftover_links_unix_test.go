@@ -10,10 +10,9 @@ import (
 	"testing"
 )
 
-// L46 (restored from main's TestUninstallRemovesPbBackupLinks): an interrupted command replacement left a pb-owned
-// link to the binary beside the pb command behind every uninstall (rollback device check 11-27, macOS). Uninstall
-// removes what an interrupted install leaves beside the binary, the unit and the command: the previous copies kept
-// aside and the temporary link to the binary. Anything else there, and a file or foreign link of the same name, stays.
+// Uninstall removes what an interrupted install leaves beside the binary, unit and command: the kept
+// previous copies and the temporary link. Anything else there, including a foreign file or link of the
+// same name, stays.
 func TestUninstallRemovesPbLeftoversBesideTheCommand(t *testing.T) {
 	h, _ := testHost(t, "darwin")
 	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")

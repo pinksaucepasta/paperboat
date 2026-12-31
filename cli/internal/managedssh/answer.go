@@ -35,8 +35,8 @@ const refusalGrace = 250 * time.Millisecond
 // went out.
 const closeRefusalWait = 250 * time.Millisecond
 
-// answerStream is the client's stream until sshd's first byte: closing it before then first says why, so a client
-// never sees a connection that ends without a word. Prior art: tailscale ssh/tailssh errBanner.
+// answerStream is the client's stream until sshd's first byte: closing it before then first says why, so a client never
+// sees a connection that ends without a word.
 type answerStream struct {
 	io.ReadWriteCloser
 	reason func() string
@@ -56,9 +56,9 @@ func (s *answerStream) refuseWithin(reason string, wait time.Duration) {
 	}
 	s.answered, s.refused = true, true
 	// The close that follows must come after the line, or the client reads a bare end and can only say the stream
-	// closed before sshd answered (P-13: a stopped sshd on a loaded host lost the line behind a 250 ms cap). The write
-	// deadline is fixed before the write starts, so a goroutine scheduled late cannot leave its write running past an
-	// explicit refusal's wait; the close ends a write still blocked by a client that does not read.
+	// closed before sshd answered. The write deadline is fixed before the write starts, so a goroutine scheduled late
+	// cannot leave its write running past an explicit refusal's wait; the close ends a write still blocked by a client
+	// that does not read.
 	started := time.Now()
 	by := started.Add(refusalWait)
 	told := make(chan struct{})

@@ -80,9 +80,14 @@ class FilesModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Counts reads of the Inbox: an answer overtaken by a later one says how things were, not how they are.
+  int _inboxReads = 0;
+
   Future<void> loadInbox() async {
+    final read = ++_inboxReads;
     try {
       final list = await _core.inboxList();
+      if (read != _inboxReads) return;
       _inbox = list.files;
       picked.retainAll({for (final f in list.files) f.id});
       receiving = list.receiving;
@@ -91,6 +96,7 @@ class FilesModel extends ChangeNotifier {
       inboxState = LoadState.ready;
       inboxError = null;
     } catch (e) {
+      if (read != _inboxReads) return;
       if (inboxState != LoadState.ready) {
         inboxState = LoadState.failed;
         inboxError = errorText(e);
@@ -212,7 +218,7 @@ class FilesModel extends ChangeNotifier {
   }
 
   String phoneName(String id) =>
-      phones.where((p) => p.id == id).firstOrNull?.name ?? 'a phone';
+      phones.where((p) => p.id == id).firstOrNull?.name ?? 'an app machine';
 
   void onTransfer(Transfer next) {
     final saved = _whenSaved[next.id];
@@ -224,7 +230,7 @@ class FilesModel extends ChangeNotifier {
         _whenSaved.remove(next.id);
       }
     }
-    if (next.incoming && !_downloads.contains(next.id)) {
+    if (next.received) {
       // Received files land in the Inbox (an inbox event reloads it); they have no Cancel or Retry.
       receiving = next.active;
       if (next.phase == TransferPhase.done) _haptics.light();
@@ -266,8 +272,13 @@ class FilesModel extends ChangeNotifier {
     return loadShared();
   }
 
+  /// Counts reads of them, as [_inboxReads]: one that began before a change must not undo it.
+  int _sharedReads = 0;
+
   Future<void> _loadShared() async {
     final epoch = _epoch;
+    final latest = ++_sharedReads;
+    bool current() => epoch == _epoch && latest == _sharedReads;
     Future<void> read<T>(
       Future<T> Function() call,
       void Function(T) set,
@@ -275,9 +286,9 @@ class FilesModel extends ChangeNotifier {
     ) async {
       try {
         final value = await call();
-        if (epoch == _epoch) set(value);
+        if (current()) set(value);
       } catch (_) {
-        if (epoch == _epoch) failed();
+        if (current()) failed();
       }
     }
 
@@ -302,7 +313,7 @@ class FilesModel extends ChangeNotifier {
         () {},
       ),
     ]);
-    if (epoch != _epoch) return;
+    if (!current()) return;
     notifyListeners();
     unawaited(_nameFiles(epoch));
   }
@@ -425,7 +436,12 @@ class FilesModel extends ChangeNotifier {
     );
     _downloads.add(id);
     if (whenSaved != null) _whenSaved[id] = whenSaved;
-    if (transfers.any((t) => t.id == id)) return;
+    // Its events may have come before its id did: what they said is acted on now.
+    final early = transfers.where((t) => t.id == id).firstOrNull;
+    if (early != null) {
+      onTransfer(early);
+      return;
+    }
     onTransfer(
       Transfer(
         id: id,
@@ -553,6 +569,24 @@ class FilesModel extends ChangeNotifier {
       ? _core.chooseSaveFolder()
       : _core.inboxSaveAgain();
 
+  /// The deletes that can still be undone, or are under way, and what ends Undo.
+  final _deletes = <Future<void>>{};
+  VoidCallback? _endUndo;
+
+  void deleting(Future<void> done, VoidCallback endUndo) {
+    _endUndo = endUndo;
+    _deletes.add(done);
+    unawaited(done.whenComplete(() => _deletes.remove(done)));
+  }
+
+  /// Ends Undo and returns when what was deleted is gone; a machine that does not answer is not waited for longer.
+  Future<void> finishDeletes() async {
+    if (_deletes.isEmpty) return;
+    _endUndo?.call();
+    await Future.wait(_deletes)
+        .timeout(const Duration(seconds: 10), onTimeout: () => const []);
+  }
+
   /// Hides a file while its delete can still be undone.
   void hide(String id) {
     _hidden.add(id);
@@ -583,6 +617,7 @@ class FilesModel extends ChangeNotifier {
   /// shared into the app that wait for a machine, and the transfers (the core has cancelled those with its reason).
   void clear({bool keepDevice = false}) {
     _epoch++;
+    _inboxReads++;
     _sharedLoad = null;
     if (!keepDevice) {
       transfers = const [];

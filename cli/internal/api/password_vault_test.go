@@ -66,7 +66,7 @@ func TestPasswordVaultHTTPBoundary(t *testing.T) {
 		t.Fatalf("no vault yet: %v", err)
 	}
 	none = false
-	if _, err := client.PutPasswordVault(context.Background(), raw); err != nil {
+	if _, err := client.PutPasswordVault(context.Background(), raw, nil); err != nil {
 		t.Fatal(err)
 	}
 	cacheControl = "public"

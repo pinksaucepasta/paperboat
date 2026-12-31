@@ -20,9 +20,9 @@ import (
 
 var errBrokerReached = errors.New("broker reached")
 
-// F21-02: a terminal or exec request carries its credential's server-clock expiry. With this machine's clock
-// 10 min ahead, a 2-min credential was refused as "peer stream request is invalid" before any dial; past the
-// expiry the refusal is named credential_expired.
+// A terminal or exec request carries its credential's server-clock expiry. With this machine's clock 10 min ahead, a
+// 2-min credential was refused as "peer stream request is invalid" before any dial; past the expiry the refusal is
+// named credential_expired.
 func TestPeerStreamDeadlineIsJudgedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, clientAhead := range map[string]time.Duration{"client 10 min ahead": 10 * time.Minute, "client 10 min behind": -10 * time.Minute} {

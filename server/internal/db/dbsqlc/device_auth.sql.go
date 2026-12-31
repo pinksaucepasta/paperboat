@@ -198,8 +198,8 @@ func (q *Queries) CreateClientRefreshToken(ctx context.Context, arg CreateClient
 }
 
 const createClientSession = `-- name: CreateClientSession :exec
-INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,installation_hash)
-VALUES ($1,$2,$3,$4,$5,$6,string_to_array($7,' '),'active',$8,$9,$10)
+INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,installation_hash,api_token_id,recipe_id)
+VALUES ($1,$2,$3,$4,$5,$6,string_to_array($7,' '),'active',$8,$9,$10,$11,$12)
 `
 
 type CreateClientSessionParams struct {
@@ -213,6 +213,8 @@ type CreateClientSessionParams struct {
 	CreatedAt        time.Time
 	ApprovedAt       time.Time
 	InstallationHash sql.NullString
+	ApiTokenID       sql.NullString
+	RecipeID         sql.NullString
 }
 
 func (q *Queries) CreateClientSession(ctx context.Context, arg CreateClientSessionParams) error {
@@ -227,6 +229,8 @@ func (q *Queries) CreateClientSession(ctx context.Context, arg CreateClientSessi
 		arg.CreatedAt,
 		arg.ApprovedAt,
 		arg.InstallationHash,
+		arg.ApiTokenID,
+		arg.RecipeID,
 	)
 	return err
 }

@@ -16,8 +16,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// PLAN 3b File transfer modes: Automatic sends at most 2,000,000,000 bytes in total (directories expanded, every
-// file counted) and refuses a larger send before any network call, in one sentence.
+// Automatic sends at most 2,000,000,000 bytes in total (directories expanded, every file counted) and refuses a larger
+// send before any network call, in one sentence.
 func TestAutomaticSendBoundIsTheBatchTotal(t *testing.T) {
 	sizes := []int64{api.AutomaticTransferLimit / 2, api.AutomaticTransferLimit / 2}
 	sources := func(extra int64) []filetransfer.Source {
@@ -51,8 +51,8 @@ func asLimit(err error, target **filetransfer.LimitError) bool {
 	return ok
 }
 
-// Round 32: the daemon's stream lease was sized from the policy cap, so an Automatic send of
-// more than that cap was cut by the sender's own daemon although the server and destination accepted it.
+// The daemon's stream lease must not be sized from the policy cap: an Automatic send above it would be cut by the
+// sender's own daemon although the server and destination accept it.
 func TestTransferLeaseCoversTheDeclaredTotal(t *testing.T) {
 	policy := api.FileTransferPolicy{AutomaticMaxBatchBytes: 100 << 20}
 	if got := fileTransferLeaseRequest("m", "e", 1, "o", "t", "s", time.Time{}, policy, api.TransferDeclaration{Mode: "automatic", Bytes: 1_500_000_000}).MaximumBytes; got < 1_500_000_000 {

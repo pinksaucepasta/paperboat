@@ -2,7 +2,7 @@
 
 package hostinstall
 
-// Home cleanup on uninstall (L9 decision 2): root never opens a path in a home directory, so Uninstall runs
+// Home cleanup on uninstall: root never opens a path in a home directory, so Uninstall runs
 // `pb daemon __userdir home-cleanup` as the login user (runAsLoginUser: uid, gid, every supplementary group, a fresh
 // environment, cwd = home), and that process calls CleanUserHome.
 
@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -57,7 +56,7 @@ func CleanUserHome() error {
 	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
 	}
-	if _, _, err := agentskill.Sync(home, false); err != nil {
+	if err := removeAgentSkill(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("skill for AI agents: %w", err))
 	}
 	if _, err := managedssh.UninstallOpenSSHConfig(home, uint32(euid)); err != nil {

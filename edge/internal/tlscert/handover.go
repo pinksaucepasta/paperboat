@@ -8,12 +8,10 @@ import (
 	"errors"
 )
 
-// An install handover keeps the edge's process epoch, and the server sends each certificate action
-// once per (node, epoch) and wipes the key material when it is acknowledged. The replacement process
-// therefore cannot receive its certificates again: the serving process hands them over instead
-// (edge/internal/handover), and the replacement stages them through the same checks as a server
-// delivery. Prior art: nginx binary upgrade and Envoy hot restart pass listening sockets, not TLS
-// state; a certificate cache that the replacement cannot rebuild must be passed explicitly.
+// An install handover keeps the edge's process epoch, and the server sends each certificate action once
+// per (node, epoch) and wipes the key material when acknowledged. So the serving process hands its
+// certificates to the replacement (edge/internal/handover), which stages them through the same checks as a
+// server delivery.
 
 // ExportedCertificate is one certificate carried across a handover.
 type ExportedCertificate struct {

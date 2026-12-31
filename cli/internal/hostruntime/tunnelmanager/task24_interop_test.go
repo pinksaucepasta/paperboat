@@ -36,8 +36,8 @@ type task24Authority struct {
 	Nodes     []task24Authority
 }
 
-func TestTask24CrossRepositoryDaemon(t *testing.T) {
-	path := os.Getenv("PAPERBOAT_TASK24_DESCRIPTOR")
+func TestCrossRepositoryHTTPDaemon(t *testing.T) {
+	path := os.Getenv("PAPERBOAT_TEST_HTTP_DESCRIPTOR")
 	if path == "" {
 		t.Skip("run by the edge Task24 interop coordinator")
 	}

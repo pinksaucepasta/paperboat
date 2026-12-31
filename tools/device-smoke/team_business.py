@@ -258,8 +258,8 @@ def roles(c, team):
 def identity(c, team):
     """F19-14 (before the WorkOS dashboard steps): SSO and directory status read the team's state."""
     sso = c.pbj('team', 'sso', 'status', team)
-    c.step('pb team sso status reads the add-on and SSO state', isinstance(sso, dict) and sso.get('sso_addon') is True
-           and sso.get('scim_addon') is True and 'required' in (sso.get('sso') or {}), sso)
+    c.step('pb team sso status reads the add-on and SSO state', isinstance(sso, dict) and sso.get('saml_addon') is True
+           and 'required' in (sso.get('sso') or {}), sso)
     rc, out, err = c.pb('team', 'scim', 'status', team)
     c.step('pb team scim status reads the directory state', rc == 0 and 'Directory:' in out, out + err)
 
@@ -327,8 +327,7 @@ def identity_commands(c, team, member):
     setting; every change is undone before the next step."""
     redact = lambda text: re.sub(r'https://\S+', '<link>', text)
     for args, name in ((['sso', 'setup', team, '--step', 'domain'], 'pb team sso setup --step domain prints a portal link'),
-                       (['sso', 'setup', team, '--step', 'sso'], 'pb team sso setup --step sso prints a portal link'),
-                       (['scim', 'setup', team], 'pb team scim setup prints a portal link')):
+                       (['sso', 'setup', team, '--step', 'sso'], 'pb team sso setup --step sso prints a portal link')):
         rc, out, err = c.pb('team', *args)
         c.step(name, rc == 0 and 'https://' in out, redact(out + err))
     status = lambda: c.pbj('team', 'sso', 'status', team)
@@ -551,7 +550,7 @@ def main():
     p.add_argument('--identity-commands', action='store_true', help='also run sso setup/enforce/exempt and scim setup/map (C255-C260); only on a team the check owns')
     p.add_argument('--parts', choices=('all', 'business', 'identity'), default='all',
                    help='business: roles, access, audit search/export/streams (any Team-plan team); identity: SSO and SCIM status '
-                        'and, with --identity-commands, the commands (a team with the SSO and SCIM add-ons); all: both')
+                        'and, with --identity-commands, the commands (a team with the SAML add-on); all: both')
     p.add_argument('--streaming', action='store_true', help='on Windows also run HTTPS/S3 streaming with controller-side receivers')
     p.add_argument('--alias', default='', help='this machine\'s name, for the F19-07 access steps')
     p.add_argument('--peer-alias', default='', help='a second throwaway machine of the account (F19-07)')
@@ -577,7 +576,7 @@ def other_member(c, team):
 
 
 def run_identity(c, a):
-    """--parts identity: only the SSO and SCIM status and commands, on a team with the add-ons."""
+    """--parts identity: only the SSO and SCIM status and commands, on a team with the SAML add-on."""
     identity(c, a.team)
     if a.identity_commands:
         identity_commands(c, a.team, a.member or other_member(c, a.team))

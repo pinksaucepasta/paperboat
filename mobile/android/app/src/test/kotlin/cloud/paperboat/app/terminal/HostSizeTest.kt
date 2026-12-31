@@ -95,6 +95,56 @@ class HostSizeTest {
   }
 
   @Test
+  fun anotherWindowWithASizeThisViewHadIsAnotherWindow() {
+    var now = 0L
+    val grid = TerminalGrid { now }
+    grid.view(47, 30)
+    grid.send()
+    grid.host(47, 30)
+    grid.view(47, 13)
+    grid.send()
+    grid.host(47, 13)
+    grid.heard()
+    assertEquals(0L, grid.doubt())
+    // Another phone of the same size, its keyboard closed, takes the PTY.
+    now = 1_000
+    grid.host(47, 30)
+    grid.heard()
+    assertFalse(grid.hosted)
+    assertEquals(3_000L, grid.doubt())
+    now = 3_999
+    assertFalse(grid.settle())
+    now = 4_000
+    assertTrue(grid.settle())
+    assertTrue(grid.hosted)
+    assertEquals(47 to 30, grid.cols to grid.rows)
+    assertEquals(0L, grid.doubt())
+    // This view takes it back.
+    grid.host(47, 13)
+    assertFalse(grid.hosted)
+    assertEquals(47 to 13, grid.cols to grid.rows)
+  }
+
+  @Test
+  fun aSizeTheHostNeverAnsweredIsNotThePtysUnlessTheHostIsOutOfReach() {
+    var now = 0L
+    val grid = TerminalGrid { now }
+    grid.view(47, 30)
+    grid.send()
+    grid.host(47, 30)
+    grid.heard()
+    now = 1_000
+    grid.view(80, 20) // turned
+    grid.send()
+    now = 60_000
+    assertEquals(0L, grid.doubt()) // nothing came since: the connection may be gone
+    assertFalse(grid.settle())
+    grid.heard()
+    assertTrue(grid.settle())
+    assertEquals(47 to 30, grid.cols to grid.rows)
+  }
+
+  @Test
   fun aNewReplayStartsWithoutAHost() {
     val grid = TerminalGrid()
     grid.view(47, 30)

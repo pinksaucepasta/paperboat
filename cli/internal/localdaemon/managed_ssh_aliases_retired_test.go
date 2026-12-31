@@ -17,8 +17,8 @@ func TestManagedSSHAliasTargetsSkipRetiredMachines(t *testing.T) {
 	}
 }
 
-// An asleep machine keeps its alias and host keys (Tailscale keeps offline peers' names); only retired
-// machines drop, and a machine that uninstalled itself is retired by pb uninstall telling the server (X-41).
+// An asleep machine keeps its alias and host keys; only retired machines drop, and a machine that uninstalled itself is
+// retired by pb uninstall telling the server.
 func TestManagedSSHAliasTargetsKeepOfflineMachines(t *testing.T) {
 	machine := api.UserMachine{ID: "machine_m", Alias: "macx-m", State: "active", Online: false, InstallationGeneration: 1,
 		SSH: &api.MachineSSH{OSUser: "u", Port: 22, TargetGeneration: 1}}

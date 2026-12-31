@@ -4,13 +4,11 @@ Give a member the team's key, so they can use its variables
 
 ### Synopsis
 
-Give a member the team's key, so they can use its variables
-
 The member also needs permission to read the team's variables (Environment, Settings in the console). They get the key the next time they unlock.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team grant <team> <account> [flags]
@@ -27,15 +25,6 @@ pb env team grant <team> <account> [flags]
 ```
   -h, --help   help for grant
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

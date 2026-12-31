@@ -333,10 +333,9 @@ func (c *peerStreamConn) CloseWrite() error {
 	return net.ErrClosed
 }
 
-// snapshotTimeoutFloor is the least time a snapshot request gets, whatever the client's (often 1-2 s dial) timeout:
-// the daemon answers from memory in milliseconds, so this only ends a daemon that accepted the request and never
-// answered, which used to hang pb status and the updater's probe for good (issue #141). Like Tailscale's
-// LocalClient, a caller's own shorter deadline still applies.
+// snapshotTimeoutFloor is the least time a snapshot request gets, whatever the client's dial timeout: the daemon
+// answers from memory, so this only ends one that accepted the request and never answered. A caller's shorter deadline
+// still applies.
 var snapshotTimeoutFloor = 10 * time.Second // a variable for tests
 
 // ErrDaemonNotAnswering is a local daemon that accepted a request but did not answer in time.

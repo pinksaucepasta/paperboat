@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// W2-7: PaperboatSshd's service.log lost its per-start protection with the generation services; an existing log with
-// a widened access list kept it across restarts. Every start gives it SYSTEM as owner and the owner-read DACL again.
+// PaperboatSshd's service.log lost its per-start protection with the generation services; an existing log with a
+// widened access list kept it across restarts. Every start gives it SYSTEM as owner and the owner-read DACL again.
 func TestServiceLogIsProtectedAtEveryStart(t *testing.T) {
 	owner := platformOwnerSID()
 	path := filepath.Join(t.TempDir(), "service.log")

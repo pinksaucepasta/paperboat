@@ -1,5 +1,5 @@
 /**
- * G-02: only a real page load may start a sign-in. The open app's RSC fetches, prefetches and server
+ * Only a real page load may start a sign-in. The open app's RSC fetches, prefetches and server
  * actions used to be redirected to /auth/sign-in too, each minting a new WorkOS state, overwriting the
  * state cookie and spending the sign-in rate limit (16 per open tab).
  */

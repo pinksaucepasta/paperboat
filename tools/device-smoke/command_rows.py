@@ -253,7 +253,7 @@ def rows(args):
         ('C288', 'account', ('delete',)),
         ('C289', 'api-token', ('create', 'list', 'revoke')),
         ('C290', 'policy', ('get', 'set', 'test', 'explain', 'versions', 'restore', 'schema')),
-        ('C291', 'team scim', ('status', 'setup', 'map')),
+        ('C291', 'team scim', ('status', 'token', 'map')),
         ('C292', 'team sso', ('status', 'setup', 'enforce', 'exempt')),
         ('C294', 'team bucket', ('get', 'set', 'remove')),
     ):
