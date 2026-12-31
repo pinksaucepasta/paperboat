@@ -286,6 +286,10 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 					return err
 				}
 			}
+			// With the membership, not after the last batch: a deny on a group holds from the first moment.
+			if err := s.groupsChangedTx(ctx, tx, team); err != nil {
+				return err
+			}
 			return teams.AdvanceTx(ctx, tx, team)
 		}); err != nil {
 			return err

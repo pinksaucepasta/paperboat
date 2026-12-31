@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 // policyCheck is a team with one machine, whose policy names groups of its provider.
@@ -96,6 +97,7 @@ func (p *policyCheck) refusedFor(what, source, code string) {
 func TestPostgresPolicyNamesGroupsOfTheDirectory(t *testing.T) {
 	store := testStore(t)
 	f := newSCIMFixture(t, store, "policy")
+	t.Cleanup(mailtest.On(t, store))
 	ann, bob := "scim_ann_"+f.x, "scim_bob_"+f.x
 	f.connected(ann, "ann@"+f.domain)
 	f.connected(bob, "bob@"+f.domain)
@@ -217,4 +219,71 @@ func TestPostgresPolicyNamesGroupsOfTheSignIn(t *testing.T) {
 	if !strings.Contains(p.view().Policy, "group:Sales & Co@"+c.domain) {
 		t.Fatalf("the file: %s", p.view().Policy)
 	}
+}
+
+// A deny on a provider's group holds for members whom the directory did not bring, and for new ones from their first moment.
+func TestPostgresPolicyDeniesWhoeverIsInTheGroup(t *testing.T) {
+	store := testStore(t)
+	f := newSCIMFixture(t, store, "denied")
+	ctx := context.Background()
+	f.exec(`UPDATE paperboat.teams SET directory_mapped_only=true WHERE team_id=$1`, f.team)
+	group := func(name string, people ...string) string {
+		id := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"`+name+`"}`)["id"].(string)
+		for _, who := range people {
+			f.want(204, "PATCH", "/Groups/"+id, patch(`{"op":"add","path":"members","value":[{"value":"`+who+`"}]}`))
+		}
+		return id
+	}
+	hand, asked, brought := "scim_hand_"+f.x, "scim_asked_"+f.x, "scim_brought_"+f.x
+	f.person(hand, "hand@"+f.domain)
+	f.person(asked, "asked@"+f.domain)
+	f.connected(brought, "brought@"+f.domain)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, hand)
+	broughtID := f.user("brought@" + f.domain)
+	group("interns", f.user("hand@"+f.domain), f.user("asked@"+f.domain), broughtID)
+	staff := group("staff")
+	f.maps(staff, "member")
+	f.sync()
+	p := newPolicyCheck(t, store, f.team, f.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:interns@` + f.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("invited by hand, in no mapped group", hand, "exec", true)
+	p.may("invited by hand, in no mapped group", hand, "files", false)
+
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1::text,$2,$3,$4,now()+interval '1 day','member')`, f.x, f.team, "asked@"+f.domain, f.owner)
+	if _, err := teams.NewService(store).Accept(ctx, asked, "invitation_"+f.x, teams.AcceptRequest{OperationID: "op_asked_" + f.x}); err != nil {
+		t.Fatal(err)
+	}
+	p.may("just accepted an invitation", asked, "exec", true)
+	p.may("just accepted an invitation", asked, "files", false)
+
+	f.want(204, "PATCH", "/Groups/"+staff, patch(`{"op":"add","path":"members","value":[{"value":"`+broughtID+`"}]}`))
+	if err := f.s.admitSCIM(ctx, f.team); err != nil { // without the end of the sync
+		t.Fatal(err)
+	}
+	p.may("just brought by the directory", brought, "exec", true)
+	p.may("just brought by the directory", brought, "files", false)
+}
+
+// Another provider, or no company sign-in for a while, takes nobody out of a group that a deny is about; their next sign-in may.
+func TestPostgresPolicyDenyOutlivesAnotherProvider(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"Everybody": "member"})
+	ada := c.in("ada", []string{"Everybody", "interns"})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:interns@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("in the group", ada, "files", false)
+	c.swap(c.owner)
+	c.is(true, "nobody is connected to the new provider", `SELECT NOT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2)`, c.team, ada)
+	p.may("another provider", ada, "files", false)
+	p.may("another provider", ada, "exec", true)
+	c.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://new.example.test','ada',$2,'ada@'||$3::text,true)`, c.team, ada, c.domain)
+	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return c.groupsChangedTx(ctx, tx, c.team)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.may("signed in there without the group", ada, "files", true)
 }

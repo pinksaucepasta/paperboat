@@ -11,7 +11,7 @@ import (
 func company() Inventory {
 	inv := team()
 	inv.Domains = []string{"acme.test", "acme-corp.test"}
-	inv.ProviderGroups = []ProviderGroup{{ID: "g1", Name: "Eng Team", Accounts: []string{"bo", "cy"}}, {ID: "g2", Name: "it-ops", Accounts: []string{"cy"}}, {ID: "g3", Name: "sales@acme.test"}}
+	inv.ProviderGroups = []ProviderGroup{{ID: "scg_1", Name: "Eng Team", Accounts: []string{"bo", "cy"}}, {ID: "scg_2", Name: "it-ops", Accounts: []string{"cy"}}, {ID: "scg_3", Name: "sales@acme.test"}}
 	for i, by := range []string{"ana", "bo", "cy"} {
 		inv.Machines[i].AddedBy = by
 	}
@@ -35,20 +35,20 @@ func TestProviderGroupsGiveAndDeny(t *testing.T) {
 		t.Error("somebody in no group got access")
 	}
 	stored := c.Store()
-	if want := map[string][]string{"group:#g1 Eng Team@acme.test": {"bo", "cy"}, "group:#g2 it-ops@acme.test": {"cy"}}; !reflect.DeepEqual(stored.Groups, want) {
+	if want := map[string][]string{"group:#scg_1 Eng Team@acme.test": {"bo", "cy"}, "group:#scg_2 it-ops@acme.test": {"cy"}}; !reflect.DeepEqual(stored.Groups, want) {
 		t.Errorf("stored %v", stored.Groups)
 	}
-	if !slices.Equal(stored.ApproveExcept, []string{"cy"}) || !slices.Equal(stored.Tags["added-by:group:#g1 Eng Team@acme.test"], []string{"m-runner", "m-web1"}) {
+	if !slices.Equal(stored.ApproveExcept, []string{"cy"}) || !slices.Equal(stored.Tags["added-by:group:#scg_1 Eng Team@acme.test"], []string{"m-runner", "m-web1"}) {
 		t.Errorf("stored %v %v", stored.ApproveExcept, stored.Tags)
 	}
 	internal, err := Internalize([]byte(companyFile), inv)
-	if err != nil || strings.Contains(string(internal), `"group:Eng`) || !strings.Contains(string(internal), `"added-by:group:#g2 it-ops@acme.test"`) {
+	if err != nil || strings.Contains(string(internal), `"group:Eng`) || !strings.Contains(string(internal), `"added-by:group:#scg_2 it-ops@acme.test"`) {
 		t.Fatalf("internalized %v: %s", err, internal)
 	}
 	if out, err := Externalize(internal, inv); err != nil || string(out) != companyFile {
 		t.Fatalf("read again %v: %s", err, out)
 	}
-	if ids := inv.ProviderGroupIDs(string(internal), companyFile); !slices.Equal(slices.Sorted(slices.Values(ids)), []string{"g1", "g2"}) {
+	if ids := inv.ProviderGroupIDs(string(internal), companyFile); !slices.Equal(slices.Sorted(slices.Values(ids)), []string{"scg_1", "scg_2"}) {
 		t.Errorf("named %v", ids)
 	}
 	if names := inv.ProviderGroupNames(); !slices.Equal(names, []string{"group:Eng Team@acme.test", "group:it-ops@acme.test", "group:sales@acme.test"}) {
@@ -63,9 +63,9 @@ func TestProviderGroupRefusals(t *testing.T) {
 		return `{"rules": [{"src": ["` + src + `"], "dst": ["machine:*"], "allow": ["exec"]}]}`
 	}
 	twins := company()
-	twins.ProviderGroups = append(twins.ProviderGroups, ProviderGroup{ID: "g4", Name: "IT-OPS"})
+	twins.ProviderGroups = append(twins.ProviderGroups, ProviderGroup{ID: "scg_4", Name: "IT-OPS"})
 	gone := company()
-	gone.ProviderGroups[1] = ProviderGroup{ID: "g2", Name: "it-ops@acme.test", Gone: true}
+	gone.ProviderGroups[1] = ProviderGroup{ID: "scg_2", Name: "it-ops@acme.test", Gone: true}
 	for _, c := range []struct {
 		name, src string
 		inv       Inventory
@@ -73,7 +73,7 @@ func TestProviderGroupRefusals(t *testing.T) {
 	}{
 		{"unknown", rule("group:nobody@acme.test"), company(), []string{"/rules/0/src/0 unknown_group"}},
 		{"another company's domain", rule("group:it-ops@other.test"), company(), []string{"/rules/0/src/0 unknown_group"}},
-		{"by its id", rule("group:#g2 it-ops@acme.test"), company(), []string{"/rules/0/src/0 unknown_group"}},
+		{"by its id", rule("group:#scg_2 it-ops@acme.test"), company(), []string{"/rules/0/src/0 unknown_group"}},
 		{"gone", rule("group:it-ops@acme.test"), gone, []string{"/rules/0/src/0 unknown_group"}},
 		{"in doubt", rule("group:It-Ops@acme.test"), twins, []string{"/rules/0/src/0 unknown_group"}},
 		{"written exactly", rule("group:IT-OPS@acme.test"), twins, nil},
@@ -95,7 +95,7 @@ func TestProviderGroupsRenamedAndGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv.ProviderGroups[0].Name = "Builders"
-	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "g9", Name: "Eng Team", Accounts: []string{"ana"}})
+	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "scg_9", Name: "Eng Team", Accounts: []string{"ana"}})
 	out, err := Externalize(internal, inv)
 	if err != nil || strings.Contains(string(out), "Eng Team") || strings.Count(string(out), "Builders@acme.test") != 2 {
 		t.Fatalf("renamed %v: %s", err, out)
@@ -112,7 +112,7 @@ func TestProviderGroupsRenamedAndGone(t *testing.T) {
 	for i := range stored {
 		stored[i].Accounts = []string{"bo", "cy"} // the last there were
 	}
-	for _, others := range [][]ProviderGroup{nil, {{ID: "g9", Name: "it-ops", Accounts: []string{"bo"}}}} { // nobody has the name, or another group
+	for _, others := range [][]ProviderGroup{nil, {{ID: "scg_9", Name: "it-ops", Accounts: []string{"bo"}}}} { // nobody has the name, or another group
 		inv.ProviderGroups = append(slices.Clone(others), stored...)
 		inv.KeepsGroups = false
 		if out, err = Externalize(internal, inv); err != nil {
@@ -138,7 +138,7 @@ func TestProviderGroupsRenamedAndGone(t *testing.T) {
 				t.Errorf("an allow of a group that is gone is enforced: %+v", r)
 			}
 		}
-		if len(s.Rows) != 2 || !slices.Equal(s.Groups["group:#g2 it-ops@acme.test"], []string{"bo", "cy"}) || !slices.Equal(s.Tags["added-by:group:#g1 Eng Team@acme.test"], []string{"m-runner", "m-web1"}) {
+		if len(s.Rows) != 2 || !slices.Equal(s.Groups["group:#scg_2 it-ops@acme.test"], []string{"bo", "cy"}) || !slices.Equal(s.Tags["added-by:group:#scg_1 Eng Team@acme.test"], []string{"m-runner", "m-web1"}) {
 			t.Errorf("a deny ended with the group: %+v", s)
 		}
 		// Saved by an edit of something else, it stays the same group.
@@ -146,7 +146,7 @@ func TestProviderGroupsRenamedAndGone(t *testing.T) {
 			t.Errorf("stored again %v: %s", err, again)
 		}
 	}
-	if !DeniesProviderGroup(internal, "g2") || !DeniesProviderGroup(internal, "g1") || DeniesProviderGroup(internal, "g3") {
+	if !DeniesProviderGroup(internal, "scg_2") || !DeniesProviderGroup(internal, "scg_1") || DeniesProviderGroup(internal, "scg_3") {
 		t.Error("which groups a deny is about")
 	}
 }
@@ -160,5 +160,23 @@ func TestProviderGroupWhoLeftStaysTheAdder(t *testing.T) {
 	out, err := Externalize(internal, inv)
 	if err != nil || strings.Count(string(out), `"added-by:user:bo@example.test"`) != 1 {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// A name at the provider may start with #; only the stored form with an ID is one.
+func TestProviderGroupNameWithHash(t *testing.T) {
+	inv := company()
+	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "scg_5", Name: "#ops team", Accounts: []string{"bo"}})
+	file := `{"rules":[{"src":["group:#ops team@acme.test"],"dst":["machine:db1"],"allow":["exec"]}]}`
+	internal, err := Internalize([]byte(file), inv)
+	if err != nil || !strings.Contains(string(internal), "group:#scg_5 #ops team@acme.test") {
+		t.Fatalf("%v %s", err, internal)
+	}
+	out, err := Externalize(internal, inv)
+	if err != nil || string(out) != file {
+		t.Fatalf("%v %s", err, out)
+	}
+	if c := mustCompile(t, string(out), inv); !slices.ContainsFunc(c.Allows, func(g Grant) bool { return g.Account == "bo" }) {
+		t.Error("the group gives nothing")
 	}
 }

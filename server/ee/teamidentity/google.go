@@ -285,7 +285,8 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,email FROM team_scim_users WHERE team_id=$1 AND active AND email<>'' AND id NOT IN (SELECT id FROM unnest($2::text[],$3::boolean[]) r(id,active) WHERE active)`, team, users, active)
+		// Nobody was asked about a domain that the team has no more, so its people are not turned off.
+		rows, err := tx.Query(ctx, `SELECT id,email FROM team_scim_users WHERE team_id=$1 AND active AND split_part(email,'@',2)=ANY($4) AND id NOT IN (SELECT id FROM unnest($2::text[],$3::boolean[]) r(id,active) WHERE active)`, team, users, active, read.domains)
 		if err != nil {
 			return err
 		}

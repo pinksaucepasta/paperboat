@@ -35,13 +35,17 @@ const policyFileSQL = `coalesce((SELECT source FROM workspace_policies WHERE tea
  ` + signInGroupsSQL + `,ARRAY(SELECT lower(domain) FROM team_sso_domains WHERE team_id=$1 ORDER BY 1)`
 
 // providerPeopleSQL are the people of the groups $2 (a directory's IDs) and $3 (names at sign-in) who are in team $1. Somebody
-// whom the provider lists twice is in the groups of both entries. The owner is never linked to an entry, so theirs is found by
-// their address, which they proved or their company sign-in gave.
-const providerPeopleSQL = `WITH people AS (
-  SELECT u.id,m.account_id FROM team_members m JOIN team_scim_users l ON l.team_id=m.team_id AND l.id=m.directory_user_id
-   JOIN team_scim_users u ON u.team_id=l.team_id AND u.email=l.email AND (u.id=l.id OR l.email<>'') WHERE m.team_id=$1 AND m.active AND u.active
-  UNION SELECT u.id,t.owner_account FROM teams t JOIN users o ON o.id=t.owner_account JOIN team_scim_users u ON u.team_id=t.team_id AND u.active AND u.email<>''
-   AND (o.email_verified AND u.email=lower(o.primary_email) OR u.email IN (SELECT lower(i.email) FROM team_company_identities i WHERE i.team_id=$1 AND i.account_id=o.id)) WHERE t.team_id=$1)
+// whom the provider lists twice is in the groups of both entries. Who is not linked to an entry (the owner never is, nor who was
+// invited by hand and is in no mapped group) is found by an address that they proved or their company sign-in gave: a deny is
+// about them too.
+var providerPeopleSQL = `WITH addresses AS (
+  SELECT m.account_id,lower(u.primary_email) AS email FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active AND ` + AddressCountsSQL("$1") + `
+  UNION SELECT account_id,lower(email) FROM team_company_identities WHERE team_id=$1),
+ people AS (
+  SELECT e.id,m.account_id FROM team_members m JOIN team_scim_users l ON l.team_id=m.team_id AND l.id=m.directory_user_id
+   JOIN team_scim_users e ON e.team_id=l.team_id AND e.email=l.email AND (e.id=l.id OR l.email<>'') WHERE m.team_id=$1 AND m.active AND e.active
+  UNION SELECT e.id,m.account_id FROM team_members m JOIN addresses a ON a.account_id=m.account_id JOIN team_scim_users e ON e.team_id=m.team_id AND e.email=a.email AND e.active AND e.email<>''
+   WHERE m.team_id=$1 AND m.active AND NOT EXISTS(SELECT 1 FROM team_scim_users l WHERE l.team_id=m.team_id AND l.id=m.directory_user_id))
  SELECT g.group_id,'',p.account_id FROM team_scim_members g JOIN people p ON p.id=g.user_id WHERE g.team_id=$1 AND g.group_id=ANY($2)
  UNION SELECT '',n.name,i.account_id FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active
   CROSS JOIN LATERAL unnest(i.groups) n(name) WHERE i.team_id=$1 AND n.name=ANY($3) AND ` + signInGroupsSQL + ` ORDER BY 1,2,3`
@@ -98,14 +102,15 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 	}); err != nil {
 		return err
 	}
-	// Who was in them until now: for a group that is gone, and for who left the team.
-	rows, err = tx.Query(ctx, `SELECT g.group_name,g.account_id,m.account_id IS NOT NULL FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
+	// Who was in them until now: for a group that is gone, for who left the team, and for who has no company sign-in at the moment
+	// (another provider was set up, or they disconnected it) and so stays in their groups until the next one says otherwise.
+	rows, err = tx.Query(ctx, `SELECT g.group_name,g.account_id,m.account_id IS NOT NULL,EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=p.team_id AND i.account_id=g.account_id) FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
 	 LEFT JOIN team_members m ON m.team_id=p.team_id AND m.account_id=g.account_id AND m.active WHERE p.team_id=$1 AND g.group_name LIKE 'group:#%' ORDER BY 1,2`, team)
 	if err != nil {
 		return err
 	}
-	var here bool
-	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here}, func() error {
+	var here, connected bool
+	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here, &connected}, func() error {
 		stored, _, _ := strings.Cut(strings.TrimPrefix(name, "group:#"), " ")
 		i, ok := at[stored]
 		if !ok {
@@ -113,7 +118,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 		}
 		if g := &inv.ProviderGroups[i]; !here {
 			g.Left = append(g.Left, account)
-		} else if g.Gone {
+		} else if g.Gone || !connected && strings.HasPrefix(g.ID, signInGroup) {
 			g.Accounts = append(g.Accounts, account)
 		}
 		return nil

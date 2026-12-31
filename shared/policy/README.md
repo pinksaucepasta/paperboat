@@ -104,6 +104,8 @@ people in the team count. Such a change counts at once, also for open connection
 
 - The saved file keeps the provider's ID, so a renamed group keeps its rules (the file then shows its new name, in a new
   version) and another group that gets the old name gets none of them. Groups at sign-in have only their name.
+- Groups at sign-in are those of the person's last company sign-in. They stay when that sign-in is disconnected or the team sets up
+  another provider, until the person signs in there.
 - When the provider has the group no more, or the sync is turned off, an allow gives nobody anything and a deny goes on for the
   people who were last in it. The owner and the admins are told, and saving the file names the group until it is taken out.
 - They are told too when nobody is left in a group that a deny is about.

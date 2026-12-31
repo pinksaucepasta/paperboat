@@ -29,13 +29,19 @@ func isProviderGroup(ref string) bool {
 	return strings.HasPrefix(ref, groupPrefix) && strings.Contains(ref, "@")
 }
 
-// providerRef splits the stored form "group:#<id> <name>@<domain>"; id is empty for any other.
+// providerIDs start the IDs of the provider's groups: sent by SCIM, read from Google, named at sign-in.
+var providerIDs = []string{"scg_", "ggl_", "in:"}
+
+// providerRef splits the stored form "group:#<id> <name>@<domain>"; id is empty for any other, also for a name that starts with #.
 func providerRef(ref string) (id, text string) {
 	rest, ok := strings.CutPrefix(ref, storedProvider)
 	if !ok {
 		return "", ""
 	}
-	id, text, _ = strings.Cut(rest, " ")
+	id, text, ok = strings.Cut(rest, " ")
+	if !ok || !slices.ContainsFunc(providerIDs, func(start string) bool { return strings.HasPrefix(id, start) }) {
+		return "", ""
+	}
 	return id, text
 }
 

@@ -512,10 +512,8 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv 
 		}
 	}
 	for name, machines := range s.Tags {
-		for _, m := range machines {
-			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_tags(policy_id,tag,machine_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, id, name, m); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_tags(policy_id,tag,machine_id) SELECT $1,$2,m FROM unnest($3::text[]) m ON CONFLICT DO NOTHING`, id, name, machines); err != nil {
+			return err
 		}
 	}
 	return nil

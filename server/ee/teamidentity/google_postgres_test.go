@@ -358,3 +358,24 @@ func TestPostgresGoogleTakesOutWhoWasNeverLinked(t *testing.T) {
 		t.Fatalf("after the yes: %d are here", here())
 	}
 }
+
+// A domain that the team gave up is not read any more, which turns nobody of it off.
+func TestPostgresGoogleKeepsPeopleOfADomainTheTeamGaveUp(t *testing.T) {
+	f, _ := googleFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.StopSCIM(ctx, f.owner, f.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SaveGoogle(ctx, f.owner, f.team, googleKeyFile(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.read()
+	old, email := "old_"+f.x, "old@old"+f.domain
+	f.person(old, email)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, old)
+	f.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) VALUES($1,'ggl_old','ggl_old',$2,true,'{}')`, f.team, email)
+	f.read()
+	if f.role(old) != "member" || f.count(`SELECT count(*) FROM paperboat.team_scim_users WHERE team_id=$1 AND id='ggl_old'`, f.team) != 0 {
+		t.Fatalf("role %q", f.role(old))
+	}
+}

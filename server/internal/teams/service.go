@@ -627,6 +627,10 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 	if _, err = tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1 WHERE team_id=$1`, team); err != nil {
 		return out, err
 	}
+	// What the policy says about the provider's groups holds for them from now on.
+	if _, err = FollowProviderGroupsTx(ctx, tx, team); err != nil {
+		return out, err
+	}
 	if err = advance(ctx, tx, team); err != nil {
 		return out, err
 	}
