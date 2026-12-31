@@ -608,6 +608,7 @@ func elsewhere(r ssoRoute) string {
 // fails here.
 func TestEveryRouteOfATeamAsksForItsSSOSignInPostgres(t *testing.T) {
 	w := newSSOWalk(t)
+	t.Run("a setup link opens its own routes only", func(t *testing.T) { setupLinkOpensItsOwnRoutesOnly(t, w) })
 	var last []ssoRoute
 	used, walked := map[string]bool{}, 0
 	for _, r := range ssoRoutes(t) {

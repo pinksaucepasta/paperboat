@@ -12,8 +12,7 @@ import (
 )
 
 // The cookie of a setup link opens the link's routes and nothing else, and those do nothing without it.
-func TestASetupLinkOpensItsOwnRoutesOnlyPostgres(t *testing.T) {
-	w := newSSOWalk(t)
+func setupLinkOpensItsOwnRoutesOnly(t *testing.T, w *ssoWalk) {
 	const token = "sso-walk-setup-link-token-0123456789abcdef"
 	w.exec(`INSERT INTO paperboat.team_setup_links(id,team_id,created_by,token_hash,expires_at) VALUES('setup_walk',$1,$2,sha256(convert_to($3,'UTF8')),now()+interval '1 day')`, ssoTeam, ssoBoss, token)
 	t.Cleanup(func() { cleanSetupLink(t, w.server.Store()) })

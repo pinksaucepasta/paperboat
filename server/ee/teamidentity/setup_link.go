@@ -211,7 +211,7 @@ func (s *Service) OpenSetupLink(ctx context.Context, token string) (session stri
 				return err
 			}
 			if tag.RowsAffected() == 1 {
-				if err = s.setupNoticeTx(ctx, tx, &setup, "opened", "The setup link of "+visit.Team+" was opened"); err != nil {
+				if err = s.setupNoticeTx(ctx, tx, &setup, "sso.setup_link_opened", "The setup link of "+visit.Team+" was opened"); err != nil {
 					return err
 				}
 			}
@@ -282,7 +282,7 @@ func (s *Service) FinishSetup(ctx context.Context) error {
 		if !done {
 			return ErrSetupNotDone
 		}
-		if err = s.setupNoticeTx(ctx, tx, setup, "finished", "The setup of "+visit.Team+" is finished"); err != nil {
+		if err = s.setupNoticeTx(ctx, tx, setup, "sso.setup_link_finished", "The setup of "+visit.Team+" is finished"); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, endSetupLinkSQL, setup.Team)
@@ -291,20 +291,20 @@ func (s *Service) FinishSetup(ctx context.Context) error {
 }
 
 // setupNoticeTx logs a step of the link itself and tells the owner and the admins.
-func (s *Service) setupNoticeTx(ctx context.Context, tx *db.Tx, setup *Setup, step, title string) error {
+func (s *Service) setupNoticeTx(ctx context.Context, tx *db.Tx, setup *Setup, event, title string) error {
 	who, err := makerTx(ctx, tx, setup.Maker)
 	if err != nil {
 		return err
 	}
-	if err = s.tellTx(ctx, tx, setup.Team, setup.id+":"+step, title, func(string) string {
-		if step == "finished" {
+	if err = s.tellTx(ctx, tx, setup.Team, setup.id+":"+event, title, func(string) string {
+		if event == "sso.setup_link_finished" {
 			return "The link made by " + who + " no longer works. Look at the company sign-in and the directory now."
 		}
 		return "It was made by " + who + ". If you did not expect this, cancel it now."
 	}); err != nil {
 		return err
 	}
-	return teams.AuditDirectoryChangeTx(ctx, tx, setup.Maker, setup.Team, "sso.setup_link_"+step, nil)
+	return teams.AuditDirectoryChangeTx(ctx, tx, setup.Maker, setup.Team, event, nil)
 }
 
 func makerTx(ctx context.Context, tx *db.Tx, account string) (who string, err error) {
