@@ -177,10 +177,14 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 // decideIn is Decide within a token's scope or a recipe's reach, whose refusals say outside; "" is no scope.
 func (c Compiled) decideIn(scope []Grant, outside, account string, t Target, action string, port int) Decision {
 	var first Decision
+	scoped := action
+	if action == ActionPublicTunnel {
+		scoped = ActionTunnelManage // a scope cannot name the deny-only action
+	}
 	for i, part := range append(parts(c.Allows, account, t, action), parts(scope, "", t, action)[1:]...) {
 		d := c.decide(account, part, action, port)
 		if d.Allowed && outside != "" {
-			in := c.matching(scope, "", part, action)
+			in := c.matching(scope, "", part, scoped)
 			if len(in) == 0 || (action == ActionPrivateAccess && port != 0 && !portsContain(ports(in), port)) {
 				d = Decision{Reason: outside}
 			}
@@ -220,6 +224,16 @@ func (c Compiled) decide(account string, t Target, action string, port int) Deci
 			return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
 		}
 		return Decision{Allowed: true, Reason: "manager"}
+	}
+	if action == ActionPublicTunnel && t.Kind == "machine" {
+		if len(denies) > 0 {
+			return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
+		}
+		// On a personal machine shared with the team only its owner opens tunnels to everyone.
+		if owner := c.x.byMachineID[t.ID].PersonalOwner; owner != "" && owner != account {
+			return Decision{Reason: "no_rule"}
+		}
+		return c.decide(account, t, ActionTunnelManage, port)
 	}
 	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))
 	// The owner loses a service on their machine to a deny, as the server decides it: private_access on one port to a

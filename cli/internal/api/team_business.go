@@ -21,10 +21,11 @@ type ActivityEvent struct {
 	Area       string    `json:"area"`
 	Phrase     string    `json:"phrase"`
 	Actor      struct {
-		Kind    string `json:"kind"`
-		ID      string `json:"id"`
-		Email   string `json:"email,omitempty"`
-		TokenID string `json:"token_id,omitempty"`
+		Kind        string `json:"kind"`
+		ID          string `json:"id"`
+		Email       string `json:"email,omitempty"`
+		DisplayName string `json:"display_name,omitempty"`
+		TokenID     string `json:"token_id,omitempty"`
 	} `json:"actor"`
 	Target    ActivityTarget   `json:"target"`
 	Targets   []ActivityTarget `json:"targets,omitempty"`

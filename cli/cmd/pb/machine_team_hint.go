@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // machineOtherWorkspacesBudget bounds the lookup in the account's other workspaces.
@@ -157,4 +159,40 @@ func describeWorkspace(workspace clientapi.Workspace) string {
 		return "team " + workspace.ID
 	}
 	return workspace.ID + " workspace"
+}
+
+// inThisMachinesTeam makes a tunnel command typed on a team's machine work in that team, whatever workspace pb switch
+// selected, and says so: such a machine has tunnels of its team only. A workspace chosen for this command stays; the
+// server refuses to create a tunnel in another one.
+func inThisMachinesTeam(command *cobra.Command) {
+	if command == nil {
+		return
+	}
+	ctx := command.Context()
+	if ctx == nil || workspaceExplicit(ctx) {
+		return
+	}
+	id, err := tunnelDependenciesOf(ctx).machineID()
+	if err != nil || id == "" {
+		return
+	}
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return
+	}
+	at := slices.IndexFunc(snapshot.Machines, func(m localapi.MachineStatus) bool { return m.ID == id })
+	if at < 0 || snapshot.Machines[at].OwnerTeamID == "" {
+		return
+	}
+	team := snapshot.Machines[at].OwnerTeamID
+	if selected, _ := workspaceFromContext(ctx); selected == team {
+		return
+	}
+	command.SetContext(context.WithValue(ctx, workspaceInvocationKey{}, team))
+	notice := "This machine belongs to team " + team + ", so this uses that team's tunnels."
+	if selector.ScreenActive() {
+		selector.SetNotice(notice)
+		return
+	}
+	_, _ = fmt.Fprintln(workspaceDependenciesOf(ctx).resolutionNotice, notice)
 }

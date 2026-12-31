@@ -641,7 +641,7 @@ func TestActionsByTargetMatchesAllActions(t *testing.T) {
 	seen := slices.Concat(team.Machine, team.Tunnel, team.Service, team.ENV)
 	want := []string{
 		ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess,
-		ActionInspect, ActionReplay, ActionRecord, ActionRecordingView, ActionPublishService, ActionExitNode,
+		ActionInspect, ActionReplay, ActionRecord, ActionRecordingView, ActionPublishService, ActionPublicTunnel, ActionExitNode,
 		ActionENVRead, ActionENVWrite,
 	}
 	for _, action := range want {

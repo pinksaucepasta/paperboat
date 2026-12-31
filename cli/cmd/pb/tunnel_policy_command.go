@@ -26,6 +26,7 @@ func productionLazyPolicyClient(command *cobra.Command) (lazyPolicyClient, error
 
 // lazyPolicyMachineID turns a machine name or ID into the stable machine ID the policy API stores.
 func lazyPolicyMachineID(command *cobra.Command, requested string) (string, error) {
+	inThisMachinesTeam(command)
 	ctx := actionContext(command, []string{requested})
 	client, err := backendClient(ctx)
 	if err != nil {

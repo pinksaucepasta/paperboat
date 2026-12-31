@@ -14984,7 +14984,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
@@ -16090,7 +16090,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */

@@ -36,6 +36,7 @@ to the file. Design: PLAN.md F18.
     {"src": ["group:oncall"], "dst": ["service:db1/nas"], "allow": ["private_access"]},
     {"src": ["group:oncall"], "dst": ["service:web1/lan/10.1.0.50"], "allow": ["private_access"], "ports": [22]},
     {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
+    {"src": ["*"], "dst": ["tag:prod"], "deny": ["public_tunnel"], "note": "nothing on prod is open to everyone"},
     {"src": ["group:oncall"], "dst": ["machine:runner"], "allow": ["exit_node"]},
   ],
   "tests": [
@@ -144,8 +145,9 @@ lie in the Network's range and be written the usual short way (`10.1.0.50`, not 
 | `record` | machines (team, Team plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
 | `recording_view` | machines (team, Team plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
+| `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*` |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
-| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
+| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `public_tunnel` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
 
 ## Error codes
@@ -177,7 +179,7 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_tag` | the tag is not defined in `tags` |
 | `unknown_tunnel` | no tunnel with that name in this workspace |
 | `unknown_service` | the machine publishes no service with that name |
-| `deny_only` | `publish_service` in an allow rule or a scope (managers may publish already) |
+| `deny_only` | `publish_service` or `public_tunnel` in an allow rule or a scope (managers may publish already, and `tunnel_manage` allows public tunnels) |
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |

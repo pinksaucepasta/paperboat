@@ -170,7 +170,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		return MutationResult{}, err
 	}
 	now := s.now().UTC()
-	if err := s.repository.VerifyHost(ctx, request.Actor.AccountID, request.Actor.HostID); err != nil {
+	if err := s.repository.VerifyHost(ctx, request.Actor.Authority(), request.Actor.HostID); err != nil {
 		return MutationResult{}, err
 	}
 	name, err := validateTunnelName(input.Name)
@@ -181,7 +181,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		return MutationResult{}, err
 	}
 	if strings.TrimSpace(input.AccessMode) == "" {
-		if input.AccessMode, err = s.defaultAccessMode(ctx, request.Actor.AccountID, input.Origin.Scheme); err != nil {
+		if input.AccessMode, err = s.defaultAccessMode(ctx, request.Actor.Authority(), input.Origin.Scheme); err != nil {
 			return MutationResult{}, err
 		}
 	}
@@ -268,7 +268,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
 			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Service: input.Service, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-			ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
+			ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID, OnTeamHost: request.Actor.HostTeamID != "",
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
@@ -372,7 +372,7 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 		return TunnelView{}, err
 	}
 	viewer := request.Actor.AccountID
-	ctx, request, _, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
+	ctx, request, _, scopeErr := scopeTunnelManagement(endingTunnel(ctx), s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return TunnelView{}, scopeErr
 	}
@@ -407,7 +407,7 @@ type viewFactsReader interface {
 //
 // Lease and Domains are set on temporary tunnels.
 //
-// AttachedTeamIDs is set only on a tunnel the viewer owns; "" sets it on none.
+// AttachedTeamIDs is set only on a tunnel the viewer made; "" sets it on none.
 func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string, rows []dbsqlc.Tunnel) ([]TunnelView, error) {
 	views := make([]TunnelView, 0, len(rows))
 	for _, row := range rows {
@@ -442,7 +442,11 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 		if found, ok := facts.Targets[views[i].ID]; ok {
 			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
 		}
-		if views[i].AccountID == viewer {
+		maker := rows[i].AccountID
+		if rows[i].OwnerTeamID.Valid { // on a machine the team owns, the account is only the one that added the machine
+			maker = rows[i].CreatedByActorID
+		}
+		if maker == viewer {
 			views[i].AttachedTeamIDs = facts.AttachedTeams[views[i].ID]
 		}
 		if lease, ok := facts.Leases[views[i].ID]; ok {
@@ -537,6 +541,9 @@ func (s *Service) transition(ctx context.Context, request tunnelapi.RequestConte
 	if err := s.authorize(request, false, "write"); err != nil {
 		return MutationResult{}, err
 	}
+	if desiredState == DesiredDeleted {
+		ctx = endingTunnel(ctx)
+	}
 	ctx, request, _, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return MutationResult{}, scopeErr
@@ -573,7 +580,7 @@ func (s *Service) Status(ctx context.Context, request tunnelapi.RequestContext, 
 	if err := s.authorize(request, false, "read"); err != nil {
 		return HealthView{}, err
 	}
-	ctx, request, _, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
+	ctx, request, _, scopeErr := scopeTunnelManagement(endingTunnel(ctx), s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return HealthView{}, scopeErr
 	}
@@ -1018,8 +1025,12 @@ func randomID(prefix string) (string, error) {
 
 func randomEndpointID() (string, error) { return randomID("endpoint") }
 
-// auditActorType: what pb asks for on a machine is its person's doing (SourceMachineID says where), not the machine's.
+// auditActorType: what pb asks for on a machine is its person's doing (SourceMachineID says where), not the machine's. A team's
+// machine has no person: it acts itself, unless a person asked it.
 func auditActorType(actor tunnelapi.Actor) string {
+	if actor.HostTeamID != "" && actor.ActorID == actor.HostID {
+		return "host"
+	}
 	if actor.Role == "system_worker" {
 		return "system"
 	}

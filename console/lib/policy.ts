@@ -306,6 +306,7 @@ export const actionLabels: Record<string, string> = {
   record: "Record sessions",
   recording_view: "Watch recordings",
   publish_service: "Publish a service",
+  public_tunnel: "Open a tunnel to everyone",
   exit_node: "Use as exit node",
 }
 

@@ -561,6 +561,22 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if got := workspaces(publisher) + workspaces(member); got != "" {
 		t.Fatalf("moved to the team, it is still offered in %q", got)
 	}
+	// The team's machine stays its exit node and the way into its networks when the account of whoever added it ends.
+	offer(team)
+	moved := publish("moved", "subnet", "192.168.31.0/24", "")
+	rule(false, member, "service", moved, "private_access", 80, 80)
+	for _, status := range []string{"active", "suspended", "deleted"} {
+		exec(`UPDATE paperboat.users SET status=$2 WHERE id=$1`, publisher, status)
+		if _, err := exits(member); err != nil {
+			t.Errorf("the exit node, its adder %s: %v", status, err)
+		}
+		if _, err := grant(member, "machine_lan_service", moved, "192.168.31.17:80"); err != nil {
+			t.Errorf("the network behind it, its adder %s: %v", status, err)
+		}
+	}
+	exec(`UPDATE paperboat.users SET status='active' WHERE id=$1`, publisher)
+	exec(`UPDATE paperboat.cli_client_sessions SET state='active',revoked_at=NULL WHERE user_id=$1`, publisher) // it ended with the account
+	exec(`DELETE FROM paperboat.machine_exit_offers WHERE machine_id=$1 AND team_id=$2`, machine, team)
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
 
 	// A machine service session keeps its port in both the session and its usage authority.

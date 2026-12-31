@@ -5972,6 +5972,7 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
+public_tunnel
 public_udp_channel
 public_udp_clients
 public_udp_packets_refused
@@ -7106,6 +7107,7 @@ segment
 segments
 select
 select_account
+select_machine_team
 selected
 selected_at
 selected_member

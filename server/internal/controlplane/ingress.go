@@ -236,8 +236,8 @@ func offlineTunnels(ctx context.Context, store *db.DB, nodeID string) ([]wire.In
 	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT publication.hostname FROM tunnels t
 LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
 JOIN endpoints e ON e.tunnel_id=t.id AND e.desired_state='active'
-JOIN users owner ON owner.id=t.account_id AND owner.status='active'
 JOIN user_machines m ON m.id=e.agent_machine_id
+JOIN users owner ON owner.id=t.account_id AND (owner.status='active' OR m.owner_team_id=t.owner_team_id)
 JOIN LATERAL (
  SELECT substring(t.stable_endpoint from 9) AS hostname WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
  UNION ALL
@@ -409,9 +409,9 @@ var bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
 
 ) h WHERE hostname IS NOT NULL ORDER BY hostname`
 
-// bannedOwner is the SQL test that the account or team owning alias's row is under a running ban.
+// bannedOwner is the SQL test that the owner of alias's row, a team or else an account, is under a running ban.
 func bannedOwner(alias string) string {
-	return `(` + alias + `.account_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='user'))
+	return `(` + alias + `.owner_team_id IS NULL AND ` + alias + `.account_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='user'))
    OR ` + alias + `.owner_team_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='team')))`
 }
 

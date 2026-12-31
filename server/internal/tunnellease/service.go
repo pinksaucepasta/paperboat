@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -218,7 +219,7 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 		return CreateResult{}, ErrInvalidInput
 	}
 	if strings.TrimSpace(input.AccessMode) == "" {
-		mode, err := s.defaultAccessMode(ctx, request.Actor.AccountID, input.Target.Scheme)
+		mode, err := s.defaultAccessMode(ctx, request.Actor.Authority(), input.Target.Scheme)
 		if err != nil {
 			return CreateResult{}, err
 		}
@@ -241,7 +242,7 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 		binding.PolicyGeneration = input.Lazy.PolicyGeneration
 		binding.InstallationGeneration = input.Lazy.InstallationGeneration
 	}
-	shared, err := s.verifyOwner(ctx, binding, normalizedAccessMode(input.AccessMode))
+	shared, err := s.verifyOwner(ctx, request.Actor.Authority(), binding, normalizedAccessMode(input.AccessMode))
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -297,7 +298,7 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 			Endpoint: endpoint, LeaseDeadline: leaseDeadline, UserDeadline: userDeadline,
 			RequestHash: requestHash[:], IdempotencyKey: input.IdempotencyKey, CorrelationID: request.CorrelationID,
 			RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: now,
-			Domains: input.Domains,
+			Domains: input.Domains, OnTeamHost: request.Actor.HostTeamID != "",
 		})
 		if err == nil {
 			view, viewErr := s.view(ctx, result.Lease.ID)
@@ -657,6 +658,9 @@ func ensureCreateOwner(actor tunnelapi.Actor, ownerMachineID, ownerSessionID str
 }
 
 func actorType(actor tunnelapi.Actor) string {
+	if actor.HostTeamID != "" && actor.ActorID != actor.HostID { // a person asked the team's machine for it
+		return "user"
+	}
 	if actor.HostID != "" {
 		return "host"
 	}
@@ -778,10 +782,17 @@ func lazyLeaseRecordAuthority(current tunnelstore.TunnelLeaseRecord) tunnelstore
 
 // verifyRenewOwner lets a foreground lease (kept while its machine sleeps) renew before the machine's
 // first heartbeat after a wake marks it online; the session id and generation still authorize the renew.
-// A team's tunnel goes on when its maker's SSO sign-in in the team runs out: only a person who acts is asked for it.
+// A team's tunnel goes on when its maker's SSO sign-in in the team runs out: only a person who acts is asked for it. One on
+// a machine the team owns goes on whoever made it.
 func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.TunnelLeaseRecord) (bool, error) {
 	foreground := current.OwnerSessionKind == "foreground" || (current.OwnerSessionKind == "local_lease" && !current.UserDeadline.Valid)
-	verify := func() (bool, error) { return s.verifyOwner(ctx, lazyLeaseRecordAuthority(current), current.AccessMode) }
+	// The machine renews all its tunnels in one request, which names no workspace: each is asked for in its own.
+	if team := current.OwnerTeamID.String; team != "" {
+		ctx = workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
+	}
+	verify := func() (bool, error) {
+		return s.verifyOwner(ctx, current.AccountID, lazyLeaseRecordAuthority(current), current.AccessMode)
+	}
 	if foreground {
 		verify = func() (bool, error) {
 			return s.repository.VerifyTunnelLeaseRenewOwnerV1(ctx, current.AccountID, current.OwnerMachineID, current.AccessMode)
@@ -789,7 +800,7 @@ func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.Tunn
 	}
 	shared, err := verify()
 	// A lazy runtime's authority asks no sign-in, so its refusal is never about one.
-	if !errors.Is(err, tunnelstore.ErrOwnerNotFound) || current.OwnerSessionKind == "lazy_runtime" {
+	if !errors.Is(err, tunnelstore.ErrOwnerNotFound) && !errors.Is(err, tunnelstore.ErrLeasePublicationDenied) || current.OwnerSessionKind == "lazy_runtime" {
 		return shared, err
 	}
 	shared, stands, standsErr := s.repository.TunnelLeaseStandsV1(ctx, current.ID, !foreground)
@@ -802,9 +813,10 @@ func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.Tunn
 	return false, err
 }
 
-func (s *Service) verifyOwner(ctx context.Context, b tunnelstore.LazyLeaseAuthority, mode string) (bool, error) {
+// verifyOwner: whether actor (an account, or a team's machine for its team) may have this temporary tunnel on the machine.
+func (s *Service) verifyOwner(ctx context.Context, actor string, b tunnelstore.LazyLeaseAuthority, mode string) (bool, error) {
 	if b.OwnerSessionKind != "lazy_runtime" {
-		return s.repository.VerifyTunnelLeaseOwnerV1(ctx, b.AccountID, b.MachineID, mode)
+		return s.repository.VerifyTunnelLeaseOwnerV1(ctx, actor, b.MachineID, mode)
 	}
 	if mode == "public" {
 		return false, tunnelstore.ErrLeasePublicationDenied

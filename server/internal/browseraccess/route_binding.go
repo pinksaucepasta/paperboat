@@ -224,7 +224,7 @@ func resolveBrowserBound(ctx context.Context, tx *db.Tx, account, host, kind, id
 // one shared with a team, and for a person let in by email. Whoever made a team's link is one of its members here.
 func (a authority) ssoTeam(account string) string {
 	team := cmp.Or(a.policyTeam, a.team)
-	if account == a.owner && (team == "" || a.mode == "team") {
+	if account == a.maker && (team == "" || a.mode == "team") {
 		return a.ownerTeam
 	}
 	return team

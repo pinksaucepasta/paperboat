@@ -288,7 +288,7 @@ func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, pers
 // policyRight is the account's right itself (accessrights), which an access key it made also rests on: a key is used without
 // its maker, so it does not wait for their next sign-in.
 func policyRight(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) (accessrights.Right, error) {
-	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	right, _, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
 	if errors.Is(err, accessrights.ErrNoRight) {
 		return right, ErrNotAuthorized
 	}
@@ -309,7 +309,7 @@ func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, own
  LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$1 AND m.active
  WHERE t.team_id=$5 AND t.deleted_at IS NULL AND NOT t.suspended
   AND (t.owner_account=$1 OR m.account_id=$1)
-  AND ($1=$4 OR team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'settings.manage'))
+  AND ($1=tunnel_maker($3) OR team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'settings.manage'))
 )`, actor, kind, id, owner, team).Scan(&allowed)
 	if err != nil {
 		return err
@@ -436,17 +436,19 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 	}
 	var actorEmail string
 	var emailVerified, actorActive, ownerActive bool
-	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',owner.status='active' FROM users actor JOIN users owner ON owner.id=$2 WHERE actor.id=$1`, account, a.owner).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT actor.primary_email,actor.email_verified,actor.status='active',`+ownerStands+` FROM users actor WHERE actor.id=$1`, account, a.owner, a.machine).Scan(&actorEmail, &emailVerified, &actorActive, &ownerActive); err != nil {
 		return a, mapMissing(err)
 	}
 	if !actorActive || !ownerActive {
 		return a, ErrNotAuthorized
 	}
-	if account != a.owner {
+	if account != a.maker {
 		switch p.Audience {
 		case AudiencePublic:
 		case AudienceOwner:
-			return a, ErrNotAuthorized
+			if !a.machineMade { // one the team's machine made is its team's own: the team's rules decide below
+				return a, ErrNotAuthorized
+			}
 		case AudienceTeam:
 			if err = teams.Lock(ctx, tx); err != nil {
 				return a, err
@@ -483,7 +485,7 @@ WHERE t.team_id=$1 AND t.deleted_at IS NULL AND NOT t.suspended`, p.TeamID, acco
 	}
 	// On a private resource that a Team governs, a listed viewer must also pass that Team's own rules: the list
 	// narrows who may open it and never adds someone the Team would refuse.
-	if account != a.owner && a.nativeMode == "private" && a.kind == "tunnel" {
+	if a.kind == "tunnel" && (a.nativeMode == "private" && (account != a.maker || a.onTeamHost) || a.machineMade && p.Audience == AudienceOwner) {
 		team, teamErr := privateGoverningTeam(ctx, tx, a)
 		if teamErr != nil {
 			return a, teamErr

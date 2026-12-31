@@ -544,3 +544,45 @@ func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
 		}
 	}
 }
+
+// What hangs on a tunnel or a browser port goes with the person only on their own machines: on the one they added to a team it
+// is the team's.
+func TestAccountDeletionKeepsTheTeamsTunnelsServed(t *testing.T) {
+	f := newFixture(t)
+	u, owner := f.user("erase_tunnel_adder"), f.user("erase_tunnel_owner")
+	team := f.seedTeam(owner, "Tunnel team", u.ID)
+	kept, gone := f.id("kept"), f.id("gone")
+	for id, of := range map[string]any{kept: team, gone: nil} {
+		host := "h" + hex.EncodeToString(digest(id))[:20] + ".example.test"
+		f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,'workspace_'||$1,$2)`, id, u.ID)
+		f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'m'||left(md5($1),8),'linux','amd64','/workspace','online','occupied',true,1,$3)`, id, u.ID, of)
+		f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$1,$3,'https://'||$4,$1,$2,$5)`, id, u.ID, "endpoint_"+uuidFor(id), host, of)
+		f.exec(`INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES('rte_'||$1::text,$1,'web','http','catch_all','http','127.0.0.1:3000',$2,$2)`, id, u.ID)
+		f.exec(`INSERT INTO workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES('wsd_'||md5($1),$2,$4,'app-'||$3::text,'x','verified',$2)`, id, u.ID, host, of)
+		f.exec(`INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_state,workspace_domain_id) VALUES('dom_'||$1::text,$2,$1,'rte_'||$1::text,'app-'||$3::text,'exact','x','t','issuing','wsd_'||md5($1))`, id, u.ID, host)
+		f.exec(`INSERT INTO tunnel_log_entries(id,account_id,tunnel_id,level,component,code,message,metadata,correlation_id) VALUES('log_'||$1::text,$2,$1,'info','edge','test','test','{}','c')`, id, u.ID)
+		f.exec(`INSERT INTO browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,'rte_'||$1::text,$2,'specific_emails','{guest@partner.test}',1,$3)`, id, u.ID, owner.ID)
+		f.exec(`INSERT INTO lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES('lz_'||$1::text,'lazy-'||$3::text,$2,$1,$1,1,1,'http','127.0.0.1:4000','private','persistent_port',now()+interval '1 hour')`, id, u.ID, host)
+		f.exec(`INSERT INTO lazy_activations(policy_id,policy_generation,boot_id,activation_id,owner_session_id,deadline,state,cooldown_until) VALUES('lz_'||$1::text,1,'boot_0123456789abcdef','act_'||$1::text,'session_01234567-89ab-4cde-8fab-0123456789ab',now()+interval '1 minute','running',now())`, id)
+		f.exec(`INSERT INTO lazy_runtime_owners(machine_id,account_id,installation_generation,boot_id,started_at,expires_at) VALUES($1,$2,1,'boot_0123456789abcdef',now(),now()+interval '1 minute')`, id, u.ID)
+	}
+	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
+		t.Fatal(err)
+	}
+	for what, query := range map[string]string{
+		"tunnel":          `SELECT count(*) FROM tunnels WHERE id=$1 AND deleted_at IS NULL`,
+		"domain":          `SELECT count(*) FROM tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`,
+		"log":             `SELECT count(*) FROM tunnel_log_entries WHERE tunnel_id=$1`,
+		"list of viewers": `SELECT count(*) FROM browser_viewer_policies WHERE resource_id=$1`,
+		"browser port":    `SELECT count(*) FROM lazy_access_policies WHERE machine_id=$1 AND deleted_at IS NULL`,
+		"opened port":     `SELECT count(*) FROM lazy_activations WHERE policy_id='lz_'||$1::text`,
+		"port owner":      `SELECT count(*) FROM lazy_runtime_owners WHERE machine_id=$1`,
+	} {
+		if n := f.count(query, kept); n != 1 {
+			t.Errorf("the team's %s went with the person who added the machine", what)
+		}
+		if n := f.count(query, gone); n != 0 {
+			t.Errorf("the person's own %s stayed", what)
+		}
+	}
+}

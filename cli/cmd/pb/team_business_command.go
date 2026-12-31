@@ -51,6 +51,8 @@ func teamActivityCommand() *cobra.Command {
 				actor = "Paperboat"
 			case e.Actor.Kind == "agent":
 				actor += " (AI agent)"
+			case e.Actor.Kind == "machine" && e.Actor.DisplayName != "":
+				actor = e.Actor.DisplayName
 			case actor == "":
 				actor = e.Actor.Kind
 			}

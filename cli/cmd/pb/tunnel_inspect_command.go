@@ -201,6 +201,7 @@ type inspectorClients struct {
 }
 
 func productionInspectorClients(command *cobra.Command) (*inspectorClients, error) {
+	inThisMachinesTeam(command)
 	d, err := buildDeps(actionContext(command, nil))
 	if err != nil {
 		return nil, err

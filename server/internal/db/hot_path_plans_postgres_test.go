@@ -2,12 +2,20 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
 // Ended temporary tunnels keep their endpoints and assignments for 30 days, so they outnumber what is served by a thousand to one:
@@ -102,4 +110,53 @@ func hotPathStore(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	return store
+}
+
+// Ended tunnels only ever grow in number: a page of them is found with a heap of the page's size, never by ordering them all.
+func TestAPageOfManyEndedTunnelsIsAllThatIsOrderedOnPostgres(t *testing.T) {
+	store := hotPathStore(t)
+	actor := "ended_page_" + fmt.Sprint(time.Now().UnixNano())
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(context.Background(), query, args...); err != nil {
+			t.Fatalf("%v\n%s", err, query)
+		}
+	}
+	t.Cleanup(func() {
+		exec(`DELETE FROM paperboat.tunnels WHERE account_id=$1`, actor)
+		exec(`DELETE FROM paperboat.user_machines WHERE user_id=$1`, actor)
+		exec(`DELETE FROM paperboat.users WHERE id=$1`, actor)
+	})
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, actor)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) SELECT $1||'_m'||g,$1,$1||'_m'||g,'m'||g,'linux','amd64','/w','online','occupied',true,1 FROM generate_series(0,2) g`, actor)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,deleted_at)
+ SELECT $1||'_t'||g,$1,'t'||g,'deleted','endpoint_'||gen_random_uuid(),'https://'||replace($1,'_','-')||'-'||g||'.example.test',$1||'_m'||g%3,$1,now()-g*interval '1 second',now() FROM generate_series(1,3000) g`, actor)
+	exec(`ANALYZE paperboat.tunnels`)
+
+	cfg := store.Pool().Config().ConnConfig.Copy()
+	var plans strings.Builder
+	cfg.OnNotice = func(_ *pgconn.PgConn, notice *pgconn.Notice) { plans.WriteString(notice.Message + "\n") }
+	conn, err := pgx.ConnectConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	for _, setting := range []string{`LOAD 'auto_explain'`, `SET auto_explain.log_min_duration=0`, `SET auto_explain.log_analyze=on`, `SET auto_explain.log_nested_statements=on`, `SET client_min_messages=log`} {
+		if _, err := conn.Exec(t.Context(), setting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := dbsqlc.New(conn).ListTunnelPageV1(t.Context(), dbsqlc.ListTunnelPageV1Params{AccountID: actor, State: "deleted", RowLimit: 51})
+	if err != nil || len(page.Ids) != 51 || page.Total != 3000 || page.Ids[0] != actor+"_t1" {
+		t.Fatalf("page of %d, total %d, %v", len(page.Ids), page.Total, err)
+	}
+	sorts := regexp.MustCompile(`Sort  \(cost=[^)]*\) \(actual time=\S+ rows=(\d+)`).FindAllStringSubmatch(plans.String(), -1)
+	if len(sorts) == 0 {
+		t.Fatalf("no plan of the list came back:\n%s", plans.String())
+	}
+	for _, sorted := range sorts {
+		if rows, _ := strconv.Atoi(sorted[1]); rows > 51 {
+			t.Errorf("ordered %d tunnels for a page of 51:\n%s", rows, plans.String())
+		}
+	}
 }
