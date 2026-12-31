@@ -574,13 +574,20 @@ import concurrent.futures, json, sys, time, urllib.request, uuid
 def send(i):
     body = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}}).encode()
     request = urllib.request.Request("http://127.0.0.1:3910/api/7/store/", body, {"X-Sentry-Auth": "Sentry sentry_version=7, sentry_key=" + sys.argv[1]})
-    try: return urllib.request.urlopen(request, timeout=60).status
+    if time.monotonic() - start > 120: return "not sent"
+    try: return urllib.request.urlopen(request, timeout=10).status
     except urllib.error.HTTPError as error: return error.code
+    except OSError as error: return type(error).__name__ # it may be too busy to answer; Paperboat may not
 start = time.monotonic()
 with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(send, range(4000)))
 print("measured: 4000 errors in", round(time.monotonic() - start), "s, answers", {c: codes.count(c) for c in set(codes)})
 FLOOD
 answers || fail "many errors stopped the server"
+docker stats --no-stream --format 'measured: after them the tracker uses {{.MemUsage}} and {{.CPUPerc}}' "$container"
+began=$SECONDS
+for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
+tracker issues/ >/dev/null || { docker logs --tail 60 "$container"; docker top "$container"; fail "the tracker does not answer after many errors"; }
+echo "measured: the tracker answered again after $((SECONDS - began)) s"
 docker stats --no-stream --format 'measured: the tracker uses {{.MemUsage}}' "$container"
 echo "measured: its database $(sudo runuser -u postgres -- psql -X -Atq -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d glitchtip -c 'select pg_size_pretty(pg_database_size(current_database()))'), its files $(sudo du -sh "$state/tracker" | cut -f1), its image $(docker image inspect -f '{{.Size}}' "$(docker inspect -f '{{.Image}}' "$container")" | numfmt --to=iec)"
 docker pause "$container" >/dev/null

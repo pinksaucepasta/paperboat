@@ -172,17 +172,23 @@ func (r *regionalRecovery) leftFor() (string, time.Duration) {
 }
 
 // A relay that stopped answering was left 8 to 11 s later: a sweep waited out the 5 s timeout of every silent relay, the
-// one it was to replace included, and a second one had to follow. Here relay_other dies with it.
+// one it was to replace included, and a second one had to follow. Here relay_other dies with it or up to 8 s before: a sweep
+// that had its answer from relay_used and waited for relay_other did not look at relay_used again for 5 s.
 func TestADeadRelayDoesNotHoldTheChoiceOfTheNext(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r, e := startFailover(t)
-		e.set("relay_used", false)
-		e.set("relay_other", false)
-		// Up to 3.6 s to the next sweep and 0.5 s in it.
-		if id, took := r.leftFor(); id != "relay_near" || took < regionalAnswerMin || took > 4500*time.Millisecond {
-			t.Fatalf("left for %q after %v", id, took)
-		}
-	})
+	for before := time.Duration(0); before <= 8*time.Second; before += 250 * time.Millisecond {
+		t.Run(before.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, e := startFailover(t)
+				e.set("relay_other", false)
+				time.Sleep(before)
+				e.set("relay_used", false)
+				// Up to 3.6 s to the next sweep and 0.5 s in it.
+				if id, took := r.leftFor(); id != "relay_near" || took < regionalAnswerMin || took > 4500*time.Millisecond {
+					t.Fatalf("left for %q after %v", id, took)
+				}
+			})
+		})
+	}
 }
 
 // A lost packet is sent again within the time a sweep waits for the selected relay. Here every second sweep loses its first one.

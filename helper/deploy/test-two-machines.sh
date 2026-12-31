@@ -156,7 +156,7 @@ echo "$ip s3.$domain" | sudo tee -a /etc/hosts >/dev/null # the test domain has 
 line storage >"$work/files" 2>&1 & joining=$!
 for _ in $(seq 90); do there test -s "$state/server/internal-ca.crt" && there sh -c 'docker ps -qf name=-storage' | grep -q . && break; sleep 2; done
 # Its certificate comes from its own test CA, which the server has to trust. Real ones come from a public one.
-there cat "$state/server/internal-ca.crt" | sudo tee "$state/server/data/test-ca.crt" >/dev/null
+there cat "$state/server/internal-ca.crt" | sudo install -m 0600 /dev/stdin "$state/server/data/test-ca.crt" # pbh's backup takes only files nobody else reads
 sudo "$lib/pbh" restart server
 wait "$joining" || fail "the storage was not added: $(cat "$work/files")"
 [ "$(sql "select value->>'endpoint' from paperboat.installation_settings where name='file_storage'")" = "https://s3.$domain" ] || fail "the server keeps its files elsewhere"

@@ -351,6 +351,8 @@ bun_module() { # console and admin
     step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   fi
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  # The check builds last: after a failed test the browser checks still get their build, so that one run shows everything.
+  if in_shard 1 && [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
   step "$job in a browser" && install_chromium
   if in_shard 1; then loading_check; fi
   mkdir -p /tmp/ci-output/shots

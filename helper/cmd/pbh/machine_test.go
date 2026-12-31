@@ -21,6 +21,27 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
+// Adding a machine goes on after the server restarted, and stops at the server's own no.
+func TestAServerThatRestartsIsWaitedFor(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	_, unanswered := http.Get(gone.URL)
+	for _, c := range []struct {
+		err  error
+		away bool
+	}{
+		{unanswered, true},
+		{containers.ResponseError{Status: http.StatusServiceUnavailable}, true},
+		{containers.ResponseError{Status: http.StatusForbidden}, false},
+		{containers.JoinRefused{Code: "join_expired", Message: "expired"}, false},
+		{nil, false},
+	} {
+		if serverAway(c.err) != c.away {
+			t.Errorf("%v: away is not %v", c.err, c.away)
+		}
+	}
+}
+
 // The admin panel gets the settings without a secret in them.
 func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 	file, err := settings.Parse(strings.Join([]string{"PAPERBOAT_PARTS=server,node", "PAPERBOAT_DATABASE_DSN=postgres://u:hidden-1@db/x", "PAPERBOAT_WORKOS_API_KEY_FILE=/hidden-2",

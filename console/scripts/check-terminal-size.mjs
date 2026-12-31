@@ -152,7 +152,7 @@ const click = () => page.locator(".terminal-host").click({ position: { x: 5, y: 
 const phone = () => page.locator(".terminal-host textarea").press("p")
 const hint = page.getByRole("button", { name: "Sized by another window" })
 
-await page.goto(`${origin}/terminals/term_1`)
+await page.goto(`${origin}/terminals/term_1`, { timeout: 60_000 }) // the first page of a new `next dev`: it is built now
 await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
 let own
 await step(
