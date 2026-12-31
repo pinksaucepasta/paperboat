@@ -853,9 +853,10 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		// denied for the generation only when every prepared relay refused.
 		var refused, prepared atomic.Int32
 		selected := selection.current()
+		swept := time.Now()
 		sweep, stopSweep := context.WithCancel(ctx)
 		fail := func(node, stage string) {
-			if sweep.Err() != nil && node != selected {
+			if sweep.Err() != nil && node != selected && time.Since(swept) < regionalAnswerMax {
 				stage = "retry_backoff" // not probed to the end: its retry state stays, and the next sweep probes it again
 			}
 			failureMu.Lock()
@@ -865,8 +866,10 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		// A sweep never waits for a selected relay that is silent: once the others had their time it is over, and the best of
 		// those that answered wins like any better relay, with the dwell before the pair moves again. With the connection to
 		// the selected relay broken that is when every other relay of the last sweep has answered, otherwise after the time
-		// the selected one usually takes. Tailscale's netcheck ends its report the same way, once enough regions answered plus a
-		// time scaled to their latency (net/netcheck/netcheck.go addNodeLatency, GetReport).
+		// the selected one usually takes. When the selected one did answer, the others get regionalAnswerMax: a relay that died
+		// kept the sweep open for its whole timeout, and nobody looked at the selected one meanwhile. Tailscale's netcheck ends
+		// its report the same way, once enough regions answered plus a time scaled to their latency (net/netcheck/netcheck.go
+		// addNodeLatency, GetReport).
 		limit := usual.limit()
 		var selectedAnswered atomic.Bool
 		var others atomic.Int32 // relays of the last sweep, without the selected one, still to answer
@@ -949,7 +952,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			case <-finished:
 				over = true
 			case <-tick:
-				if selected != "" && !peer.IsZero() && (!selectedAnswered.Load() || r.isLost(selected)) && len(results) > 0 {
+				if selected != "" && !peer.IsZero() && len(results) > 0 &&
+					(!selectedAnswered.Load() || r.isLost(selected) || time.Since(swept) >= regionalAnswerMax) {
 					stopSweep()
 				}
 			}
@@ -1087,7 +1091,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		r.status = status
 		r.mu.Unlock()
 		r.readyOnce.Do(func() { close(r.ready) })
-		timer.Reset(regionalProbeDelay())
+		timer.Reset(regionalProbeDelay() - time.Since(swept)) // from start to start: a long sweep does not put off the next look
 	}
 }
 
