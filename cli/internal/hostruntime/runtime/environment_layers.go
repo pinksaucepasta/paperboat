@@ -60,6 +60,21 @@ func layerControlRefusal(status int, raw []byte) error {
 	return errors.Join(envinject.ErrNotReady, refusal)
 }
 
+// environmentUnanswered reports a failure that says nothing about this machine's ENV: Paperboat was not reached, was too
+// busy or broken to answer (429, 5xx), or its refusal could not be read. A final refusal is always an answer.
+func environmentUnanswered(err error) bool {
+	if _, ended := environmentAccessEnded(err); err == nil || ended {
+		return false
+	}
+	return envinject.LaunchNoticeFor(err) == envinject.LaunchNoticeOffline || walkErrors(err, func(e error) bool {
+		if refusal, ok := e.(*api.APIError); ok && refusal != nil {
+			return refusal.Status == http.StatusTooManyRequests || refusal.Status >= http.StatusInternalServerError
+		}
+		unread, ok := e.(layerControlResponseFailure)
+		return ok && errors.Is(unread, envinject.ErrNotReady)
+	})
+}
+
 type layerControlResponseFailure struct{ cause error }
 
 func (layerControlResponseFailure) Error() string {
@@ -146,7 +161,7 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	}
 
 	if s.layers == nil {
-		s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "recipient-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s})
+		s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "recipient-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s, Kept: s.keptLayers})
 		if err != nil {
 			return nil, err
 		}
@@ -220,7 +235,7 @@ func newLayerLookup() *layerLookup {
 // does not answer in time (known down, or a silently dead connection) the launch gets Paperboat's last answer for the
 // same launch context (its layer context, or its refusal), and the request keeps running to refresh it. Prior art:
 // tailscale keeps running on its last network map while control is unreachable
-// (ipn/ipnlocal/netmapcache/netmapcache.go). Only a network failure falls back to the last answer.
+// (ipn/ipnlocal/netmapcache/netmapcache.go). Only an outage falls back to the last answer (environmentUnanswered).
 // Every other launch waits for the answer: no machine-events topic moves when an ENV value or key changes, so a
 // held answer cannot be known to be current, and any validity would let a start miss a value just set or a withdrawn grant.
 // The last answers outlive a restart of the host process (environment_answers.go).
@@ -269,7 +284,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		if lookup.err == nil {
 			return lookup.bundle, true, nil
 		}
-		if envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticeOffline {
+		if environmentUnanswered(lookup.err) {
 			if last, cached := s.lastAnswer(binding); cached {
 				return last.bundle, false, last.err
 			}
@@ -336,7 +351,7 @@ func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget 
 	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
 	// A slow lookup's answer never replaces that of one sent after it.
 	_, ended := environmentAccessEnded(lookup.err)
-	answered := lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending
+	answered := lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending && !environmentUnanswered(lookup.err)
 	if answered && lookup.order > s.lastLayers[binding].order {
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}

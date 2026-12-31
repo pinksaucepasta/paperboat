@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 )
 
@@ -57,21 +58,37 @@ func (s *layerEnvironmentService) restoreAnswers(ctx context.Context) {
 	})
 }
 
-// saveAnswers writes the good answers when they changed. A refusal is left out, which takes the answer before it away.
-func (s *layerEnvironmentService) saveAnswers() {
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
-	s.lookupMu.Lock()
+// keptContexts are the launch contexts whose good answer is kept, the newest first. The caller holds lookupMu.
+func (s *layerEnvironmentService) keptContexts() []envinject.LaunchContext {
 	contexts := make([]envinject.LaunchContext, 0, len(s.lastLayers))
 	for binding, answer := range s.lastLayers {
 		if answer.err == nil {
 			contexts = append(contexts, binding)
 		}
 	}
-	slices.SortFunc(contexts, func(a, b envinject.LaunchContext) int { // the newest first
+	slices.SortFunc(contexts, func(a, b envinject.LaunchContext) int {
 		return cmp.Or(cmp.Compare(s.lastLayers[b].order, s.lastLayers[a].order), cmp.Compare(a.WorkspaceID, b.WorkspaceID), cmp.Compare(a.ActorAccountID, b.ActorAccountID))
 	})
-	contexts = contexts[:min(len(contexts), maximumKeptAnswers)]
+	return contexts[:min(len(contexts), maximumKeptAnswers)]
+}
+
+// keptLayers are the kept answers, the newest first: the layer store holds their sealed values.
+func (s *layerEnvironmentService) keptLayers() []api.VaultLayerContext {
+	s.lookupMu.Lock()
+	defer s.lookupMu.Unlock()
+	var kept []api.VaultLayerContext
+	for _, binding := range s.keptContexts() {
+		kept = append(kept, s.lastLayers[binding].bundle)
+	}
+	return kept
+}
+
+// saveAnswers writes the good answers when they changed. A refusal is left out, which takes the answer before it away.
+func (s *layerEnvironmentService) saveAnswers() {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	s.lookupMu.Lock()
+	contexts := s.keptContexts()
 	slices.SortFunc(contexts, func(a, b envinject.LaunchContext) int { // the same answers are the same file
 		return cmp.Or(cmp.Compare(a.WorkspaceID, b.WorkspaceID), cmp.Compare(a.ActorAccountID, b.ActorAccountID))
 	})

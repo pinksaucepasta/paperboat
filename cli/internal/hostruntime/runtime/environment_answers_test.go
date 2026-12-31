@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +45,30 @@ func TestLastAnswerOutlivesARestart(t *testing.T) {
 	}
 	if _, err := plane.service.ownerLaunchContext(context.Background(), "personal", "account_2"); err == nil {
 		t.Fatal("another account was taken for the owner")
+	}
+	// A busy or broken Paperboat does not answer: the ENV stays, now and after the next restart.
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable} {
+		busy := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"unavailable"}}`)), Request: request}, nil
+		})
+		restart(first.transport)
+		if got := plane.launched(); got != values {
+			t.Fatal(got)
+		}
+		plane.service.transport = busy
+		if got := plane.launched(); got != values {
+			t.Fatalf("%d: %s", status, got)
+		}
+		restart(busy)
+		if got := plane.launched(); got != values {
+			t.Fatalf("%d after a restart: %s", status, got)
+		}
+		if _, err := plane.service.ownerLaunchContext(context.Background(), "personal", "account_1"); err != nil {
+			t.Fatalf("pb env, %d after a restart: %v", status, err)
+		}
+	}
+	if kept := plane.service.keptLayers(); len(kept) != 1 || len(kept[0].Layers) != 1 {
+		t.Fatalf("the layer store is told of %+v", kept)
 	}
 	restart(first.transport)
 	plane.mu.Lock()

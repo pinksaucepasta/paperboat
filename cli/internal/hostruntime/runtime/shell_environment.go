@@ -289,8 +289,8 @@ func (s *layerEnvironmentService) ownerLaunchContext(ctx context.Context, worksp
 	s.mu.RLock()
 	owner := s.layerRecipient.RecipientAccount
 	s.mu.RUnlock()
-	// While Paperboat cannot be reached the owner known from before the restart gets the answers kept from then.
-	if err != nil && (owner == "" || envinject.LaunchNoticeFor(err) != envinject.LaunchNoticeOffline) {
+	// While Paperboat does not answer the owner known from before the restart gets the answers kept from then.
+	if err != nil && (owner == "" || !environmentUnanswered(err)) {
 		return nil, &envinject.DeliveryError{Cause: err}
 	}
 	if owner == "" || owner != account {
