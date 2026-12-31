@@ -82,12 +82,12 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 				row.MachineIdentityThumbprint = ""
 			}
 		}
-		rules, err := s.store.UnsealRules(row.SealedRules, row.RewriteRules)
+		rules, err := s.store.UnsealRules(row.Rules)
 		if err != nil {
 			slog.ErrorContext(ctx, "tunnel rules cannot be read", "error", err.Error(), "route_id", row.RouteID)
 			row.MachineIdentityThumbprint = ""
 		}
-		row.RewriteRules = rules
+		row.Rules = rules
 		items = append(items, tunnelEdgeRouteJSON(row))
 	}
 	// Everything committed before this fetch started is in it, or in what the edge holds when it asked for the changes:
@@ -142,7 +142,7 @@ func tunnelEdgeRouteJSON(row dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row) 
 		"origin_scheme":                row.OriginScheme,
 		"preserve_host":                row.PreserveHost,
 		"host_override":                nullableTunnelEdgeText(row.HostOverride),
-		"rewrite_rules":                json.RawMessage(rewriteRulesForEdge(row.RewriteRules)),
+		"rewrite_rules":                json.RawMessage(rewriteRulesForEdge(row.Rules)),
 		"domain_bindings":              json.RawMessage([]byte(row.DomainBindings)),
 		"state":                        row.State,
 		"desired_state":                row.RouteDesiredState,

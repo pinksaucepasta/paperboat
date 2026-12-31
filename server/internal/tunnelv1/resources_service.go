@@ -563,7 +563,7 @@ func routeView(row dbsqlc.TunnelRoute) RouteView {
 		PathPrefix: nullStringPointer(row.PathPrefix), Origin: origin, Priority: row.Priority, ConnectTimeoutMS: row.ConnectTimeoutMs, IdleTimeoutMS: row.IdleTimeoutMs,
 		MaxConcurrentStreams: row.MaxConcurrentStreams, DesiredState: row.DesiredState, Generation: row.Generation,
 		ETag: tunnelapi.ETag("route", row.ID, row.Generation), PublicTCPListenerID: nullStringValue(row.PublicTcpListenerID), PublicTCPPort: row.PublicTcpPort.Int32,
-		RewriteRules: routeRewriteRules(row.RewriteRules)}
+		RewriteRules: routeRewriteRules(row.Rules)}
 	if row.Protocol == "udp" {
 		view.PublicTCPPort, view.PublicUDPPort, view.ProxyProtocol = 0, row.PublicTcpPort.Int32, row.ProxyProtocol
 	}
