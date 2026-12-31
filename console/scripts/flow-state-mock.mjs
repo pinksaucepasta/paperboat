@@ -104,7 +104,7 @@ const machine = (id, alias, platform) =>
     public_identity_key: "mock-key",
     can_manage: true,
     can_maintain: true,
-    shared: false,
+    in_team: false,
     online: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],

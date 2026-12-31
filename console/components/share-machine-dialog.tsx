@@ -35,7 +35,7 @@ import { useShellState } from "@/lib/use-shell-state"
  * machine: what members can do is chosen on the team's page, which the confirmation leads to.
  */
 
-type Target = Pick<Machine, "id" | "alias" | "shared">
+type Target = Pick<Machine, "id" | "alias" | "in_team">
 
 /** A member of a team that approves new machines asks; owners and admins add directly. */
 const needsApproval = (team: Workspace) =>
@@ -204,8 +204,8 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
   const offered = stands.filter((entry) => !entry.shared && !entry.waiting)
   const open = offered.filter((entry) => !entry.refused)
   // The machine itself says whether a team has it, so the dialog opens in the shape it will have.
-  const sharedRows = loading ? machine.shared : already.length > 0
-  const canPick = loading ? !machine.shared || teams.length > 1 : offered.length > 0
+  const sharedRows = loading ? machine.in_team : already.length > 0
+  const canPick = loading ? !machine.in_team || teams.length > 1 : offered.length > 0
   const team = (open.find((entry) => entry.team.id === chosen) ?? (open.length === 1 ? open[0] : undefined))?.team
 
   return (

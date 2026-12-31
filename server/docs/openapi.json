@@ -4780,7 +4780,24 @@
           },
           "summary_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "enum": [
+              "address_pending",
+              "connecting",
+              "custom_domain_required",
+              "deleted",
+              "expired",
+              "origin_unavailable",
+              "origin_unreachable",
+              "owner_disconnected",
+              "paused",
+              "pending",
+              "ready",
+              "region_down",
+              "route_unavailable",
+              "service_unavailable",
+              "stopped"
+            ],
+            "description": "How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only."
           },
           "created_at": {
             "type": "string",
@@ -6556,7 +6573,26 @@
             "minimum": 0
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "added",
+              "case_collision",
+              "changed",
+              "concurrent_update",
+              "delete_modify",
+              "max_batch_bytes",
+              "max_file_bytes",
+              "merge_conflict",
+              "mode_change",
+              "owned_by_other_user",
+              "repository_won",
+              "source_changed",
+              "type_change",
+              "unsafe_permissions",
+              "unsupported_file_type",
+              "writable_by_other_users"
+            ],
+            "description": "Why the path is listed."
           },
           "revision": {
             "type": "string",
@@ -6745,7 +6781,7 @@
                 "recovery_actions": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                   }
                 },
                 "machine_id": {
@@ -16031,7 +16067,7 @@
           "public_identity_key",
           "can_manage",
           "can_maintain",
-          "shared",
+          "in_team",
           "online",
           "network_approved",
           "permissions",
@@ -16149,8 +16185,9 @@
             "type": "boolean",
             "description": "Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone."
           },
-          "shared": {
-            "type": "boolean"
+          "in_team": {
+            "type": "boolean",
+            "description": "Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id."
           },
           "online": {
             "type": "boolean"
@@ -27167,6 +27204,28 @@
             "description": "Adding one asks for the password beside the code. False for an operator who only signs in through a provider."
           }
         }
+      },
+      "ConfigSyncRecoveryAction": {
+        "type": "string",
+        "enum": [
+          "apply_configuration",
+          "check_repository_access",
+          "check_status",
+          "choose_repository",
+          "configure_repository_credentials",
+          "fix_configuration",
+          "fix_manifest",
+          "fix_path_rules",
+          "keep_local",
+          "keep_remote",
+          "observe_remote",
+          "reconnect_github",
+          "retry",
+          "review_revision",
+          "wait_for_lease",
+          "wait_for_rollout"
+        ],
+        "description": "What the person can do about the state."
       }
     },
     "responses": {
@@ -41893,6 +41952,23 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The terminal's name. Empty or left out: the server gives it one."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created.",
@@ -59153,7 +59229,7 @@
                         "recovery_actions": {
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                           }
                         },
                         "machine_id": {

@@ -14080,7 +14080,11 @@ export interface components {
             created_by_actor_id: string;
             /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
-            summary_code: string;
+            /**
+             * @description How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
+             * @enum {string}
+             */
+            summary_code: "address_pending" | "connecting" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -14542,7 +14546,11 @@ export interface components {
             path: string;
             /** Format: int64 */
             bytes?: number;
-            reason: string;
+            /**
+             * @description Why the path is listed.
+             * @enum {string}
+             */
+            reason: "added" | "case_collision" | "changed" | "concurrent_update" | "delete_modify" | "max_batch_bytes" | "max_file_bytes" | "merge_conflict" | "mode_change" | "owned_by_other_user" | "repository_won" | "source_changed" | "type_change" | "unsafe_permissions" | "unsupported_file_type" | "writable_by_other_users";
             revision?: string;
             /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
             detail?: string;
@@ -14591,7 +14599,7 @@ export interface components {
                 last_attempt_at?: string;
                 /** Format: date-time */
                 last_successful_sync_at?: string;
-                recovery_actions: string[];
+                recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                 machine_id: string;
                 pull_repository_id?: string;
                 push_repository_id?: string;
@@ -17159,7 +17167,8 @@ export interface components {
             can_manage: boolean;
             /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
             can_maintain: boolean;
-            shared: boolean;
+            /** @description Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id. */
+            in_team: boolean;
             online: boolean;
             network_approved: boolean;
             permissions: string[];
@@ -20379,6 +20388,11 @@ export interface components {
             /** @description Adding one asks for the password beside the code. False for an operator who only signs in through a provider. */
             needs_password: boolean;
         };
+        /**
+         * @description What the person can do about the state.
+         * @enum {string}
+         */
+        ConfigSyncRecoveryAction: "apply_configuration" | "check_repository_access" | "check_status" | "choose_repository" | "configure_repository_credentials" | "fix_configuration" | "fix_manifest" | "fix_path_rules" | "keep_local" | "keep_remote" | "observe_remote" | "reconnect_github" | "retry" | "review_revision" | "wait_for_lease" | "wait_for_rollout";
     };
     responses: {
         /** @description Structured API error. */
@@ -27888,7 +27902,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The terminal's name. Empty or left out: the server gives it one. */
+                    name?: string;
+                };
+            };
+        };
         responses: {
             /** @description Created. */
             201: {
@@ -36767,7 +36788,7 @@ export interface operations {
                             last_attempt_at?: string;
                             /** Format: date-time */
                             last_successful_sync_at?: string;
-                            recovery_actions: string[];
+                            recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                             machine_id: string;
                             pull_repository_id?: string;
                             push_repository_id?: string;

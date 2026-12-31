@@ -763,7 +763,7 @@ const syncs = [
     managed_path_count: 14,
     source: "tag_rule",
     last: 3 * hour,
-    conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "both_changed" }],
+    conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "merge_conflict" }],
   },
   {
     machine_id: longMachine,
@@ -1771,7 +1771,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       found && {
         ...found,
         ...(many && { alias: longName(found.alias, 1) }),
-        shared: state.shares.some((s) => s.machine === m[1] && !s.pending),
+        in_team: state.shares.some((s) => s.machine === m[1] && !s.pending),
       }
     )
   }
@@ -1881,7 +1881,8 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       routeDomains.filter((row) => row.tunnel_id === m[1]),
       url,
     )
-  if (/^machines\/[^/]+\/network-latency$/.test(path)) return many ? { items: latencies } : { items: [], relays_missing: "pending" }
+  if (/^machines\/[^/]+\/network-latency$/.test(path))
+    return many ? { items: latencies } : { items: [], relays_missing: "pending" }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/)))
     return named("TunnelHealth", {
       overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready",

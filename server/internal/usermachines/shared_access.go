@@ -103,13 +103,13 @@ func readMachineAccess(ctx context.Context, tx *db.Tx, account string, machines 
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var manage, maintain, shared bool
+		var manage, maintain, inTeam bool
 		var permissions []byte
 		var slot int
 		var machineApproved bool
 		var exitOffers []byte
 		var mayExit bool
-		if err := rows.Scan(&id, &manage, &maintain, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
+		if err := rows.Scan(&id, &manage, &maintain, &inTeam, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
 			return nil, err
 		}
 		machine := byID[id]
@@ -121,7 +121,7 @@ func readMachineAccess(ctx context.Context, tx *db.Tx, account string, machines 
 		if !scoped {
 			machine.ExitWorkspaces = offeredIn
 		}
-		machine.CanManage, machine.CanMaintain, machine.Shared = manage, manage || maintain, shared
+		machine.CanManage, machine.CanMaintain, machine.InTeam = manage, manage || maintain, inTeam
 		machine.NetworkApproved = machineApproved
 		if slot > 0 {
 			machine.AssignedIP = machineaddress.FromSlot(slot).String()

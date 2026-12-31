@@ -332,7 +332,7 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 		m.Ownership = "team"
 		m.OwnerTeamID = row.OwnerTeamID.String
 		m.OwnerAccount = ""
-		m.Shared = true
+		m.InTeam = true
 	}
 	if row.EnrolledAt.Valid {
 		v := row.EnrolledAt.Time

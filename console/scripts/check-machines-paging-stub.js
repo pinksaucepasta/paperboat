@@ -31,7 +31,7 @@
     public_identity_key: "",
     can_manage: true,
     can_maintain: true,
-    shared: false,
+    in_team: false,
     online: true,
     network_approved: true,
     permissions: [],
