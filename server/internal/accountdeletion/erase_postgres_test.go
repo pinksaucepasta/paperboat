@@ -534,7 +534,7 @@ func TestAccountDeletionKeepsTheTeamsTunnelsServed(t *testing.T) {
 	for id, of := range map[string]any{kept: team, gone: nil} {
 		host := "h" + hex.EncodeToString(digest(id))[:20] + ".example.test"
 		f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,'workspace_'||$1,$2)`, id, u.ID)
-		f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,$1,'linux','amd64','/workspace','online','occupied',true,1,$3)`, id, u.ID, of)
+		f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'m'||left(md5($1),8),'linux','amd64','/workspace','online','occupied',true,1,$3)`, id, u.ID, of)
 		f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$1,$3,'https://'||$4,$1,$2,$5)`, id, u.ID, "endpoint_"+uuidFor(id), host, of)
 		f.exec(`INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES('rte_'||$1::text,$1,'web','http','catch_all','http','127.0.0.1:3000',$2,$2)`, id, u.ID)
 		f.exec(`INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_state) VALUES('dom_'||$1::text,$2,$1,'rte_'||$1::text,'app-'||$3::text,'exact','x','t','issuing')`, id, u.ID, host)
