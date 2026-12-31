@@ -27,6 +27,7 @@ import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
 import { SignInPasskeys } from "@/components/passkey-list"
+import { useProof, type SignInProof } from "@/components/proof-fields"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -37,7 +38,8 @@ import { CodeField } from "@/components/code-field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
-type Open = "password" | "setup" | "off" | "codes" | { disconnect: { id: string; name: string } }
+type Provider = { id: string; name: string }
+type Open = "password" | "setup" | "off" | "codes" | { disconnect: Provider } | { connect: Provider }
 
 /** How you sign in to a server with its own accounts: password, second factor and connected providers. */
 export function SignInMethodsSection() {
@@ -45,7 +47,6 @@ export function SignInMethodsSection() {
   const options = useApiQuery(signInOptionsQuery)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState<Open>()
-  const connect = useMutation({ mutationFn: (id: string) => startProvider(id, "connect", "/account") })
   const close = () => {
     setOpen(undefined)
     void queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
@@ -144,13 +145,12 @@ export function SignInMethodsSection() {
                   Disconnect
                 </Button>
               ) : (
-                <Button variant="outline" disabled={connect.isPending} onClick={() => connect.mutate(id)}>
+                <Button variant="outline" onClick={() => setOpen({ connect: { id, name } })}>
                   Connect
                 </Button>
               )}
             </SettingRow>
           ))}
-          <Failed error={connect.error} />
         </>
       )}
       {open === "password" && data && (
@@ -167,7 +167,14 @@ export function SignInMethodsSection() {
           </DialogContent>
         </Dialog>
       )}
-      {typeof open === "object" && (
+      {typeof open === "object" && "connect" in open && data && (
+        <ConnectDialog
+          provider={open.connect}
+          proof={{ password: data.password, code: data.second_factor.on }}
+          close={close}
+        />
+      )}
+      {typeof open === "object" && "disconnect" in open && (
         <ConfirmAction
           open
           onOpenChange={(next) => !next && close()}
@@ -182,6 +189,28 @@ export function SignInMethodsSection() {
         />
       )}
     </Section>
+  )
+}
+
+/** The proof, then the provider's own page. */
+function ConnectDialog({ provider, proof, close }: { provider: Provider; proof: SignInProof; close: () => void }) {
+  const { ready, value, fields } = useProof(proof)
+  return (
+    <FormDialog
+      title={`Connect ${provider.name}`}
+      action="Continue"
+      pending="Continuing…"
+      close={close}
+      valid={ready}
+      run={() => startProvider(provider.id, "connect", "/account", value).then(() => false)}
+    >
+      {(error) => (
+        <>
+          {fields(error)}
+          <p className="text-sm text-muted-foreground">You go on at {provider.name}.</p>
+        </>
+      )}
+    </FormDialog>
   )
 }
 

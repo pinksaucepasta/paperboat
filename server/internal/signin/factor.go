@@ -66,6 +66,7 @@ func (s *Service) VerifyFactor(ctx context.Context, cookie, csrf, code string) (
 // Person is who sets up a second factor: signed in, or on the way and required to.
 type Person struct {
 	UserID, SessionID string // signed in
+	SignedInAt        time.Time
 	Cookie, CSRF      string // on the way
 }
 
@@ -90,7 +91,8 @@ type Enrollment struct {
 	OTPAuthURL string `json:"otpauth_url"`
 }
 
-// SetupFactor makes an authenticator that ConfirmFactor turns on with its first code.
+// SetupFactor makes an authenticator that ConfirmFactor turns on with its first code. Somebody without a password needs a sign-in
+// just now: from then on the codes alone are the proof for every other change.
 func (s *Service) SetupFactor(ctx context.Context, p Person) (Enrollment, error) {
 	secret, cipher, err := credentials.NewSecret(s.Key)
 	if err != nil {
@@ -98,12 +100,16 @@ func (s *Service) SetupFactor(ctx context.Context, p Person) (Enrollment, error)
 	}
 	var email string
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		userID, _, err := holderTx(ctx, tx, p)
+		userID, onTheWay, err := holderTx(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
+		var password bool
+		if err = tx.QueryRow(ctx, `SELECT u.primary_email,c.password_hash IS NOT NULL FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.id=$1`, userID).Scan(&email, &password); err != nil {
 			return err
+		}
+		if onTheWay == nil && !password && !(Proof{SignedInAt: p.SignedInAt}).signedInJustNow() {
+			return ErrSignInAgain
 		}
 		return credentials.People.StartTOTP(ctx, tx, userID, cipher)
 	})

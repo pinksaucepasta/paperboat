@@ -112,19 +112,11 @@ func (s *Service) PasskeysOf(ctx context.Context, userID string) (passkeys.List,
 }
 
 // StartPasskey is what the browser is asked to make a passkey with, for a signed-in person who proves who they are again.
-func (s *Service) StartPasskey(ctx context.Context, userID, current, code string) (options any, err error) {
+func (s *Service) StartPasskey(ctx context.Context, userID string, p Proof) (options any, err error) {
 	if _, err = s.passwordRules(ctx); err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, byID, userID, current)
-	if err != nil {
-		return nil, err
-	}
-	var refused error
-	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		if refused, err = s.proveTx(ctx, tx, c, userID, code); err != nil || refused != nil {
-			return err
-		}
+	err = s.proven(ctx, userID, p, func(ctx context.Context, tx *db.Tx) error {
 		name, err := emailTx(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -132,9 +124,6 @@ func (s *Service) StartPasskey(ctx context.Context, userID, current, code string
 		options, err = s.Passkeys.StartAddTx(ctx, tx, userID, name)
 		return err
 	})
-	if err == nil {
-		err = refused
-	}
 	if err != nil {
 		return nil, passkeyError(err)
 	}

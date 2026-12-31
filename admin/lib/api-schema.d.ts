@@ -10039,7 +10039,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Error codes: wrong_credentials, wrong_code, sign_in_locked, password_rules, password_common.
+         * @description Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Somebody with neither a password nor a second factor needs a sign-in of the last 15 minutes. Error codes: wrong_credentials, wrong_code, sign_in_locked, reauthentication_required, password_rules, password_common.
          */
         put: operations["put_v1_auth_password"];
         post?: never;
@@ -10120,7 +10120,7 @@ export interface paths {
         put?: never;
         /**
          * Start setting up a second factor
-         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Error codes: second_factor_on.
+         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in without a password needs a sign-in of the last 15 minutes. Error codes: second_factor_on, reauthentication_required.
          */
         post: operations["post_v1_auth_second_factor_setup"];
         delete?: never;
@@ -10261,7 +10261,7 @@ export interface paths {
         put?: never;
         /**
          * Start adding a passkey for the console
-         * @description Needs the password and, when the second factor is on, a code. Error codes: wrong_credentials, wrong_code, sign_in_locked, passkey_limit.
+         * @description Needs the password and, when the second factor is on, a code; with neither, a sign-in of the last 15 minutes. Error codes: wrong_credentials, wrong_code, sign_in_locked, reauthentication_required, passkey_limit.
          */
         post: operations["v1_auth_passkeys_start"];
         delete?: never;
@@ -10316,7 +10316,7 @@ export interface paths {
         put?: never;
         /**
          * Start a sign-in with a provider
-         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token. Error codes: address_not_allowed, provider_unreachable.
+         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token, the password and a code where the person has them, and with neither a sign-in of the last 15 minutes. Error codes: address_not_allowed, provider_unreachable, wrong_credentials, wrong_code, sign_in_locked, reauthentication_required.
          */
         post: operations["post_v1_auth_providers_provider_id_start"];
         delete?: never;
@@ -45122,6 +45122,10 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     purpose: "sign_in" | "connect" | "admin_panel";
+                    /** @description For connect. Left out by someone who has none. */
+                    password?: string;
+                    /** @description For connect, with the second factor on: a code of the authenticator. */
+                    code?: string;
                 };
             };
         };

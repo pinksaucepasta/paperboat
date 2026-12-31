@@ -266,11 +266,10 @@ func mayMailTx(ctx context.Context, tx *db.Tx, form, email string) (bool, error)
 	return int(count) <= mailsPerHour, err
 }
 
-// ChangePassword is for a signed-in person: the present password, or none for somebody who has only used a provider so far,
-// and a code of the authenticator when the second factor is on (never a recovery code, as in the admin panel). Every other
+// ChangePassword is for a signed-in person who proves who they are (proveTx; never with a recovery code, as in the admin panel). Every other
 // sign-in ends; joined computers, API tokens and AI agents stay.
-func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current, code, next string) error {
-	c, err := s.check(ctx, byID, userID, current)
+func (s *Service) ChangePassword(ctx context.Context, userID, sessionID string, p Proof, next string) error {
+	c, err := s.check(ctx, byID, userID, p.Password)
 	if err != nil {
 		return err
 	}
@@ -281,7 +280,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	var refused error
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		if refused, err = s.proveTx(ctx, tx, c, userID, code); err != nil || refused != nil {
+		if refused, err = s.proveTx(ctx, tx, c, userID, p); err != nil || refused != nil {
 			return err
 		}
 		// A next authenticator somebody else began with the old password goes with it.
@@ -315,10 +314,40 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	return refused
 }
 
+// Proof is what a signed-in person brings to a change of how they sign in.
+type Proof struct {
+	Password, Code string
+	SignedInAt     time.Time // of the session
+}
+
+// recentSignIn is how old a sign-in may be that stands for the proof of somebody with neither a password nor an authenticator.
+const recentSignIn = 15 * time.Minute
+
+func (p Proof) signedInJustNow() bool { return time.Since(p.SignedInAt) <= recentSignIn }
+
+// proven runs apply once the person proved who they are.
+func (s *Service) proven(ctx context.Context, userID string, p Proof, apply func(ctx context.Context, tx *db.Tx) error) error {
+	c, err := s.check(ctx, byID, userID, p.Password)
+	if err != nil {
+		return err
+	}
+	var refused error
+	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if refused, err = s.proveTx(ctx, tx, c, userID, p); err != nil || refused != nil {
+			return err
+		}
+		return apply(ctx, tx)
+	})
+	if err == nil {
+		err = refused
+	}
+	return err
+}
+
 // proveTx is the fresh proof that a change of how somebody signs in needs, so that a stolen open session is not enough: the
-// password (c, of userID), or none for somebody who has only used a provider so far, and a code of the authenticator when the
-// second factor is on. refused says what was wrong; the caller commits, so that it counts.
-func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, code string) (refused, err error) {
+// password (c, of userID) where there is one, and a code of the authenticator when the second factor is on; with neither, a
+// sign-in just now. refused says what was wrong; the caller commits, so that it counts.
+func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID string, p Proof) (refused, err error) {
 	if c.stored != "" {
 		if right, err := s.spendTx(ctx, tx, c, true); err != nil {
 			return nil, err
@@ -327,10 +356,16 @@ func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, cod
 		}
 	}
 	on, err := credentials.People.Enrolled(ctx, tx, userID)
-	if err != nil || !on {
+	if err != nil {
 		return nil, err
 	}
-	right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, code, time.Now(), true)
+	if !on {
+		if c.stored == "" && !p.signedInJustNow() {
+			return ErrSignInAgain, nil
+		}
+		return nil, nil
+	}
+	right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, p.Code, time.Now(), true)
 	if err != nil || right {
 		return nil, err
 	}

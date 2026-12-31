@@ -70,6 +70,59 @@ await section("the offer", () =>
     },
   }),
 )
+await section("connecting a provider", async () => {
+  for (const has of [true, false]) {
+    const it = await start({}, [own, ...session])
+    const sent = []
+    await it.context.route(/\/api\/v1\/auth\/options/, (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            password: true,
+            passkeys: true,
+            registrations: "everyone",
+            mail: false,
+            providers: [{ provider_id: "company", name: "Company" }],
+          },
+        },
+      }),
+    )
+    const second_factor = { on: has, required: false, recovery_codes_left: has ? 10 : 0 }
+    await it.context.route(/\/api\/v1\/auth\/methods/, (route) =>
+      route.fulfill({ json: { data: { password: has, second_factor, providers: [] } } }),
+    )
+    await it.context.route(/\/api\/v1\/auth\/providers\/company\/start/, (route) => {
+      sent.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 401,
+        json: has
+          ? { error: { code: "wrong_code", message: "Wrong code." } }
+          : { error: { code: "reauthentication_required", message: "Sign in again first." } },
+      })
+    })
+    await it.page.goto(`${origin}/account`, { timeout: 90_000 })
+    await it.page.waitForFunction(() => !document.querySelector(".shell-delay"))
+    await button(it.page, "Connect").click()
+    const dialog = it.page.getByRole("dialog")
+    if (has) {
+      await dialog.getByLabel("Password").fill(password)
+      await picture(it.page, "console-connect")
+      await dialog.getByLabel("6-digit code").fill("123456") // the sixth digit sends the form
+      pass("connecting a provider: a wrong code is said", await shown(dialog.getByText("Wrong code.")))
+      const { purpose, password: typed, code } = sent[0]
+      pass("connecting a provider sends the proof", purpose === "connect" && typed === password && code === "123456")
+    } else {
+      await button(dialog, "Continue").click()
+      await button(dialog, "Sign in").waitFor()
+      await picture(it.page, "console-connect-again")
+      const left = it.page.waitForRequest((request) => request.url().includes("reauth=1&return_to=%2Faccount"))
+      await button(dialog, "Sign in").click()
+      await left
+      pass("without a password and an authenticator it asks for a new sign-in", true)
+    }
+    await it.context.close()
+  }
+})
 await section("our own cloud, where WorkOS does the sign-in", async () => {
   server = account([listed("Mac", 9)])
   const { context, page } = await start({ selfHosted: false }, session)

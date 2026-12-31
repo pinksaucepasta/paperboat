@@ -217,7 +217,7 @@ func TestGuessesFromManyNetworksLockTheAccount(t *testing.T) {
 	// A signed-in person's wrong password counts for the account, wherever they are.
 	other, email := s.account(t, ctx)
 	for n := range credentials.MaxFailures {
-		if err := s.ChangePassword(from(30+n), other, "", "not the password", "", testPassword+" 2"); err != ErrWrongCredentials {
+		if err := s.ChangePassword(from(30+n), other, "", Proof{Password: "not the password"}, testPassword+" 2"); err != ErrWrongCredentials {
 			t.Fatal(err)
 		}
 	}
@@ -495,11 +495,11 @@ func TestAFirstPasswordNeedsTheSecondFactor(t *testing.T) {
 	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET password_hash=NULL WHERE user_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ChangePassword(ctx, id, "", "", "", testPassword); err != ErrWrongCode {
+	if err := s.ChangePassword(ctx, id, "", Proof{}, testPassword); err != ErrWrongCode {
 		t.Fatalf("without a code: %v", err)
 	}
 	code, _ := credentials.TOTPCode(secret, time.Now())
-	if err := s.ChangePassword(ctx, id, "", "", code, testPassword); err != nil {
+	if err := s.ChangePassword(ctx, id, "", Proof{Code: code}, testPassword); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactor {
@@ -539,15 +539,15 @@ func TestAPasswordChangeNeedsTheAuthenticator(t *testing.T) {
 	s.agent(t, ctx, id)
 	const next = "another long test password"
 	for _, code := range []string{"", recovery[0]} {
-		if err := s.ChangePassword(ctx, id, "", testPassword, code, next); err != ErrWrongCode {
+		if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, Code: code}, next); err != ErrWrongCode {
 			t.Fatalf("with %q: %v", code, err)
 		}
 	}
 	code, _ := credentials.TOTPCode(secret, time.Now())
-	if err := s.ChangePassword(ctx, id, "", "not the password", code, next); err != ErrWrongCredentials {
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: "not the password", Code: code}, next); err != ErrWrongCredentials {
 		t.Fatalf("wrong password: %v", err)
 	}
-	if err := s.ChangePassword(ctx, id, "", testPassword, code, next); err != nil {
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, Code: code}, next); err != nil {
 		t.Fatalf("a wrong password leaves the code unspent: %v", err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1 AND next_secret_cipher IS NOT NULL`, id); n != 0 {

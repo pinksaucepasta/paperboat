@@ -113,7 +113,8 @@ export async function servePasskeys(context, server, at, signedIn) {
     if (step === "sign-in") {
       const used = server.passkeys.find(({ id }) => id === body.credential.id)
       const verified = Buffer.from(body.credential.response.authenticatorData, "base64url")[32] & 4
-      if (!used) return refuse(route, 401, "passkey_unknown", "This passkey was not accepted. Use another way to sign in.")
+      if (!used)
+        return refuse(route, 401, "passkey_unknown", "This passkey was not accepted. Use another way to sign in.")
       if (!answers(server, body.credential) || !verified)
         return refuse(route, 401, "passkey_refused", "This passkey was not accepted. Use another way to sign in.")
       used.last_used_at = new Date().toISOString()

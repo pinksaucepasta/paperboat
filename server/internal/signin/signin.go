@@ -52,6 +52,7 @@ const (
 	ErrName             Error = "name_required"
 	ErrInvalid          Error = "invalid_request"
 	ErrForbidden        Error = "forbidden"
+	ErrSignInAgain      Error = "reauthentication_required"
 	ErrPasskeyRefused   Error = "passkey_refused"
 	ErrPasskeyUnknown   Error = "passkey_unknown"
 	ErrPasskeyLimit     Error = "passkey_limit"

@@ -26,7 +26,7 @@ import (
 // withPasskey gives a person without an authenticator a passkey for the console.
 func (s *Service) withPasskey(t *testing.T, ctx context.Context, userID string) *passkeystest.Key {
 	t.Helper()
-	options, err := s.StartPasskey(ctx, userID, testPassword, "")
+	options, err := s.StartPasskey(ctx, userID, Proof{Password: testPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,13 +52,13 @@ func TestAPasskeyIsAddedWithProofAndSignsInForBothFactors(t *testing.T) {
 	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
 	code, _ := credentials.TOTPCode(secret, time.Now())
 
-	if _, err := s.StartPasskey(ctx, id, "not the password", code); !errors.Is(err, ErrWrongCredentials) {
+	if _, err := s.StartPasskey(ctx, id, Proof{Password: "not the password", Code: code}); !errors.Is(err, ErrWrongCredentials) {
 		t.Fatalf("an open session and a wrong password: %v", err)
 	}
-	if _, err := s.StartPasskey(ctx, id, testPassword, "000000"); !errors.Is(err, ErrWrongCode) {
+	if _, err := s.StartPasskey(ctx, id, Proof{Password: testPassword, Code: "000000"}); !errors.Is(err, ErrWrongCode) {
 		t.Fatalf("an open session and a wrong code: %v", err)
 	}
-	options, err := s.StartPasskey(ctx, id, testPassword, code)
+	options, err := s.StartPasskey(ctx, id, Proof{Password: testPassword, Code: code})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestAPasskeyWithAHugeKeyIsRefused(t *testing.T) {
 	s, ctx := testService(t)
 	id, _ := s.account(t, ctx)
 	for bytes, fits := range map[int]bool{8192 / 8: true, 8192/8 + 1: false} {
-		options, err := s.StartPasskey(ctx, id, testPassword, "")
+		options, err := s.StartPasskey(ctx, id, Proof{Password: testPassword})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -247,7 +247,7 @@ func TestAPasskeyThatIsNotRightIsRefused(t *testing.T) {
 	}
 	refused("too late", key.Use(late))
 
-	adding, err := s.StartPasskey(ctx, id, testPassword, "")
+	adding, err := s.StartPasskey(ctx, id, Proof{Password: testPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestAPasskeyIsAddedOnlyByWhomItWasMadeFor(t *testing.T) {
 	id, _ := s.account(t, ctx)
 	other, _ := s.account(t, ctx)
 	start := func() any {
-		options, err := s.StartPasskey(ctx, id, testPassword, "")
+		options, err := s.StartPasskey(ctx, id, Proof{Password: testPassword})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +298,7 @@ func TestAPasskeyIsAddedOnlyByWhomItWasMadeFor(t *testing.T) {
 	for range passkeys.Maximum {
 		s.withPasskey(t, ctx, id)
 	}
-	if _, err := s.StartPasskey(ctx, id, testPassword, ""); !errors.Is(err, ErrPasskeyLimit) {
+	if _, err := s.StartPasskey(ctx, id, Proof{Password: testPassword}); !errors.Is(err, ErrPasskeyLimit) {
 		t.Fatalf("one too many: %v", err)
 	}
 }
@@ -508,7 +508,7 @@ func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 	for id, where := range map[string]string{
 		both: "under Account and in the admin panel.", panel: "in the admin panel, under My sign-in.", console: "under Account.", without: "",
 	} {
-		if err := s.ChangePassword(ctx, id, "", testPassword, "", testPassword+" 2"); err != nil {
+		if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword}, testPassword+" 2"); err != nil {
 			t.Fatal(err)
 		}
 		reset, err := s.ResetLink(ctx, "operator_test", "admin", id)
