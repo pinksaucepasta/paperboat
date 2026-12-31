@@ -55,7 +55,7 @@ await page.evaluate(
 )
 const listed = await page
   .waitForFunction(
-    (t) => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.innerText.includes(t)),
+    (t) => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.textContent.includes(t)),
     tag,
     { timeout: 20000 },
   )

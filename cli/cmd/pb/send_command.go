@@ -301,8 +301,8 @@ func (run sendRun) send(destination api.UserMachine, known bool) error {
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput) error {
-			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, output.waiting)
+		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput, waiting func(string)) error {
+			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, waiting)
 		})
 	}
 	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {
