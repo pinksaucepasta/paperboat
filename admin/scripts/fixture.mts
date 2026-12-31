@@ -2303,6 +2303,18 @@ export function startFixture(port: number) {
             mfa: pending.get(session) ?? "verified",
           },
         })
+      if (url.pathname === "/v1/operator/passkeys" && req.method === "GET")
+        return send(200, {
+          data: {
+            user_handle: "b3A",
+            passkeys: [
+              { id: "bWFj", name: "iCloud Keychain", created_at: ago(40 * day), last_used_at: ago(3 * hour) },
+              { id: "a2V5", name: "Security key", created_at: ago(90 * day), last_used_at: null },
+            ],
+            maximum: 10,
+            needs_password: true,
+          },
+        })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture")
           return refused(403, "forbidden", "Operator session or CSRF token is invalid.")

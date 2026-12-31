@@ -26,6 +26,7 @@ type Options struct {
 	Registrations string         `json:"registrations"`
 	Providers     []ProviderName `json:"providers"`
 	Mail          bool           `json:"mail"`
+	Passkeys      bool           `json:"passkeys"`
 }
 
 func (s *Service) Options(ctx context.Context) (Options, error) {
@@ -33,7 +34,7 @@ func (s *Service) Options(ctx context.Context) (Options, error) {
 	if err != nil {
 		return Options{}, err
 	}
-	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}}
+	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}, Passkeys: rules.Password && s.Passkeys != nil}
 	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
 		return Options{}, err
 	}

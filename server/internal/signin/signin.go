@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -51,6 +52,9 @@ const (
 	ErrName             Error = "name_required"
 	ErrInvalid          Error = "invalid_request"
 	ErrForbidden        Error = "forbidden"
+	ErrPasskeyRefused   Error = "passkey_refused"
+	ErrPasskeyLimit     Error = "passkey_limit"
+	ErrPasskeyKnown     Error = "passkey_known"
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"
@@ -74,6 +78,7 @@ const (
 
 	methodPassword = "password"
 	methodLink     = "link"
+	methodPasskey  = "passkey"
 )
 
 type Service struct {
@@ -90,6 +95,8 @@ type Service struct {
 	ConsoleOrigin, AdminOrigin string
 	// OIDC asks the providers (ProviderClient).
 	OIDC *oidclogin.Client
+	// Passkeys are the console's; nil where none can belong to its address.
+	Passkeys *passkeys.App
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.
@@ -98,6 +105,7 @@ type Outcome struct {
 	JoinedTeam *auth.JoinedTeam
 	Session    *auth.Session         // console: the session, or the unfinished sign-in under the same cookie names
 	Operator   *operatorauth.Session // admin panel
+	Passkeys   *passkeys.AfterSignIn // signed in to the console
 }
 
 // identity is a person at a provider.
@@ -114,7 +122,7 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 	if err != nil {
 		return Outcome{}, err
 	}
-	if enrolled {
+	if enrolled && method != methodPasskey { // a passkey is both factors
 		// Wrong codes share the count of wrong passwords, so only the right code clears it.
 		return s.pendingTx(ctx, tx, userID, stepFactor, method)
 	}
@@ -122,13 +130,13 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 	if err != nil {
 		return Outcome{}, err
 	}
-	if required {
+	if required && !enrolled {
 		if err = credentials.People.Clear(ctx, tx, userID); err != nil {
 			return Outcome{}, err
 		}
 		return s.pendingTx(ctx, tx, userID, stepFactorSetup, method)
 	}
-	return s.finishTx(ctx, tx, userID, method)
+	return s.finishTx(ctx, tx, userID, method, method == methodPassword)
 }
 
 // factorRequiredTx: the rules ask everybody for a second factor, and always an admin.
@@ -153,12 +161,17 @@ func (s *Service) pendingTx(ctx context.Context, tx *db.Tx, userID, step, method
 }
 
 // finishTx makes the session. It is a new one with a new cookie, so nobody who knew the unfinished sign-in's cookie has it.
-func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
+// offers: a passkey may be offered now.
+func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string, offers bool) (Outcome, error) {
 	if err := credentials.People.Clear(ctx, tx, userID); err != nil {
 		return Outcome{}, err
 	}
 	session, err := s.Auth.CreateOwnSessionTx(ctx, tx, userID, method)
-	return Outcome{State: StateSignedIn, Session: &session}, err
+	if err != nil {
+		return Outcome{}, err
+	}
+	after, err := s.afterPasskeysTx(ctx, tx, userID, offers)
+	return Outcome{State: StateSignedIn, Session: &session, Passkeys: after}, err
 }
 
 // waiting is an unfinished sign-in.
@@ -219,6 +232,9 @@ func (s *Service) confirmAddressTx(ctx context.Context, tx *db.Tx, userID string
 			return nil, err
 		}
 	}
+	if err := passkeys.RemoveAccountsTx(ctx, tx, userID); err != nil {
+		return nil, err
+	}
 	for _, query := range []string{
 		`DELETE FROM user_identities WHERE user_id=$1`,
 		`UPDATE peer_endpoint_certificates SET revoked_at=now(),revocation_reason='account_revoked' WHERE user_id=$1 AND revoked_at IS NULL`,
@@ -256,7 +272,11 @@ func (s *Service) OperatorChangedTx(ctx context.Context, tx *db.Tx, userID strin
 	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
 		return err
 	}
-	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed")
+	kept, err := keptPasskeysTx(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed", kept...)
 }
 
 // floor waits until the answer took as long as it takes for any address.

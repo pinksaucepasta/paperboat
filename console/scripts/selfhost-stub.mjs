@@ -88,6 +88,15 @@ export function selfhost(method, path, body, mail = true, me = "") {
       registrations: "everyone",
       providers: [{ provider_id: "company", name: "Pocket ID" }],
       mail: true,
+      passkeys: true,
+    },
+    "auth/passkeys": {
+      user_handle: "bGlzYQ",
+      passkeys: [
+        { id: "cGhvbmU", name: "iCloud Keychain", created_at: ago(40 * day), last_used_at: ago(3 * hour) },
+        { id: "a2V5", name: "Security key", created_at: ago(90 * day), last_used_at: null },
+      ],
+      maximum: 10,
     },
     "auth/methods": {
       password: true,

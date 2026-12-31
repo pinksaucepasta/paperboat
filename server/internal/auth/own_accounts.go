@@ -48,7 +48,7 @@ func (s *Service) createSessionTx(ctx context.Context, tx *db.Tx, userID, method
 		return Session{}, err
 	}
 	client := audit.ClientFrom(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, browserName(client.UserAgent), client.IP); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, BrowserName(client.UserAgent), client.IP); err != nil {
 		return Session{}, err
 	}
 	return session, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_in", ResourceType: "user", ResourceID: userID,
@@ -99,8 +99,8 @@ func (s *Service) ProviderCookie(r *http.Request) string {
 	return cookie.Value
 }
 
-// browserName is a browser and its system in words; "" when the header says neither.
-func browserName(agent string) string {
+// BrowserName is a browser and its system in words; "" when the header says neither.
+func BrowserName(agent string) string {
 	find := func(names ...string) string {
 		for i := 0; i < len(names); i += 2 {
 			if strings.Contains(agent, names[i]) {

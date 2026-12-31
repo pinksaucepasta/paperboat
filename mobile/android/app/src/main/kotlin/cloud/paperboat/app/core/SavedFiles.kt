@@ -286,6 +286,12 @@ internal class SavedFiles(private val context: Context, private val save: Device
             }
         }
 
+        /** Returns once what is in the app is saved, or could not be. Never on the main thread. */
+        fun settle(context: Context) {
+            val app = context.applicationContext
+            pool.submit { sweepAll(app, announce = false) }.get()
+        }
+
         private fun sweepAll(app: Context, announce: Boolean) {
             val before = problem?.message
             val files = SavedFiles(app)

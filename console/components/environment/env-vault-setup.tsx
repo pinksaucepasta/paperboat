@@ -7,12 +7,15 @@ import {
   answerPasskeyOffer,
   makePasskey,
   passkeysQuery,
+  sharePasskey,
   usePasskeyChange,
   usePasskeySupport,
 } from "@/lib/envvault/passkeys"
+import { signInPasskeysQuery } from "@/lib/accounts"
 import { newRecoveryCode, setUpVault } from "@/lib/envvault/protection"
+import type { PasskeyList } from "@/lib/passkeys"
 import { Button } from "@/components/button"
-import { NamePasskey } from "@/components/environment/env-passkeys"
+import { NamePasskey, SignInPasskeyFirst, useSignInPasskeys } from "@/components/environment/env-passkeys"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
 import { ErrorMessage } from "@/components/error-reference"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -98,7 +101,19 @@ export function EnvVaultSetup({ onSettingUp, onDone }: { onSettingUp?: (on: bool
 
 /** The vault exists and is open: a passkey beside its password, or not. */
 function PasskeyStep({ password, onDone }: { password: string; onDone: () => void }) {
-  const make = useMutation({ mutationFn: () => makePasskey(password) })
+  const client = useQueryClient()
+  const { loading, usable, proof } = useSignInPasskeys()
+  const [first, setFirst] = useState(false)
+  const make = useMutation({
+    mutationFn: async (added: PasskeyList["passkeys"] | undefined) => {
+      const signIn = added ?? usable
+      if (!signIn) return makePasskey(password)
+      const passkeys = await sharePasskey(password, signIn)
+      if (!passkeys) return undefined
+      client.setQueryData(passkeysQuery.queryKey, passkeys)
+      onDone()
+    },
+  })
   const skip = usePasskeyChange(answerPasskeyOffer)
   return (
     <Empty className="py-16 in-[[role=dialog]]:p-0">
@@ -135,13 +150,27 @@ function PasskeyStep({ password, onDone }: { password: string; onDone: () => voi
               >
                 Not now
               </Button>
-              <Button size="lg" disabled={make.isPending} onClick={() => make.mutate()}>
+              <Button
+                size="lg"
+                disabled={make.isPending || loading}
+                onClick={() => (usable?.length === 0 ? setFirst(true) : make.mutate(undefined))}
+              >
                 {make.isPending ? "Adding…" : "Add passkey"}
               </Button>
             </div>
           </>
         )}
       </div>
+      {first && proof && (
+        <SignInPasskeyFirst
+          proof={proof}
+          onAdded={() => {
+            setFirst(false)
+            make.mutate(client.getQueryData(signInPasskeysQuery.queryKey)?.passkeys)
+          }}
+          onClose={() => setFirst(false)}
+        />
+      )}
     </Empty>
   )
 }

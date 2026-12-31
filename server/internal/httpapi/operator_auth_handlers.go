@@ -59,15 +59,22 @@ func operatorSetupRequest(w http.ResponseWriter, r *http.Request, setup bool) (e
 	}
 	return body.Email, body.Password, body.Token, body.Name, true
 }
+
+// operatorSignedIn answers how far an operator's sign-in is, with the cookie that holds it.
+func operatorSignedIn(w http.ResponseWriter, session operatorauth.Session) {
+	setOperatorCookie(w, session)
+	out := map[string]any{"email": session.Account.Email, "role": session.Account.Role, "csrf_token": session.CSRF, "mfa": session.MFA}
+	if session.Passkeys != nil {
+		out["passkeys"] = session.Passkeys
+	}
+	noStore(w)
+	writeJSON(w, 200, SuccessResponse{Data: out})
+}
+
 func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	service := opts.OperatorAuth
 	if service == nil {
 		return
-	}
-	finish := func(w http.ResponseWriter, r *http.Request, session operatorauth.Session) {
-		setOperatorCookie(w, session)
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": session.Account.Email, "role": session.Account.Role, "csrf_token": session.CSRF, "mfa": session.MFA}})
 	}
 	mux.HandleFunc("POST /v1/operator/setup", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
@@ -95,7 +102,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 503, "operator_unavailable", "Operator setup is unavailable.", err)
 			return
 		}
-		finish(w, r, session)
+		operatorSignedIn(w, session)
 	})
 	mux.HandleFunc("POST /v1/operator/login", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
@@ -118,7 +125,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 503, "operator_unavailable", "Operator sign-in is unavailable.", err)
 			return
 		}
-		finish(w, r, session)
+		operatorSignedIn(w, session)
 	})
 	mux.HandleFunc("GET /v1/operator/me", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
@@ -146,6 +153,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": features}})
 	})
 	registerOperatorMFA(mux, opts)
+	registerOperatorPasskeys(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
 			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")

@@ -25,6 +25,9 @@ func TestCAIsForItsDomainOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := OpenCA(filepath.Dir(first.Path), "other.example"); err == nil || !strings.Contains(err.Error(), "delete") {
+		t.Errorf("another domain on the same authority: %v", err)
+	}
 	roots := x509.NewCertPool()
 	roots.AddCert(first.certificate)
 	for name, trusted := range map[string]bool{"*.tunnel.localhost": true, "*.example.com": false} {

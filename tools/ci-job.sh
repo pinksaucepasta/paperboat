@@ -365,7 +365,7 @@ bun_module() { # console and admin
   step "$job in a browser" && install_chromium
   if in_shard 1; then loading_check; fi
   mkdir -p /tmp/ci-output/shots
-  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; elif [ "$SHARD" != 1 ]; then console_browser; fi
+  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; SHOTS=/tmp/ci-output/shots/passkeys in_dir admin timeout 600 node scripts/check-passkeys.mjs; elif [ "$SHARD" != 1 ]; then console_browser; fi
 }
 
 in_shard() { [ -z "$SHARD" ] || [ "$SHARD" = "$1" ]; }
@@ -427,6 +427,7 @@ console_checks_b() {
   done
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
   ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/passkeys in_dir console timeout 900 node scripts/check-vault-passkeys.mjs # a name: no passkey belongs to an address
+  ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/sign-in-passkeys in_dir console timeout 600 node scripts/check-sign-in-passkeys.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
 }
