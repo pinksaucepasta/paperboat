@@ -56,13 +56,13 @@ func TestAddTracker(t *testing.T) {
 	c := containers.ServerConfig{Domain: "boat.example.com", Tracker: "errors.boat.example.com"}
 	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,tracker\nPAPERBOAT_DOMAIN=boat.example.com\n")
 	extra := map[string]string{}
-	if _, err := addTracker(t.Context(), dir, c, file, false, "", nil, extra); err != nil || len(extra) == 0 {
+	if _, err := addTracker(t.Context(), dir, c, file, false, "", extra); err != nil || len(extra) == 0 {
 		t.Fatal(err)
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
 		t.Error("a check wrote something")
 	}
-	keys, err := addTracker(t.Context(), dir, c, file, true, "postgres://paperboat:pw@127.0.0.1:5432/paperboat", nil, extra)
+	keys, err := addTracker(t.Context(), dir, c, file, true, "postgres://paperboat:pw@127.0.0.1:5432/paperboat", extra)
 	if err != nil || extra[sentryDSN] != keys.DSN(c.Tracker, "server") {
 		t.Fatal(err, extra)
 	}
@@ -71,7 +71,7 @@ func TestAddTracker(t *testing.T) {
 		t.Error(pages, err)
 	}
 	both, _ := settings.Parse(file.Text() + "PAPERBOAT_SENTRY_DSN=https://key@tracker.example.net/7\n")
-	if _, err := addTracker(t.Context(), dir, c, both, true, "", nil, extra); err == nil || !strings.Contains(err.Error(), "take one of them out") {
+	if _, err := addTracker(t.Context(), dir, c, both, true, "", extra); err == nil || !strings.Contains(err.Error(), "take one of them out") {
 		t.Error("two trackers:", err)
 	}
 	own, _ := settings.Parse("PAPERBOAT_SENTRY_DSN=https://key@tracker.example.net/7\n")

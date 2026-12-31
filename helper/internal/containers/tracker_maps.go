@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // The console and admin images carry the source maps of their scripts in mapsInImage, which no page serves. pbh gives them to the
@@ -67,6 +69,25 @@ func giveTrackerMaps(ctx context.Context, name, owner string, images []string) e
 		})
 	}
 	return err
+}
+
+// keepTrackerMaps gives them beside keepTracker, whose limits never wait for it.
+func (s *serverRuntime) keepTrackerMaps(ctx context.Context, name string) {
+	defer safego.Report()
+	for said := ""; ctx.Err() == nil; {
+		wait, problem := mapsAgain, ""
+		if err := giveTrackerMaps(ctx, name, s.owner, s.c.TrackerPages); err != nil && ctx.Err() == nil {
+			wait, problem = mapsRetry, err.Error()
+		}
+		if problem != "" && problem != said {
+			fmt.Fprintf(s.out, "The error tracker shows errors of the console and the admin panel without readable code for now, pbh tries again: %s\n", problem)
+		}
+		said = problem
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
 }
 
 // trackerMaps runs tracker_maps.py, which says what is missing.

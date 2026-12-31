@@ -265,7 +265,13 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 	if err != nil {
 		return err
 	}
-	for _, part := range [][2]string{{"server", c.Images.Server}, {"proxy", c.Images.Proxy}, {"console", c.Images.Console}, {"admin panel", c.Images.Admin}} {
+	parts := [][2]string{{"server", c.Images.Server}, {"proxy", c.Images.Proxy}, {"console", c.Images.Console}, {"admin panel", c.Images.Admin}}
+	for _, image := range c.TrackerPages { // a page on another machine: the tracker needs its source maps
+		if image != c.Images.Console && image != c.Images.Admin {
+			parts = append(parts, [2]string{"error tracker", image})
+		}
+	}
+	for _, part := range parts {
 		image := part[1]
 		if image == "" {
 			continue

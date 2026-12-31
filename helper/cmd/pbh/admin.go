@@ -91,11 +91,12 @@ func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 		return withMessage("the server gave no link; see its reason above, or run pbh status", err)
 	}
 	if c, err := containers.LoadServerConfig(o.dir); err == nil && c.Tracker != "" {
-		tracker, err := containers.TrackerLink(ctx, o.dir)
+		tracker, email, err := containers.TrackerLink(ctx, o.dir)
 		if err != nil {
-			tracker = "No link: " + err.Error() + "."
+			fmt.Fprintf(out, "\nThe error tracker is separate. No link for it: %v.\n", err)
+			return nil
 		}
-		fmt.Fprintf(out, "\nThe error tracker is separate. Sign in there with %s, after you chose a password here:\n%s\n", c.Email, tracker)
+		fmt.Fprintf(out, "\nThe error tracker is separate. Sign in there with %s, after you chose a password here:\n%s\n", email, tracker)
 	}
 	return nil
 }

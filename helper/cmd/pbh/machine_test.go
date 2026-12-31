@@ -25,7 +25,8 @@ import (
 func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 	file, err := settings.Parse(strings.Join([]string{"PAPERBOAT_PARTS=server,node", "PAPERBOAT_DATABASE_DSN=postgres://u:hidden-1@db/x", "PAPERBOAT_WORKOS_API_KEY_FILE=/hidden-2",
 		"PAPERBOAT_DNS_PROVIDER=acme", "PAPERBOAT_DNS_API_TOKEN=hidden-3", "PAPERBOAT_BACKUP_TO_TYPE=sftp", "PAPERBOAT_BACKUP_TO_PASSWORD=hidden-4", "PAPERBOAT_REGISTRY_TOKEN=hidden-5",
-		"PAPERBOAT_HTTPS_PROXY=http://u:hidden-6@proxy.example.test", "PAPERBOAT_HTTP_PROXY=http://proxy.example.test", "PAPERBOAT_TYPO=hidden-7"}, "\n"))
+		"PAPERBOAT_HTTPS_PROXY=http://u:hidden-6@proxy.example.test", "PAPERBOAT_HTTP_PROXY=http://proxy.example.test", "PAPERBOAT_TYPO=hidden-7",
+		"PAPERBOAT_ERROR_TRACKER_DATABASE_DSN=postgres://u:hidden-8@db/y"}, "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 		}
 		values[s.Name] = s.Value
 	}
-	if len(values) != 10 || values["PAPERBOAT_DNS_PROVIDER"] != "acme" || values["PAPERBOAT_HTTP_PROXY"] == "" || values["PAPERBOAT_PARTS"] != "server,node" {
+	if len(values) != 11 || values["PAPERBOAT_DNS_PROVIDER"] != "acme" || values["PAPERBOAT_HTTP_PROXY"] == "" || values["PAPERBOAT_PARTS"] != "server,node" {
 		t.Errorf("shown %v", values)
 	}
 }

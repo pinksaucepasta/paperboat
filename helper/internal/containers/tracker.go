@@ -31,7 +31,7 @@ const (
 	trackerUser    = 5000 // the image's own
 	// trackerDays is how long events are kept.
 	trackerDays = 30
-	// trackerConnections of the 100 the database has.
+	// trackerConnections of its server; a script pbh runs in the container may open as many again (database.trackerLimit).
 	trackerConnections = 5
 	// TrackerProjectEvents is how many events a project may send in a day (UTC).
 	TrackerProjectEvents = 5000
@@ -71,6 +71,8 @@ func trackerFolder(dir string) string   { return filepath.Join(dir, "tracker") }
 func trackerKeysFile(dir string) string { return filepath.Join(trackerFolder(dir), "keys.json") }
 func trackerEnvFile(dir string) string  { return filepath.Join(trackerFolder(dir), "env") }
 func trackerCAFile(dir string) string   { return filepath.Join(trackerFolder(dir), "database-ca.crt") }
+func trackerDSNFile(dir string) string  { return filepath.Join(trackerFolder(dir), "database-url") }
+func trackerKeyFile(dir string) string  { return filepath.Join(trackerFolder(dir), "secret-key") }
 func trackerUploads(dir string) string  { return filepath.Join(trackerFolder(dir), "uploads") }
 
 // TrackerContainer is the Docker container of the installation's error tracker.
@@ -97,13 +99,27 @@ func PrepareTracker(dir, host, connection string, keys TrackerKeys) error {
 	if err != nil {
 		return err
 	}
-	if err := WritePrivateFile(trackerEnvFile(dir), []byte(trackerEnvironment(host, connection, keys))); err != nil {
+	if err := errors.Join(writeTrackerFile(trackerDSNFile(dir), []byte(connection)), writeTrackerFile(trackerKeyFile(dir), []byte(keys.Secret)),
+		WritePrivateFile(trackerEnvFile(dir), []byte(trackerEnvironment(host)))); err != nil {
 		return fmt.Errorf("write the error tracker's settings: %w", err)
 	}
 	return nil
 }
 
-const trackerCAInContainer = "/database-ca.crt"
+// Where the container finds the files with secrets: what is in its environment, docker inspect shows.
+const (
+	trackerCAInContainer  = "/database-ca.crt"
+	trackerDSNInContainer = "/run/secrets/database-url"
+	trackerKeyInContainer = "/run/secrets/secret-key"
+)
+
+// writeTrackerFile writes a file that only the container's user (and root) reads.
+func writeTrackerFile(path string, data []byte) error {
+	if err := WritePrivateFile(path, data); err != nil || os.Geteuid() != 0 {
+		return err
+	}
+	return os.Chown(path, trackerUser, trackerUser)
+}
 
 // trackerCA gives the container its own copy of the certificate authority connection names, which only root may read where it is.
 func trackerCA(dir, connection string) (string, error) {
@@ -123,13 +139,8 @@ func trackerCA(dir, connection string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the certificate authority of the error tracker's database: %w", err)
 	}
-	if err := WritePrivateFile(trackerCAFile(dir), ca); err != nil {
+	if err := writeTrackerFile(trackerCAFile(dir), ca); err != nil {
 		return "", err
-	}
-	if os.Geteuid() == 0 {
-		if err := os.Chown(trackerCAFile(dir), trackerUser, trackerUser); err != nil {
-			return "", err
-		}
 	}
 	query.Set("sslrootcert", trackerCAInContainer)
 	u.RawQuery = query.Encode()
@@ -177,11 +188,11 @@ func LoadTrackerKeys(dir string, write bool) (TrackerKeys, error) {
 	return keys, WritePrivateFile(trackerKeysFile(dir), data)
 }
 
-func trackerEnvironment(host, connection string, keys TrackerKeys) string {
+func trackerEnvironment(host string) string {
 	address, port, _ := strings.Cut(TrackerAddress, ":")
 	return strings.Join([]string{
-		"DATABASE_URL=" + connection,
-		"SECRET_KEY=" + keys.Secret,
+		"DATABASE_URL_FILE=" + trackerDSNInContainer,
+		"SECRET_KEY_FILE=" + trackerKeyInContainer,
 		"GLITCHTIP_URL=https://" + host,
 		"ALLOWED_HOSTS=" + host + "," + address,
 		"TRUSTED_PROXIES=loopback",
@@ -189,7 +200,6 @@ func trackerEnvironment(host, connection string, keys TrackerKeys) string {
 		"GRANIAN_HOST=" + address,
 		"GRANIAN_PORT=" + port,
 		"GRANIAN_WORKERS=1",
-		"VTASKS_CONCURRENCY=4",
 		"VTASKS_INGEST_CONCURRENCY=2",
 		"DATABASE_POOL_MIN_SIZE=1",
 		"DATABASE_POOL_MAX_SIZE=" + strconv.Itoa(trackerConnections),
@@ -210,6 +220,7 @@ func trackerArgs(dir, owner, connection string, journald bool) []string {
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "--memory", trackerMemory, "--memory-swap", trackerMemory, "--cpus", "1",
 		"--cpu-shares", "128", "--oom-score-adj", "800", "--pids-limit", "256",
 		"--stop-timeout", strconv.Itoa(serverStopSeconds), "--env-file", trackerEnvFile(dir),
+		"--mount", mountBind(trackerDSNFile(dir), trackerDSNInContainer, true), "--mount", mountBind(trackerKeyFile(dir), trackerKeyInContainer, true),
 		"--mount", mountBind(trackerUploads(dir), "/code/uploads", false)}
 	if strings.Contains(connection, url.QueryEscape(trackerCAInContainer)) {
 		args = append(args, "--mount", mountBind(trackerCAFile(dir), trackerCAInContainer, true))
@@ -219,21 +230,21 @@ func trackerArgs(dir, owner, connection string, journald bool) []string {
 }
 
 // trackerConnection is the connection string PrepareTracker wrote.
-func trackerConnection(dir string) (string, []byte, error) {
-	env, err := readPrivateFile(trackerEnvFile(dir), 16<<10)
-	if err != nil {
-		return "", nil, fmt.Errorf("read the error tracker's settings: %w", err)
-	}
-	first, _, _ := strings.Cut(string(env), "\n")
-	return strings.TrimPrefix(first, "DATABASE_URL="), env, nil
+func trackerConnection(dir string) (string, error) {
+	data, err := readPrivateFile(trackerDSNFile(dir), 16<<10)
+	return string(data), err
 }
 
 // StartTracker runs GlitchTip with what PrepareTracker wrote and makes its projects and first account, for email. A container that
 // already runs with the same settings stays.
 func StartTracker(ctx context.Context, dir, email string) error {
-	connection, env, err := trackerConnection(dir)
+	connection, err := trackerConnection(dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("read the error tracker's settings: %w", err)
+	}
+	env, err := readPrivateFile(trackerEnvFile(dir), 16<<10)
+	if err != nil {
+		return fmt.Errorf("read the error tracker's settings: %w", err)
 	}
 	keys, err := LoadTrackerKeys(dir, true)
 	if err != nil {
@@ -244,7 +255,7 @@ func StartTracker(ctx context.Context, dir, email string) error {
 	}
 	owner, name := installationOwner(dir), TrackerContainer(dir)
 	args := trackerArgs(dir, owner, connection, journaldAvailable(ctx))
-	spec := argsSpec(append(slices.Clone(args), string(env)))
+	spec := argsSpec(append(slices.Clone(args), string(env), connection, keys.Secret))
 	info, exists, err := inspectContainer(ctx, name)
 	if err != nil {
 		return err
@@ -305,20 +316,24 @@ from django.contrib.auth.tokens import default_token_generator
 from apps.users.models import User
 user = User.objects.filter(is_superuser=True, is_active=True).order_by("pk").first()
 key = user_pk_to_url_str(user) + "-" + default_token_generator.make_token(user)
+print("account " + user.email)
 print("link " + settings.HEADLESS_FRONTEND_URLS["account_reset_password_from_key"].format(key=key))
 `
 
-// TrackerLink is a link with which the error tracker's owner chooses a password. It ends with the password, or after three days.
-func TrackerLink(ctx context.Context, dir string) (string, error) {
+// TrackerLink is a link with which the error tracker's owner chooses a password, and the address they sign in with. The link ends with
+// the password, or after three days.
+func TrackerLink(ctx context.Context, dir string) (link, email string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	said, err := trackerShell(ctx, TrackerContainer(dir), trackerLinkScript, func(io.Writer) error { return nil })
+	_, said, _ = strings.Cut(said, "account ")
+	email, said, _ = strings.Cut(said, "\n")
 	_, link, found := strings.Cut(said, "link https://")
 	link, _, _ = strings.Cut(link, "\n")
 	if err != nil || !found {
-		return "", errors.New("the error tracker does not run yet; try again in a minute, or see pbh logs tracker")
+		return "", "", errors.New("the error tracker does not run yet; try again in a minute, or see pbh logs tracker")
 	}
-	return "https://" + strings.TrimSpace(link), nil
+	return "https://" + strings.TrimSpace(link), strings.TrimSpace(email), nil
 }
 
 // trackerShell runs a script inside the tracker's container, which reads what input writes, and returns what it said.
@@ -351,7 +366,7 @@ func TrackerLimits() string {
  where date >= date_trunc('day', now(), 'UTC') group by project_id),
 over as (select p.id, coalesce(t.events, 0) >= %d or coalesce(t.lines, 0) >= %d as full from projects_project p left join today t on t.project_id = p.id),
 changed as (update projects_project p set event_throttle_rate = case when o.full then 100 else 0 end from over o
- where o.id = p.id and (o.full and p.event_throttle_rate < 100 or not o.full and p.event_throttle_rate = 100) returning p.id)
+ where o.id = p.id and (o.full and p.event_throttle_rate < 100 or not o.full and p.event_throttle_rate = 100))
 update organizations_ext_organization set is_accepting_events = pg_database_size(current_database()) < %d
  where is_accepting_events <> (pg_database_size(current_database()) < %d);`, TrackerProjectEvents, trackerProjectLines, int64(trackerBytes), int64(trackerBytes))
 }
@@ -365,8 +380,7 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 	defer safego.Report()
 	const shortest, longest = 10 * time.Second, 10 * time.Minute
 	name, said, wait := serverContainer(s.owner, "tracker"), "", shortest
-	mapsAt, mapsSaid := time.Time{}, ""
-	for started := false; ctx.Err() == nil; {
+	for started, maps := false, false; ctx.Err() == nil; {
 		_, free, err := diskSpace(trackerFolder(s.dir))
 		if err == nil && free < trackerFreeBytes {
 			started, err = false, errors.Join(errors.New("the disk is almost full, so it is stopped until there is room"), stopOwned(ctx, name, s.owner, serverStopSeconds))
@@ -379,7 +393,7 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 		}
 		if err == nil && TrackerSQL != nil {
 			var connection string
-			if connection, _, err = trackerConnection(s.dir); err == nil {
+			if connection, err = trackerConnection(s.dir); err == nil {
 				// psql runs on this machine, where the authority is in the folder
 				connection = strings.Replace(connection, url.QueryEscape(trackerCAInContainer), url.QueryEscape(trackerCAFile(s.dir)), 1)
 				err = TrackerSQL(ctx, connection, TrackerLimits())
@@ -399,15 +413,9 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 			fmt.Fprintf(s.out, "The error tracker has a problem, Paperboat goes on without it: %s (pbh logs tracker)\n", problem)
 		}
 		said = problem
-		if problem == "" && len(s.c.TrackerPages) > 0 && !time.Now().Before(mapsAt) {
-			mapsAt, problem = time.Now().Add(mapsAgain), ""
-			if err := giveTrackerMaps(ctx, name, s.owner, s.c.TrackerPages); err != nil && ctx.Err() == nil {
-				mapsAt, problem = time.Now().Add(mapsRetry), err.Error()
-			}
-			if problem != "" && problem != mapsSaid {
-				fmt.Fprintf(s.out, "The error tracker shows errors of the console and the admin panel without readable code for now, pbh tries again: %s\n", problem)
-			}
-			mapsSaid = problem
+		if started && !maps && len(s.c.TrackerPages) > 0 {
+			maps = true
+			go s.keepTrackerMaps(ctx, name)
 		}
 		select {
 		case <-ctx.Done():

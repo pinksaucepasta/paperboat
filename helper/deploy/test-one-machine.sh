@@ -564,6 +564,7 @@ echo "measured: log lines by project $lines"
 [[ $lines == *"1:"* ]] || fail "the tracker holds no log line of the server"
 
 step "many errors at once, and a tracker that takes connections and never answers"
+docker inspect "$(docker ps -qf name=-tracker)" | grep -qF -e postgres:// -e SECRET_KEY= && fail "docker inspect shows a secret of the tracker"
 key=$(sed -n 's,^https://\(.*\)@.*/7$,\1,p' <<<"$given") container=$(docker ps -qf name=-tracker)
 python3 - "$key" <<'FLOOD'
 import concurrent.futures, json, sys, time, urllib.request, uuid
@@ -621,7 +622,7 @@ sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
 all_open
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
-until_reported server console admin edge relay pb app # they were in the backup, and its new keys fit
+until_reported server console admin edge relay pb app # they were in the backup, and its keys came with it
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 began=$SECONDS serving=$(docker ps -qf name=server-)
 pbh apply >"$work/applied" # the settings and the file they name came back

@@ -313,7 +313,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := addStorage(dir, c, check, extra); err != nil {
 		return err
 	}
-	trackers, err := addTracker(ctx, dir, c, file, !check && !noService, extra[databaseSetting], certificates, extra)
+	trackers, err := addTracker(ctx, dir, c, file, !check && !noService, extra[databaseSetting], extra)
 	if err != nil {
 		return err
 	}
@@ -526,7 +526,7 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 	shown := []installation.ShownSetting{}
 	for _, s := range file.All() {
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
-		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken || name == installation.TrackerDatabase ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
 		hidden = hidden || strings.HasPrefix(name, installation.DNSPrefix) && name != installation.DNSProvider
 		if strings.HasPrefix(name, backupPrefix) { // one line for each place, without its keys

@@ -34,12 +34,12 @@ func TestPrepareTracker(t *testing.T) {
 	if got := keys.DSN("errors.example.test", "relay"); got != "https://"+keys.Projects["relay"]+"@errors.example.test/5" || len(keys.Projects["relay"]) != 32 {
 		t.Error(got)
 	}
-	for _, file := range []string{trackerKeysFile(dir), trackerEnvFile(dir)} {
+	for _, file := range []string{trackerKeysFile(dir), trackerEnvFile(dir), trackerDSNFile(dir), trackerKeyFile(dir)} {
 		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
 			t.Error(file, info, err)
 		}
 	}
-	inside, _, err := trackerConnection(dir)
+	inside, err := trackerConnection(dir)
 	if copied, readErr := os.ReadFile(trackerCAFile(dir)); err != nil || readErr != nil || string(copied) != "authority" || strings.Contains(inside, ca) {
 		t.Fatal("the certificate authority is not the container's own", inside, err, readErr)
 	}
@@ -49,9 +49,13 @@ func TestPrepareTracker(t *testing.T) {
 			t.Errorf("missing %q in %s", want, args)
 		}
 	}
+	env, err := os.ReadFile(trackerEnvFile(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, secret := range []string{"pw", keys.Secret, keys.Token} {
-		if strings.Contains(args, secret) {
-			t.Error("a secret is on the command line")
+		if strings.Contains(args+string(env), secret) {
+			t.Error("a secret is on the command line or in the environment")
 		}
 	}
 	for _, bad := range [][2]string{{"errors.example.test", ""}, {"errors.example.test", "a\nDEBUG=true"}, {"not a name", connection}, {"errors.example.test", connection + "&sslcert=/c&sslkey=/k"}} {
@@ -140,10 +144,10 @@ func TestTrackerIntegration(t *testing.T) {
 		}
 	}
 	trackerReadsMaps(t, dir, keys)
-	link, err := TrackerLink(t.Context(), dir)
+	link, email, err := TrackerLink(t.Context(), dir)
 	key, ours := strings.CutPrefix(link, "https://errors.example.test/reset-password/set-new-password/")
-	if err != nil || !ours {
-		t.Fatal("no link to sign in", err)
+	if err != nil || !ours || !strings.Contains(email, "@") {
+		t.Fatal("no link to sign in", err, email)
 	}
 	for given, want := range map[string]int{key: http.StatusOK, key[:len(key)-1] + "x-": http.StatusBadRequest} {
 		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+TrackerAddress+"/_allauth/browser/v1/auth/password/reset", nil)

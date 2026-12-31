@@ -624,7 +624,7 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 		return err
 	}
 	// The files in StorageFolder stay or go with the state directory.
-	for _, role := range []string{"storage", "tracker"} {
+	for _, role := range []string{"storage", "tracker", "maps"} {
 		if err := stopOwned(ctx, serverContainer(owner, role), owner, serverStopSeconds); err != nil {
 			return err
 		}

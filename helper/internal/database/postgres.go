@@ -71,8 +71,14 @@ func Tracker(ctx context.Context, connection string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("make the error tracker's database and its user: %w", err)
 	}
+	if _, err := psql(ctx, port, "postgres", "ALTER ROLE "+trackerDB+trackerLimit+";"); err != nil {
+		return "", fmt.Errorf("limit the error tracker's connections: %w", err)
+	}
 	return trackerDSN(*u, password), nil
 }
+
+// trackerLimit leaves the rest of the connections to Paperboat: five for the tracker, as many for a script pbh runs in it.
+const trackerLimit = " CONNECTION LIMIT 10"
 
 func trackerDSN(u url.URL, password string) string {
 	u.User, u.Path = url.UserPassword(trackerDB, password), "/"+trackerDB
@@ -268,6 +274,10 @@ func pgHBA(from []netip.Addr) string {
 // also without a tracker: it takes a restart, and adding the tracker later must not cost one.
 const trackerLocks = "max_locks_per_transaction = 512\n"
 
+// databaseConnections: four servers during an update take up to 116 (server/internal/db RolloutInstances), the tracker 10, and the
+// backups, pbh and PostgreSQL's own reserve a few.
+const databaseConnections = "max_connections = 140\n"
+
 // configureCluster writes what belongs to this machine into /etc, never with ALTER SYSTEM: that would be in the data
 // folder, travel with a backup and stop PostgreSQL on a smaller machine.
 func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, error) {
@@ -291,7 +301,7 @@ func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, 
 		tlsLines = fmt.Sprintf("ssl = on\nssl_cert_file = '%s/server.crt'\nssl_key_file = '%s/server.key'\n", dir, dir)
 	}
 	conf := "# Written by pbh.\nlisten_addresses = '" + addresses + "'\npassword_encryption = 'scram-sha-256'\n" +
-		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + trackerLocks + memorySettings(memory, listen.IsValid()) + tlsLines
+		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + databaseConnections + trackerLocks + memorySettings(memory, listen.IsValid()) + tlsLines
 	confChanged, err := writeFile(filepath.Join(etcDir, "conf.d", "paperboat.conf"), []byte(conf), 0o644, 0, 0)
 	if err != nil {
 		return false, err
@@ -641,7 +651,7 @@ func TrackerElsewhere(ctx context.Context, connection, password string) (string,
 	// Each on its own: CREATE DATABASE runs in no transaction. What failed may quote the password, so it is not repeated.
 	for _, sql := range []string{
 		"do $$ begin if not exists (select from pg_roles where rolname = '" + trackerDB + "') then create role " + trackerDB + "; end if; end $$;",
-		"alter role " + trackerDB + " login password '" + password + "';",
+		"alter role " + trackerDB + " login password '" + password + "'" + trackerLimit + ";",
 		"grant " + trackerDB + " to current_user;",
 		"select 'create database " + trackerDB + " owner " + trackerDB + "' where not exists (select from pg_database where datname = '" + trackerDB + "')\\gexec\n",
 		"revoke all on database " + trackerDB + " from public;",

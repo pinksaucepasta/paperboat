@@ -40,8 +40,8 @@ if wanted["add"]:
 
 ours = DebugSymbolBundle.objects.filter(organization=organization, release__ref="pbh")
 current = ours.filter(release__version__in=wanted["current"])
-# GlitchTip drops files after 90 days, used or not: they are given again after 30.
-fresh = current.filter(file__created__gte=now() - timedelta(days=30))
+# GlitchTip drops files after the days it keeps events (30), used or not: they are given again before.
+fresh = current.filter(file__created__gte=now() - timedelta(days=20))
 missing = sorted(set(wanted["current"]) - set(fresh.values_list("release__version", flat=True)))
 if not missing:
     current.update(last_used=now())

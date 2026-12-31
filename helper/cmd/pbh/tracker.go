@@ -136,9 +136,9 @@ var (
 	trackerElsewhere = database.TrackerElsewhere
 )
 
-// addTracker prepares the error tracker pbh runs and gives the server what it needs of it. connection is the server's own database and
-// certificates its files, which are not in place yet. Without the tracker it does nothing.
-func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, write bool, connection string, certificates, extra map[string]string) (*containers.TrackerKeys, error) {
+// addTracker prepares the error tracker pbh runs and gives the server what it needs of it. connection is the server's own database.
+// Without the tracker it does nothing.
+func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, write bool, connection string, extra map[string]string) (*containers.TrackerKeys, error) {
 	if c.Tracker == "" {
 		return nil, nil
 	}
@@ -153,7 +153,7 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 		return nil, withMessage("the error tracker's keys could not be made", err)
 	}
 	if write {
-		own, err := trackerDatabase(ctx, dir, file, connection, certificates, keys)
+		own, err := trackerDatabase(ctx, dir, file, connection, keys)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +174,7 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 }
 
 // trackerDatabase is the connection string of the tracker's own database, on the server Paperboat's is on.
-func trackerDatabase(ctx context.Context, dir string, file *settings.File, connection string, certificates map[string]string, keys containers.TrackerKeys) (string, error) {
+func trackerDatabase(ctx context.Context, dir string, file *settings.File, connection string, keys containers.TrackerKeys) (string, error) {
 	if databaseIn(file) {
 		own, err := installTracker(ctx, connection)
 		if err != nil {
