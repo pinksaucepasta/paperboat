@@ -105,7 +105,7 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher) VALUES($1,$2,$3)
-		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_at=clock_timestamp(),due_at=now(),read_error=NULL`, team, key.Email, sealed)
+		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_at=clock_timestamp(),due_at=now(),read_error=NULL,held=0,confirmed=false`, team, key.Email, sealed)
 		return err
 	})
 	if err != nil {
@@ -126,10 +126,14 @@ func (s *Service) mayGoogleTx(ctx context.Context, tx *db.Tx, account, team stri
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_scim s WHERE s.team_id=$1 AND NOT EXISTS(SELECT 1 FROM team_google_directory g WHERE g.team_id=s.team_id))`, team).Scan(&other); err == nil && other {
 		err = ErrSCIMOn
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return mayFillGroupsTx(ctx, tx, t, team, true)
 }
 
-// ReadGoogleNow makes the next tick read. confirm lets that read remove more than half of the people it brought.
+// ReadGoogleNow makes the next tick read. confirm lets that read remove as many people as wait
+// for it now, and no more.
 func (s *Service) ReadGoogleNow(ctx context.Context, account, team string, confirm bool) (Status, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, _, err := authorizeTx(ctx, tx, account, team, true); err != nil {
@@ -214,13 +218,10 @@ func (s *Service) readGoogleTeam(ctx context.Context, team string, sealed []byte
 	var refused *GoogleRefused
 	problem := ""
 	switch {
-	case err == nil:
-		s.works(ctx, team, logDirectory)
-		return nil
-	case errors.Is(err, errGoogleOlder):
+	case err == nil, errors.Is(err, errGoogleOlder): // the sync that follows says that it works
 		return nil
 	case errors.Is(err, errGoogleHeld):
-		return s.holdGoogle(ctx, team, leaving)
+		return s.holdGoogle(ctx, team, saved, leaving)
 	case errors.As(err, &refused):
 		problem = refused.Error()
 	case errors.Is(err, ErrDomainMissing):
@@ -262,8 +263,8 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if err := teams.LockFor(ctx, tx, team); err != nil {
 			return err
 		}
-		var confirmed bool
-		err := tx.QueryRow(ctx, `SELECT confirmed FROM team_google_directory WHERE team_id=$1 AND saved_at=$2 AND (mapped_at IS NULL OR mapped_at<=$3) FOR UPDATE`, team, saved, began).Scan(&confirmed)
+		var allowed int
+		err := tx.QueryRow(ctx, `SELECT CASE WHEN confirmed THEN held ELSE 0 END FROM team_google_directory WHERE team_id=$1 AND saved_at=$2 AND (mapped_at IS NULL OR mapped_at<=$3) FOR UPDATE`, team, saved, began).Scan(&allowed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errGoogleOlder
 		}
@@ -295,7 +296,7 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.active AND m.directory_user_id IS NOT NULL AND m.account_id<>t.owner_account`, team).Scan(&linked, &leaving); err != nil {
 			return err
 		}
-		if !confirmed && leaving >= 5 && leaving*2 > linked {
+		if leaving > allowed && leaving >= 5 && leaving*2 > linked {
 			return errGoogleHeld
 		}
 		if _, err = tx.Exec(ctx, `UPDATE team_google_directory SET read_at=$2,read_error=NULL,held=0,confirmed=false WHERE team_id=$1`, team, began); err != nil {
@@ -306,18 +307,20 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 	return leaving, err
 }
 
-// holdGoogle keeps the removals of a read waiting, and tells the admins when they begin to wait.
-func (s *Service) holdGoogle(ctx context.Context, team string, leaving int) error {
+// holdGoogle keeps the removals of a read waiting, and tells the admins when they begin to wait, or are more than an admin
+// said yes to.
+func (s *Service) holdGoogle(ctx context.Context, team string, saved time.Time, leaving int) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var before int
-		err := tx.QueryRow(ctx, `UPDATE team_google_directory g SET held=$2,read_error=NULL FROM (SELECT team_id,held FROM team_google_directory WHERE team_id=$1 FOR UPDATE) b WHERE g.team_id=b.team_id RETURNING b.held`, team, leaving).Scan(&before)
+		var waits bool
+		err := tx.QueryRow(ctx, `UPDATE team_google_directory g SET held=$2,confirmed=false,read_error=NULL
+		 FROM (SELECT team_id,held>0 AND NOT confirmed AS waits FROM team_google_directory WHERE team_id=$1 AND saved_at=$3 FOR UPDATE) b WHERE g.team_id=b.team_id RETURNING b.waits`, team, leaving, saved).Scan(&waits)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		if err != nil || before > 0 {
+		if err != nil || waits {
 			return err
 		}
-		return s.tellTx(ctx, tx, team, fmt.Sprintf("company-held:%s:%d", team, time.Now().Unix()), "Directory sync waits for your yes", func(name string) string {
+		return s.tellTx(ctx, tx, team, fmt.Sprintf("company-held:%s:%d:%d", team, time.Now().Unix(), leaving), "Directory sync waits for your yes", func(name string) string {
 			return fmt.Sprintf("Google’s answer would remove %d people from %s, more than half. Nobody is removed until an admin confirms it.", leaving, name)
 		})
 	})

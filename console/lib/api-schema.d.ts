@@ -16449,6 +16449,8 @@ export interface components {
         TeamIdentityStatus: {
             organization: boolean;
             can_manage: boolean;
+            /** @description Whether you may map a group to the role admin, or change or remove such a mapping: only the owner. While a group has that role, a new SCIM token, a new Google key and another sign-in provider need the owner too (403 admin_group_owner_only). */
+            can_map_admins: boolean;
             sso: {
                 connections: {
                     id: string;

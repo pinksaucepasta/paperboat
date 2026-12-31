@@ -532,7 +532,7 @@ func expectedTx(ctx context.Context, tx *db.Tx, team, user string) error {
 // dropMembers takes the named people out of a group; keep turns it around: everybody but them.
 func dropMembers(ctx context.Context, tx *db.Tx, team, group string, users, unknown []string, keep bool) error {
 	for query, named := range map[string][]string{`DELETE FROM team_scim_members WHERE team_id=$1 AND group_id=$2 AND (user_id=ANY($3))<>$4`: users,
-		`DELETE FROM team_scim_expected WHERE team_id=$1 AND group_id=$2 AND (value=ANY($3))<>$4`: unknown} {
+		`DELETE FROM team_scim_expected WHERE team_id=$1 AND group_id=$2 AND (lower(value) IN (SELECT lower(v) FROM unnest($3::text[]) v))<>$4`: unknown} {
 		if _, err := tx.Exec(ctx, query, team, group, named, keep); err != nil {
 			return err
 		}

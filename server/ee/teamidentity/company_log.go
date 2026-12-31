@@ -154,9 +154,10 @@ func (s *Service) failed(ctx context.Context, team, source, why string) {
 	}
 }
 
-// works ends a failure.
+// works ends a failure. A sync of what Google said earlier does not end Google's refusal.
 func (s *Service) works(ctx context.Context, team, source string) {
-	if _, err := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.team_company_failures WHERE team_id=$1 AND source=$2`, team, source); err != nil {
+	if _, err := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.team_company_failures WHERE team_id=$1 AND source=$2
+	 AND NOT (source='directory' AND EXISTS(SELECT 1 FROM paperboat.team_google_directory g WHERE g.team_id=$1 AND g.read_error IS NOT NULL))`, team, source); err != nil {
 		slog.WarnContext(ctx, "a company connection that works again was not kept", "team", team, "source", source, "error", err)
 	}
 }
@@ -194,9 +195,11 @@ func (s *Service) signInBroken(ctx context.Context, team string, err error) {
 	}
 }
 
-// tellOfMany tells the admins once when many people left within an hour because the provider took them out.
+// tellOfMany tells the admins once when many people, 50 or a fifth of the team, left within an hour because the provider took
+// them out.
 func (s *Service) tellOfMany(ctx context.Context) error {
-	rows, err := s.db.Pool().Query(ctx, `SELECT team_id FROM paperboat.team_scim WHERE NOT left_told AND left_count>=5 AND (left_last<now()-make_interval(secs=>$1) OR left_since<now()-make_interval(secs=>$2)) ORDER BY 1 LIMIT 20`, leftSettled.Seconds(), leftLongest.Seconds())
+	rows, err := s.db.Pool().Query(ctx, `SELECT team_id FROM paperboat.team_scim s WHERE NOT left_told AND left_count>=5 AND left_last>now()-interval '1 day'
+	 AND (left_count>=50 OR left_count*4>=(SELECT count(*) FROM paperboat.team_members m WHERE m.team_id=s.team_id AND m.active)) AND (left_last<now()-make_interval(secs=>$1) OR left_since<now()-make_interval(secs=>$2)) ORDER BY 1 LIMIT 20`, leftSettled.Seconds(), leftLongest.Seconds())
 	if err != nil {
 		return err
 	}
@@ -207,13 +210,13 @@ func (s *Service) tellOfMany(ctx context.Context) error {
 	var errs []error
 	for _, team := range due {
 		errs = append(errs, s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			var left, there int
+			var left int
 			var since time.Time
-			err := tx.QueryRow(ctx, `UPDATE team_scim s SET left_told=true WHERE team_id=$1 AND NOT left_told RETURNING left_count,left_since,(SELECT count(*) FROM team_members m WHERE m.team_id=s.team_id AND m.active)`, team).Scan(&left, &since, &there)
+			err := tx.QueryRow(ctx, `UPDATE team_scim SET left_told=true WHERE team_id=$1 AND NOT left_told RETURNING left_count,left_since`, team).Scan(&left, &since)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
-			if err != nil || left < 50 && left*4 < there { // a fifth of the team
+			if err != nil {
 				return err
 			}
 			return s.tellTx(ctx, tx, team, fmt.Sprintf("company-left:%s:%d", team, since.Unix()), "Many people left your team", func(name string) string {

@@ -124,3 +124,28 @@ func TestPostgresSCIMJumpCloudOrder(t *testing.T) {
 	f.want(404, "GET", "/Users/"+id, "")
 	f.want(201, "POST", "/Users", user("Again")) // activated a second time
 }
+
+// A provider can hold somebody twice, under two user names with one address: they take one seat and get the higher role.
+func TestPostgresSCIMSomebodyListedTwice(t *testing.T) {
+	f := newSCIMFixture(t, testStore(t), "twice")
+	email := "ann@" + f.domain
+	f.person("ann"+f.x, email)
+	f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-a","emails":[{"value":%q}],"active":true}`, email))
+	second := f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-b","emails":[{"value":%q}],"active":true}`, email))["id"].(string)
+	group := f.want(201, "POST", "/Groups", `{"displayName":"Auditors","members":[{"value":"`+second+`"}]}`)["id"].(string)
+	before := len(f.seats.calls)
+	f.maps(group, "auditor")
+	f.sync()
+	if f.role("ann"+f.x) != "auditor" || f.count(`SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active`, f.team) != 2 {
+		t.Fatalf("ann is %q", f.role("ann"+f.x))
+	}
+	if asked := f.seats.calls[before:]; len(asked) != 1 || asked[0] != 2 {
+		t.Fatalf("seats asked for: %v", asked)
+	}
+	// A name that a group expects goes again in any spelling.
+	f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"add","path":"members","value":[{"value":"Later@`+f.domain+`"}]}`))
+	f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"remove","path":"members[value eq \"later@`+f.domain+`\"]"}`))
+	if n := f.count(`SELECT count(*) FROM paperboat.team_scim_expected WHERE team_id=$1`, f.team); n != 0 {
+		t.Fatalf("%d still expected", n)
+	}
+}

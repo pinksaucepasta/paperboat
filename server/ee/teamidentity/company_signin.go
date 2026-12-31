@@ -434,6 +434,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if !waiting.ChangedAt.Equal(in.provider.ChangedAt) {
 		return oidclogin.ErrExpired // other settings than the ones that were tried
 	}
+	if err = mayReplaceTx(ctx, tx, t, in.team, waiting.Issuer, waiting.ClientID); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `DELETE FROM team_oidc_providers WHERE team_id=$1 AND live`, in.team); err != nil {
 		return err
 	}

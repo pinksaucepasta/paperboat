@@ -29,6 +29,7 @@ const provider = (kind = "okta") => ({
 const identity = (sso = {}, over = {}) => ({
   organization: false,
   can_manage: true,
+  can_map_admins: true,
   paid: true,
   saml_addon: false,
   sso: {
@@ -382,6 +383,23 @@ await step(
     await page.getByText("carol@other.test").waitFor()
     await picture("directory-scim")
     same(sent, [["POST teams/acme/identity/scim/tokens", null]])
+  },
+)
+await step(
+  "an admin who is not the owner gives no Admin role through a group",
+  { "GET teams/acme/identity": { ...scim, can_map_admins: false } },
+  async ({ page, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    await page.getByLabel("platform@example.test").waitFor()
+    if (await page.getByLabel("platform@example.test").isEnabled())
+      throw new Error("an admin can change the Admin group")
+    if (await section(page).getByRole("button", { name: "New token" }).isEnabled())
+      throw new Error("an admin can make a token while a group makes admins")
+    await page.getByLabel("engineering@example.test").click()
+    const option = page.getByRole("option", { name: "Admin (only the owner)" })
+    await option.waitFor()
+    if ((await option.getAttribute("aria-disabled")) !== "true") throw new Error("Admin can be chosen")
+    await picture("directory-admin")
   },
 )
 await step(

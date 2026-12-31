@@ -96,6 +96,8 @@ type Status struct {
 	SSO          SSO       `json:"sso"`
 	Directory    DirStatus `json:"directory"`
 	CanManage    bool      `json:"can_manage"`
+	// CanMapAdmins: the account may give the Admin role through a group, and change who fills such a group.
+	CanMapAdmins bool `json:"can_map_admins"`
 }
 
 type SSO struct {
@@ -148,6 +150,7 @@ type GroupRole struct {
 }
 
 type teamRow struct {
+	role                string // of the account that asks
 	owner, organization string
 	sessionSeconds      *int
 	required, jit       bool
@@ -187,7 +190,7 @@ func teamRowTx(ctx context.Context, tx *db.Tx, account, team string) (teamRow, b
 	if err != nil || role == nil {
 		return t, false, ErrNotFound
 	}
-	t.reads = teams.Allowed(*role, teams.PermissionAuditRead)
+	t.role, t.reads = *role, teams.Allowed(*role, teams.PermissionAuditRead)
 	t.saml, err = planlimits.SAMLTx(ctx, tx, team)
 	return t, teams.Allowed(*role, teams.PermissionSecurityManage), err
 }
@@ -214,7 +217,7 @@ func (s *Service) status(ctx context.Context, team string, read func(context.Con
 		if err != nil {
 			return err
 		}
-		out.CanManage, out.Organization = canManage, t.organization != ""
+		out.CanManage, out.CanMapAdmins, out.Organization = canManage, canManage && teams.MayGrantRole(t.role, "admin"), t.organization != ""
 		out.Paid, out.SAMLAddon = t.paid, t.saml
 		out.SSO = SSO{Required: t.required, JIT: t.jit, AllowPrivateAccounts: t.allowPrivate, SessionSeconds: int(s.cfg.SSOSessionDefault.Seconds()),
 			SessionMin: int(s.cfg.SSOSessionMin.Seconds()), SessionMax: int(s.cfg.SSOSessionMax.Seconds()), ExemptMax: s.cfg.SSOExemptMax,

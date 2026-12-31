@@ -3,6 +3,7 @@ package teamidentity
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -158,6 +159,17 @@ func TestPostgresAdminsHearOnceOfABrokenConnectionAndOfManyLeaving(t *testing.T)
 		}
 	}
 	want("five of seven", f.owner, left, 1)
+	// Five of a big team are not many; with the next ones in the same hour they are.
+	f.exec(`UPDATE paperboat.team_scim SET left_told=false,left_count=5,left_since=now()-interval '20 minutes'+interval '1 second',left_last=now()-interval '3 minutes' WHERE team_id=$1`, f.team)
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT 'many_'||n||$1,'many_'||n||$1,'many_'||n||$1||'@example.test','active' FROM generate_series(1,30) n`, f.x)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1,'many_'||n||$2,1,'member',true FROM generate_series(1,30) n`, f.team, f.x)
+	for _, step := range []struct{ count, notices int }{{5, 1}, {25, 2}} {
+		f.exec(`UPDATE paperboat.team_scim SET left_count=$2 WHERE team_id=$1`, f.team, step.count)
+		if err := f.s.tellOfMany(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		want(fmt.Sprintf("%d of a big team", step.count), f.owner, left, step.notices)
+	}
 }
 
 func TestPostgresFailedCompanySignInsAreInTheLog(t *testing.T) {

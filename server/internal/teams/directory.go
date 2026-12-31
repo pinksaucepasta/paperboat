@@ -233,6 +233,9 @@ func AdvanceTx(ctx context.Context, tx *db.Tx, team string) error { return advan
 // AssignableRole reports whether role may be given to a member (every role but owner).
 func AssignableRole(role string) bool { return assignableRole(role) }
 
+// MayGrantRole is the rule of the members list for whoever gives a role another way: only the owner makes admins.
+func MayGrantRole(actor, role string) bool { return mayGrantRole(actor, role) }
+
 // AuditDirectoryChangeTx records an SSO or directory setting change made by account.
 func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, action string, metadata map[string]any, changes ...audit.Change) error {
 	return directoryAudit(ctx, tx, account, team, action, metadata, changes...)

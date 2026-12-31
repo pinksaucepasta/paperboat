@@ -120,7 +120,9 @@ goes. A token reaches the people and groups of its own team only. Users and grou
   updates its role when their groups change.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
   Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. With
-  "only people in mapped groups" on, the others do not join.
+  "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
+  mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
+  the owner too, because they decide who is in the group.
 - These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
   otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
   themselves, and are not added again until the provider lists them anew.

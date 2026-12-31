@@ -48,7 +48,7 @@ func GroupName(name string) bool {
 }
 
 func (c groupClaims) read() Groups {
-	if _, left := c.ClaimNames["groups"]; left || c.HasGroups != nil {
+	if _, left := c.ClaimNames["groups"]; left || c.HasGroups != nil && c.HasGroups != false {
 		return Groups{Sent: true, Problem: "Somebody is in too many groups for the provider to list them. Send only the groups assigned to the app."}
 	}
 	if len(c.Groups) == 0 || string(c.Groups) == "null" {

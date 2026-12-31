@@ -34,6 +34,8 @@ export function TeamDirectory({ team, identity }: Props) {
   const [setup, setSetup] = useState(false)
   const { directory, sso, can_manage: canManage } = identity
   const google = directory.source === "google"
+  const ownerOnly =
+    directory.enabled && !identity.can_map_admins && directory.groups.some((group) => group.role === "admin")
   return (
     <>
       <Section
@@ -44,7 +46,12 @@ export function TeamDirectory({ team, identity }: Props) {
         }}
         action={
           canManage && (
-            <Button variant="outline" disabled={directory.tokens.length > 1} onClick={() => setSetup(true)}>
+            <Button
+              variant="outline"
+              disabled={directory.tokens.length > 1 || ownerOnly}
+              title={ownerOnly ? "Only the owner, while a group gives the Admin role" : undefined}
+              onClick={() => setSetup(true)}
+            >
               {google ? "New key" : directory.enabled ? "New token" : "Set up"}
             </Button>
           )
@@ -201,6 +208,11 @@ function Groups({ team, identity }: Props) {
     onSuccess: save,
   })
   const off = !canManage || change.isPending
+  const options = roles.map((role) =>
+    role.value === "admin" && !identity.can_map_admins
+      ? { ...role, label: canManage ? "Admin (only the owner)" : role.label, disabled: true }
+      : role,
+  )
   const scim = directory.enabled
   // A company has hundreds of groups; the ones that give a role are listed, the others are picked.
   const mapped = directory.groups.filter((group) => group.role)
@@ -231,9 +243,9 @@ function Groups({ team, identity }: Props) {
             id={`group-${group.id}`}
             className="w-28 sm:w-40"
             value={group.role || none}
-            disabled={off}
+            disabled={off || (group.role === "admin" && !identity.can_map_admins)}
             onValueChange={(next) => change.mutate({ groups: { [group.id]: next === none ? "" : next } })}
-            options={roles}
+            options={options}
           />
         </Row>
       ))}

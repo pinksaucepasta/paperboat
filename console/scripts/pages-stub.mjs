@@ -1100,7 +1100,7 @@ function asRole(role, path, data) {
       })),
     }
   if (path === "billing/workspaces/teams/acme") return { ...data, can_manage: role === "billing" }
-  if (path === "teams/acme/identity") return { ...data, can_manage: admin }
+  if (path === "teams/acme/identity") return { ...data, can_manage: admin, can_map_admins: role === "owner" }
   if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "machines" && !admin) return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false })) }
@@ -1632,6 +1632,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return named("TeamIdentityStatus", {
         organization: true,
         can_manage: true,
+        can_map_admins: true,
         paid: true,
         saml_addon: true,
         sso: {

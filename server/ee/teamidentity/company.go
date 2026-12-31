@@ -393,6 +393,9 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 		} else if saml {
 			return ErrSAMLActive
 		}
+		if err := mayReplaceTx(ctx, tx, t, team, issuer, in.ClientID); err != nil {
+			return err
+		}
 		var secret []byte
 		if in.ClientSecret != "" {
 			if secret, err = secrets.Encrypt(s.company.EncryptionKey, in.ClientSecret); err != nil {
@@ -417,6 +420,15 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 	})
 }
 
+// mayReplaceTx refuses another provider, or another registration at it, from an account that may not fill the mapped groups.
+func mayReplaceTx(ctx context.Context, tx *db.Tx, t teamRow, team, issuer, client string) error {
+	live, err := provider(ctx, tx, team, true)
+	if err != nil || live != nil && live.Issuer == issuer && live.ClientID == client {
+		return err
+	}
+	return mayFillGroupsTx(ctx, tx, t, team, false)
+}
+
 // RemoveOIDC removes the settings that wait for a test, or else the provider itself, which ends the company sign-in.
 func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status, error) {
 	return s.companyTx(ctx, account, team, func(ctx context.Context, tx *db.Tx, t teamRow) error {
@@ -435,6 +447,10 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 			return ErrNoCompanyProvider
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM team_company_failures WHERE team_id=$1 AND source=$2`, team, logSignIn); err != nil {
+			return err
+		}
+		// The next provider starts without the roles of this one's groups.
+		if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND NOT EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)`, team); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`, team); err != nil {

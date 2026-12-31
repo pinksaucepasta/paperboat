@@ -32,13 +32,14 @@ const scimWantedSQL = `WITH wanted AS (SELECT u.id,u.email,coalesce(r.role,'memb
 
 // scimDueSQL is what differs: people to add or invite, and members whose role or link is another one. The owner is never
 // touched. Somebody who left the team or declined is not asked again until the provider lists them anew. account finds the
-// person by the link, by their company sign-in to this team, or by their confirmed address.
-const scimDueSQL = scimWantedSQL + `, due AS (SELECT w.id,w.email,w.role,a.account,m.account_id IS NOT NULL AS member,
+// person by the link, by their company sign-in to this team, or by their confirmed address. Somebody listed twice counts
+// once, with the higher role.
+const scimDueSQL = scimWantedSQL + `, due AS (SELECT DISTINCT ON (coalesce(nullif(a.account,''),w.email)) w.id,w.email,w.role,a.account,m.account_id IS NOT NULL AS member,
   EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_email=w.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()) AS invited,
   d.direct
  FROM wanted w JOIN teams t ON t.team_id=$1 CROSS JOIN LATERAL (SELECT coalesce(
    (SELECT l.account_id FROM team_members l WHERE l.team_id=$1 AND l.active AND l.directory_user_id=w.id),
-   (SELECT i.account_id FROM team_company_identities i WHERE i.team_id=$1 AND lower(i.email)=w.email ORDER BY i.signed_in_at DESC LIMIT 1),
+   (SELECT i.account_id FROM team_company_identities i JOIN users c ON c.id=i.account_id AND c.status='active' WHERE i.team_id=$1 AND lower(i.email)=w.email ORDER BY i.signed_in_at DESC LIMIT 1),
    (SELECT u.id FROM users u WHERE u.primary_email=w.email AND u.status='active' AND u.email_verified ORDER BY u.created_at LIMIT 1),'') AS account) a
  CROSS JOIN LATERAL (SELECT a.account<>'' AND EXISTS(SELECT 1 FROM team_sso_domains o WHERE o.team_id=$1 AND o.domain=split_part(w.email,'@',2)) AS direct) d
  LEFT JOIN team_members m ON m.team_id=$1 AND m.account_id=a.account AND m.active
@@ -49,7 +50,7 @@ const scimDueSQL = scimWantedSQL + `, due AS (SELECT w.id,w.email,w.role,a.accou
    AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.directory_user_id=w.id AND i.recipient_account IS NOT NULL AND i.cancelled_at IS NOT NULL AND i.accepted_at IS NULL)
    AND (d.direct OR NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_email=w.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL
     AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=w.role AND i.expires_at>now()+interval '2 days')))
-  END)`
+  END ORDER BY coalesce(nullif(a.account,''),w.email),array_position(ARRAY['admin','billing','auditor','member'],w.role),w.id)`
 
 // syncSCIM is the part of a worker tick that brings a bounded number of teams up to date; each also once a day, which renews
 // its open invitations.
@@ -99,7 +100,6 @@ func (s *Service) SyncSCIM(ctx context.Context, team string) error {
 		s.failed(ctx, team, logDirectory, text)
 		return err
 	}
-	s.works(ctx, team, logDirectory)
 	var unusable int
 	if err = s.db.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.team_scim_users WHERE team_id=$1 AND active AND email=''`, team).Scan(&unusable); err != nil {
 		return err
@@ -109,6 +109,9 @@ func (s *Service) SyncSCIM(ctx context.Context, team string) error {
 		problem = &text
 	}
 	_, err = s.db.Pool().Exec(ctx, `UPDATE paperboat.team_scim SET synced_revision=$2,synced_at=now(),sync_error=$3,retry_after=NULL WHERE team_id=$1`, team, revision, problem)
+	if err == nil {
+		s.works(ctx, team, logDirectory)
+	}
 	return err
 }
 

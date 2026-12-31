@@ -28,6 +28,8 @@ const (
 var (
 	ErrSCIMTokens = errors.New("the team has two tokens already")
 	ErrSCIMOff    = errors.New("SCIM is off for this team")
+	// ErrAdminGroup: a group gives a role that the account may not give anybody.
+	ErrAdminGroup = errors.New("a group makes its members admins, so only the owner can change this")
 )
 
 type SCIMToken struct {
@@ -66,6 +68,9 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if google {
 			return ErrGoogleOn
 		}
+		if err = mayFillGroupsTx(ctx, tx, t, team, true); err != nil {
+			return err
+		}
 		if _, err = directoryOnTx(ctx, tx, account, team, "directory.scim_on"); err != nil {
 			return err
 		}
@@ -86,6 +91,22 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 	}
 	out.Status, err = s.changed(ctx, account, team)
 	return out, err
+}
+
+// mayFillGroupsTx refuses an account that may not give the role of a mapped group: with a new token, key or provider it would
+// choose who is in the group. scim: the groups of the directory, or else those named at sign-in.
+func mayFillGroupsTx(ctx context.Context, tx *db.Tx, t teamRow, team string, scim bool) error {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT role FROM team_directory_group_roles WHERE team_id=$1 AND $2=EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)`, team, scim)
+	if err != nil {
+		return err
+	}
+	roles, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, role := range roles {
+		if !teams.MayGrantRole(t.role, role) {
+			return ErrAdminGroup
+		}
+	}
+	return err
 }
 
 // directoryOnTx turns the sync on, unless it is; first is whether it did.
@@ -208,7 +229,7 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 			mappedOnly = *in.MappedOnly
 		}
 		for group, role := range in.GroupRoles {
-			if err = setGroupRoleTx(ctx, tx, account, team, group, role); err != nil {
+			if err = setGroupRoleTx(ctx, tx, t, account, team, group, role); err != nil {
 				return err
 			}
 		}
@@ -232,7 +253,7 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 }
 
 // setGroupRoleTx records each mapping that changes as its own event, so that the log says who changed which group's role.
-func setGroupRoleTx(ctx context.Context, tx *db.Tx, account, team, group, role string) error {
+func setGroupRoleTx(ctx context.Context, tx *db.Tx, t teamRow, account, team, group, role string) error {
 	if !oidclogin.GroupName(group) || role != "" && !teams.AssignableRole(role) {
 		return ErrInvalid
 	}
@@ -248,6 +269,9 @@ func setGroupRoleTx(ctx context.Context, tx *db.Tx, account, team, group, role s
 	}
 	if previous == role {
 		return nil
+	}
+	if role != "" && !teams.MayGrantRole(t.role, role) || previous != "" && !teams.MayGrantRole(t.role, previous) {
+		return ErrAdminGroup
 	}
 	if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.group_role_changed", map[string]any{"group_id": group}, audit.Change{Field: "role", Before: previous, After: role}); err != nil {
 		return err

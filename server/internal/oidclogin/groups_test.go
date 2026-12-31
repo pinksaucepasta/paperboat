@@ -29,6 +29,7 @@ func TestGroupsClaim(t *testing.T) {
 		{"too many for us", `{"groups":[` + strings.Join(many, ",") + `]}`, nil, true, true},
 		{"too many for Entra", `{"_claim_names":{"groups":"src1"},"_claim_sources":{"src1":{"endpoint":"https://graph.example.test"}}}`, nil, true, true},
 		{"too many for Entra, short form", `{"hasgroups":true}`, nil, true, true},
+		{"not too many for Entra", `{"hasgroups":false,"groups":["a"]}`, []string{"a"}, true, false},
 	} {
 		var said claims
 		if err := json.Unmarshal([]byte(in.claims), &said); err != nil {

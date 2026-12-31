@@ -61,13 +61,16 @@ export function DirectoryLog({ team }: { team: string }) {
           ),
         )
       )}
+      {log.isFetchNextPageError && (
+        <LoadError what="the next page" error={log.error} retry={() => log.fetchNextPage()} />
+      )}
       <ListPager
         page={page}
         size={size}
         count={entries?.length}
         more={page < (log.data?.pages.length ?? 0) || log.hasNextPage}
         go={async (next) => {
-          if (next > (log.data?.pages.length ?? 0)) await log.fetchNextPage()
+          if (next > (log.data?.pages.length ?? 0) && (await log.fetchNextPage()).isError) return
           setPage(next)
         }}
       />

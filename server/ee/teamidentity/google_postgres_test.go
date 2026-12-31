@@ -248,7 +248,16 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 			t.Fatalf("%s: %q, %d people, %v", what, st.Directory.Error, f.brought(), err)
 		}
 	}
+	broken := func() int {
+		return f.count(`SELECT count(*) FROM paperboat.team_company_failures WHERE team_id=$1 AND source='directory'`, f.team)
+	}
+	if f.sync(); broken() != 1 {
+		t.Fatal("a sync of what Google said earlier ended Google's refusal")
+	}
 	g.refuse = nil
+	if f.read(); broken() != 0 {
+		t.Fatal("Google answers again and still counts as broken")
+	}
 
 	// One suspended: out at the next read. Back: in again.
 	users[0]["suspended"] = true
@@ -269,6 +278,18 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 		t.Fatalf("held: %+v %v, %d people", st.Directory.Google, err, f.brought())
 	}
 	if bell, _ := told(f.count, f.owner, "Directory sync waits"); bell != 1 {
+		t.Fatalf("%d notices", bell)
+	}
+	// The yes was for five.
+	if _, err = f.s.ReadGoogleNow(ctx, f.owner, f.team, true); err != nil {
+		t.Fatal(err)
+	}
+	g.members["g1"] = nil
+	f.read()
+	if st, err = f.s.Status(ctx, f.owner, f.team); err != nil || st.Directory.Google.Held != 6 || f.brought() != 6 {
+		t.Fatalf("six after a yes to five: %+v %v, %d people", st.Directory.Google, err, f.brought())
+	}
+	if bell, _ := told(f.count, f.owner, "Directory sync waits"); bell != 2 {
 		t.Fatalf("%d notices", bell)
 	}
 	g.members["g1"] = []string{"p1", "p2", "p3", "p4", "p5"}

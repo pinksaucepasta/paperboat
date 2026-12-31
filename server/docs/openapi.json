@@ -17151,6 +17151,7 @@
           "sso",
           "directory",
           "can_manage",
+          "can_map_admins",
           "paid",
           "saml_addon"
         ],
@@ -17160,6 +17161,10 @@
           },
           "can_manage": {
             "type": "boolean"
+          },
+          "can_map_admins": {
+            "type": "boolean",
+            "description": "Whether you may map a group to the role admin, or change or remove such a mapping: only the owner. While a group has that role, a new SCIM token, a new Google key and another sign-in provider need the owner too (403 admin_group_owner_only)."
           },
           "sso": {
             "type": "object",
