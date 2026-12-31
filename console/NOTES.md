@@ -285,9 +285,8 @@ Server gaps the UI works around:
   `code-join` and `guest-browser-ticket` through without a session (the control plane checks the
   origin and the terminal's guest cookie). Invites and the Share link carry `?join=code`, which only picks the first screen
   (code form vs. sign in); the server alone decides access and never says whether codes are on.
-- **Signed-in people without access join with a code as guests.** `code-join` ignores the account,
-  so they show up under the name they type, not their identity. Linking the guest to the account
-  (and showing their email to the owner) needs a server change.
+- **Signed-in people without access join with a code as guests.** They show up under their account's name, marked
+  "Signed in"; what they may do is what the code gives, and the owner is not told their email.
 - **Email and code invites are browser-only.** The server marks those terminals `browser_only`
   ("native join, machine and team grants do not follow from it"), so `pb session join` only works
   for team grants and the list hides "Continue in local terminal" for them. Letting invitees join

@@ -18,7 +18,9 @@ type SessionPerson struct {
 	// Kind is "member" for a signed-in account and "guest" for someone who joined with the code.
 	Kind        string `json:"kind"`
 	DisplayName string `json:"display_name"`
-	Email       string `json:"email,omitempty"`
+	// SignedIn is a guest named by the account they were signed in to, not by themselves.
+	SignedIn bool   `json:"signed_in,omitempty"`
+	Email    string `json:"email,omitempty"`
 }
 
 // The people the server let into the terminal: its owner, guests who joined with the code, browsers whose ticket was
@@ -28,6 +30,7 @@ const terminalPeopleSQL = `
 SELECT ids.id,
        CASE WHEN g.id IS NOT NULL THEN 'guest' ELSE 'member' END,
        coalesce(g.display_name, u.display_name, ''),
+       coalesce(g.signed_in, false),
        CASE WHEN u.id IS NULL THEN ''
             WHEN u.id = $1 THEN u.primary_email
             WHEN EXISTS (SELECT 1 FROM team_members viewer JOIN team_members other ON other.team_id = viewer.team_id

@@ -51,9 +51,9 @@ func TestTerminalSharingCleanupUsesStrictMutationEnvelope(t *testing.T) {
 
 // The machine says who is attached by account ID; the names come from the server.
 func TestDescribeNamesTheAttachedGuest(t *testing.T) {
-	session := SharedTerminalSession{State: "running", People: []SharedTerminalParticipant{{AccountID: "guest_1", Kind: "guest", DisplayName: "Ana"}}}
+	session := SharedTerminalSession{State: "running", People: []SharedTerminalParticipant{{AccountID: "guest_1", Kind: "guest", DisplayName: "Ana", SignedIn: true}}}
 	session.Describe(terminaldetails.Session{Participants: &[]terminaldetails.Participant{{AttachmentID: "at_1", AccountID: "guest_1", Role: "viewer"}, {AttachmentID: "at_2", AccountID: "usr_1", Role: "owner"}}})
-	if got := session.Participants; len(got) != 2 || got[0].Kind != "guest" || got[0].DisplayName != "Ana" || got[1].Kind != "" {
+	if got := session.Participants; len(got) != 2 || got[0].Kind != "guest" || got[0].DisplayName != "Ana" || !got[0].SignedIn || got[1].Kind != "" || got[1].SignedIn {
 		t.Fatalf("participants = %+v", got)
 	}
 }

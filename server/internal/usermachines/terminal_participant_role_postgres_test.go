@@ -42,7 +42,7 @@ SELECT x,$2,$3,$4,x,'open','running',1,now() FROM unnest($1::text[]) x`, []strin
 	}
 	var guests [2]TerminalGuestSession
 	for i := range guests {
-		if guests[i], err = f.service.JoinTerminalWithCode(f.ctx, coded, code.Code, "Guest"); err != nil {
+		if guests[i], err = f.service.JoinTerminalWithCode(f.ctx, coded, code.Code, "Guest", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

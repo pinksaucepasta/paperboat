@@ -673,6 +673,7 @@ first, then an exact-terminal guest cookie, and returns only authorized terminal
 plus `access_method: account|code`. Denial reveals neither existence nor settings.
 `POST /v1/terminal-sessions/{session_id}/code-join` accepts a code and a 1–64-character
 display name without requiring an account; exact trusted Origin remains mandatory.
+Somebody signed in is shown under their account's display name, marked `signed_in`, and stays a guest.
 It issues a cryptographic 256-bit guest bearer in a terminal-specific
 `__Host-pb-terminal-<id>` Secure, HttpOnly, SameSite=Strict cookie on Path=/, expiring
 with code access. This cookie is never accepted as an account login, inventory,

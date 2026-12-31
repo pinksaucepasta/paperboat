@@ -82,17 +82,17 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if err != nil || read.Code != "" {
 		t.Fatalf("read leaks stored code %+v: %v", read, err)
 	}
-	if _, err = service.JoinTerminalWithCode(ctx, session, "AAAA-AAAA-AAAA", "Guest"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, "AAAA-AAAA-AAAA", "Guest", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("wrong code %v", err)
 	}
-	if _, err = service.JoinTerminalWithCode(ctx, other, originalCode, "Guest"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, other, originalCode, "Guest", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("cross terminal code %v", err)
 	}
-	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "\x1b[31m"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "\x1b[31m", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("control name %v", err)
 	}
 	service.ConfigureInstallationEncryption("newer-key,test-encryption-key") // a code outlives the next key of the ring
-	guest, err := service.JoinTerminalWithCode(ctx, session, strings.ToLower(originalCode), "Guest")
+	guest, err := service.JoinTerminalWithCode(ctx, session, strings.ToLower(originalCode), "Guest", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	}
 	// A new guest must not delete a still-admitted guest whose bearer expired.
 	insert(`UPDATE terminal_guest_sessions SET created_at=now()-interval '1 minute',expires_at=now()-interval '1 second' WHERE id=$1`, guest.ID)
-	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Next guest"); err != nil {
+	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Next guest", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.ResolveTerminalGuestRole(ctx, guest.ID, session); err != nil {
@@ -150,7 +150,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if _, err = service.ResolveTerminalGuestRole(ctx, guest.ID, session); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("reset authority %v", err)
 	}
-	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "Guest"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "Guest", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("reset code %v", err)
 	}
 	latest, err := service.ResolveTerminalBrowserRole(ctx, outsider, session)
@@ -169,7 +169,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Control guest")
+	guest, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Control guest", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Expiry guest")
+	guest, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Expiry guest", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if _, err = service.AuthenticateTerminalGuest(ctx, session, guest.Token); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("expired bearer %v", err)
 	}
-	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("expired code %v", err)
 	}
 	read, err = service.TerminalCodeAccess(ctx, owner, session)
@@ -236,7 +236,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			_, err := service.JoinTerminalWithCode(ctx, session, state.Code, "Concurrent guest")
+			_, err := service.JoinTerminalWithCode(ctx, session, state.Code, "Concurrent guest", "")
 			results <- err
 		}()
 	}
@@ -254,15 +254,15 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		t.Fatalf("concurrent admissions %d, want 1", accepted)
 	}
 	insert(`UPDATE terminal_code_access SET attempts=120,attempts_window=now() WHERE terminal_session_id=$1`, session)
-	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest"); !errors.Is(err, ErrTerminalCodeRateLimited) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest", ""); !errors.Is(err, ErrTerminalCodeRateLimited) {
 		t.Fatalf("rate limit %v", err)
 	}
 	insert(`UPDATE terminal_code_access SET attempts_window=now()-interval '2 minutes' WHERE terminal_session_id=$1`, session)
-	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest"); !errors.Is(err, ErrTerminalGuestCapacity) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest", ""); !errors.Is(err, ErrTerminalGuestCapacity) {
 		t.Fatalf("rate window recovery %v", err)
 	}
 	insert(`UPDATE user_machine_terminal_sessions SET desired_state='closed',runtime_state='closed' WHERE id=$1`, session)
-	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err = service.JoinTerminalWithCode(ctx, session, state.Code, "Guest", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("closed join %v", err)
 	}
 }

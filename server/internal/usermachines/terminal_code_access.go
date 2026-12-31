@@ -199,9 +199,14 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 
 // JoinTerminalWithCode creates a bounded, exact-terminal principal, never an account.
 // The attempt reservation commits even on invalid code, across server processes.
-func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, displayName string) (TerminalGuestSession, error) {
+// accountName, of who is signed in, goes before the name they typed, unless it is an address; it changes nothing else.
+func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, displayName, accountName string) (TerminalGuestSession, error) {
 	displayName = strings.TrimSpace(displayName)
-	if !utf8.ValidString(displayName) || utf8.RuneCountInString(displayName) < 1 || utf8.RuneCountInString(displayName) > 64 || strings.IndexFunc(displayName, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+	accountName = terminaldetails.Text(accountName, 64)
+	signedIn := accountName != "" && !strings.Contains(accountName, "@")
+	if signedIn {
+		displayName = accountName
+	} else if !utf8.ValidString(displayName) || utf8.RuneCountInString(displayName) < 1 || utf8.RuneCountInString(displayName) > 64 || strings.IndexFunc(displayName, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
 		return TerminalGuestSession{}, ErrTerminalCodeInvalid
 	}
 	var attempt int
@@ -267,7 +272,7 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
 		guest.ID = newID("session")
 		guest.SessionID = sessionID
 		guest.ExpiresAt = expires
-		_, err = tx.Exec(ctx, `INSERT INTO terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, guest.ID, tokenHash[:], sessionID, generation, displayName, expires)
+		_, err = tx.Exec(ctx, `INSERT INTO terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at,signed_in) VALUES($1,$2,$3,$4,$5,$6,$7)`, guest.ID, tokenHash[:], sessionID, generation, displayName, expires, signedIn)
 		return err
 	})
 	return guest, err

@@ -186,7 +186,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	exec(`UPDATE terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, terminal)
 	// A cancelled request does not own the cleanup deadline, and cleanup is
 	// exact-resource scoped: it cannot discard a guest from another terminal.
-	abandonedGuest, err := machines.JoinTerminalWithCode(ctx, terminal, state.Code, "Cancelled join")
+	abandonedGuest, err := machines.JoinTerminalWithCode(ctx, terminal, state.Code, "Cancelled join", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +219,20 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	check(allowedByCode, 200)
 	if !strings.Contains(allowedByCode.Body.String(), `"access_method":"code"`) {
 		t.Fatal("unlisted account did not use guest branch")
+	}
+	// The account gives its name and the mark, whatever was typed; the rights stay the code's and the cookie a guest's.
+	body := joinedOther.Body.String()
+	if strings.Contains(joined.Body.String(), "signed_in") || strings.Count(body, `"signed_in":true`) != 1 || !strings.Contains(body, `"kind":"guest","display_name":"Other","signed_in":true`) || !strings.Contains(body, `"role":"viewer"`) || strings.Contains(body, "@example.test") {
+		t.Fatalf("signed-in guest: %s", body)
+	}
+	check(call("GET", "/v1/me", nil, joinedOther.Result().Cookies(), "", ""), 401)
+	check(call("GET", "/v1/terminal-sessions", nil, joinedOther.Result().Cookies(), "", ""), 401)
+	// An address is no name: they keep the one they typed, without the mark.
+	exec(`UPDATE users SET display_name=primary_email WHERE primary_email=$1`, otherEmail)
+	joinedAddress := call("POST", path+"/code-join", map[string]string{"code": state.Code, "display_name": "Typed"}, otherCookies, "https://login.example.test", "")
+	check(joinedAddress, 200)
+	if body = joinedAddress.Body.String(); !strings.Contains(body, `"kind":"guest","display_name":"Typed"}`) || strings.Contains(body, "@example.test") {
+		t.Fatalf("guest named by an address: %s", body)
 	}
 	ticketBody := map[string]string{"browser_public_key_sha256": strings.Repeat("A", 43)}
 	check(call("POST", path+"/browser-ticket", ticketBody, cookies, "https://login.example.test", ""), 401)

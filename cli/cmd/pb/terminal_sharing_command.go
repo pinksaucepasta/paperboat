@@ -190,6 +190,9 @@ func terminalSharingCommand(action string) *cobra.Command {
 			if p.Kind == "guest" { // stays after the join code expires, until removed or unshared
 				name = "\tguest " + selector.SanitizeText(p.DisplayName)
 			}
+			if p.SignedIn {
+				name += " (signed in)"
+			}
 			if p.Typing {
 				name += "\ttyping"
 			}

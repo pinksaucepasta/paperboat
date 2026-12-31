@@ -82,7 +82,13 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, input.Code, input.DisplayName)
+		// An account gives its name here and nothing more: who joins with a code is a guest.
+		user, _, err := authentication.AuthenticateRequest(r.Context(), r)
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) && !errors.Is(err, auth.ErrSignInUnavailable) {
+			writeTerminalCodeError(w, r, err)
+			return
+		}
+		guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, input.Code, input.DisplayName, user.DisplayName)
 		if err != nil {
 			writeTerminalCodeError(w, r, err)
 			return

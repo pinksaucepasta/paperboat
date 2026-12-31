@@ -2150,6 +2150,10 @@
                 "display_name": {
                   "type": "string"
                 },
+                "signed_in": {
+                  "type": "boolean",
+                  "description": "A guest named by the account they were signed in to when they joined, not by themselves."
+                },
                 "email": {
                   "type": "string"
                 }
@@ -58329,7 +58333,7 @@
       ],
       "post": {
         "summary": "Join a terminal using a code",
-        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs.",
+        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. Somebody signed in joins under their account's display name, marked signed_in, instead of the one in the body; what they may do is the same.",
         "operationId": "post_v1_terminal_session_code_join",
         "security": [],
         "responses": {

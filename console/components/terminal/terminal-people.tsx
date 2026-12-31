@@ -43,6 +43,8 @@ export type Person = {
   typing: boolean
   displayName?: string
   guest: boolean
+  /** A guest named by their account, not by themselves. */
+  signedIn: boolean
 }
 
 /**
@@ -70,6 +72,7 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
         typing: !!participant.typing,
         displayName: known?.display_name.trim() || known?.email?.trim() || undefined,
         guest: known?.kind === "guest",
+        signedIn: !!known?.signed_in,
       })
     }
   }
@@ -185,6 +188,7 @@ export function TerminalPeople({
                       {person.agent && "AI agent · "}
                       {roleLabels[person.role]}
                       {person.guest && " · Guest"}
+                      {person.signedIn && " · Signed in"}
                       {!person.agent && person.windows > 1 && ` · ${person.windows} windows`}
                       {person.typing && " · Typing"}
                     </span>
