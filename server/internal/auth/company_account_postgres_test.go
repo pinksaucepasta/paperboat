@@ -210,7 +210,7 @@ func TestPostgresARefreshOfACompanySessionKeepsTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodGet, "http://console.example.test/v1/me", nil)
-	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: session.Token})
+	request.AddCookie(&http.Cookie{Name: SessionCookieName, Value: session.Token})
 	for range 2 {
 		if user, _, err := s.AuthenticateRequest(ctx, request); err != nil || user.PrimaryEmail != email || user.EmailVerified {
 			t.Fatalf("after the refresh: %+v %v", user, err)
@@ -259,6 +259,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	// A computer the team owns, joined by this account and with its pb login on it.
 	teamMachine, teamCLI := "team_machine_"+x, "team_cli_"+x
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'t-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1,$3)`, teamMachine, id, team)
+	exec(`INSERT INTO paperboat.machine_control_renewals(operation_id,machine_id,installation_generation,credential_jti,issued_at,expires_at,session_generation) VALUES('op'||$1,$1,1,'jti'||$1,now(),now()+interval '1 hour',1)`, teamMachine)
 	exec(`INSERT INTO paperboat.machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) VALUES($1,1,1,'op'||$1,'jti'||$1,now(),now()+interval '1 hour')`, teamMachine)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'pb','server','linux','linux',ARRAY['account:read'],'active',now(),now(),$3)`, teamCLI, id, teamMachine)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'web','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2)`, tunnel, id, machine)

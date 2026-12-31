@@ -29,7 +29,8 @@ import { TextField } from "@/components/fields"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { DangerRow, DangerZone, Row, Section, SettingRow } from "@/components/section"
-import { Skeleton } from "@/components/ui/skeleton"
+import { KeptPart } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import {
   domainStates,
   NeedsBilling,
@@ -71,13 +72,7 @@ export function CompanySetup() {
   const identity = useApiQuery({ ...identityQuery(team), enabled: Boolean(team) })
   if (identity.isError)
     return <LoadError what="company sign-in" error={identity.error} retry={() => identity.refetch()} />
-  if (!identity.data)
-    return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-60 w-full" />
-      </div>
-    )
+  if (!identity.data) return <LoadingSetup />
   const data = identity.data
   const canManageBilling = role === "owner" || role === "billing"
   if (!data.paid)
@@ -132,17 +127,34 @@ export function CompanySteps({
   const shared = { team, identity: data, go, leave }
 
   return (
-    <div className="flex flex-col gap-8">
-      {step !== "done" && step !== "saml" && <Progress step={step} />}
+    <Shown step={step}>
       {step === "provider" && <ProviderStep {...shared} chosen={kind} />}
       {step === "saml" && <SamlStep {...shared} canManageBilling={canManageBilling} />}
       {step === "domain" && <DomainStep {...shared} />}
       {step === "settings" && kind && kind !== "saml" && <SettingsStep key={kind} {...shared} kind={kind} />}
       {step === "test" && <TestStep {...shared} />}
       {step === "done" && <Done {...shared} />}
+    </Shown>
+  )
+}
+
+/** The steps and the open one; until that is known (without `step`), as the page was the last time. */
+function Shown({ step, children }: { step?: Step; children?: React.ReactNode }) {
+  // Behind the numbered steps: those that stand alone.
+  const at = useCount("step", step && (isNumbered(step) ? steps.indexOf(step) : steps.length))
+  return (
+    <div className="flex flex-col gap-8">
+      {at < steps.length && <Progress step={steps[at]} />}
+      <KeptPart name="step" first={240}>
+        {children}
+      </KeptPart>
     </div>
   )
 }
+
+const isNumbered = (step: Step): step is (typeof steps)[number] => (steps as readonly Step[]).includes(step)
+
+export const LoadingSetup = () => <Shown />
 
 type Shared = { team: string; identity: TeamIdentity; go: (step: Step, provider?: Choice) => void; leave?: () => void }
 

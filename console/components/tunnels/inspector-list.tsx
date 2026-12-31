@@ -5,6 +5,7 @@ import { pathOf } from "@/lib/inspector/capture"
 import type { Capture, OpenRequest } from "@/lib/inspector/feed"
 import { resultOf, span } from "@/components/tunnels/inspector-result"
 import { ListTable } from "@/components/list-table"
+import { TextSkeleton } from "@/components/skeletons"
 import { useNow } from "@/lib/use-now"
 
 const cells =
@@ -74,6 +75,42 @@ function OpenRow({ request }: { request: OpenRequest }) {
   )
 }
 
+const columns = (
+  <colgroup>
+    <col className="w-18" />
+    <col />
+    <col className="w-17" />
+    <col className="w-16" />
+  </colgroup>
+)
+
+/** The list while it loads. */
+export function LoadingCaptures({ rows }: { rows: number }) {
+  return (
+    <ListTable>
+      {columns}
+      <tbody className="divide-y divide-divider border-b border-divider">
+        {Array.from({ length: rows }, (_, row) => (
+          <tr key={row} className={cells}>
+            <td>
+              <TextSkeleton line="" className="w-10" />
+            </td>
+            <td>
+              <TextSkeleton line="" className="w-40" />
+            </td>
+            <td>
+              <TextSkeleton line="justify-end" className="w-10" />
+            </td>
+            <td>
+              <TextSkeleton line="justify-end" className="w-8" />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </ListTable>
+  )
+}
+
 /** The requests, one line each. Up and Down move through them, Home and End to the ends. */
 export function CaptureList({
   open,
@@ -104,12 +141,7 @@ export function CaptureList({
   return (
     <>
       <ListTable className="tabular-nums" aria-label="Requests" data-inspector-list>
-        <colgroup>
-          <col className="w-18" />
-          <col />
-          <col className="w-17" />
-          <col className="w-16" />
-        </colgroup>
+        {columns}
         <thead className="sr-only">
           <tr>
             <th>Method</th>

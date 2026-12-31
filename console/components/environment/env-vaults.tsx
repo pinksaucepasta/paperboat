@@ -24,13 +24,13 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
-import { EmptySkeleton } from "@/components/skeletons"
+import { TextSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
@@ -51,7 +51,6 @@ export function VaultList() {
   const router = useRouter()
   const workspace = useWorkspace()
   const vaults = useNamedVaults(workspace)
-  const lastRows = useLastCount(`environment/vaults:${workspace?.id ?? ""}`, vaults.data?.length)
   const [creating, setCreating] = useShellState("environment/env-vaults.tsx:creating", false)
   const create = (
     <Button size="lg" onClick={() => setCreating(true)}>
@@ -63,21 +62,22 @@ export function VaultList() {
     <section className="flex flex-col gap-3">
       {vaults.isError && !vaults.data ? (
         <LoadError what="vaults" error={vaults.error} retry={() => vaults.refetch()} />
-      ) : !vaults.data && lastRows === 0 ? (
-        <EmptySkeleton />
-      ) : vaults.data?.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <VaultIcon />
-            </EmptyMedia>
-            <EmptyTitle>No vaults yet</EmptyTitle>
-            <EmptyDescription>A vault holds variables that only machines set up by a recipe get.</EmptyDescription>
-          </EmptyHeader>
-          {create}
-        </Empty>
       ) : (
-        <>
+        <ListOrEmpty
+          isEmpty={vaults.data && vaults.data.length === 0}
+          empty={
+            <Empty className="py-16">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <VaultIcon />
+                </EmptyMedia>
+                <EmptyTitle>No vaults yet</EmptyTitle>
+                <EmptyDescription>A vault holds variables that only machines set up by a recipe get.</EmptyDescription>
+              </EmptyHeader>
+              {create}
+            </Empty>
+          }
+        >
           <SectionHeading
             title="Vaults"
             info={{
@@ -90,7 +90,7 @@ export function VaultList() {
             lastLine
             items={vaults.data}
             rowKey={(vault) => vault.name}
-            placeholders={lastRows ?? 3}
+            placeholders={3}
             columns={[
               {
                 header: "Name",
@@ -107,7 +107,7 @@ export function VaultList() {
               { header: "Read by", bar: "w-28", cell: (vault) => vault.recipes.join(", ") || "No recipe" },
             ]}
           />
-        </>
+        </ListOrEmpty>
       )}
       {creating && workspace && (
         <CreateDialog
@@ -203,7 +203,7 @@ export function VaultPage({ name }: { name?: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/environment/vaults">Environment</CrumbLink>
-        {name ? <Crumb>{name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {name ? <Crumb>{name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {vaults.isError && !vaults.data ? (
@@ -213,10 +213,10 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <PageTitle>{name ?? <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
+              <PageTitle>{name ?? <TextSkeleton line="text-2xl" className="w-40" />}</PageTitle>
               <div className="text-sm text-muted-foreground">
                 {!vault ? (
-                  <Skeleton className="my-0.5 h-4 w-40" />
+                  <TextSkeleton className="w-40" />
                 ) : vault.recipes.length ? (
                   `Read by ${vault.recipes.length === 1 ? "recipe" : "recipes"} ${vault.recipes.join(", ")}`
                 ) : (
@@ -229,14 +229,15 @@ export function VaultPage({ name }: { name?: string }) {
                 <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />
               )}
             </EnvGate>
-            {vault && (
-              <DangerZone>
-                <DangerRow
-                  title="Delete vault"
-                  description="Its variables are deleted for good."
-                  action="Delete"
-                  onAction={() => setConfirming(true)}
-                />
+            <DangerZone>
+              <DangerRow
+                title="Delete vault"
+                description="Its variables are deleted for good."
+                action="Delete"
+                disabled={!vault}
+                onAction={() => setConfirming(true)}
+              />
+              {vault && (
                 <ConfirmAction
                   open={confirming}
                   onOpenChange={setConfirming}
@@ -253,8 +254,8 @@ export function VaultPage({ name }: { name?: string }) {
                     },
                   }}
                 />
-              </DangerZone>
-            )}
+              )}
+            </DangerZone>
           </>
         )}
       </main>

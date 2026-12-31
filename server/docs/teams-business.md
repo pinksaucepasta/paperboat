@@ -84,6 +84,14 @@ login, API token, access key and agent of the account. With another provider eve
 get a mail whenever the provider is set up, changed or removed. Only members, invited people and, with **Join on first
 sign-in**, people of the verified domains come in; everybody else is told that they have no access.
 
+**Setup link.** For somebody at the company who has no Paperboat account, the owner or an admin makes a link on the Security
+page and copies it or has it mailed. It opens one page with the same steps: provider, domain, settings, test sign-in and
+directory sync. It works for 7 days, one link per team, and ends when somebody cancels it, makes a new one or finishes the
+setup, and when its maker leaves the team or loses the right to manage its sign-in. It shows no members and no stored
+secrets, removes nothing and does not change Require SSO, private accounts, groups or a SAML connection that works. The team's
+log says "Setup link made by" with the maker's name; the owner and the admins hear when it is first opened, of every change of
+the sign-in or the directory, and when the setup is finished.
+
 **Private accounts.** With **Allow private accounts** (off by default, OpenID Connect only) somebody with another
 Paperboat account may connect their company account to it for this team, once. One company account opens one Paperboat
 account per team. Turning it off lists who loses access first.
@@ -208,7 +216,7 @@ The same shape in the API, the export and the stream:
 | `action` | What happened, `<thing>.<what happened>`, e.g. `member.role_changed`, `machine.renamed`, `private_access.denied`. |
 | `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
-| `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
+| `actor.kind` | `user`, `api_token` (a user acting through an API token), `setup_link` (somebody with a team's setup link, which the user made), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email`, `actor.display_name` | The account, its email when the event happened, and what the person is called now (left out when they gave no name; a person as the target has it too). Paperboat staff is only ever `Paperboat`. |
 | `actor.token_id` | The API token used, or the AI agent's connection, when there was one. |
 | `actor.recipe_id` | The recipe whose machine acted, when one did. |

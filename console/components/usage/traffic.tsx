@@ -16,6 +16,7 @@ import {
 import { useFeature } from "@/lib/features"
 import { allowanceWindow, useBilling, usageWindowStart } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
 import { loadState } from "@/lib/load-state"
 import { defaultUsagePeriod, usageParams, usagePeriods, type UsagePeriod } from "@/lib/usage-period"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -32,6 +33,12 @@ export const paths: { mode: TrafficPart; label: string; fill: string }[] = [
 /** The paths to name: "Other" only when there is some. */
 export const namedPaths = (byPath?: Record<TrafficPart, number>) =>
   paths.filter((path) => path.mode !== "other" || (byPath?.other ?? 0) > 0)
+
+/** Those paths; while they load, the ones this page named the last time. */
+export function useNamedPaths(byPath: Record<TrafficPart, number> | undefined) {
+  const other = useCount("other-path", byPath && Number(byPath.other > 0))
+  return paths.filter((path) => path.mode !== "other" || other > 0)
+}
 
 export type TrafficPeriod = UsagePeriod | "billing"
 

@@ -438,7 +438,7 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 // one the sign-in sets it up. An unknown address and a wrong password get the same answer.
 func TestEveryAdminNeedsAnAuthenticator(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	if _, err := s.Operators.Login(ctx, email, testPassword); !errors.Is(err, operatorauth.ErrInvalid) {

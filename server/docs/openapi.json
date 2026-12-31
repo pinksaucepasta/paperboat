@@ -14545,6 +14545,11 @@
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
           },
+          "sso_signed_in_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With sso_signed_in: when the viewer's SSO sign-in runs out. Absent for whoever needs none: the owner, an exempt member, an approved token or agent."
+          },
           "machine_domains": {
             "type": "array",
             "maxItems": 9,

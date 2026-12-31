@@ -6,17 +6,18 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField, TextField } from "@/components/fields"
 import { Label } from "@/components/label"
-import { Facts, Panel } from "@/components/page"
+import { Facts, FactSkeleton, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useCount } from "@/lib/last-count"
 import { useEditing } from "@/lib/use-editing"
 
 type Plan = Schemas["BackupPlan"]
 
 const path = "/v1/admin/settings/backups"
 const own = "own"
+const states: Plan["state"][] = ["off", "on", "unknown", "elsewhere"]
 const schedules = [
   { value: "0 * * * *", label: "Every hour" },
   { value: "0 1 * * *", label: "Every day at 01:00" },
@@ -28,13 +29,14 @@ export function Backups() {
   const query = useApiQuery<Plan>(["backup-plan"], path)
   const [editing, setEditing] = useEditing(query)
   const plan = query.data
-  if (plan?.state === "elsewhere") return null
+  const state = states[useCount("backups", plan && states.indexOf(plan.state), 1)]
+  if (state === "elsewhere" && !query.isError) return null
   return (
     <Panel
       title="Backups"
       action={
-        plan?.state === "on" && (
-          <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
+        state === "on" && (
+          <Button size="lg" variant="outline" disabled={!plan} onClick={() => setEditing(true)}>
             Change
           </Button>
         )
@@ -42,21 +44,26 @@ export function Backups() {
     >
       {query.isError && !plan ? (
         <ErrorBlock what="when backups run" error={query.error} retry={() => query.refetch()} />
-      ) : !plan ? (
-        <Skeleton className="h-32 w-full" />
-      ) : plan.state === "off" ? (
+      ) : state === "off" ? (
         <p className="text-sm text-muted-foreground">
           The database is not backed up. Run pbh on its machine and choose where backups go.
         </p>
-      ) : plan.state === "unknown" ? (
+      ) : state === "unknown" ? (
         <p className="text-sm text-muted-foreground">The database’s machine has not reported yet.</p>
       ) : (
         <Facts
           single
           rows={[
-            ["Runs", schedules.find((s) => s.value === plan.schedule)?.label ?? `Cron ${plan.schedule}`],
-            ["Every change in between", plan.any_second ? "Saved" : "Not saved"],
-            ["Kept", plan.keep_days === 1 ? "1 day" : `${plan.keep_days} days`],
+            [
+              "Runs",
+              !plan ? (
+                <FactSkeleton key="r" />
+              ) : (
+                (schedules.find((s) => s.value === plan.schedule)?.label ?? `Cron ${plan.schedule}`)
+              ),
+            ],
+            ["Every change in between", !plan ? <FactSkeleton key="e" /> : plan.any_second ? "Saved" : "Not saved"],
+            ["Kept", !plan ? <FactSkeleton key="k" /> : plan.keep_days === 1 ? "1 day" : `${plan.keep_days} days`],
           ]}
         />
       )}

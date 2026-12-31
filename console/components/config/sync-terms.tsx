@@ -5,7 +5,7 @@ import { configWarningQuery, replacesText, warningText } from "@/lib/config-sync
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { ErrorMessage } from "@/components/error-reference"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SentenceSkeleton } from "@/components/skeletons"
 
 /** The server's own wording of what syncing means, then the button that accepts it. */
 export function SyncTerms(props: {
@@ -47,7 +47,11 @@ export function SyncTerms(props: {
               <ErrorMessage error={warning.error} />
             </p>
           ) : !warning.data ? (
-            <Skeleton className="my-0.5 h-4 w-full" />
+            <p>
+              <SentenceSkeleton>
+                The files you choose are kept in this repository, and everyone who can read it can read them too.
+              </SentenceSkeleton>
+            </p>
           ) : (
             <p>{warningText(warning.data.text, repository, currentRepository)}</p>
           )}

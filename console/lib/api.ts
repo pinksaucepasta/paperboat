@@ -586,8 +586,10 @@ export const managesWorkspace = (workspace: Pick<Workspace, "kind" | "role"> | u
 export function useWorkspace(): Workspace | undefined {
   const id = useWorkspaceId()
   const { data, isError } = useApiQuery(workspacesQuery)
+  const hydrated = useHydrated()
   // Personal always exists, so a failed workspace list must not block the rest of the console.
-  if (isError) return personal
+  // It is known before the list is read too, so its pages ask for their own data at once.
+  if (isError || (!data && hydrated && id === personal.id)) return personal
   return data?.find((workspace) => workspace.id === id) ?? data?.find((workspace) => workspace.kind === "personal")
 }
 

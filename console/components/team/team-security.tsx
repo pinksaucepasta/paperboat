@@ -40,6 +40,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { SetupLink } from "@/components/team/setup-link"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
+import { LoadingLog } from "@/components/team/directory-log"
 import { TeamDirectory } from "@/components/team/team-directory"
 
 /**
@@ -56,6 +59,7 @@ export function TeamSecurity({
   canManageBilling: boolean
 }) {
   const identity = useApiQuery(identityQuery(team.team_id))
+  useShape(identity.data)
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError)
     return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
@@ -146,31 +150,135 @@ export const domainStates: Record<string, string> = {
 }
 
 const hour = 3600
+export const mappedAbout = "Only members of a group below that gives a role join the team."
+export const directoryAbout = {
+  title: "Directory sync",
+  body: "Your company’s provider adds and removes members, and its groups decide their roles.",
+}
 const requireAbout = "Members reach the team only after signing in at your company, except those you exempt."
 const joinAbout = "People from your verified domains become members the first time they sign in."
 const privateAbout = "Members may connect your company to a Paperboat account with another email address."
 
+/** What this page has, for its next loading; `directory` is 1 for SCIM and 2 for Google. */
+function useShape(identity?: TeamIdentity) {
+  const { sso, directory } = identity ?? {}
+  const flag = (value: unknown) => identity && Number(Boolean(value))
+  return {
+    paid: useCount("paid", flag(identity?.paid), 1) === 1,
+    manage: useCount("manage", flag(identity?.can_manage), 1) === 1,
+    connected: useCount("connected", flag(sso?.kind)) === 1,
+    oidc: useCount("oidc", flag(sso?.kind === "oidc")) === 1,
+    exempt: useCount("exempt", sso?.exempt.length),
+    directory: useCount("directory", directory && (!directory.enabled ? 0 : directory.google ? 2 : 1)),
+    tokens: useCount("tokens", directory?.tokens.length),
+    groups: useCount("groups", directory?.groups.filter((group) => group.role).length),
+    others: useCount("others", flag(directory?.source && directory.groups.some((group) => !group.role))) === 1,
+  }
+}
+
 /** The sections, their titles and settings as they load, with placeholders for the values. */
-function SecuritySkeleton() {
-  const value = <Skeleton className="my-0.5 h-4 w-32" />
+export function SecuritySkeleton() {
+  const has = useShape()
+  const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
+  const button = (label: string) =>
+    has.manage && (
+      <Button variant="outline" disabled>
+        {label}
+      </Button>
+    )
+  if (!has.paid)
+    return (
+      <div className="rounded-lg bg-surface px-4 py-3">
+        <TextSkeleton className="w-80" />
+      </div>
+    )
   return (
-    <div className="flex flex-col gap-10">
-      <Section title="Company sign-in">
+    <div className="flex flex-col gap-10" inert>
+      <Section title="Company sign-in" action={button(has.connected ? "Edit" : "Set up")}>
         <Row label="Identity provider">{value}</Row>
         <Row label="Email domains">{value}</Row>
+        {has.connected && <Row label="Your team’s link">{value}</Row>}
         <SettingRow label="Require SSO" description={requireAbout}>
           {toggle}
         </SettingRow>
+        {has.oidc && (
+          <SettingRow label="Allow private accounts" description={privateAbout}>
+            {toggle}
+          </SettingRow>
+        )}
         <SettingRow label="Join on first sign-in" description={joinAbout}>
           {toggle}
         </SettingRow>
-        <Row label="Session length">{value}</Row>
+        <Row label="Session length">
+          <Skeleton className="h-8 w-40" />
+        </Row>
+        <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <ExemptAbout />
+            {has.manage && <Skeleton className="h-8 w-48 shrink-0" />}
+          </div>
+          {Array.from({ length: has.exempt }, (_, row) => (
+            <div key={row} className="flex items-center justify-between gap-4 pl-1">
+              {value}
+              {button("Remove")}
+            </div>
+          ))}
+        </div>
       </Section>
-      <Section title="Directory sync">
-        <Row label="SCIM address">{value}</Row>
-        <Row label="Last sync">{value}</Row>
+      <Section
+        title="Directory sync"
+        info={directoryAbout}
+        action={button(["Set up", "New token", "New key"][has.directory])}
+      >
+        {has.directory === 0 && <div className="border-b border-divider py-3">{value}</div>}
+        {has.directory === 1 && (
+          <>
+            <Row label="SCIM address">{value}</Row>
+            {Array.from({ length: has.tokens }, (_, row) => (
+              <SettingRow
+                key={row}
+                label={<TextSkeleton className="w-40" />}
+                description={<TextSkeleton line="" className="w-48" />}
+              >
+                {button("Remove")}
+              </SettingRow>
+            ))}
+            <Row label="People">{value}</Row>
+            <Row label="Last sync">{value}</Row>
+          </>
+        )}
+        {has.directory === 2 && (
+          <>
+            <Row label="Service account">{value}</Row>
+            <Row label="People at Google">{value}</Row>
+            <SettingRow label="Last sync" description={<TextSkeleton line="" className="w-32" />}>
+              {button("Sync now")}
+            </SettingRow>
+          </>
+        )}
+        {has.directory > 0 && (
+          <SettingRow label="Only people in mapped groups" description={mappedAbout}>
+            {toggle}
+          </SettingRow>
+        )}
+        {Array.from({ length: has.groups }, (_, row) => (
+          <Row key={row} label={value}>
+            <Skeleton className="h-8 w-28 sm:w-40" />
+          </Row>
+        ))}
+        {has.others && has.manage && (
+          <Row label="Add a group">
+            <Skeleton className="h-8 w-60 max-w-full" />
+          </Row>
+        )}
+        {has.directory > 0 && has.manage && (
+          <SettingRow label="Turn off directory sync" description="Everyone stays and becomes an ordinary member.">
+            {button("Turn off")}
+          </SettingRow>
+        )}
       </Section>
+      {(has.directory > 0 || has.oidc) && <LoadingLog />}
     </div>
   )
 }
@@ -398,6 +506,18 @@ function Toggle({
   )
 }
 
+function ExemptAbout({ max }: { max?: number }) {
+  return (
+    <div className="flex flex-1 basis-60 flex-col gap-0.5">
+      <span>Exempt from SSO</span>
+      <span className="text-xs text-muted-foreground">
+        Up to {max ?? <Skeleton className="inline-block h-2 w-[1ch]" />} members who reach the team without it, for when
+        the identity provider is down.
+      </span>
+    </div>
+  )
+}
+
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
 function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team.team_id)
@@ -411,13 +531,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="flex flex-1 basis-60 flex-col gap-0.5">
-          <span>Exempt from SSO</span>
-          <span className="text-xs text-muted-foreground">
-            Up to {identity.sso.exempt_max} members who reach the team without it, for when the identity provider is
-            down.
-          </span>
-        </div>
+        <ExemptAbout max={identity.sso.exempt_max} />
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
           <div className="w-48 shrink-0">
             <MemberPicker

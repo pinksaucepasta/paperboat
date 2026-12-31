@@ -16382,6 +16382,11 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /**
+             * Format: date-time
+             * @description With sso_signed_in: when the viewer's SSO sign-in runs out. Absent for whoever needs none: the owner, an exempt member, an approved token or agent.
+             */
+            sso_signed_in_until?: string;
             /** @description The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and app machines. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are. */
             machine_domains?: string[];
             /** @description Who can open a new tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */

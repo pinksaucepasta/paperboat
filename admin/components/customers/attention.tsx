@@ -33,9 +33,11 @@ export function CustomerAttention({
 }: {
   scope: Scope
   id: string
-  customer: Customer
+  /** Undefined while it loads. */
+  customer?: Customer
   banned: boolean
-  entitlements?: Schemas["OperatorEntitlements"]
+  /** Undefined while they load, null when they are not asked for or did not come. */
+  entitlements?: Schemas["OperatorEntitlements"] | null
   unban: () => void
   give: () => void
 }) {
@@ -43,14 +45,15 @@ export function CustomerAttention({
   const billing = useCan("billing")
   const operate = useCan("operate")
   const own = useFeature("own_accounts")
-  const stuck = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
+  const stuckRead = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
     ["stuck-payments", scope, id],
     billing
       ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}`
       : null,
     60_000,
-  ).data?.items
-  const stripe = stripeUrl(c.billing?.provider_customer_id)
+  )
+  const stuck = stuckRead.data?.items
+  const stripe = stripeUrl(c?.billing?.provider_customer_id)
   const over = entitlements?.limits.filter((l) => l.limit !== null && l.used > l.limit) ?? []
   const items: (Attention | false)[] = [
     banned && {
@@ -58,8 +61,8 @@ export function CustomerAttention({
       title: "Banned",
       detail: (
         <>
-          {c.ban_reason}
-          {c.banned_at && (
+          {c?.ban_reason}
+          {c?.banned_at && (
             <>
               {" "}
               (<Time iso={c.banned_at} relative />)
@@ -73,21 +76,22 @@ export function CustomerAttention({
         </Button>
       ),
     },
-    paymentFailed(c.billing_state) && {
-      key: "payment",
-      title: "The last payment failed",
-      detail: "Stripe keeps trying and mails them.",
-      action: stripe && (
-        <Button
-          variant="outline"
-          nativeButton={false}
-          render={<a href={stripe} target="_blank" rel="noopener noreferrer" />}
-        >
-          <ArrowSquareOutIcon data-icon="inline-start" />
-          Open in Stripe
-        </Button>
-      ),
-    },
+    c !== undefined &&
+      paymentFailed(c.billing_state) && {
+        key: "payment",
+        title: "The last payment failed",
+        detail: "Stripe keeps trying and mails them.",
+        action: stripe && (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<a href={stripe} target="_blank" rel="noopener noreferrer" />}
+          >
+            <ArrowSquareOutIcon data-icon="inline-start" />
+            Open in Stripe
+          </Button>
+        ),
+      },
     entitlements?.bandwidth.throttled === true && {
       key: "traffic",
       title: "Their traffic is used up, so it is slowed down",
@@ -108,6 +112,7 @@ export function CustomerAttention({
       detail: over.map((l) => `${limitNames[l.kind] ?? l.kind}: ${l.used} of ${l.limit}`).join(", "),
     },
     !own &&
+      c !== undefined &&
       c.open_abuse_reports > 0 && {
         key: "abuse",
         title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
@@ -128,7 +133,7 @@ export function CustomerAttention({
       action: <PaymentActions operation={o} />,
     })),
   ]
-  return <NeedsAttention items={items} />
+  return <NeedsAttention items={items} ready={c !== undefined && entitlements !== undefined && !stuckRead.isLoading} />
 }
 
 // The server's pattern (billing/types.go): starts with a letter or digit, then letters, digits and : . _ / -, 8 to 256 long.
