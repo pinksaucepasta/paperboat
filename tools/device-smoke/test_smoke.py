@@ -904,7 +904,6 @@ TLIST=($DEVICES)
         self.assertEqual(failed_after('NOT RUN'), '0')  # reported in its own summary line, exit code unchanged
         self.assertEqual(failed_after('FAIL'), '1')
         self.assertIn("grep -c '|NOT RUN|'", text)  # counted apart from PASS and FAIL
-        self.assertIn('(PASS|FAIL|SKIP|NOT RUN)', (HERE / 'final_recheck.py').read_text())  # the final run reads the new status too
 
     def test_release_hop_rows_run_with_two_releases_and_say_what_is_missing_without(self):
         text = (HERE / 'smoke.sh').read_text()
@@ -917,9 +916,6 @@ TLIST=($DEVICES)
         self.assertIn('no older official release', gap(SMOKE_RELEASE_OLD='2026.11.25.0'))  # R2 alone is no hop
         self.assertEqual(gap(SMOKE_RELEASE_OLD='2026.11.25.0', SMOKE_RELEASE_NEW='2026.11.25.1'), 'fixture missing')  # R1 and R2: the row is only missing its fixture
         self.assertRegex(text, r'record update-scheduled "NOT RUN" 0 "\$\(release_gap ')
-        recheck = (HERE / 'final_recheck.py').read_text()
-        self.assertIn("'NOT RUN' if missing == 'previous' else 'FAIL'", recheck)  # no R1: the history extra is NOT RUN, a missing build file stays FAIL
-        self.assertNotIn('2026.10.27.0', recheck)  # no old official release baked in
 
     def test_network_inventory_waits_for_relay_sync_bounded(self):
         import network_inventory

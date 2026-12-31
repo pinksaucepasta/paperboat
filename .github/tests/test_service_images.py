@@ -105,14 +105,14 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertEqual(selfhost["permissions"]["packages"], "read")
         self.assertTrue(any(step.get("uses", "").startswith("docker/login-action@") for step in selfhost["steps"]))
         self.assertIn("visibility", public["steps"][0]["run"])
-        # Only the release path starts them: the manual runs (action console-build, quick-update, final-recheck) skip release-authority.
+        # Only the release path starts them: the manual run console-build skips release-authority.
         authority = release["jobs"]["release-authority"]["if"]
         self.assertIn("github.event_name == 'push'", authority)
         self.assertIn("inputs.action == 'release'", authority)
         self.assertEqual(release[True]["workflow_dispatch"]["inputs"]["action"]["default"], "release")
-        for name in ("console-build", "quick-update-plan", "final-recheck-plan"):
-            self.assertIn("inputs.action ==", release["jobs"][name]["if"])
-            self.assertNotIn("release-authority", str(release["jobs"][name].get("needs", "")))
+        console = release["jobs"]["console-build"]
+        self.assertIn("inputs.action ==", console["if"])
+        self.assertNotIn("release-authority", str(console.get("needs", "")))
 
     def test_the_signed_package_names_the_digests_the_tag_run_pushed(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
