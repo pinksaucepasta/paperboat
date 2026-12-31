@@ -93,7 +93,13 @@ func TestPostgresWaitingJoinsEndWithTheCompanySignIn(t *testing.T) {
 	request()
 	write(Connection{ID: "conn_1", State: "active"})
 	c.is(true, "SAML is there", waits, c.team)
-	write(Connection{ID: "conn_1", State: "inactive"})
+	write(Connection{ID: "conn_1", State: "active"})
+	c.is(true, "the same SAML connection is read again", waits, c.team)
+	write(Connection{ID: "conn_2", State: "active"})
+	c.is(false, "a join by the SAML connection before waits", waits, c.team)
+	request()
+	write(Connection{ID: "conn_2", State: "active"})
+	write(Connection{ID: "conn_2", State: "inactive"})
 	c.is(false, "a join waits without SAML", waits, c.team)
 }
 
