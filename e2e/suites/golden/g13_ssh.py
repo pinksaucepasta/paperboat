@@ -213,7 +213,7 @@ def run(t):
 
 
 def plain_ssh(t, client, target):
-    """`ssh <user>@<alias>` (CHECKLIST F5-04, F5-11): pb's managed OpenSSH config on the client names the machine's
+    """`ssh <user>@<alias>`: pb's managed OpenSSH config on the client names the machine's
     host and the account to sign in as; plain ssh then needs nothing else. Without the user, OpenSSH would send the
     client's own account name, so there is no fallback to a bare host."""
     read = ('Get-Content "$env:USERPROFILE\\.ssh\\paperboat_config"' if client.is_windows

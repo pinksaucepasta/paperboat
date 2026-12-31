@@ -450,7 +450,7 @@ class Handover(unittest.TestCase):
 
 
 class Loud(unittest.TestCase):
-    """A recording that cannot happen is on the run page (2026-12-18: a whole-suite dispatch recorded nothing and said nothing)."""
+    """A recording that cannot happen is on the run page."""
 
     def run_main(self, argv, keys):
         import contextlib, io

@@ -907,7 +907,8 @@ TLIST=($DEVICES)
 
     def test_release_hop_rows_run_with_two_releases_and_say_what_is_missing_without(self):
         text = (HERE / 'smoke.sh').read_text()
-        body = text[text.index('release_gap() {'):text.index('# F14-06')]
+        start = text.index('release_gap() {')
+        body = text[start:text.index('\n}\n', start) + 3]
 
         def gap(**env):
             script = body + '\nrelease_gap "fixture missing"'

@@ -72,7 +72,7 @@ def dns_dead(device, host):
                  'under the DNS drop, `pb ping` to a paired peer succeeds'],
         timeout=1500, needs=['account', 'devices:2'],
         breaks={'kept-address-blocked': 'the API host addresses are also blocked (netblock) while DNS is down, so no kept dial can land'},
-        proof_pending='not yet run live: on 2026-12-11 the pool had no host source and every claim timed out before a cell started; qualify in the stacked run')
+        proof_pending='not run live yet: nothing has shown that the kept DNS answer can fail this row')
 def run(t):
     account = t.account()
     subject = t.machine(account, 'subject')

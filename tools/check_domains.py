@@ -24,7 +24,7 @@ DOC_DIRS = ("/docs/",)
 # Build configuration is where the initial API address belongs.
 ALLOWED = {
     "cli/Makefile": "DEFAULT_SERVER_URL: the release build's initial API address",
-    "console/.env.example": "the sidebar's Docs and Support values for the console build (user decision 2026-12-02)",
+    "console/.env.example": "the sidebar's Docs and Support values for the console build",
     "e2e/published.json": "the published install and site addresses the golden path tests as a user gets them",
     "LICENSE": "the public contact address",
     "marketing/src/pages/mission.astro": "tells company admins which domain to exclude from TLS inspection (*.pprbt.dev)",

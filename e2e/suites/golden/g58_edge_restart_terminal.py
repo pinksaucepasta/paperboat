@@ -240,7 +240,7 @@ def direct_checks():
                  'direct checks of a deploy are green after it'],
         timeout=1800, needs=['account', 'devices:1', 'browser'],
         breaks={'printer-skips': 'the printer leaves out line 7, so the terminal shows a gap the edge did not cause'},
-        proof_pending='not run live yet: restarts a production edge, run only in the coordinator\'s full E2E')
+        proof_pending='not run live yet: it restarts a live edge, so it runs only in a full run')
 def run(t):
     config = release_config()
     account = t.account()

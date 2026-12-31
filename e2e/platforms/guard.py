@@ -1,14 +1,15 @@
 """Which machines the harness may claim and wipe. Fails closed: anything not proven golden is refused.
 
-pbvm*, apple and oracle run live installations: cleaning, uninstalling or purging one destroys real
-state. Golden devices are only
+The machines named by `live_hosts` (development targets, outside the repository) run live installations: cleaning,
+uninstalling or purging one destroys real state. Golden devices are only
   * pool runners, claimed and reached under exactly `linuxpool-N`, `circlepool-N`, `macpool-N` or `winpool-N`, and
   * our dedicated test machines, whose board name starts `az-` and which call themselves `az-...`.
+Without `live_hosts` no `az-` machine is golden, because a live machine could not be told apart.
 A refusal is a SetupError naming the machine, and nothing is executed on it. Three layers, none of which a caller can
 leave out:
-  1. no claim, and no SshHost at all for a lane host's alias (the one transport every device command goes through);
+  1. no claim, and no SshHost at all for a live host's alias (the one transport every device command goes through);
   2. every Device subclass's uninstall, purge and cleanup, and ensure_clean, first demand a host claimed as golden;
-  3. an `az-` entry cannot disguise a lane host: not by its ssh alias, not by the HostName ssh would connect to
+  3. an `az-` entry cannot disguise a live host: not by its ssh alias, not by the HostName ssh would connect to
      (`ssh -G`, which runs nothing remote), and not by an address: before anything else the machine must itself
      answer `hostname` with an az- name.
 """
@@ -27,7 +28,6 @@ MODAL_ADDRESS = '.modal.host'
 # is never read for them nor written: every ssh call for a sandbox passes `-F` this file.
 MODAL_SSH_DIR = Path(os.environ.get('E2E_MODAL_SSH_DIR') or Path.home() / '.cache' / 'pbe2e-golden' / 'modal-ssh')
 OWN_PREFIX = 'az-'
-LANE_HOST = re.compile(r'(?:pbvm|hermes|apple|oracle|anvit)', re.IGNORECASE)  # matched at the start of a host name
 DESTRUCTIVE = ('uninstall', 'purge', 'cleanup')
 RULE = 'only pool runners, Modal sandboxes of our app and az-* test machines may be golden devices'
 
@@ -41,17 +41,20 @@ def _short(host):
     return host.rsplit('@', 1)[-1].strip().rstrip('.').split('.')[0]
 
 
-def is_lane_host(label):
-    """Also a name that starts like one of the operator's `live_hosts` (development targets, outside the repository)."""
-    own = tuple(name.lower() for name in config.get_setting('live_hosts', []) if name)
-    return bool(LANE_HOST.match(label)) or label.lower().startswith(own)
+def live_hosts():
+    """The starts of the names of the operator's live machines."""
+    return tuple(name.lower() for name in config.get_setting('live_hosts', []) if name)
 
 
-def refuse_lane_alias(alias):
+def is_live_host(label):
+    return label.lower().startswith(live_hosts())
+
+
+def refuse_live_alias(alias):
     if not isinstance(alias, str) or not alias or alias.startswith('-'):
         refuse(repr(alias)[:80], 'that is not an ssh alias')
-    if is_lane_host(_short(alias)):
-        refuse(alias, 'it is a lane host with a live installation')
+    if is_live_host(_short(alias)):
+        refuse(alias, 'it has a live installation')
 
 
 def modal_ssh_options(name):
@@ -89,10 +92,12 @@ def require_golden(name, alias):
         return
     if not name.startswith(OWN_PREFIX):
         refuse(name, 'it is neither a pool runner, a Modal sandbox nor an az-* machine')
-    refuse_lane_alias(alias)
+    if not live_hosts():
+        refuse(name, 'live_hosts is not set in the development targets, so a live machine cannot be told apart')
+    refuse_live_alias(alias)
     hostname = configured_hostname(alias)
-    if is_lane_host(_short(hostname)):
-        refuse(name, 'its ssh alias leads to a lane host with a live installation')
+    if is_live_host(_short(hostname)):
+        refuse(name, 'its ssh alias leads to a machine with a live installation')
 
 
 def require_wipeable(host):
@@ -105,7 +110,7 @@ def require_wipeable(host):
     answer = host.run('hostname', timeout=40)
     lines = answer.stdout.strip().splitlines()
     reported = lines[-1].strip() if lines else ''
-    if answer.code or not reported.lower().startswith(OWN_PREFIX) or is_lane_host(_short(reported)):
+    if answer.code or not reported.lower().startswith(OWN_PREFIX) or is_live_host(_short(reported)):
         refuse(name, f'the machine behind {host.alias} did not answer `hostname` with an az- name '
                      f'(exit {answer.code}, {reported[:60]!r})')
     host.identity_confirmed = True

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recipe checks (PLAN F26): CHECKLIST F26-01..04, F26-06..08 and X-47.
+"""Recipe checks.
 
 usage: recipe_checks.py ID[,ID...] [--expect-version V]
   recipe-lifecycle         F26-01 create, list, show, update, rotate, revoke on the Linux creator; the token is shown once.
@@ -36,6 +36,7 @@ import shlex
 import sys
 import time
 
+import dev_targets
 import fixture_checks as f
 import recipe_devices as rd
 
@@ -657,7 +658,9 @@ def target_device(check, platform):
         return login.rpartition('@')[2].lower()
     for key in PAIRED:
         need(machine(f.ENV.get(key, '')) != machine(host), '%s is the paired smoke machine or fixture host of %s: a recipe check never runs there' % (SSH_SETTING[platform], key))
-    need('victus' not in host.lower(), 'a personal computer is never a recipe test machine')
+    personal = [word.lower() for word in dev_targets.get_setting('personal_hosts', [])]
+    need(personal, 'personal_hosts is not set in the development targets')
+    need(not any(word in host.lower() for word in personal), 'a personal computer is never a recipe test machine')
     device = rd.Windows(host) if platform == 'windows' else rd.Posix(platform, host)
     return check.s.name(platform[:3]), device
 
@@ -845,7 +848,7 @@ def attach_refused(check, recipe, peer, ids):
         need('RESULT' in flat and 'no_session' not in flat and 'missing=' not in flat, 'cannot read the recipe session on the machine: %s' % flat[-200:])
         need('HTTP=409' in flat and 'recipe_session_used' in flat and SESSION_USED in flat, 'POST /v1/machines/setup, a new machine for a used session: %s' % flat[-300:])
 
-APPLY_SOURCE = """// Every section of a recipe in one commented file (PLAN F26).
+APPLY_SOURCE = """// Every section of a recipe in one commented file.
 {
   /* what the paired machine gets */
   "tags": ["%(tag)s"], // a trailing comment

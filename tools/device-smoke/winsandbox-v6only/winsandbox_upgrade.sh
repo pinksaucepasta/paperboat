@@ -3,10 +3,10 @@
 # pairs, then runs `pb install` of NEW pb.exe over it (guest-upgrade.ps1). Needs a logged-in interactive desktop on the Windows device.
 # usage: winsandbox_upgrade.sh start|status|cmd <script.ps1> [s]|stop
 # env: OLD_EXE, NEW_EXE (windows pb.exe files), TOKEN (one-shot enrollment token, never printed), PEER_NAME (a paired machine to exec),
-#      MACHINE_NAME (name of the guest), API_URL (server URL, for cmd-captive.ps1), BOOT_SETTLE (seconds to wait after the sandbox boots before the first install, default 240), VIC (ssh wrapper, default vic.sh)
+#      MACHINE_NAME (name of the guest), API_URL (server URL, for cmd-captive.ps1), BOOT_SETTLE (seconds to wait after the sandbox boots before the first install, default 240), VIC (required: ssh wrapper to the Windows device, `$VIC '<cmd>'`, `$VIC --scp|--get`)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-VIC=${VIC:-$HERE/vic.sh}; TARGETS=$HERE/../dev_targets.py
+VIC=${VIC:?set VIC to an ssh wrapper for the Windows device}; TARGETS=$HERE/../dev_targets.py
 WIN_HOME=$(python3 "$TARGETS" smoke SMOKE_WINDOWS_HOME)
 WIN_LOGIN=$(python3 "$TARGETS" smoke SMOKE_WINDOWS_SSH)
 WIN_USER=${WIN_LOGIN%@*}
