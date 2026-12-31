@@ -49,16 +49,22 @@ func (l *ShellLauncher) Launch(ctx context.Context, request LaunchRequest) (sess
 		return session.Snapshot{}, ErrLaunchRejected
 	}
 	environment = replaceEnvironment(environment, "PAPERBOAT_TERMINAL_SESSION_ID", request.ID)
-	create := func(shell string, environment []string) (session.Snapshot, error) {
-		command := pty.Command{Path: shell, Args: platformShellArguments(shell), Env: platformShellEnvironment(shell, environment), CWD: request.CWD, Dimensions: request.Dimensions}
-		return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
-	}
-	if better := platformBetterShell(l.path); better != "" {
-		if snapshot, err := create(better, replaceEnvironment(environment, "SHELL", better)); err == nil {
-			return snapshot, nil
+	environment = platformShellEnvironment(l.path, environment)
+	command := pty.Command{Path: l.path, Args: platformShellArguments(l.path), Env: environment, CWD: request.CWD, Dimensions: request.Dimensions}
+	return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
+}
+
+// StartTerminal starts a terminal's stored command, at its creation and at every restart: with the platform's better shell
+// when there is one and it starts. The command keeps the shell that is always there.
+func StartTerminal(command pty.Command, start func(pty.Command) (session.PTYProcess, error)) (session.PTYProcess, error) {
+	if better := platformBetterShell(command.Path); better != "" {
+		preferred := command
+		preferred.Path, preferred.Env = better, replaceEnvironment(command.Env, "SHELL", better)
+		if process, err := start(preferred); err == nil {
+			return process, nil
 		}
 	}
-	return create(l.path, environment)
+	return start(command)
 }
 
 var allowedEnvironment = map[string]bool{

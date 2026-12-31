@@ -24,7 +24,7 @@ func platformExecutable(path string, info fs.FileInfo) bool {
 }
 
 // platformBetterShell is the Store's PowerShell 7 for a terminal that would get Windows PowerShell. It is looked up at
-// every launch: its folder is named after its version and goes away at an update.
+// every start: its folder is named after its version and goes away at an update.
 func platformBetterShell(shell string) string {
 	if !strings.EqualFold(filepath.Base(shell), "powershell.exe") {
 		return ""
