@@ -191,8 +191,9 @@ func (r *restorer) prepare(ctx context.Context) error {
 	return nil
 }
 
+// noClients: the error tracker does not count. It may run on another machine, loses nothing of Paperboat and connects again by itself.
 func (r *restorer) noClients(ctx context.Context) error {
-	n, err := r.on.query(ctx, "postgres", "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid();")
+	n, err := r.on.query(ctx, "postgres", "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid() and usename <> '"+trackerDB+"';")
 	if err != nil {
 		return fmt.Errorf("count the connections to the database: %w", err)
 	}
