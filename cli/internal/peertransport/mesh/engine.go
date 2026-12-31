@@ -102,9 +102,12 @@ type Server struct {
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
-	asking     map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
-	flowsMu    sync.Mutex              // guards flows; taken last
-	flows      map[key.NodePublic]*peerFlows
+	// spokenFor are the peers forgotten because another engine of them said goodbye, with their discovery keys: the engine in peerStarts
+	// brings its peer back when it is heard (heardAgain). peerReadyMu guards it.
+	spokenFor map[key.NodePublic]key.DiscoPublic
+	asking    map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
+	flowsMu   sync.Mutex              // guards flows; taken last
+	flows     map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
 	closingOnce  sync.Once

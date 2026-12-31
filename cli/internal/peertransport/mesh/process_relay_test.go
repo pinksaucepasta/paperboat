@@ -452,6 +452,25 @@ func TestAGoodbyeLeavesAnotherLivingEngineAlone(t *testing.T) {
 	}
 }
 
+// Both sides are being updated: the computer's new process said goodbye to the machine's old one, and then the network was gone for longer
+// than leftSilence. The older process's open stream goes on afterwards, and so does a new one beside it, which the machine's new process
+// sends to the old one.
+func TestAStreamOutlivesAGoodbyeAndAGap(t *testing.T) {
+	p := newUpdatedPair(t)
+	old := p.process(7, "old")
+	p.contact(old, 1)
+	stream := p.dial()
+	p.answers("the first stream", stream, "old", 5*time.Second)
+	next := p.process(8, "new")
+	for what, after := range map[string]func() ConnPacketConn{"the open stream": func() ConnPacketConn { return stream }, "a new stream beside it": p.dial} {
+		old.peerLeft(p.clientKey.Public(), meowPing{start: newStartID(2), keep: next.startID, left: true}) // ends after the silence
+		if p.has(old) {
+			t.Fatal("the old process did not forget the silent computer")
+		}
+		p.answers(what, after(), "old", 25*time.Second) // a new session is asked for after 15 s without an answer
+	}
+}
+
 // Right after an update the computer knows only the old process's addresses, on a direct path. Its next stream works there at once, and
 // goes to the new process once the new addresses have come.
 func TestAStreamBeforeTheNewAddressesArePublished(t *testing.T) {
