@@ -1,7 +1,6 @@
 -- +goose Up
--- Whoever a rule lets reach anything on a team machine sees that machine (as in Tailscale's device list): a port, one
--- published service, the exit node, inspecting, or replaying recordings, not only the six machine actions the machine
--- list knew. Without it such a rule did nothing: pb and the console did not know the machine.
+-- Whoever a rule lets reach anything on a team machine sees that machine: a port, a published service, the exit node,
+-- inspecting or replaying recordings, not only the six machine actions. Otherwise such a rule does nothing.
 SET lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 

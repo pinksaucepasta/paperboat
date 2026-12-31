@@ -168,16 +168,16 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 	service := NewEnrollmentService(store, signer, nil, "https://api.example.test", "")
 	service.clock = func() time.Time { return now }
 	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), proof, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) || ProofRejectionReason(err) != "control_session_superseded" {
-		// Golden run 2026-12-17: an active machine's replaced credential read machine_not_active, which the recipe
-		// route answers as "machine removed" (its client then deletes the ENV).
+		// An active machine's replaced credential must not read machine_not_active: the recipe route answers that as "machine
+		// removed" and its client then deletes the ENV.
 		t.Fatalf("superseded credential err=%v reason=%q", err, ProofRejectionReason(err))
 	}
 	claims, err := service.VerifyMachineControlRequest(ctx, sign("mcc_current_"+suffix, 2), proof, "POST", GrantPathForMachineProofTest, body)
 	if err != nil || claims.CredentialJTI != "mcc_current_"+suffix || claims.SessionGeneration != 2 {
 		t.Fatalf("current claims=%+v err=%v", claims, err)
 	}
-	// A request built with the credential a renewal just replaced is still in flight when the renewal commits:
-	// accepted within the grace, refused after it (2026-11-12 canary-b).
+	// A request built with the credential a renewal just replaced is still in flight when the renewal commits: accepted
+	// within the grace, refused after it.
 	freshProof := func() []byte {
 		claims := proofClaims
 		claims.Nonce = proofTestNonce()

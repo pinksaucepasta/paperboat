@@ -1,10 +1,7 @@
 -- +goose Up
--- A route is ready for its owner when at least one live edge holding its active assignment on the agent's runtime
--- carrier has observed it ready, not when every one has (377): one live edge that lags (a missed observation
--- refresh, a deploy, a slow pull) used to withdraw the route from the edges serving it, so every route that edge
--- held flapped. The lagging edge alone answers visitors wrongly until it converges; no live holder is still not
--- ready. every_holder=true keeps 377's rule for the address move, which may only drop the old name once every
--- edge serves the new one. Preview readiness, tunnel health and the managed-preview pending flag pass false.
+-- A route is ready for its owner when at least one live edge holding it has observed it ready, so one lagging edge does
+-- not withdraw it from the others. every_holder=true keeps 377's rule for the address move, which may drop the old name
+-- only once every edge serves the new one; the other callers pass false.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.endpoint_route_ready(wanted_route text, at timestamptz, every_holder boolean)

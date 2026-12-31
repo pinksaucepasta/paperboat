@@ -7,5 +7,5 @@ ALTER TABLE paperboat.tunnels
  ADD CONSTRAINT tunnels_paused_by_plan_check CHECK (NOT paused_by_plan OR desired_state = 'paused') NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

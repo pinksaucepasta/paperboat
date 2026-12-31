@@ -1,6 +1,6 @@
 -- +goose Up
--- A team also connects repositories by their address (GitLab, its own Git server, ssh, a path): the server holds no
--- credential for one, and its ID is git_ and a digest of the address.
+-- A team also connects repositories by their address (any Git server, ssh, a path): the server holds no credential for
+-- one, and its ID is git_ and a digest of the address.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.team_config_repositories
  DROP CONSTRAINT team_config_repositories_external_repository_id_check,

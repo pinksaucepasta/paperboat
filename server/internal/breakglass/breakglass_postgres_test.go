@@ -470,8 +470,8 @@ func TestResealStageMovesEverySealedValueToTheNewestKeyAndReportsUnreadableRows(
 		t.Fatal(err)
 	}
 	w.exec(`INSERT INTO paperboat.operator_totp(operator_id,secret_cipher,confirmed_at) VALUES ($1,$2,now())`, totpOwner, sealed)
-	// Everything stored before this build is in main's layout (nonce, sealed value: no key id): dropping the 12-byte
-	// stamp of a value sealed by the old key gives exactly that layout.
+	// The older stored layout is nonce and sealed value with no key id: dropping the 12-byte stamp of a value sealed by
+	// the old key gives exactly that layout.
 	legacyOwner := w.operator("legacy")
 	w.exec(`INSERT INTO paperboat.operator_totp(operator_id,secret_cipher,confirmed_at) VALUES ($1,$2,now())`, legacyOwner, sealed[12:])
 	w.exec(`INSERT INTO paperboat.operator_totp(operator_id,secret_cipher,confirmed_at) VALUES ($1,$2,now())`, broken, bytes.Repeat([]byte{9}, 64))

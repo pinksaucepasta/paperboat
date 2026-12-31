@@ -28,11 +28,9 @@ type generatedSecret struct {
 }
 
 // loadGeneratedSecrets fills every key the server can make itself from the state directory, creating each file once
-// (0600) and reusing it on every later start, as relay/selfhost/state.go Initialize does for a node's identity. A
-// value given in the environment (or its _FILE) wins. Rotation is unchanged: a ring file (session_keys,
-// encryption_key) takes the new key first and keeps the old one; mint_signing_keys takes a second kid:key line and
-// PAPERBOAT_MINT_ACTIVE_KEY_ID names the active one. Every server instance sharing a database must share this
-// directory or be given the keys.
+// (0600) and reusing it. A value from the environment (or its _FILE) wins. To rotate, a ring file takes the new key
+// first and keeps the old; mint_signing_keys takes a second kid:key line. Instances sharing a database must share
+// this directory or be given the keys.
 func (c *Config) loadGeneratedSecrets() error {
 	dir := filepath.Clean(c.StateDirectory) // a trailing slash would make lstat follow a symlink
 	// Instances sharing a database must share keys; a per-host state directory would give each its own.

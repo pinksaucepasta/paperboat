@@ -19,11 +19,9 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// A database restart or failover (a planned restart, a security patch, a replica promoted) drops every connection
-// and refuses new ones for a few seconds (prod 2026-12-08, -10 and -13: 7 s and ~95 errors each time). rideOut
-// waits that out the way Teleport's pgcommon.Retry does (lib/backend/pgbk/common/utils.go): it retries an attempt
-// with capped exponential backoff and jitter while the attempt failed because the server could not be reached, for
-// at most rideOutBudget and never past the caller's deadline. After that the error is returned as before.
+// A database restart or failover drops every connection and refuses new ones for a few seconds. rideOut retries an
+// attempt with capped exponential backoff and jitter while it failed because the server could not be reached, for at
+// most rideOutBudget and never past the caller's deadline; then the error is returned.
 var rideOutBudget = 10 * time.Second
 
 const (
@@ -102,15 +100,11 @@ func logRideOut(ctx context.Context, step string, attempts int, start time.Time,
 		"recovered", err == nil, "waited_ms", time.Since(start).Milliseconds(), "sqlstate", sqlstate)
 }
 
-// lostConnection reports whether err means the server was unreachable rather than that it refused the work. Any
-// call may retry a failed connect (it never had a connection); a replayable one may also retry the connection
-// breaking afterwards: the server shutting down (57P01 admin_shutdown, 57P02 crash_shutdown, 57P03
-// cannot_connect_now) or the socket closing. Like isSerializationFailure it follows only single-error wrapping, so a
-// joined error (a failed cleanup, errCommitUnknown) is never retried.
-//
-// Unlike Teleport, a single statement does not trust pgconn.SafeToRetry: in pgx v5.9.2 a simple-protocol statement
-// (every Exec without arguments, COMMIT too) whose connection breaks after it was sent reports "conn closed",
-// which claims SafeToRetry (MultiResultReader.NextResult drops the read error, then reads a closed connection).
+// lostConnection reports whether err means the server was unreachable rather than that it refused the work: a failed
+// connect, or for a replayable call also a server shutdown (57P01-57P03) or a closed socket. It follows only
+// single-error wrapping, so a joined error is never retried.
+// pgconn.SafeToRetry is not trusted for single statements: in pgx v5.9.2 a simple-protocol statement whose connection
+// breaks after it was sent reports "conn closed", which claims SafeToRetry.
 func lostConnection(err error, replayable bool) (lost bool) {
 	defer func() {
 		if recover() != nil {

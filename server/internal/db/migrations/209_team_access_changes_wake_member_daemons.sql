@@ -1,8 +1,6 @@
 -- +goose Up
--- F9-04: the members' account inventory (migration 207) refreshes their daemons only within the inventory event
--- spacing (15 s, a server-load bound for ordinary machine changes), so a member reached a machine just shared with
--- them 12-31 s after the grant. Access changes are rare: they also move the members' machine_access account topic,
--- on which the daemon refreshes its machine list within a second.
+-- Inventory refreshes are spaced by seconds, too slow for a machine just shared: access changes also move the members'
+-- machine_access account topic, on which the daemon refreshes its machine list within a second.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.publish_team_members_inventory(wanted_team text) RETURNS void
     LANGUAGE plpgsql AS $$

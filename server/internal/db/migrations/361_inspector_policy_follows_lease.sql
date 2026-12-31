@@ -1,14 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Inspector access is tied to its preview's lease or its tunnel, but the peer policy cache (peersessions/policy_cache.go)
--- kept a document holding it until the credential expired (up to 5 min) when the lease ended first: no trigger named the
--- parties on a lease or tunnel change, and the grant's expiry ignored the lease deadline. Now the grant ends at the
--- earliest of the credential, the lease (and its user deadline) or the tunnel expiry, and stopping or shortening a lease,
--- or changing a tunnel or its route, notifies the credential's endpoint and machine (as publish_peer_policy_account_row
--- does for inspector_credentials). A lease renewal (lease_deadline extended) notifies nothing: the grant's expiry already
--- bounds the document, which is rebuilt then. Preview routes (a view over edge assignments) are heartbeat state that
--- lapses with time, not a write to trigger on.
--- The triggers that call publish_peer_policy_inspected are 362-364, one table each.
+-- An inspector grant ends at the earliest of the credential, the lease (and its user deadline) or the tunnel expiry.
+-- Stopping or shortening a lease, or changing a tunnel or its route, notifies the credential's endpoint and machine; a
+-- renewal notifies nothing, as the grant's expiry already bounds the document. Triggers: 362-364.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.peer_network_inspector_admissions(
  wanted_endpoint text, wanted_account text, at_time timestamptz, admitted text[])

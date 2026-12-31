@@ -1,9 +1,7 @@
 -- +goose Up
--- F21-11 (PLAN 3b offline-capable authority, point 6): a host's peer document carries the sessions each peer may
--- start on it offline (peersessions offline_access.go). Every change that decides them must move the host's
--- peer_network topic, so the host refreshes its document instead of keeping a right that ended: a machine grant, a
--- team's suspension, a member joining or leaving, a team policy version, an account's status. Each trigger fires only
--- when its deciding column changes (one writer per column, no flapping), and publishes only to the hosts concerned.
+-- A host's peer document carries the sessions each peer may start on it offline, so every change that decides them
+-- (grant, suspension, membership, team policy version, account status) moves the host's peer_network topic. Each
+-- trigger fires only when its deciding column changes and publishes only to the hosts concerned.
 
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_team_hosts_peer_network(wanted_team text) RETURNS void

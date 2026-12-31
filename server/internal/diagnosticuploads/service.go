@@ -243,7 +243,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (Intent, Up
 }
 
 // Uploaded names who uploaded a diagnostic bundle under this support reference, empty when nobody did, so the reference
-// resolves in the support lookup although the upload is not a fault. Without a userID it is anyone's: for operators only.
+// resolves in the support lookup. Without a userID it is anyone's: for operators only.
 func (s *Service) Uploaded(ctx context.Context, userID, reference string) (string, error) {
 	if s == nil || !supportreport.ValidReference(reference) || (userID != "" && !validIdentifier(userID, 1, 128)) {
 		return "", ErrInvalid

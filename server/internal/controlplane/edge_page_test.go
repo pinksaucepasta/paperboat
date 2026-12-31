@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// F21-168: an edge's route snapshot is paged; the cursor names the first item of a page, the pages cover the snapshot once
-// in order, and a cursor that is not one of its positions is refused.
+// An edge's route snapshot is paged; the cursor names the first item of a page, the pages cover the snapshot once in
+// order, and a cursor that is not one of its positions is refused.
 func TestRouteSnapshotPagesCoverTheSnapshotOnceInOrder(t *testing.T) {
 	items := make([]map[string]any, 2*routeSnapshotPageSize+17)
 	for i := range items {
@@ -52,8 +52,8 @@ func TestRouteSnapshotPagesCoverTheSnapshotOnceInOrder(t *testing.T) {
 	}
 }
 
-// F21-168: a route observation request over the limit is refused with a typed 413 the edge can read, never answered with
-// an empty reply that looks like success.
+// A route observation request over the limit is refused with a typed 413 the edge can read, never answered with an
+// empty reply that looks like success.
 func TestObservedRoutesOverTheLimitAreRefusedNotDropped(t *testing.T) {
 	routes := strings.Repeat(`{},`, maxRouteObservationsPerRequest) + `{}`
 	request := httptest.NewRequest(http.MethodPost, "/v1/edge/routes/observations", strings.NewReader(`{"edge_node_id":"node_a","routes":[`+routes+`]}`))

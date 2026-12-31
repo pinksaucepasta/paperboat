@@ -8,5 +8,5 @@ ALTER TABLE paperboat.tunnel_routes
     ADD CONSTRAINT tunnel_routes_max_concurrent_streams_check CHECK (max_concurrent_streams BETWEEN 0 AND 100000) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

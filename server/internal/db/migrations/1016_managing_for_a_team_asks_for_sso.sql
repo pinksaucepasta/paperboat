@@ -1,8 +1,7 @@
 -- +goose Up
--- Coordinator decision 2026-12-25: a person manages a team's machine, or publishes a team's tunnel from their own, only
--- while that team's single sign-on lets them in, also when the request names no workspace. 1013's and 590's functions
--- with that one condition more (team_member_sso_ok). The way out, machine_removal_allowed, does not ask.
--- What already runs goes on when somebody's sign-in runs out: the edge and the machine ask workspace_tunnel_stands.
+-- A person manages a team's machine, or publishes a team's tunnel from their own, only while the team's single sign-on
+-- lets them in, also when the request names no workspace; machine_removal_allowed does not ask. What already runs goes
+-- on when a sign-in runs out: the edge and the machine ask workspace_tunnel_stands.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_management_allowed(actor text, machine text)
@@ -84,5 +83,5 @@ AS $$ SELECT machine_removal_allowed(actor,machine)
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

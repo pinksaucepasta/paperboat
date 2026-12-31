@@ -6,7 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-// WorkspacePolicy bounds workspace policy files (PLAN F18); the same for every plan.
+// WorkspacePolicy bounds workspace policy files; the same for every plan.
 type WorkspacePolicy struct {
 	MaxBytes          int `json:"max_bytes"`
 	MaxRules          int `json:"max_rules"`

@@ -9,12 +9,9 @@ import (
 	"testing"
 )
 
-// Session state must run on the direct pool (F21-15, PLAN 3b "PlanetScale Postgres readiness"): behind a
-// transaction-pooling PgBouncer a session advisory lock's unlock, or a LISTEN, runs on another server connection,
-// so the lock leaks and the listener never wakes. Every server source file that takes a session advisory lock or
-// LISTENs must get its connection from the direct pool (db.DB.Direct, the migration pool built on it, or a pool
-// field that the wiring fills from Direct, named here). Transaction-scoped locks (pg_advisory_xact_lock) are safe
-// pooled and are not checked.
+// Session state (session advisory locks, LISTEN) must run on the direct pool: behind a transaction-pooling PgBouncer it
+// lands on another server connection. Every such source file must get its connection from the direct pool (db.DB.Direct,
+// or a field the wiring fills from it, named here). Transaction-scoped locks are safe pooled and not checked.
 func TestSessionLocksAndListenUseTheDirectPool(t *testing.T) {
 	sessionState := regexp.MustCompile(`pg_advisory_lock\(|pg_try_advisory_lock\(|pg_advisory_unlock\(|"LISTEN `)
 	direct := regexp.MustCompile(`\.Direct\(\)|\.direct\.Acquire|\bdirect\.Acquire\(|migrations\.Conn\(|l\.DB\.Acquire`)

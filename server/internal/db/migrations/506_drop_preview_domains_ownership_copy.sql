@@ -7,5 +7,5 @@ SELECT pg_advisory_xact_lock(1885686843);
 ALTER TABLE paperboat.preview_domains DROP COLUMN ownership_state, DROP COLUMN last_verified_at;
 
 -- +goose Down
--- Forward only (zero users): the dropped copy is not rebuilt.
+-- Forward only: the dropped copy is not rebuilt.
 SELECT 1;

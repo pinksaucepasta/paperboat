@@ -9,5 +9,5 @@ ALTER TABLE paperboat.team_config_repositories
  ADD CONSTRAINT team_config_repositories_one_credential CHECK (num_nonnulls(installation_id, token_ciphertext) = 1) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

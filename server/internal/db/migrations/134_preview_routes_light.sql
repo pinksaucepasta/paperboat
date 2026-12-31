@@ -1,9 +1,7 @@
 -- +goose Up
--- preview_routes is read once per preview in lists and per browser decision; inlining
--- runtime_carrier_valid made each read plan for ~29 ms on prod (the old table: 10 ms). An endpoint
--- route already counts only while an edge observed it within 30 s, and an edge admits the carrier
--- only from a pull that applied runtime_carrier_valid, so the view keeps the cheap checks: the
--- carrier admission is unexpired and the agent machine is neither revoked nor deleted.
+-- preview_routes is read once per preview in lists and per browser decision, so it keeps the cheap checks (inlining
+-- runtime_carrier_valid tripled planning time): the carrier admission is unexpired and the machine is neither revoked
+-- nor deleted. An edge admits a carrier only from a pull that applied runtime_carrier_valid.
 -- +goose StatementBegin
 CREATE OR REPLACE VIEW paperboat.preview_routes AS
 SELECT a.preview_id, a.account_id, a.operation_id, a.owner_machine_id, a.owner_session_id, a.host_id,

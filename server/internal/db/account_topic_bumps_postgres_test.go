@@ -11,11 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// A revoke returned 40001 to the user (CI 2026-11-19): every machine event of an account updated the same account topic
-// row, and a serializable transaction that updates a row another transaction changed since its snapshot cannot commit,
-// so the revoke lost that race to the account's enrollments on every retry. Here a serializable transaction takes its
-// snapshot, another connection publishes the same account topic and commits, then the transaction publishes it too:
-// both must commit, the topic's generation must grow by two, and folding the bumps must keep that total.
+// A serializable transaction takes its snapshot, another connection publishes the same account topic and commits, then
+// the transaction publishes it too: both must commit (one shared generation row would fail with 40001), the topic's
+// generation grows by two, and folding the bumps keeps that total.
 func TestAccountTopicPublishDoesNotConflictUnderSerializableOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -1,10 +1,7 @@
 -- +goose Up
--- The edges serving a tunnel route, read by the certificate worker to place and confirm a durable
--- domain's certificate. Connector-path routes come from tunnel_edge_route_assignments; a tunnel moved
--- onto the endpoint engine (PLAN 3a step 4.3) has no connector session and is served by its
--- endpoint_edge_assignments. Both rows carry the assignment generation the edge acknowledges, so
--- the certificate ledger fences distribution the same way for either path. One owner, read by
--- every certificate query on a durable route.
+-- The edges serving a tunnel route, read by the certificate worker to place and confirm a domain's certificate:
+-- connector-path routes from tunnel_edge_route_assignments, endpoint-engine ones from endpoint_edge_assignments. Both
+-- carry the assignment generation the edge acknowledges. One owner for every certificate query on such a route.
 -- +goose StatementBegin
 CREATE VIEW paperboat.tunnel_route_ready_edges_v1 AS
 SELECT a.account_id, a.tunnel_id, a.route_id, a.edge_node_id, a.edge_process_epoch, a.assignment_generation

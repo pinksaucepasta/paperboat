@@ -180,11 +180,9 @@ func ACMEIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 	}
 }
 
-// authoritativeResolver checks DNS-01 and address propagation at the zone's own nameservers, not a recursive resolver: a
-// recursive resolver caches the first NXDOMAIN for the zone's SOA minimum (up to 30 min), so every attempt in that
-// window looked pending. Prior art: lego checks the authoritative nameservers (challenge/dns01/precheck.go).
-// It is asked only for names in the server's own domains (tunnelcert.DNSRecords refuses others), so a nameserver may be on a
-// private network, as in a company without public DNS.
+// authoritativeResolver asks the zone's own nameservers: a recursive resolver caches the first NXDOMAIN for up to the
+// zone's SOA minimum, so every check in that window looks pending. It is asked only for names in the server's own
+// domains, so a nameserver may be on a private network.
 type authoritativeResolver struct {
 	lookupNS dnsrecords.NameServers
 }

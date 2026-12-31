@@ -36,8 +36,7 @@ func (p *transactionProbe) Write(b []byte) (int, error) {
 	return p.bytes.Write(b)
 }
 
-// F21-41: a long export reads its events in short per-page transactions, so a slow download pins no pool
-// slot or snapshot.
+// A long export reads its events in short per-page transactions, so a slow download pins no pool slot or snapshot.
 func TestPostgresActivityExportPagesInShortTransactions(t *testing.T) {
 	store := openTestStore(t)
 	ctx := t.Context()

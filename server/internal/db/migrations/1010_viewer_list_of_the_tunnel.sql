@@ -46,5 +46,5 @@ $function$;
 ALTER TABLE paperboat.browser_viewer_policies DROP COLUMN route_id;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

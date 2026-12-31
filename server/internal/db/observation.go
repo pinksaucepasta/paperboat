@@ -35,10 +35,8 @@ func (o *queryObserver) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ p
 	return context.WithValue(next, queryObservationKey{}, finish)
 }
 func (o *queryObserver) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
-	// The connection broke after the statement was sent (a shutdown FATAL, a closed socket; a failover sends no FATAL).
-	// One closed before the statement says nothing about the server: pgx closes a connection whose caller gave up, and the
-	// rollback that follows fails on it. Taking that for a lost server dropped all 26 pooled connections, with every
-	// prepared statement and cached plan, about once a minute on prod.
+	// The connection broke after the statement was sent. One closed before it says nothing about the server (pgx closes a
+	// connection whose caller gave up), and treating that as a lost server empties the pool and its cached plans.
 	if o.serverGone != nil && data.Err != nil && ctx.Err() == nil && ctx.Value(closedBeforeKey{}) == nil && lostConnection(data.Err, true) {
 		o.serverGone()
 	}

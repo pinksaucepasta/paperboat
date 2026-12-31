@@ -1,6 +1,6 @@
 -- +goose NO TRANSACTION
 -- +goose Up
--- No query filters audit_events by correlation_id: 12 MB (2026-11-25) updated by every insert, never read.
+-- No query filters audit_events by correlation_id, and every insert updated the index.
 SET lock_timeout = '5s';
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.audit_events_correlation;
 

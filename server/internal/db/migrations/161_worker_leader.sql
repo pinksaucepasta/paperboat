@@ -1,7 +1,6 @@
 -- +goose Up
--- One row naming the server instance that runs background workers (F21-04). Election itself is a
--- session advisory lock; this row is the observable record: who leads, since when, last heartbeat.
--- Prior art: Teleport lib/backend/lock.go stores the lock holder and expiry as a backend item.
+-- One row naming the server instance that runs background workers. Election itself is a session advisory lock; this row
+-- is the observable record: who leads, since when, last heartbeat.
 CREATE TABLE paperboat.worker_leader (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
     instance text NOT NULL CHECK (length(instance) BETWEEN 1 AND 256),

@@ -156,12 +156,10 @@ func relayRevocationsByGeneration(ctx context.Context, q relayQueryer, node stri
 	return revoked, rows.Err()
 }
 
-// relayMinGenerations serves a digest relay whose members carry no generation: one query over the whole membership
-// gives each member the first grant generation still valid for it (min_generation). An eligible identity's relay
-// revocation generation is that floor. An identity no longer eligible for this node's pool is cut at its
-// configuration or relay revocation generation +1, whichever is higher: above every grant minted for it (a
-// grant may carry the revocation generation, which can exceed the configuration generation). A member with no identity is cut at the largest
-// generation. Only members above relayFirstGeneration are listed; the rest have nothing to revoke.
+// relayMinGenerations gives each member of a digest relay the first grant generation still valid for it. An identity no
+// longer eligible for this node's pool is cut above every grant minted for it (configuration or relay revocation
+// generation +1, whichever is higher), one with no identity at the largest generation. Only members above
+// relayFirstGeneration are listed.
 func relayMinGenerations(ctx context.Context, q relayQueryer, node string, set relaySubjectSet) ([]relayRevocation, error) {
 	revoked := []relayRevocation{}
 	rows, err := q.QueryContext(ctx, `WITH s AS MATERIALIZED (SELECT account_id,endpoint_id FROM jsonb_to_recordset($2::jsonb) AS s(account_id text,endpoint_id text)),

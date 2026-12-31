@@ -39,9 +39,8 @@ func (s *DeviceService) storeRefreshTokens(ctx context.Context, tx *db.Tx, token
 }
 
 // refreshReuseInterval lets the just-rotated refresh token be presented again with a different attempt id (a client
-// that lost the response together with its attempt journal, or two processes racing past a broken lock) and get the
-// same stored successor instead of revoking the session. Later replays still revoke. Prior art: Okta's rotation grace
-// period (default 30 s, max 60 s), Auth0's reuse interval (only the most recently superseded token), RFC 9700 4.14.2.
+// that lost the response and its attempt journal, or two racing processes) and get the same stored successor instead
+// of revoking the session. Later replays still revoke (RFC 9700 4.14.2).
 const refreshReuseInterval = 30 * time.Second
 
 // The caller holds the original refresh token and session locks. Recovery never

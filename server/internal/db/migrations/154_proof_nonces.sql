@@ -1,6 +1,5 @@
 -- +goose Up
--- PLAN F21-13 (#16): one use per signed proof nonce, until the proof expires (at most a
--- minute). signer is machine:<id> or helper:<id>.
+-- One use per signed proof nonce, until the proof expires (at most a minute). signer is machine:<id> or helper:<id>.
 CREATE TABLE paperboat.proof_nonces (
     signer text NOT NULL,
     nonce text NOT NULL,

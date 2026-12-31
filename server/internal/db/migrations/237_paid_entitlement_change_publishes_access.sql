@@ -1,11 +1,7 @@
 -- +goose Up
--- A team's paid entitlement ending (or starting) decides every member's access to its machines
--- (team_machine_capability_allowed), but fence_team_paid_entitlement_change only bumped teams.generation: neither the
--- hosts' peer_network/machine_access topics nor the members' account topics moved, so signed documents kept the
--- scopes until the next renewal or fallback. It now also publishes both (migrations 196/206 helpers for hosts, 207/209
--- for members), and only when the paid flag flips, so a billing row update that keeps it publishes nothing.
--- The flag is the one team_paid_entitled uses (renewal grace counts as paid, migration 078); the baseline function
--- looked at state alone and missed a flip between active and grace.
+-- A team's paid entitlement ending or starting decides every member's access to its machines, so it moves the hosts'
+-- peer_network and machine_access topics and the members' account topics, only when the flag team_paid_entitled uses
+-- (renewal grace counts as paid) flips.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.fence_team_paid_entitlement_change() RETURNS trigger

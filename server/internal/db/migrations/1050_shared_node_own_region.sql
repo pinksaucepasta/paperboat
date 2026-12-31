@@ -5,5 +5,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.selfhost_server_accounts ADD COLUMN region text NOT NULL DEFAULT '', ADD COLUMN slug text NOT NULL DEFAULT '';
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

@@ -1,9 +1,6 @@
 -- +goose Up
--- The hourly/day usage buckets (536) were filled by a row-level insert trigger: two upserts per event, so a report of N
--- events made 2N upserts, mostly on the same few bucket rows (201,000 events: 402,000 upserts, past the statement
--- timeout under load). Inserts are now added once per statement: the new events grouped by bucket key, one upsert per
--- bucket row, the same sums, counts and names (greatest) as before. Updates stay row level (536): each needs its own
--- old row to move or grow its bucket. Prior art: 193 and 365 (statement triggers over transition tables).
+-- Inserts are added to the usage buckets once per statement, one upsert per bucket row, with the same sums, counts and
+-- names as per row. Updates stay row level: each needs its own old row.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

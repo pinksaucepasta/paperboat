@@ -11,13 +11,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// The server runs behind a transaction-pooling PgBouncer, as on PlanetScale (F21-15, PLAN 3b "PlanetScale Postgres
-// readiness"): with the pooled DSN through the bouncer and the direct DSN to PostgreSQL, startup parameters off and
-// the session settings stored as role defaults, every pooled connection runs with search_path, jit and the timeouts;
-// 300 distinct named prepared statements from 16 goroutines and serializable transactions work under transaction
-// pooling; LISTEN and a session advisory lock live on the direct pool (a NOTIFY sent pooled wakes the listener, and the
-// lock is held across pooled transactions); migrations run on the direct pool. Needs PAPERBOAT_TEST_PGBOUNCER_DSN
-// (the bouncer, transaction mode) and PAPERBOAT_TEST_DATABASE_DSN (the same database, direct), with the app role.
+// The server behind a transaction-pooling PgBouncer (pooled DSN through it, direct DSN to PostgreSQL, settings as role
+// defaults): pooled connections run with search_path, jit and timeouts, prepared statements and serializable
+// transactions work, LISTEN, session locks and migrations use the direct pool. Needs PAPERBOAT_TEST_PGBOUNCER_DSN and
+// PAPERBOAT_TEST_DATABASE_DSN (the same database), with the app role.
 func TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres(t *testing.T) {
 	pooled, direct := os.Getenv("PAPERBOAT_TEST_PGBOUNCER_DSN"), os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if pooled == "" || direct == "" {

@@ -77,7 +77,7 @@ func TestIngressSnapshotCarriesHTTP01ResponsesPerEdgeOnPostgres(t *testing.T) {
 	if got := snapshot(other); len(got) != 0 {
 		t.Fatalf("edge outside the domain received a response: %v", got)
 	}
-	// F21-38: an edge that sends the version it holds gets only fresh times back.
+	// An edge that sends the version it holds gets only fresh times back.
 	post := func(body string) map[string]any {
 		request := httptest.NewRequest(http.MethodPost, "/v1/edge/ingress/desired-state", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")

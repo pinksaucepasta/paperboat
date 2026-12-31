@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// PLAN F19-15: server/docs/teams-business.md names exactly the events a customer's log can hold.
+// server/docs/teams-business.md names exactly the events a customer's log can hold.
 func TestEventCatalogDocumented(t *testing.T) {
 	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "teams-business.md"))
 	if err != nil {

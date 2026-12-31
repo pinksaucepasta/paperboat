@@ -1,10 +1,8 @@
 -- +goose Up
--- Workspace policy (PLAN F18). One policy file per workspace replaces the per-machine team
--- grants (team_machine_grants) and the team setting allow_private_access. The file text is
--- stored as written; its enforcement form (shared/policy Stored) is stored as rows whose
--- subjects (role, every member, group) and targets (every machine, tag) stay symbolic, so the
--- check below resolves them per request and members joining or machines being shared need no
--- recompilation. A deny row wins over allow rows; private_access is decided per port.
+-- Workspace policy: one policy file per workspace replaces the per-machine team grants and allow_private_access. The
+-- text is stored as written; its enforcement form (shared/policy Stored) as rows whose subjects and targets stay
+-- symbolic, resolved per request, so membership and sharing changes need no recompilation. A deny row wins over allow
+-- rows; private_access is decided per port.
 CREATE TABLE paperboat.workspace_policies (
     id bigserial PRIMARY KEY,
     team_id text REFERENCES paperboat.teams(team_id) ON DELETE CASCADE,
@@ -66,12 +64,9 @@ CREATE TABLE paperboat.workspace_policy_tags (
 );
 CREATE INDEX workspace_policy_tags_machine ON paperboat.workspace_policy_tags(machine_id);
 
--- Version 1 of every team's policy is its current grants, with identical access: an
--- all_members grant becomes a role:member rule, a selected_member grant a user rule, on that
--- machine. The stored file names machines and members by ID (machine:#<id>, user:#<account>;
--- the server shows current names), so renames never change what a stored rule means.
--- Inactive grants, grants on unbound machines and grants of inactive members are dropped:
--- today they allow nothing, and member departure and unsharing already deactivate them.
+-- Version 1 of every team's policy gives the access its current grants give. The file names machines and members by ID
+-- (machine:#<id>, user:#<account>), so renames never change what a rule means. Grants that allow nothing today
+-- (inactive, unbound machine, inactive member) are dropped.
 CREATE TEMPORARY TABLE policy_migration ON COMMIT DROP AS
 SELECT g.team_id, g.machine_id, g.audience, g.account_id,
        ARRAY(SELECT c FROM unnest(g.capabilities) c ORDER BY c) AS capabilities,

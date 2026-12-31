@@ -84,8 +84,8 @@ func TestTunnelHealthFollowsObservedRoutesOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert("ready", "succeeded")
-	// Edges report every few seconds: an unchanged summary leaves the tunnel row untouched (PLAN 3b idle writes),
-	// and an operation started after the tunnel was already ready still completes.
+	// Edges report every few seconds: an unchanged summary leaves the tunnel row untouched, and an operation started after
+	// the tunnel was already ready still completes.
 	var steady, after string
 	if err := database.SQL().QueryRowContext(ctx, `SELECT xmin::text FROM paperboat.tunnels WHERE id=$1`, f.tunnelID).Scan(&steady); err != nil {
 		t.Fatal(err)

@@ -22,5 +22,5 @@ CREATE TABLE paperboat.team_google_directory (
 CREATE INDEX team_google_directory_due ON paperboat.team_google_directory(due_at);
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

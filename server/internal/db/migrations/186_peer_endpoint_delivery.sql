@@ -1,12 +1,7 @@
 -- +goose Up
--- Direct paths without a relay (PLAN 3b, N5, step 2): an identity's reported endpoints are delivered on its peer
--- entry. endpoints (migration 181) stays the latest report; published_endpoints is the set peers are given,
--- replaced at most once per minute per identity (a flapping NAT moves no peer more often; the latest set wins),
--- and its change alone publishes peer_network to the identity's audience. A set held back inside the minute is
--- due at endpoints_due_at, when the server publishes it itself (peers renew because of the publication, so it
--- cannot wait for the identity's next request). endpoints_capable marks a recipient
--- whose engine has sent an endpoints field (even an empty one): only such recipients are given peers' endpoints,
--- because older engines refuse an unknown field in the signed configuration. Never unset.
+-- An identity's reported endpoints are delivered on its peer entry. published_endpoints is what peers are given,
+-- replaced at most once a minute per identity so a flapping NAT moves no peer more often; a held-back set is published
+-- at endpoints_due_at. endpoints_capable marks recipients that sent an endpoints field; only they are given them.
 ALTER TABLE paperboat.peer_network_identities
     ADD COLUMN endpoints_capable boolean NOT NULL DEFAULT false,
     ADD COLUMN published_endpoints text[] CHECK (published_endpoints IS NULL OR cardinality(published_endpoints) <= 8),

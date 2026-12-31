@@ -1,8 +1,7 @@
 -- +goose Up
--- User decision 2026-12-22, replacing the rule of 534 and 217: on a public link the list of people decides only who may
--- open it in a browser, on every plan. APIs, webhooks and other programs pass with or without a list. A private link
--- stays closed for everything. So a public HTTP route is always public at the edge, and public_link_limited names the
--- ones whose page loads sign in because their owner saved a list (workspace_navigation_gated stays the plan's own test).
+-- On a public link the list of people decides only who may open it in a browser, on every plan; APIs and webhooks pass
+-- either way, and a private link stays closed. A public HTTP route is always public at the edge; public_link_limited
+-- names those whose page loads sign in because their owner saved a list.
 SET LOCAL lock_timeout = '5s';
 CREATE OR REPLACE VIEW paperboat.current_tunnel_route_viewer_policy AS
   SELECT
@@ -40,5 +39,5 @@ $function$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

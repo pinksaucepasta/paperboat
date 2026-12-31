@@ -1,7 +1,6 @@
 -- +goose Up
--- A bug-report bundle is found under every support reference of the failures it carries, not only its own:
--- the client lists them explicitly when it asks to upload (diagnosticuploads.CreateRequest.FailureReferences),
--- so a reference printed for a client-only failure resolves once the user ran `pb bugreport --upload`.
+-- A bug-report bundle is found under every support reference of the failures it carries: the client lists them when it
+-- asks to upload, so a reference printed for a client-only failure resolves after `pb bugreport --upload`.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.diagnostic_upload_intents ADD COLUMN failure_references text[] NOT NULL DEFAULT '{}';
 

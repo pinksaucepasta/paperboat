@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.installation_settings ADD COLUMN sealed bytea;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

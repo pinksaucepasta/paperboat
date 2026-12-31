@@ -6,10 +6,9 @@ import (
 	"time"
 )
 
-// Read replicas (PLAN 3b, the Aurora/PlanetScale follower-read model): a write answers with the primary's commit
-// LSN (Paperboat-Commit-Position); a read that allows a replica is served there only once the replica has replayed
-// at or past the position the client sent, otherwise by the primary. Authentication, authorization, grants,
-// revocation, billing, idempotency and any read followed by a write never use ReadPool.
+// Read replicas: a write answers with the primary's commit LSN (Paperboat-Commit-Position); a read that allows a replica
+// is served there only once the replica has replayed past the client's position, otherwise by the primary.
+// Authentication, authorization, grants, revocation, billing, idempotency and read-then-write never use ReadPool.
 
 const (
 	replicaMaxLag   = 2 * time.Second

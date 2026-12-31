@@ -84,11 +84,10 @@ func TestTunnelEdgeRouteJSONPrivateTCPCarriesNoMatchOrPriority(t *testing.T) {
 		AssignmentID: "asn_route_02", RouteID: "rte_02", AccountID: "acct_01", TunnelID: "tun_01",
 		ConfigContentHash: make([]byte, 32), AccessMode: "private", Kind: "tunnel_private_tcp",
 		MatchType: "catch_all", Priority: 100, Protocol: "private_tcp", OriginScheme: "tcp", State: "staged", ObservedState: "pending",
-		// The engine's assignment query names a catch-all route's host as the tunnel host
-		// (prod 2026-10-26: the edge refused such private TCP assignments, never observing them).
+		// The engine's assignment query names a catch-all route's host as the tunnel host, or the edge refuses a private TCP
+		// assignment and never observes it.
 		PublicHost: "fast-dusty-port-3544.tunnels.example.test",
-		// Stored routes keep the create default preserve_host=true (prod 2026-10-26: route_invalid on
-		// every edge reconcile for a private TCP route).
+		// Stored routes keep the create default preserve_host=true, which a private TCP route must not send to the edge.
 		PreserveHost: true,
 	}
 	value := tunnelEdgeRouteJSON(row)

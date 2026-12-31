@@ -1,11 +1,7 @@
 -- +goose Up
--- Statement triggers that matched old_* to new_* transition rows by key ran as nested loops: transition tables have no
--- statistics, so the planner expects one row and compares every new row with every old one (25M comparisons, ~7 s,
--- for 5k rows; prod 2026-11-19 on user_machine_access_sessions, fixed by 443). The changed rows are now
--- `new EXCEPT old` over the key and the compared columns (hashed or sorted, linear; EXCEPT treats NULLs as equal, as
--- IS DISTINCT FROM does). A row whose key changed now counts as changed too (the join skipped it).
--- Function bodies only (and machines_audience_accounts, the set form of machine_audience_accounts): no trigger,
--- table or data changes.
+-- Statement triggers that match old and new transition rows by key run as nested loops (no statistics). Changed rows
+-- are `new EXCEPT old` over the key and compared columns (linear; NULLs equal). A row whose key changed counts as
+-- changed too. Function bodies only.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 

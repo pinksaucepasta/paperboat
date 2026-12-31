@@ -1,13 +1,9 @@
 -- +goose NO TRANSACTION
 -- +goose Up
--- Operator second factor and the admin audit search, in one migration.
--- TOTP (RFC 6238): the secret is encrypted with the server's encryption key; a row without confirmed_at is an
--- enrolment the operator has not proven yet and grants nothing; last_used_step makes a code usable once.
--- Recovery codes: single-use, only SHA-256 hashes; a used code keeps its row (used_at) for the audit trail.
--- A session created by the password step is pending until the second factor is proven; the API refuses a pending
--- session everywhere except the MFA routes. Existing rows are complete sessions (constant default, no rewrite).
--- The audit search filters the whole append-only log by actor or event type, newest first; the indexes keep each page
--- off a full scan.
+-- Operator second factor and the admin audit search. The TOTP secret is encrypted; a row without confirmed_at grants
+-- nothing; last_used_step makes a code usable once. Recovery codes are single-use SHA-256 hashes. A session from the
+-- password step is pending until the second factor is proven and is refused outside the MFA routes. The indexes keep
+-- each audit search page off a full scan.
 SET lock_timeout = '5s';
 
 CREATE TABLE paperboat.operator_totp (

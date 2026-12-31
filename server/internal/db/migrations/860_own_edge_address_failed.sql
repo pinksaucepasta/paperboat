@@ -67,5 +67,5 @@ $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

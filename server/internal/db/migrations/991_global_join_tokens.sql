@@ -11,5 +11,5 @@ ALTER TABLE paperboat.selfhost_join_tokens DROP CONSTRAINT selfhost_join_tokens_
     ADD CONSTRAINT selfhost_join_tokens_operator FOREIGN KEY (operator_id) REFERENCES paperboat.operator_accounts(id) ON DELETE CASCADE NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

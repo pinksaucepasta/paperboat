@@ -1,6 +1,6 @@
 -- +goose Up
--- PLAN F19-10: a team streams its audit log to its SIEM, at most one destination of each kind.
--- Credentials are encrypted with the server key; the cursor is the last delivered event.
+-- A team streams its audit log to its SIEM, at most one destination of each kind. Credentials are encrypted with the
+-- server key; the cursor is the last delivered event.
 CREATE TABLE paperboat.audit_stream_destinations (
  team_id text NOT NULL,
  kind text NOT NULL CHECK (kind IN ('https', 's3')),

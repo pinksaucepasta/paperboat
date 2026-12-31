@@ -10,8 +10,8 @@ CREATE INDEX CONCURRENTLY terminal_browser_access_policies_emails
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.terminal_browser_access_policies_team;
 CREATE INDEX CONCURRENTLY terminal_browser_access_policies_team
   ON paperboat.terminal_browser_access_policies (team_id) WHERE audience='team';
--- 768's function. Most accounts have no tunnel, and pb and the console ask for the list all the same: the plan of the whole
--- decision was made each time to answer with nothing (799 did this for previews).
+-- 768's function. Most accounts have no tunnel, so it answers at once instead of planning the whole decision for
+-- nothing.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.manageable_tunnel_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, owner text,
     machine text, after_created_at timestamptz, after_id text, row_limit integer) RETURNS SETOF text
@@ -88,8 +88,7 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
--- 745's function with its plan kept, like runtime_carrier_valid beside it: finding a machine's pending terminal operations
--- planned this join of six tables on every call, the second largest load of a busy hour.
+-- 745's function with its plan kept, like runtime_carrier_valid: planning this join on every call was costly.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.runtime_carrier_current(wanted_route text, require_ready boolean)
  RETURNS boolean

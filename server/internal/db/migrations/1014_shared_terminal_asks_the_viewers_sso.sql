@@ -1,7 +1,6 @@
 -- +goose Up
--- Coordinator decision 2026-12-25: a terminal shared with a team is open to a member only while that team's single sign-on
--- lets them in, also when the request names no workspace. 701's function with that one condition more, so every caller
--- refuses; the owner's own terminal is not asked.
+-- A terminal shared with a team is open to a member only while the team's single sign-on lets them in, also when the
+-- request names no workspace. The owner's own terminal is not asked.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.terminal_session_role(actor text, session text) RETURNS text
@@ -27,5 +26,5 @@ $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

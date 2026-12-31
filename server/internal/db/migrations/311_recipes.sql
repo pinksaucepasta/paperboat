@@ -1,10 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Recipes (PLAN F26): a recipe pairs and sets up machines with one token. The token is
--- pbr_<token_id>_<secret>; the machine sends auth = HKDF(secret, "paperboat recipe auth") and only
--- sha256(auth) is stored. A recipe acts as its creator (account_id) in one workspace (team_id NULL
--- is the personal workspace). source keeps the file as written (comments kept); canonical is the
--- validated JSON (shared/recipe). expires_at ends the token, not the machines.
+-- A recipe pairs and sets up machines with one token pbr_<token_id>_<secret>; only sha256 of its derived auth value is
+-- stored. It acts as its creator in one workspace (team_id NULL is personal). source keeps the file as written,
+-- canonical the validated JSON (shared/recipe). expires_at ends the token, not the machines.
 CREATE TABLE paperboat.recipes (
     id text PRIMARY KEY,
     token_id text NOT NULL UNIQUE,

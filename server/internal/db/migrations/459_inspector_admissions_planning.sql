@@ -1,10 +1,7 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Every new database connection planned the expanded inspector authorization view on its first configuration:
--- ~75-115 ms of planner time on prod (EXPLAIN SUMMARY 11-19), the same query then takes 0.7 ms once the connection
--- caches the generic plan. The time is the join-order search over the view's five joins and four EXISTS branches:
--- with join_collapse_limit=1 the same statement plans in ~6 ms. The view is written in the right order already (the
--- credential row selected by endpoint and account, then its session, machine and accounts by primary key).
+-- Planning the expanded inspector view costs ~100 ms per new connection, nearly all join-order search. The view is
+-- already written in the right order, so join_collapse_limit=1 plans it in a few ms.
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.peer_network_inspector_admissions(

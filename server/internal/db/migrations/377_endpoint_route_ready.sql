@@ -1,10 +1,7 @@
 -- +goose Up
--- One definition of "an endpoint route is ready", for previews and tunnels alike: every live edge holding the
--- route's active assignment on the agent's runtime carrier has observed it ready. Both edges of an account answer
--- the same wildcard name and do not forward to each other, so "ready on any edge" sent visitors to an edge
--- without the route. A draining, unregistered, stale or ineligible edge is not waited for. This is the probe
--- tunnelv1.RefreshHealth inlined; the preview readiness gate (endpoints.PreviewReadiness) used ANY edge
--- through preview_routes. PL/pgSQL with force_generic_plan keeps the plan for the session (migrations 296, 372).
+-- One definition of "an endpoint route is ready", for previews and tunnels: every live edge holding the route's active
+-- assignment on the agent's runtime carrier has observed it ready (edges do not forward to each other). A draining,
+-- unregistered, stale or ineligible edge is not waited for. PL/pgSQL keeps the plan.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.endpoint_route_ready(wanted_route text, at timestamptz)

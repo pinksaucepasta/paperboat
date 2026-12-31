@@ -13,5 +13,5 @@ ALTER TABLE paperboat.team_oidc_providers
  ADD COLUMN groups_problem text;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

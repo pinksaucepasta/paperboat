@@ -6,5 +6,5 @@ ALTER TABLE paperboat.transactional_mail_outbox DROP CONSTRAINT transactional_ma
   (state IN ('queued','sent','failed','cancelled','recorded')) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

@@ -1,9 +1,6 @@
-// Package agenttokens gives AI agents (MCP clients) their tokens on a server with its own accounts: OAuth 2.1 with dynamic
-// registration, PKCE, and a person who says yes in the console. What an agent may then do, and for how long, is decided by
-// package mcpauth as everywhere.
-//
-// Prior art: coder/coderd/oauth2provider (registration, S256 only, a code used twice ends its tokens, rotated refresh
-// tokens). Ours keeps no client secrets: an agent runs on somebody's machine and cannot hold one.
+// Package agenttokens gives AI agents (MCP clients) their tokens on a server with its own accounts: OAuth 2.1 with
+// dynamic registration, PKCE and consent in the console; package mcpauth decides what an agent may do. No client
+// secrets are kept: an agent runs on somebody's machine and cannot hold one.
 package agenttokens
 
 import (

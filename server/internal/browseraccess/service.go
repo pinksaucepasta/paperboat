@@ -35,10 +35,9 @@ var (
 	ErrInvalid       = errors.New("invalid browser access request")
 	ErrExpired       = errors.New("browser access expired")
 	ErrNotAuthorized = errors.New("browser access not authorized")
-	// ErrAccessDenied: the login transaction and the signed-in session are valid, but this account may
-	// not open the resource, which exists. A name no resource owns is ErrNotAuthorized instead, so the edge
-	// answers "no access" only for a name that exists (user decision 2026-12-15: a name's existence is no
-	// secret, the console tells anyone who tries to create it) and "not found" only for one that does not.
+	// ErrAccessDenied: the sign-in is valid, but this account may not open the resource, which exists. A name nothing owns
+	// is ErrNotAuthorized, so the edge says "no access" only for a name that exists and "not found" otherwise (a name's
+	// existence is no secret).
 	ErrAccessDenied        = errors.New("browser access denied for this account")
 	ErrAlreadyRedeemed     = errors.New("browser access handoff already redeemed")
 	ErrCapacity            = errors.New("browser access capacity reached")
@@ -136,9 +135,8 @@ func NewService(store *db.DB, trustedLoginOrigin string) (*Service, error) {
 	return newService(store, trustedLoginOrigin, false)
 }
 
-// NewDevelopmentService permits one explicitly configured HTTP trusted origin
-// for the private Tailscale development dashboard. Production wiring uses
-// NewService, which remains HTTPS-only.
+// NewDevelopmentService permits one explicitly configured HTTP trusted origin for a private development dashboard.
+// Production wiring uses NewService, which remains HTTPS-only.
 func NewDevelopmentService(store *db.DB, trustedLoginOrigin string) (*Service, error) {
 	return newService(store, trustedLoginOrigin, true)
 }
@@ -299,9 +297,9 @@ type authority struct {
 	td                         teams.Decision
 }
 
-// Issue answers a transaction not yet issued, or one issued to this same console session and not yet
-// redeemed. A repeat issue (the console retrying after a lost response) replaces handoff_hash, so the
-// earlier handoff stops working: one valid handoff at a time, and a redeemed one is never issued again. Prior art: headscale rotates an unredeemed AuthID (hscontrol/auth.go).
+// Issue answers a transaction not yet issued, or one issued to this same console session and not yet redeemed. A
+// repeat (the console retrying a lost response) replaces handoff_hash: one valid handoff at a time, and a redeemed one
+// is never issued again.
 func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, error) {
 	if in.TransactionID == "" || in.Principal.ID == "" || in.Principal.UserID == "" {
 		return IssueResult{}, ErrInvalid
@@ -461,11 +459,8 @@ func (s *Service) Redeem(ctx context.Context, in RedeemRequest) (RedeemResult, e
 		}
 		absolute := minTime(now.Add(s.sessionPolicy.ResourceAbsoluteLifetime), authExp, a.sessionCap)
 		expiry := minTime(now.Add(s.sessionPolicy.ResourceIdleLifetime), absolute)
-		// A new sign-in always succeeds, as on Google, GitHub or Tailscale: at the per-account bound the account's
-		// least recently used browser sessions are revoked to make room. Refusing instead answered every sign-in
-		// 503 once 128 sessions were live, which the 24 h idle lifetime (fba4f4fce5) reached within about an hour
-		// of a canary signing in every few minutes (2026-12-07 22:40Z). The per-account lock serializes concurrent
-		// redeems so the bound holds.
+		// A new sign-in always succeeds: at the per-account bound the least recently used browser sessions are revoked to make
+		// room. The per-account lock serializes concurrent redeems so the bound holds.
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('browser_sessions:'||$1))`, account); err != nil {
 			return err
 		}
@@ -654,7 +649,8 @@ func navigationGated(ctx context.Context, tx *db.Tx, kind, id, owner, ownerTeam,
 	return gated, err
 }
 
-// applyNavigationGate makes a public route private for grants where it is not open to anyone: on the Free plan, and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
+// applyNavigationGate makes a public route private for grants where it is not open to anyone: on the Free plan, and
+// where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
 func applyNavigationGate(ctx context.Context, tx *db.Tx, a *authority) error {
 	if a.mode != "public" {
 		return nil
@@ -906,10 +902,9 @@ func unclaimedMachineService(ctx context.Context, tx *db.Tx, host string) (bool,
 	return service, err
 }
 
-// Lookup answers for a browser session at a name the edge cannot serve right now (no route there, or a refused lazy
-// activation), so a signed-in visitor never reads "not found" for a name that exists. ErrExpired: the session or the
-// console session it stood on is gone, sign in again. ErrNotAuthorized: no resource owns the name. ErrAccessDenied: one
-// does and this account may not open it. allowed: it may, and no live machine serves it. It decides as Issue does.
+// Lookup answers a browser session at a name the edge cannot serve right now, so a signed-in visitor never reads "not
+// found" for a name that exists. ErrExpired: sign in again. ErrNotAuthorized: nothing owns the name. ErrAccessDenied:
+// this account may not open it. allowed: it may, and no live machine serves it. It decides as Issue does.
 func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (allowed bool, err error) {
 	host, err = validHost(host)
 	if err != nil {

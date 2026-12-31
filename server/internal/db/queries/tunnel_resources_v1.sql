@@ -1,4 +1,4 @@
--- TRK-07 route, domain, connector, enrollment, and safe log queries.
+-- Route, domain, connector, enrollment, and safe log queries.
 
 -- name: GetTunnelConfigGenerationV1 :one
 SELECT tunnel_id, generation, previous_generation, content_hash, snapshot,

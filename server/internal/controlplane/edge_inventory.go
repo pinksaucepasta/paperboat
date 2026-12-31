@@ -11,11 +11,9 @@ import (
 
 var ErrInvalidEdgePage = errors.New("invalid edge page")
 
-// HostedEdge is one Paperboat region as an account sees it: where its tunnels can be served from. Users
-// see regions only (prior art: tailscale tailcfg.DERPRegion groups the nodes a client does not choose between); the
-// nodes, their hosts and heartbeats never leave the server. Status is an observation folded over the region's nodes,
-// not a promise that a particular route will be admitted: ready if any node is ready, else draining if any is,
-// else unavailable.
+// HostedEdge is one Paperboat region as an account sees it. Users see regions only; nodes, hosts and heartbeats never
+// leave the server. Status is folded over the region's nodes (ready if any is ready, else draining, else unavailable),
+// not a promise that a route will be admitted.
 type HostedEdge struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`

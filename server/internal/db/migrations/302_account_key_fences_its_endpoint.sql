@@ -1,9 +1,7 @@
 -- +goose Up
--- Revoking one account E2EE key (a machine removed, a CLI session ended, a key replaced) advanced the relay fence of
--- every endpoint of the account, so the relay refused the grants all of the account's other machines still held.
--- With the client waiting for a newer grant, same-account peers were unreachable for 1.5 h (fleet outage
--- 2026-11-12 20:39Z). The key belongs to one endpoint: only that endpoint is fenced. Every endpoint of the account
--- still moves to a new configuration generation, as before. A root revocation (account reset) still fences all.
+-- Revoking one account E2EE key fences only the endpoint it belongs to: fencing every endpoint of the account cuts off
+-- its other machines. All of them still move to a new configuration generation. A root revocation (account reset)
+-- still fences all.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.advance_peer_network_for_account_key() RETURNS trigger LANGUAGE plpgsql AS $$

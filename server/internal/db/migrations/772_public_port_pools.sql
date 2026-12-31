@@ -319,5 +319,5 @@ CREATE CONSTRAINT TRIGGER selfhost_policy_public_ports AFTER INSERT OR DELETE OR
 ON paperboat.selfhost_pool_policies DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION paperboat.selfhost_policy_public_ports_v1();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

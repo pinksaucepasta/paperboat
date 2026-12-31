@@ -72,8 +72,7 @@ func TestIsSerializationFailureRetriesOnlyPurePostgresLeaves(t *testing.T) {
 }
 
 // A callback that fails on a connection that is gone keeps its own error: the server ended the transaction with the
-// session and nothing was committed, so there is no cleanup to report (it used to surface as a connLockError that hid
-// the cause: 101 edge 503s, 2026-10-23..26).
+// session, so there is no cleanup to report that would hide the cause.
 func TestInTxKeepsCallbackErrorAfterConnectionLoss(t *testing.T) {
 	store := openTransactionFailureTestDB(t)
 	cause := errors.New("private callback cause")
@@ -205,9 +204,8 @@ func typedNilPostgresError() error {
 	return pgErr
 }
 
-// F21-157: InTx and InTxUnderSessionLock replay serialization failures (40001) before their function runs the
-// first time, so the callers that use them (every caller but the BeginSerializable ones, which wrap
-// RetrySerializable and are tested in their packages) never see one.
+// InTx and InTxUnderSessionLock replay serialization failures (40001) before their function runs the first time, so
+// their callers never see one.
 func TestInTxAndSessionLockedTxReplayInjectedSerializationFailures(t *testing.T) {
 	store := openTransactionFailureTestDB(t)
 	ctx := context.Background()

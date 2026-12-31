@@ -11,16 +11,10 @@ import (
 	"time"
 )
 
-// PLAN F21-13 (#16): a signed machine or helper proof with a nonce is used once. The nonce is
-// reserved until the proof expires; a second use is a replay. GET/HEAD are not reserved. A request
-// with an Idempotency-Key (which Go's transport re-sends after a dropped connection) is reserved
-// too, together with that key: a re-send with the same key and proof is accepted (the handler's
-// idempotency store answers it), but the same proof with another key or none is a replay. The proof
-// does not sign the key, so letting any key skip the reservation let a captured proof be replayed.
-// A proof without a nonce is refused. Every verifier of a machine or helper proof uses this one
-// implementation (controlplane and the machine-control renewal). The table is unlogged (migration 744): a database crash
-// empties it, and proof_nonces_since with it, so proofs signed before the crash are refused instead of accepted twice. A
-// proof from a clock that runs ahead can look newer than the crash; refusing those too would refuse every machine for a minute.
+// A signed machine or helper proof with a nonce is used once, until it expires; GET/HEAD are not reserved and a proof
+// without a nonce is refused. A request with an Idempotency-Key (re-sent after a dropped connection) is reserved with
+// the key: the same key and proof is accepted, the same proof with another key or none is a replay. The table is
+// unlogged: after a crash, proofs signed before it are refused instead of accepted twice.
 
 type idempotencyKeyCtx struct{}
 
@@ -48,9 +42,8 @@ func (d *DB) ReserveProofNonce(ctx context.Context, signer, nonce, method string
 		return false, nil
 	}
 	key, _ := ctx.Value(idempotencyKeyCtx{}).(string)
-	// '#' never appears in a valid nonce, so a binding row can't be claimed as a nonce. Only this proof's rows are
-	// touched: concurrent requests of one signer that each deleted its expired nonces deadlocked (support_fb7b442e).
-	// PruneProofNonces bounds the table.
+	// '#' never appears in a valid nonce, so a binding row can't be claimed as a nonce. Only this proof's rows are touched:
+	// concurrent requests of one signer that each delete expired nonces deadlock. PruneProofNonces bounds the table.
 	values := []string{nonce}
 	if key != "" {
 		sum := sha256.Sum256([]byte(key))

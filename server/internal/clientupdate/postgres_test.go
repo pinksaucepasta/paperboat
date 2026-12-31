@@ -118,8 +118,8 @@ func TestClientUpdatePolicyPostgres(t *testing.T) {
 			}
 		})
 	}
-	// A stale cache is served at once while one background read refreshes it: a database read that hangs
-	// must not stall the gate (the first request after each refresh interval used to wait for it).
+	// A stale cache is served at once while one background read refreshes it: a database read that hangs must not stall
+	// the gate.
 	t.Run("stale_cache_never_waits_for_the_database", func(t *testing.T) {
 		release := make(chan struct{})
 		var reads atomic.Int64

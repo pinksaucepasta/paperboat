@@ -1,10 +1,7 @@
 -- +goose Up
--- Usage history repeated the same IDs and names in every one-minute row and again in every hour and day row (1,035 and 895
--- bytes a row on live, 2026-12-23). They are kept once per path now: bandwidth_paths holds the text, bandwidth_events (a row
--- per report, for replays, growth and partial hours) and bandwidth_hourly (sums per UTC hour and day) point to it.
--- Charging is not here: it happens where a report is accepted, from the growth of its bandwidth_events row.
--- Pre-launch, no backfill of the history. The old tables stay for the server this release replaces, which still writes them
--- during the rollout; the next release drops them.
+-- The IDs and names of usage history are kept once per path: bandwidth_paths holds the text, bandwidth_events (a row
+-- per report) and bandwidth_hourly (sums per UTC hour and day) point to it. Charging happens where a report is
+-- accepted, from the growth of its event row. No backfill; a later release drops the old tables.
 SET LOCAL lock_timeout = '5s';
 
 -- A path is one combination of these columns; a renamed machine or resource starts a new one, so old traffic keeps its name.

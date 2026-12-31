@@ -37,16 +37,10 @@ func overOf(stored map[string]loadDecision) map[string]bool {
 	return over
 }
 
-// selectByLoad decides, for every node given, whether it is held out of rotation for load, with hysteresis. A node
-// whose load reaches outPercent is over; once over it stays so until its load is below inPercent, so nothing between
-// the two flaps. A node with unknown load is never over. A region is never left empty: when all its nodes are over,
-// the least loaded one (ties by input order, which is by id) is kept in rotation. over is each node's previous
-// threshold decision. It returns held (the nodes left out of rotation, with that rule applied) and nextOver (the pure
-// threshold decision, WITHOUT the rule): nextOver is what to persist and pass as over next round, so a node kept only
-// because its whole region was over is still judged against inPercent, not outPercent, once its region recovers.
-// Prior art: Route 53 health-checked records leave an unhealthy record out of an answer but answer with all of them
-// when every record of the set is unhealthy (fail open, never an empty answer); tailscale net/netcheck/netcheck.go
-// lines 1495-1511 keeps the current preferred DERP region unless another is clearly better (hysteresis).
+// selectByLoad decides which nodes are held out of rotation for load: a node is over from outPercent until it drops
+// below inPercent; unknown load is never over. A region is never left empty: when all its nodes are over, the least
+// loaded one (ties by id) stays. over is the previous round's decision. It returns held (with that rule applied) and
+// nextOver (without it): persist nextOver, so a node kept only because its region was full is still judged by inPercent.
 func selectByLoad(nodes []loadNode, over map[string]bool, outPercent, inPercent float64) (held, nextOver map[string]bool) {
 	nextOver = make(map[string]bool, len(nodes))
 	held = make(map[string]bool, len(nodes))

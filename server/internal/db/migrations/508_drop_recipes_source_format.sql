@@ -6,5 +6,5 @@ SELECT pg_advisory_xact_lock(1885686843);
 ALTER TABLE paperboat.recipes DROP COLUMN source_format;
 
 -- +goose Down
--- Forward only (zero users): the dropped column is not rebuilt.
+-- Forward only: the dropped column is not rebuilt.
 SELECT 1;

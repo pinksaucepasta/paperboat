@@ -39,12 +39,9 @@ type Right struct {
 	AdminTeam string
 }
 
-// Of is actor's right, on current facts when q is the transaction that makes the change.
-//
-// On a team's machine the right to manage that kind of thing there decides, the same decision that lets somebody edit or
-// stop it; having made it counts for nothing, and who added the machine even less. A person has to change it there (Person): without one, somebody who manages
-// it still sees their own. On a personal machine it is its maker's alone. On both, an owner or admin of a team it is shared
-// with has the right too, whatever the policy says.
+// Of is actor's right, on current facts when q is the transaction that makes the change. On a team's machine the right
+// to manage that kind of thing decides (having made it counts for nothing), and only a person may change it; on a
+// personal machine it is its maker's alone. An owner or admin of a team the machine is shared with has the right too.
 func Of(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, actor string, r Resource, person bool) (Right, error) {

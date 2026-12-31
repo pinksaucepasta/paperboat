@@ -1,10 +1,7 @@
 -- +goose Up
--- Config sync credentials and repository access, sync status reports and a preview host's lease renewals were
--- audit events on every automatic sync and renewal: 39.8k rows, 80% of audit_events on 2026-10-23, none of it
--- something a person did. Servers no longer write them (a person's own preview renewal still is one). The audit
--- guard lets the prune job delete only rows past 30 days, so these types get their own narrow exception
--- (paperboat.audit_drop_automatic, these event types only) and the rows written so far go here, once. Rows that
--- servers still rolling out write afterwards age out with the audit retention.
+-- Automatic config syncs and a preview host's lease renewals are not audit events. The audit guard lets the prune job
+-- delete only old rows, so these types get their own narrow exception (paperboat.audit_drop_automatic) and the rows
+-- written so far are deleted here, once.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.reject_audit_event_mutation() RETURNS trigger
     LANGUAGE plpgsql

@@ -1,9 +1,7 @@
 -- +goose Up
--- Preview and tunnel inspect/replay in the workspace policy (PLAN F18-02/F18-03, F17). The
--- inspect and replay grants (team_resource_grants kind preview/tunnel, permission inspect or
--- replay) are no longer read or written: each team's policy gets a new version with identical
--- access, one rule per member and resource ({"src": ["user:#<account>"], "dst":
--- ["preview:#<id>"], "allow": ["inspect", "replay"]}). use/manage grants stay grants.
+-- Preview and tunnel inspect/replay in the workspace policy, replacing the inspect and replay grants: each team's
+-- policy gets a new version with identical access, one rule per member and resource ({"src": ["user:#<account>"],
+-- "dst": ["preview:#<id>"], "allow": ["inspect", "replay"]}). use/manage grants stay grants.
 
 -- Whether actor may do wanted (inspect or replay) on one preview or tunnel bound to team: its
 -- owner, or the owner of the personal machine it runs on, always; others by an allow rule on

@@ -7,5 +7,5 @@ DROP TRIGGER tunnel_routes_viewer_policies_delete ON paperboat.tunnel_routes;
 DROP FUNCTION paperboat.delete_tunnel_route_viewer_policies();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

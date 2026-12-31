@@ -158,9 +158,8 @@ func TestEdgeControlAdmitsExactNodeAndRevokesLiveAttachment(t *testing.T) {
 	if err != nil || claims.BrowserPublicKeySHA256 != ticket.BrowserPublicKeySHA256 || claims.SessionID != ticket.TerminalSessionID || claims.Scopes[0] != "terminal:control" || claims.WorkspaceID != decision.WorkspaceID || claims.ActorAccountID != ticket.UserID {
 		t.Fatalf("credential binding: %v", err)
 	}
-	// pb update moves the machine's route to another edge (its new worker activates its own carrier there) while
-	// this attachment is held on edge_1, whose carrier the old worker keeps for it. That is routing, not access: the
-	// attachment stays through two live checks (Linux test VM 2026-11-05: it was ended "revoked" mid-update, a 3.8 s pause).
+	// pb update moves the machine's route to another edge while this attachment is held on edge_1, whose carrier the old
+	// worker keeps. That is routing, not access: the attachment stays through two live checks.
 	authorizer.mu.Lock()
 	authorizer.decision.EdgeNodeID, authorizer.decision.EdgeProcessEpoch = "edge_2", "epoch_2"
 	authorizer.mu.Unlock()
@@ -322,8 +321,8 @@ func TestEdgeAdmissionCapturesOperationalCauseAndCanRecover(t *testing.T) {
 	}
 }
 
-// Slice 7 (terminal plan): a refused admission closes the control channel with the typed reason the edge
-// sends to the browser, so a lost machine, a closed terminal and a lapsed ticket are told apart.
+// A refused admission closes the control channel with the typed reason the edge sends to the browser, so a lost
+// machine, a closed terminal and a lapsed ticket are told apart.
 func TestEdgeControlRefusalsCarryATypedReason(t *testing.T) {
 	signer, err := mint.NewEphemeral(time.Minute)
 	if err != nil {

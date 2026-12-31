@@ -59,8 +59,8 @@ func TestVerifySignedUsageEnvelopeRejectsUnknownFields(t *testing.T) {
 	}
 }
 
-// A verification key lookup that failed (the server was at deadline_exceeded when the prod edge got its usage 400 at
-// 2026-11-16 04:33:22Z) is a retryable 503, never the permanent 400 the edge dead-letters; only a missing key refuses.
+// A failed verification key lookup is a retryable 503, never the permanent 400 the edge dead-letters; only a missing
+// key refuses.
 func TestUsageVerificationKeyLookupFailureIsRetryable(t *testing.T) {
 	key := make([]byte, ed25519.PublicKeySize)
 	for _, tc := range []struct {

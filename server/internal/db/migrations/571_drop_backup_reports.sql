@@ -6,5 +6,5 @@ SET lock_timeout = '5s';
 DROP TABLE IF EXISTS paperboat.backup_reports;
 
 -- +goose Down
--- Forward only (zero users): the table is not rebuilt.
+-- Forward only: the table is not rebuilt.
 SELECT 1;

@@ -1,8 +1,7 @@
 -- +goose Up
--- Team session recordings (Teams plan): the public half of each generation of the team recording key. Machines seal
--- each recording's data key to public_key; they pin generation 1 on first use and accept generation N+1 only with a
--- rotation_signature by generation N's signing key (shared/recording VerifyRotation). sealed_previous is generation
--- N's private bundle sealed to generation N+1's public key, so a viewer of the newest generation opens older
+-- The public half of each generation of the team recording key. Machines seal each recording's data key to public_key;
+-- they pin generation 1 on first use and accept N+1 only with a rotation_signature by N (shared/recording
+-- VerifyRotation). sealed_previous is N's private bundle sealed to N+1, so the newest generation opens older
 -- recordings. Paperboat never holds a private half. One row per rotation (capped in code).
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.recording_keys (

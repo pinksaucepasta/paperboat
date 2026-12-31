@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.recording_shares VALIDATE CONSTRAINT recording_shares_audience_check;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

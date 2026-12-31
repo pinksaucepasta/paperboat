@@ -1,11 +1,8 @@
 -- +goose Up
--- The peer-network triggers evaluated their condition for every peer identity of the account, so a serializable
--- transaction that fired one (pairing's seat update, a revoke, a renewal) read-locked the account's whole identity
--- set, and every daemon's concurrent peer-config refresh made it the pivot of a serialization failure: pairing
--- failed all ten retries (500 after 9.3 s). They now compute the exact endpoints first and update those rows by
--- primary key, so they lock only what they change. The rows updated are the same. These tables are small, and on a
--- small table the planner prefers a sequential scan, which under SERIALIZABLE takes a predicate lock on the whole
--- table; enable_seqscan = off keeps the triggers on their indexes.
+-- The peer-network triggers compute the exact endpoints first and update those rows by primary key, so a serializable
+-- transaction locks only what it changes and concurrent peer-config refreshes do not make it fail. On these small
+-- tables the planner prefers a sequential scan, which locks the whole table under SERIALIZABLE; enable_seqscan = off
+-- keeps the triggers on their indexes.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.advance_peer_network_for_machine() RETURNS trigger LANGUAGE plpgsql SET enable_seqscan = off AS $$
 BEGIN

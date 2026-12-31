@@ -87,9 +87,8 @@ func tryFence(store *db.DB, lock func(context.Context, *db.Tx) error) error {
 	})
 }
 
-// Team readers (config status reports) never wait for each other, even in the same bucket, but do wait for the
-// team's writers and the global lock, and the team's writers wait for them; writes outside teams wait only for
-// the global lock (FIX-TEAMLOCK).
+// Team readers (config status reports) never wait for each other, even in one bucket, but wait for the team's writers
+// and the global lock; writes outside teams wait only for the global lock.
 func TestTeamReadsDoNotSerializePostgres(t *testing.T) {
 	store := openFenceStore(t)
 	teamA := "fence-read-a"

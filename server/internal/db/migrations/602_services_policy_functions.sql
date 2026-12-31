@@ -1,11 +1,8 @@
 -- +goose Up
--- Services (subnet routing) in the access policy. A published service (machine_port_names) is reached through
--- private_access on service: rules; the publisher of a host or subnet service reaches it by default (a deny on its ports
--- takes it), nobody else until a rule allows them, and a machine private_access rule never reaches it. A service: rule on
--- a port service means that port of the machine. exit_node: the owner of a personal machine may use it once offered,
--- others by an allow rule. publish_service: managers may, unless a deny in the machine's home policy matches.
--- shared/policy Compiled.Decide is the same evaluation in Go (TestServicePolicySQLMatchesGo). The functions lists and
--- authorizations call per row are PL/pgSQL with a generic plan (590 says why).
+-- Services in the access policy. A published service is reached through private_access on service: rules; the
+-- publisher of a host or subnet service reaches it by default, others only by a rule, and a machine rule never reaches
+-- it. exit_node: the owner of a personal machine may use it once offered, others by rule. publish_service: managers
+-- unless the home policy denies. shared/policy Compiled.Decide is the same in Go (TestServicePolicySQLMatchesGo).
 SET LOCAL lock_timeout = '5s';
 
 -- Whether a deny on one published thing closes another of the same machine: the same port or target under another name, or

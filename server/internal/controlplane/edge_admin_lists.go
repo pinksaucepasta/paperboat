@@ -20,8 +20,8 @@ type SigningKeyPage struct {
 	Items []SigningKey `json:"items"`
 }
 
-// ListSigningKeys lists the mint's signing keys (from configuration) with their operator revocations.
-// shortcut: one page; the set is bounded by the trust document's key cap (jwks.MaxKeys), page it if that cap grows.
+// ListSigningKeys lists the mint's signing keys (from configuration) with their operator revocations. One page: the set
+// is bounded by the trust document's key cap (jwks.MaxKeys).
 func (s *EdgeService) ListSigningKeys(ctx context.Context, actorID string) (SigningKeyPage, error) {
 	out := SigningKeyPage{Items: []SigningKey{}}
 	if actorID == "" || s.signer == nil {

@@ -10,16 +10,11 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// applyDomain derives the server's public names from its one input, the base domain D, the way Pangolin's installer
-// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): tunnels
-// are <name>.tunnel.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
-// Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
-// the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
-// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. Local-access names are under
-// DefaultLocalAccessBaseDomain, shared by every server like Tailscale's ts.net; a source build has none and takes
-// local.<infra>, whose wildcard record to 127.100.0.1 the server makes (selfhost.NodeNames). challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
-// field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
-// only what differs.
+// applyDomain derives the public names from the base domain D: tunnels <name>.tunnel.D and the API api.D. The rest
+// hangs off the API host's parent (the infrastructure domain): app., runtime., and challenges. (the ACME DNS-01 zone;
+// these labels are reserved tunnel names). D itself is the operator's own site and is never derived. Local-access names
+// use DefaultLocalAccessBaseDomain, or local.<infra> in a source build. A field already changed from its default keeps
+// its value.
 func (c *Config) applyDomain() {
 	d := c.Domain
 	if d == "" {

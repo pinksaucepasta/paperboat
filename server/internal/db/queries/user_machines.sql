@@ -686,8 +686,8 @@ WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id)
 FOR UPDATE;
 
 -- name: MarkUserMachineOfflineByOwner :many
--- `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
--- same write as the stale sweep, instead of waiting for OfflineAfter.
+-- `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once, the same write as the stale
+-- sweep, instead of waiting for OfflineAfter.
 UPDATE user_machines
 SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
 WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id) AND state = 'online' AND online = true
@@ -1327,7 +1327,7 @@ WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
     AND team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,sqlc.arg(capability))));
 
 -- name: MachineAccessDecision :one
--- PLAN F19-07: the workspace and refusal reason of one machine access (machine_access_decision).
+-- The workspace and refusal reason of one machine access (machine_access_decision).
 SELECT d.workspace::text AS workspace, coalesce(d.reason, '')::text AS reason, coalesce(d.policy_version, 0)::bigint AS policy_version
 FROM machine_access_decision(sqlc.arg(actor)::text, sqlc.arg(machine)::text, sqlc.arg(capability)::text,
  sqlc.arg(scope_set)::boolean, sqlc.narg(scope_team)::text) d;

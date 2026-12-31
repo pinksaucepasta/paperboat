@@ -12,5 +12,5 @@ ALTER TABLE paperboat.recipe_machine_keys
  ADD CONSTRAINT recipe_machine_keys_sealed_check CHECK (octet_length(sealed) BETWEEN 1 AND 1168) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

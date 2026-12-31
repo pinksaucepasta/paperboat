@@ -89,7 +89,7 @@ func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testin
 	if _, err := failingProvider.IssueReadAccess(ctx, owner, github.ID, ""); !errors.Is(err, ErrConfigRepositoryAccessUncertain) || !errors.Is(err, providerFailure) {
 		t.Fatalf("provider issuance cause = %v", err)
 	}
-	// P-09: a repository the provider says is gone is final, not an uncertain (retryable 503) outcome.
+	// A repository the provider says is gone is final, not an uncertain (retryable 503) outcome.
 	goneProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		return ScopedRepositoryCredential{}, errors.Join(ErrConfigRepositoryUnreachable, providerFailure)
 	}}, "")

@@ -202,14 +202,10 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 	return edgeAdmission{Ticket: ticket, Decision: decision, Credential: credential.Token, AttachmentID: attachmentID, AttachedUntil: credential.ExpiresAt}, release, nil
 }
 
-// resumeEdge re-admits the attachment a ticket admitted, for an edge whose control channel was cut
-// without an answer while its browser stream stayed up. It re-runs admission before anything is
-// re-attached: the ticket by its hash and the attachment it admitted, the principal's session and
-// account, the current decision against the ticket's generations at this edge process, and the
-// attachment's usage row naming this edge node, attached within the resume grace. A revoked
-// terminal is refused, never brought back. An inspector channel has no usage row and is not resumed.
-// Prior art: tailscale control/controlclient/auto.go re-establishes its control stream with its
-// durable identity after a backoff, and the server rebuilds its state from it.
+// resumeEdge re-admits the attachment a ticket admitted, for an edge whose control channel was cut while its browser
+// stream stayed up. It re-runs admission first: ticket, attachment, session, account, the current decision for this
+// edge process, and the usage row naming this edge within the resume grace. A revoked terminal is refused. An
+// inspector channel has no usage row and is not resumed.
 func (g *Gateway) resumeEdge(ctx context.Context, input EdgeControlRequest, nodeID, processEpoch string) (edgeAdmission, func(), error) {
 	urlValue, err := g.edgeHostURL(input, nodeID, processEpoch)
 	if err != nil || g.RecordUsageResumed == nil {

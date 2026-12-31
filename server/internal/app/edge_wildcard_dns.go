@@ -13,14 +13,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
-// A visitor who resolves a published node without their carrier is forwarded to one that has it (edge/internal/forward),
-// by host name or, for a public TCP or UDP port, by port number alone: the names list every region, so a number can have
-// only one tunnel on all of these edges (one pool of paperboat.tunnel_public_ports per name an edge can tell apart; today one). The tunnel and runtime
-// wildcard names list the serving managed edges (edgeset.ServingNodes: the first few live nodes of each enabled
-// region by id), which are exactly the nodes a machine of any workspace holds carriers to inside its two regions. A
-// draining node leaves the set at once; visitors holding its address still reach a carrier until the record's TTL
-// passes (nodedrain.MoveGrace). Prior art: headscale's DERP map is rebuilt from the live node list on every change
-// (hscontrol/derp/derp.go).
+// A visitor who reaches an edge without their carrier is forwarded to one that has it (edge/internal/forward), for
+// public TCP and UDP by port number alone, so a number has only one tunnel on all these edges. The wildcard names
+// list the serving managed edges (edgeset.ServingNodes), the nodes machines hold carriers to. A draining node leaves
+// at once; visitors holding its address still reach a carrier until the record's TTL passes (nodedrain.MoveGrace).
 const (
 	edgeWildcardRefresh  = 5 * time.Minute
 	edgeWildcardValidity = 10 * time.Minute

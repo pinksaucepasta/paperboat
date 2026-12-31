@@ -1,13 +1,7 @@
 -- +goose Up
--- Deactivating a team's 1,000 members in one statement ran the row-level peer_policy_update trigger (334) 1,000 times,
--- each computing peer_policy_team_keys over the whole team: O(N^2), past the statement timeout. The update trigger now
--- runs once per statement over its transition tables, like the insert and delete ones. It names the teams and the
--- accounts of the rows whose watched columns changed, before and after (a member leaving or moving is no longer in
--- the team's own rows); a statement that changed no watched column publishes nothing.
--- The other row-level peer policy triggers (339-359) stay row level: their per-row work does not grow with the
--- statement (one team row, one billing or key row per team, user_machines updated by id), and a transition table on
--- the hot user_machines would be built for every presence write.
--- Prior art: migration 193 (same rewrite for the team_members topic triggers); PostgreSQL transition tables.
+-- The team_members update trigger runs once per statement (per row it is O(N^2) for a large team). It names the teams
+-- and accounts of rows whose watched columns changed, before and after. The other peer policy triggers stay row level:
+-- their work does not grow with the statement.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

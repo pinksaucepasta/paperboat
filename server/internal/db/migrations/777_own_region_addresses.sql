@@ -87,5 +87,5 @@ CREATE TRIGGER preview_domain_region_name BEFORE INSERT ON paperboat.preview_dom
  WHEN (NEW.deleted_at IS NULL) EXECUTE FUNCTION paperboat.refuse_region_domain_name_v1();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

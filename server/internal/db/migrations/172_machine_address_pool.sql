@@ -1,13 +1,7 @@
 -- +goose Up
--- A machine's local address lease was one slot of a platform-wide pool of 64,770 (127.100.0.0/16): about 64.8k
--- machines ever, then pairing failed. The pool is now 127.64.0.0/10 (PLAN 3b "Machine local addresses", Go
--- machineaddress.FromSlot): slot s is 127.64.0.0 + ((s + 36*65536) mod 2^22), so slots below 65,536 keep their
--- 127.100.x.y address and a server still on the old formula reads them right. Slots are handed out after the
--- highest one in use, so 127.100/16 fills first (released daemons accept only it). A deleted machine's address is
--- not handed out again for the pool's quarantine (7 days), so a host that still maps the old name cannot reach a
--- different machine at it.
--- Prior art: Tailscale gives each node one address from 100.64.0.0/10 and keeps it when the node is shared;
--- headscale allocates in one prefix and frees on delete (hscontrol/db/ip.go IPAllocator).
+-- Local address leases come from a pool of 127.64.0.0/10 (machineaddress.FromSlot); slots below 65,536 keep their
+-- 127.100.x.y address. Slots are handed out after the highest one in use, and a deleted machine's address is not
+-- reused for 7 days, so a host that still maps the old name cannot reach a different machine.
 
 -- The one place that says which slots may be leased: inside the /10, never last octet 0 or 255, never
 -- 127.100.0.0 or the browser gateway 127.100.0.1 (slots 0 and 1). Outside the /10 is never reachable, so

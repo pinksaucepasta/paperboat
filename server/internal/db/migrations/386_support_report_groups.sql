@@ -1,14 +1,11 @@
 -- +goose Up
--- One support_reports row per error occurrence became ~6.4k/day from 25 machines and ~2.6M/day at 10k. Occurrences of
--- one failure share everything but their ids and times, so that is stored once per account and fingerprint (a group:
--- first/last seen, count, the fault's detail) beside a narrow row per occurrence that keeps every shown reference
--- resolvable. The server reads and writes only these two tables from this migration on; support_reports is dropped in
--- the next deploy's migration, after the previous server has stopped reading it.
+-- Occurrences of one failure share everything but ids and times, so that is stored once per account and fingerprint (a
+-- group) beside a narrow row per occurrence that keeps every shown reference resolvable. support_reports is dropped in
+-- the next deploy's migration, after the previous server stopped reading it.
 SET lock_timeout = '5s';
 
 -- Component, operation, stage, code, cause, error type, status, outcome and source line name one failure; the
--- release, errno and chain do not (Sentry groups across releases the same way). Owned here so the writer and the
--- backfill cannot disagree.
+-- release, errno and chain do not, so groups span releases. Owned here so the writer and the backfill cannot disagree.
 CREATE FUNCTION paperboat.support_fingerprint(component text, operation text, stage text, code text, cause text,
   error_type text, http_status integer, outcome text, source_file text, source_function text, source_line integer)
 RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$

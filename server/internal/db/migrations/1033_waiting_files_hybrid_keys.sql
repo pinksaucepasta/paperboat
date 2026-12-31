@@ -13,5 +13,5 @@ ALTER TABLE paperboat.team_inbox_manifest_grants
  ADD CONSTRAINT team_inbox_manifest_grants_sealed_check CHECK (length(sealed) BETWEEN 1 AND 3024) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

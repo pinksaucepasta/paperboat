@@ -1,19 +1,8 @@
 -- +goose Up
--- Deleting a team at its plan ceiling (12,001 bindings) took 5.4 s unloaded, holding locks, because three row-level
--- triggers on team_resource_bindings ran once per binding: team_machine_access_binding revoked the team's access
--- sessions (the same UPDATE over the whole team, 12,001 times), terminal_access_binding did the same per terminal
--- session, and team_resource_bindings_publish_host_peer_network_insert bumped one machine topic per binding. They
--- now run once per statement over transition tables: the team access revocation once over the statement's teams,
--- the terminal revocation once over its (team, session) pairs, the topic publish once over its machine ids.
--- What each does is unchanged for one row. A bulk statement bumps a machine's topic once instead of once per row
--- (the intent of migration 193). An update revokes over the old and new rows' pairs, a superset of the old row-level
--- WHEN filter: the revocation only touches sessions whose permission is already invalid, so a wider scope never
--- revokes a valid session.
--- The functions shared with other tables (revoke_invalid_team_machine_access, revoke_invalid_terminal_session_access,
--- publish_binding_host_peer_network) stay for them; the UPDATE OF active, generation host publish stays row-level
--- (its WHEN clause cannot be a transition-table filter and it fires on a changed flag only).
--- Prior art: migrations 193 and 365 (the same rewrite for topic and peer policy triggers); PostgreSQL transition
--- tables. This table's DDL only; none of its triggers touch the shared 443 name tables.
+-- The team_resource_bindings triggers (access revocation, terminal revocation, topic publish) run once per statement
+-- over transition tables, so deleting a team at its ceiling stays fast. An update revokes over old and new rows, a
+-- superset that never revokes a valid session. The UPDATE OF active, generation publish stays row level (its WHEN
+-- cannot filter a transition table).
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

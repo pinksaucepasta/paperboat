@@ -74,8 +74,8 @@ func TestEmbeddedReportingDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("explicit disable was not honored: enabled=%v err=%v", disabled.Reporting.Enabled, err)
 	}
 
-	// A deployment-owned DSN reports the running build's release. A release in the environment is not
-	// read: one written once in server.env labelled every later build 2026.10.15.13 (support_fb7b442e).
+	// A deployment-owned DSN reports the running build's release. A release in the environment is not read: it would label
+	// every later build with the same value.
 	DefaultSentryDSN, DefaultSentryRelease = "", ""
 	previousVersion := buildinfo.Version
 	t.Cleanup(func() { buildinfo.Version = previousVersion })

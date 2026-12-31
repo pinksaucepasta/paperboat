@@ -1,18 +1,11 @@
 -- +goose Up
 -- small-table: both tables are new here, so their indexes lock nothing.
 SET LOCAL lock_timeout = '5s';
--- One row per WorkOS AuthKit authorization (consent) a hosted MCP client holds for an account: the token's sid claim.
--- WorkOS refresh tokens never expire, so the server ends an authorization max_authorization_age after created_at
--- and refuses a row with revoked_at set; workos_revoked_at records that WorkOS confirmed the revocation (until then the
--- server asks again when the client next calls). subject is the token's WorkOS user, which the revocation names.
--- write_toolsets are the catalog toolsets the person allowed beyond the basic reads in the console (empty: reads only);
--- write_updated_at is when they last changed. client_name is the name the client gave in its MCP initialize request.
--- Disconnecting one authorization: WorkOS revokes per user and client, never one consent, so it ends the refresh tokens
--- of every authorization the person has of that client. This server ends them all together (revoked_at on every active
--- row of the same subject and client_id), so the list and the write grants always match what WorkOS will still refresh;
--- an agent the person wants to keep reconnects and is asked for its toolsets again.
--- Rows of an account older than twice max_authorization_age are deleted when the account next connects, so the table
--- stays bounded per account.
+-- One row per WorkOS AuthKit authorization a hosted MCP client holds for an account (the token's sid). WorkOS refresh
+-- tokens never expire, so the server ends one max_authorization_age after created_at and refuses revoked_at rows;
+-- workos_revoked_at records WorkOS confirmed it. write_toolsets are what the person allowed beyond basic reads. WorkOS
+-- revokes per user and client, so disconnecting one ends every active row of that subject and client_id. Rows older
+-- than twice max_authorization_age are deleted when the account next connects.
 CREATE TABLE paperboat.mcp_authorizations (
     consent_id text PRIMARY KEY CHECK (length(consent_id) BETWEEN 1 AND 200),
     user_id text NOT NULL REFERENCES paperboat.users (id),

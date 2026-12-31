@@ -55,14 +55,14 @@
  "http": {
   "browser_login_origin": "https://app.example-site.test",
   "browser_login_extra_origins": [
-   "https://ops.tailnet-example.test",
+   "https://ops.private-example.test",
    "https://admin.example.test"
   ],
   "address": "0.0.0.0:8080",
   "public_base_url": "https://api.example.test",
   "admin_origin": "https://admin.example.test",
   "allowed_origins": [
-   "https://ops.tailnet-example.test",
+   "https://ops.private-example.test",
    "https://example-site.test",
    "https://app.example-site.test",
    "https://admin.example.test"

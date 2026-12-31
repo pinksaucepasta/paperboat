@@ -11,5 +11,5 @@ ALTER TABLE paperboat.team_inbox_requests ADD COLUMN sealed_keys jsonb, ADD COLU
         AND octet_length(writer_public) = 32 AND octet_length(sealed_keys::text) <= 4096) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

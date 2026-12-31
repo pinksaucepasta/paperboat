@@ -2,10 +2,9 @@ package controlplane
 
 import "testing"
 
-// F21-01: the control plane answered a relay late (slow after an API cut). Refusing the late heartbeat fenced the
-// relay, which restarted under a new process epoch and invalidated every grant, ending live relayed sessions. A
-// heartbeat from the process that owns the node's generation and epoch renews the lease even after it ran out and
-// the reconciler marked the node offline; another epoch, or a retired node, is still refused.
+// A heartbeat from the process that owns the node's generation and epoch renews the lease even after it ran out and the
+// node was marked offline: refusing it restarts the relay under a new epoch and ends live relayed sessions. Another
+// epoch, or a retired node, is still refused.
 func TestRelayLateHeartbeatRenewsItsLeaseOnPostgres(t *testing.T) {
 	n := newRelaySubjectsNode(t, "late")
 	n.exec(t.Context(), `UPDATE control_tunnel_nodes SET registry_expires_at=now()-interval '2 minutes',last_heartbeat_at=now()-interval '3 minutes',state='offline',ready=false WHERE id=$1`, n.id)

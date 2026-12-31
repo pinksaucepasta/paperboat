@@ -1,7 +1,7 @@
 -- +goose Up
--- Relay observations (PLAN 3b): a relay with thousands of connections sends its full admitted subject list only when
--- the list changed or the server asked for it. Otherwise it sends the list's digest and the server answers from the
--- list stored here for the node's current generation and epoch.
+-- A relay with thousands of connections sends its full admitted subject list only when it changed or the server asked;
+-- otherwise it sends the list's digest and the server answers from the list stored here for the node's generation and
+-- epoch.
 CREATE TABLE paperboat.relay_subject_sets (
     node_id text NOT NULL REFERENCES paperboat.control_tunnel_nodes(id) ON DELETE CASCADE,
     process_epoch text NOT NULL,

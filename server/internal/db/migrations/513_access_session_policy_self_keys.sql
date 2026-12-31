@@ -1,10 +1,7 @@
 -- +goose Up
--- An access session is read only by its own two endpoints' peer documents (peersessions/network.go grant query), but its
--- write published their bare ids, which are peer keys of every document of the account (prod 2026-11-25: ~31 session
--- writes/min in a 310-peer account). Expand step: a session write names 'self:<endpoint id>' (a key only the endpoint's
--- own document holds, policy_cache.go policyKeys) as well as the bare ids, which the previous server still needs during
--- a rollout or after a rollback. The contract step drops the bare ids once no previous server can serve.
--- Function bodies only; no table, trigger or data changes.
+-- An access session is read only by its two endpoints' peer documents, so a write also names 'self:<endpoint id>' (a
+-- key only that endpoint's document holds, policy_cache.go policyKeys). The bare ids stay until no previous server can
+-- serve. Function bodies only.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 
@@ -94,5 +91,5 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

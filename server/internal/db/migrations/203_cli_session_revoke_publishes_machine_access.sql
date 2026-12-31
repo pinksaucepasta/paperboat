@@ -1,8 +1,7 @@
 -- +goose Up
--- F5-10: a host serving SSH must learn within seconds that a CLI session was revoked. Besides peer_network (migration
--- 202) the revoke also moves machine_access of the same hosts: grants and access-session changes already publish it, and
--- a refresh never does, so a host can wake its signed-network renewal on machine_access alone without feeding itself
--- (waking on peer_network or inventory looped: refreshes report endpoints, and migration 186 publishes those).
+-- A host serving SSH must learn within seconds that a CLI session was revoked, so the revoke also moves machine_access.
+-- A refresh never publishes it, so a host can renew its signed network on it without feeding itself (refreshes publish
+-- peer_network and inventory).
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.publish_cli_session_revoke_peer_network() RETURNS trigger
     LANGUAGE plpgsql AS $$

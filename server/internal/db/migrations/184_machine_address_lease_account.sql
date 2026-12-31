@@ -1,9 +1,7 @@
 -- +goose Up
--- Machine local addresses become per account (PLAN 3b "Multi-account hosts", point 1; user decision 2026-10-26):
--- a lease belongs to (viewer account, machine), its slot unique only inside the account. This is the expand step:
--- every lease gets the account it belongs to (today always the machine's owner) and the per-account unique keys;
--- the global ones stay until the contract step (contract-after this migration), so servers still running the old
--- code, which address a lease by its slot alone, stay right. The allocator records the owner account.
+-- Machine local addresses become per account: a lease belongs to (viewer account, machine), its slot unique only inside
+-- the account. Expand step: every lease gets its account and the per-account unique keys; the global keys stay until
+-- the contract step (contract-after this migration). The allocator records the owner account.
 ALTER TABLE paperboat.control_sync_leases ADD COLUMN account_id text REFERENCES paperboat.users(id) ON DELETE CASCADE;
 UPDATE paperboat.control_sync_leases l SET account_id = m.user_id FROM paperboat.user_machines m WHERE m.id = l.machine_id;
 -- small-table: one row per machine ever.

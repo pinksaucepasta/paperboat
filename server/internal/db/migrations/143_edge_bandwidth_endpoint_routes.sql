@@ -1,8 +1,6 @@
 -- +goose Up
--- Edge bandwidth of a preview served as an endpoint route (PLAN 3a) was not attributed to the preview:
--- the projection found previews only through the legacy preview_lease_carrier_attachments. An
--- endpoint route's id is its preview's id, and endpoint_routes outlives the edge observation, so the
--- projection also resolves it there.
+-- Edge bandwidth of a preview served as an endpoint route is attributed to the preview: an endpoint route's id is its
+-- preview's id, and endpoint_routes outlives the edge observation, so the projection also resolves it there.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.project_edge_bandwidth(receipt_operation text) RETURNS void LANGUAGE sql AS $$
  DELETE FROM paperboat.resource_bandwidth_events WHERE operation_id IN (SELECT operation_id FROM paperboat.resource_bandwidth_events WHERE interval_end<now()-interval '90 days' LIMIT 500);

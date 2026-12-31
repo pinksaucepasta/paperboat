@@ -1,10 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Named ENV vaults (PLAN F26): each has its own 32-byte key, made on a member's computer; the
--- values are one envelope encrypted with the key of key_epoch. The server stores only ciphertext
--- and wraps: per member or team (environment_named_vault_wraps) and per recipe (recipe_vault_wraps,
--- to the recipe's public key). rekey_required is set when a recipe that could read the vault is
--- revoked; new values wait for a new key epoch.
+-- Named ENV vaults: each has its own 32-byte key, made on a member's computer. The server stores only ciphertext and
+-- wraps, per member or team and per recipe (to the recipe's public key). rekey_required is set when a recipe that
+-- could read the vault is revoked; new values wait for a new key epoch.
 CREATE TABLE paperboat.environment_named_vaults (
     id text PRIMARY KEY,
     owner_account text NOT NULL REFERENCES paperboat.users(id),

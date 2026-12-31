@@ -1,8 +1,6 @@
 -- +goose Up
--- A native inspector admission for a preview read the legacy preview_lease_carrier_attachments, so a
--- preview served as an endpoint route (PLAN 3a) never got its inspector network scope and the
--- owner's `pb preview inspect` was refused at the native dial ("virtual UDP requires explicit peer
--- and port admission"). It reads preview_routes, like every other preview read path.
+-- A native inspector admission for a preview reads preview_routes, like every other preview read path, so a preview
+-- served as an endpoint route gets its inspector network scope.
 CREATE OR REPLACE VIEW paperboat.inspector_native_admissions AS
  SELECT i.credential_id,
     i.account_id,

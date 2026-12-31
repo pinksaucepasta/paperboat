@@ -1,12 +1,8 @@
 -- +goose Up
--- Every service a machine had switched off (pb machine capabilities, now deleted) becomes a src ["*"] deny rule in its
--- home policy (the owner's personal policy, or the owning team's), so access is identical before and after (540): terminal -> terminal + exec, managed SSH ->
--- managed_ssh, file receive -> files, previews and tunnels -> preview_manage + tunnel_manage + private_access. The
--- machine's switch column is left as it is: it already equals what the new rules give, and from 542 on the server
--- keeps it derived from the policy. Data only, no DDL; the rows are
--- the few machines with a switch off, so one statement per owner is bounded.
--- A personal policy that is not plain JSON (it has comments) cannot be rewritten here: the migration stops and names
--- the account rather than change its access silently.
+-- Every service a machine had switched off becomes a src ["*"] deny rule in its home policy, so access is identical:
+-- terminal -> terminal + exec, managed SSH -> managed_ssh, file receive -> files, previews and tunnels ->
+-- preview_manage + tunnel_manage + private_access. Data only. A personal policy with comments cannot be rewritten here:
+-- the migration stops and names the account.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

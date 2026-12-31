@@ -1,11 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
--- A machine entering or leaving its account's peer mesh (peersessions meshEntriesQuery: state online/offline, an
--- occupied seat, not revoked, deleted or team-owned) moved only inventory, so every engine woke its peer-network
--- renewal on inventory too, and every rename, capability or lease change anywhere in the account made all of its
--- endpoints refetch their signed configuration (FIX-PERF-SERVER, 2026-11-16: one 89-machine account, a refetch per
--- endpoint about every 36 s). Membership changes now move peer_network, the one topic engines renew on.
+-- A machine entering or leaving its account's peer mesh (peersessions meshEntriesQuery) moves peer_network, the one
+-- topic engines renew on, so engines need not renew on every inventory change.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_machine_mesh_membership() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

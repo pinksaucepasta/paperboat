@@ -8,8 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
 
-// F21-47: an edge service nobody configured still answers heartbeats with the shared default
-// set (the zero value would fail the edge's validation), and the answer is the same for every edge.
+// An edge service nobody configured still answers heartbeats with the shared default set (the zero value would fail
+// the edge's validation), the same for every edge.
 func TestHeartbeatAnswerCarriesTheSharedDefaultLimits(t *testing.T) {
 	service := NewEdgeService(nil, "credential")
 	var first, second edgelimits.IngressLimits

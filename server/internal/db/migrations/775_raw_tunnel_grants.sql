@@ -8,5 +8,5 @@ WHERE g.kind='raw_tunnels' AND g.revoked_at IS NULL AND (g.ends_at IS NULL OR g.
   AND o.revoked_at IS NULL AND (o.ends_at IS NULL OR o.ends_at>now()) AND (o.amount,o.id)>(g.amount,g.id));
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

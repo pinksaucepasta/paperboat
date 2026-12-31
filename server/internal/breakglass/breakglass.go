@@ -1,17 +1,9 @@
-// Package breakglass is the operator action that recovers from a server breach in one guarded, staged run: it
-// publishes next keys ahead, waits until machines hold them, switches signing, signs every browser, CLI, API and
-// recipe session out, re-seals stored secrets under the newest encryption key, optionally raises the client update
-// floor, and retires the old keys. Machines are never reinstalled: they trust the old and the new key during the
-// overlap (managedssh CAPropagation, the mint trust document) and drop the old one when it is retired.
-//
-// The run row is the whole state. A worker (Step) advances the current stage one bounded step at a time, so a
-// crashed server resumes where it stopped, and every stage is idempotent against the database. Keys held in
-// server configuration (mint signing keys, the encryption key ring, session keys) are deployed ahead by the
-// operator, as for any rotation (server/docs/runbooks/control-plane-credential-rotation.md), or made by a server that
-// made the ones before (OwnKeys); Start refuses until they are there, and the preview says which are missing.
-//
-// Prior art: ~/ref/teleport lib/auth/rotate.go (a CA rotates through init, update_clients, update_servers and
-// standby phases and holds old and new keys in between; this run is those phases with a pickup check between them).
+// Package breakglass is the operator action that recovers from a server breach in one staged run: publish next keys,
+// wait until machines hold them, switch signing, sign every session out, re-seal stored secrets, optionally raise the
+// client update floor, and retire the old keys. Machines are never reinstalled: they trust old and new keys during the
+// overlap. The run row is the whole state: a worker (Step) advances it in bounded, idempotent steps, so a crashed
+// server resumes where it stopped. Keys held in server configuration are deployed ahead by the operator or made by a
+// server that made the previous ones (OwnKeys); Start refuses until they are there and the preview names the missing.
 package breakglass
 
 import (

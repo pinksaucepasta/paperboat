@@ -41,8 +41,8 @@ func (f *privatePolicyFixture) choose(actor, tunnel, mode, key string) error {
 	return err
 }
 
-// User decision 2026-12-24: people are chosen for a tunnel, never for a hostname. One save lets the same people in on every
-// hostname and path, also one added later, and whoever is taken off is out on all of them at once.
+// People are chosen for a tunnel, never for a hostname: one save lets the same people in on every hostname and path,
+// also one added later, and whoever is taken off is out on all of them at once.
 func TestOneListOpensEveryHostnameOfATunnelPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, first, firstHost := f.tunnel("hosts", "private")
@@ -270,8 +270,8 @@ func TestPrivateTunnelSaysWhomItLetsInPostgres(t *testing.T) {
 	f.exec(`DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, own) // it names the team, which goes first
 }
 
-// User decision 2026-12-24: on a team's machine whoever may manage its tunnels changes who can open one, its people and its
-// access keys; having made the tunnel is no right there. On a personal machine they stay its maker's.
+// On a team's machine whoever may manage its tunnels changes who can open one, its people and its access keys; having
+// made the tunnel is no right there. On a personal machine they stay its maker's.
 func TestWhoManagesATeamsMachineChangesWhoCanOpenItsTunnelsPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	manager, member, outsider, admin := f.domain, f.listed, f.other, f.subdomain

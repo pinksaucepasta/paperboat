@@ -1,6 +1,6 @@
 -- +goose Up
--- 692's function. Most accounts have no preview, and pb and the console ask for the list all the same: the plan of the
--- whole decision was made each time to answer with nothing.
+-- 692's function. Most accounts have no preview, so it answers at once instead of planning the whole decision for
+-- nothing.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.manageable_preview_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, owner text,

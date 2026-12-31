@@ -1,7 +1,6 @@
-// Package abusereports keeps reports of abuse (phishing, malware, spam, illegal content) about links
-// Paperboat serves. Anyone may report, no account needed (edge abuse plan 3.6.2); operators read
-// them and take a link down with the publication_block action. Reports are kept 180 days; the
-// writer deletes older ones, so the table stays bounded. No reporter IP is stored.
+// Package abusereports keeps reports of abuse (phishing, malware, spam, illegal content) about links Paperboat serves.
+// Anyone may report, no account needed; operators take a link down with the publication_block action. Reports are
+// kept 180 days, older ones are deleted on write so the table stays bounded. No reporter IP is stored.
 package abusereports
 
 import (

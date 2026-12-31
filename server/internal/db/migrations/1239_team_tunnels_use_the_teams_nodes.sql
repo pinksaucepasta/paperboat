@@ -220,5 +220,5 @@ CREATE TRIGGER billing_workspaces_notify_carriers AFTER UPDATE OF state, period_
  WHEN (NEW.team_id IS NOT NULL AND (OLD.state, OLD.period_start, OLD.period_end, OLD.renewal_grace_until) IS DISTINCT FROM (NEW.state, NEW.period_start, NEW.period_end, NEW.renewal_grace_until)) EXECUTE FUNCTION paperboat.notify_all_carriers();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

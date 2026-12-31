@@ -66,8 +66,8 @@ func (r *recordingTunnelExpiryReconciler) ReconcileExpired(_ context.Context, re
 	return nil, r.err
 }
 
-// A failing iteration is retried with backoff and never ends the worker, so the supervisor and the server
-// stay up through a database blip (S1); the worker ends only on cancellation.
+// A failing iteration is retried with backoff and never ends the worker, so the server stays up through a database
+// blip; the worker ends only on cancellation.
 func TestPeriodicTunnelWorkerKeepsRunningThroughFailures(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -160,7 +160,7 @@ func TestTunnelLeaseWorkerEmitsCorrelatedCleanupTelemetry(t *testing.T) {
 	producer := &telemetry.Producer{Metrics: telemetry.NewMetrics(), Events: events, Health: healthTracker, Now: time.Now}
 	stop := errors.New("database unavailable")
 	reconciler := &recordingTunnelLeaseReconciler{err: stop}
-	// A failed pass is recorded and retried, never returned: the worker ends only on cancellation (S1).
+	// A failed pass is recorded and retried, never returned: the worker ends only on cancellation.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- tunnelLeaseReconciliationWorker(reconciler, time.Second, producer)(ctx) }()

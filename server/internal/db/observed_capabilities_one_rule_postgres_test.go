@@ -11,10 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// The runtime observation (every heartbeat) is the one writer of observed capabilities (two writers with
-// different sets flipped the column and stormed the inventory topic, prod 2026-10-23, 23:12Z). The machine
-// reports ssh_host itself while the policy leaves managed SSH on; repeated heartbeats leave the value and the
-// topic still.
+// The runtime observation (every heartbeat) is the one writer of observed capabilities (two writers flip the column and
+// storm the inventory topic). The machine reports ssh_host itself while the policy leaves managed SSH on; repeated
+// heartbeats leave the value and the topic still.
 func TestObservedCapabilitiesHaveOneRuleForBothWritersOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

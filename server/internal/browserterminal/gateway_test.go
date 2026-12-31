@@ -24,8 +24,8 @@ func TestGatewayAttachmentBoundAndRelease(t *testing.T) {
 	}
 }
 
-// F21-164: a Pro account holds 100 browser terminals through one console login, and logins of other accounts do not
-// share a server-wide ceiling (it was 8 per login and 256 in all, far under the plan limits).
+// A Pro account holds 100 browser terminals through one console login, and logins of other accounts do not share a
+// server-wide ceiling.
 func TestGatewayAdmitsAPlanFullOfAttachmentsAcrossManyLogins(t *testing.T) {
 	gateway := Gateway{MaxPerSession: func() int { return 1000 }}
 	for login := 0; login < 5; login++ {

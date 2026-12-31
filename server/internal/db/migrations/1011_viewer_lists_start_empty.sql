@@ -10,5 +10,5 @@ UPDATE paperboat.browser_viewer_policies
 SET audience = 'owner', team_id = NULL, allowed_emails = '{}', email_domain = NULL, generation = generation + 1, updated_at = now();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

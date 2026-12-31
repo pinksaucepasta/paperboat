@@ -21,5 +21,5 @@ ALTER TABLE paperboat.recording_shares
  ADD CONSTRAINT recording_shares_name_sealed_check CHECK (octet_length(name_sealed) BETWEEN 1 AND 1392) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

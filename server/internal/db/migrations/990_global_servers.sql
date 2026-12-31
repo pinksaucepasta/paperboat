@@ -5,5 +5,5 @@ ALTER TABLE paperboat.selfhost_servers DROP CONSTRAINT selfhost_servers_scope_ki
     ADD CONSTRAINT selfhost_servers_scope_kind_check CHECK (scope_kind IN ('account','team','global')) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

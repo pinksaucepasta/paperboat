@@ -42,7 +42,7 @@ func TestExistingAccountForAliasPostgres(t *testing.T) {
 		submitted, existing string
 		exists              bool
 	}{
-		// F13-07 first sign-up wins: any other spelling, in any order, names the existing exact address
+		// First sign-up wins: any other spelling, in any order, names the existing exact address.
 		{prefix + "+1234@example.test", existing, true},
 		{"  " + prefix + "+a+b@EXAMPLE.test ", existing, true},
 		{existing, "", false},

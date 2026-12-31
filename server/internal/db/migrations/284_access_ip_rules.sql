@@ -1,7 +1,7 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Owner IP allow and deny lists per tunnel or preview (edge abuse plan 3.5): CIDRs, at most 256 each.
--- An empty pair is deleted, not stored, so the table holds only resources with rules.
+-- Owner IP allow and deny lists per tunnel or preview: CIDRs, at most 256 each. An empty pair is deleted, so the table
+-- holds only resources with rules.
 CREATE TABLE paperboat.access_ip_rules (
     resource_kind text NOT NULL CHECK (resource_kind IN ('tunnel', 'preview')),
     resource_id text NOT NULL CHECK (char_length(resource_id) BETWEEN 1 AND 128),

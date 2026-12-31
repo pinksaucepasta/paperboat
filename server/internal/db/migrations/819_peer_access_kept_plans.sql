@@ -1,7 +1,6 @@
 -- +goose Up
--- The three access reads of every peer network configuration keep their plan, as the inspector's does (304). As statements
--- PostgreSQL planned each about five times on every connection before it kept one, 56 ms a time for the first, and after a
--- server restart every connection is new while every machine asks.
+-- The three access reads of every peer network configuration keep their plan, as the inspector's does (304): planning
+-- is costly on every new connection, and after a restart every connection is new.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.peer_network_access_sessions(wanted_account text, wanted_endpoint text, at_time timestamptz, admitted text[])

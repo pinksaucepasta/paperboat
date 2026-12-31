@@ -6,5 +6,5 @@ ALTER TABLE paperboat.billing_workspace_grants ADD CONSTRAINT billing_workspace_
     CHECK (kind IN ('bandwidth','throttle_lift','machines','publications','browser_terminals','public_tcp','public_udp','seats','viewers_per_terminal','sso','scim','public_browser')) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

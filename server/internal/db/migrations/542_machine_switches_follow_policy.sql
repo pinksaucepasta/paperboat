@@ -1,12 +1,7 @@
 -- +goose Up
--- The policy is the one way to turn a service off (540). Two parts finish that:
--- 1. user_machines.configured_capabilities becomes what the machine's home policy leaves on for everyone (a src ["*"]
---    deny turns it off), recomputed by the server whenever that can change: a policy save (teams.policy_store), a
---    machine created or moved to another owner (trigger below). Every check that reads the column (shared terminals,
---    files, previews and tunnels, the session-revoke and peer-refresh triggers that fire on its change) then enforces
---    a machine-wide deny with no copy of the rule. Nothing else writes these names any more.
--- 2. The owner-only paths that never read it check the deny themselves: private access (machine_service_authorities),
---    the publisher host check and the owner branch of the preview and tunnel management decisions.
+-- The policy is the one way to turn a service off (540). configured_capabilities is what the home policy leaves on for
+-- everyone, recomputed on a policy save or an owner change, so every check reading the column enforces a machine-wide
+-- deny. The owner-only paths that never read it (private access, publisher host and management) check the deny.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

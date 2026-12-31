@@ -1,9 +1,7 @@
 -- +goose Up
--- Every write that changes what the machine private-routes answer can change moves the account's
--- private_routes topic once (the accessors are every machine of the route's account). Time-only changes
--- (a lease or carrier lapsing, observed_at and heartbeat refreshes, a carrier renewal that rewrites only
--- expires_at) publish nothing; each route's own expires_at covers those on the client.
--- Prior art: headscale hscontrol/poll.go (one long poll per node, woken by state changes).
+-- Every write that can change the machine private-routes answer moves the account's private_routes topic once.
+-- Time-only changes (lapsing leases, heartbeat and expiry refreshes) publish nothing; each route's expires_at covers
+-- those on the client.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

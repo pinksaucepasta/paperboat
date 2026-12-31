@@ -1,11 +1,7 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- A terminal session row is read by a peer policy document only through terminal_session_role() on an active access
--- session that names it (peersessions/network.go grant query), so a change names that access session's client
--- endpoint and machine, as publish_peer_policy_account_row does for user_machine_access_sessions. It named the owner's
--- account and the terminal's machine, which dropped every document of the account (each personal-mesh endpoint has
--- the machine and account as peer keys): prod 2026-11-16, a terminal test opening and closing sessions ~40/min kept a
--- 209-endpoint account at a near-zero cache hit rate, rebuilding ~1 s documents on every renewal.
+-- A terminal session is read by a peer policy document only through an active access session naming it, so a change
+-- names that session's client endpoint and machine. Naming the account would drop every document of the account.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.publish_peer_policy_account_row() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE r record;

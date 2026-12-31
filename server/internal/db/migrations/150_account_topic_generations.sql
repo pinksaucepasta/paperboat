@@ -1,10 +1,7 @@
 -- +goose Up
--- Audience-wide machine topics (inventory, peer_network, previews, machine_services) bumped one generation row per
--- machine of the audience, and an audience is every machine of one or more accounts: one change on an account with
--- N machines wrote N rows (pairing on a 10k-machine account, 10k writes; a 4,097-row fixture insert ran 5.5 h). They
--- now bump one row per account. A machine waiting on a topic sees its own row plus its account's row (both only
--- grow, so their sum only grows and daemons' known generations stay valid); targeted topics (machine_access,
--- tunnels, config) keep their machine row.
+-- Audience-wide machine topics (inventory, peer_network, previews, machine_services) bump one row per account, not one
+-- per machine of the audience. A waiting machine sees its own row plus its account's row (both only grow, so known
+-- generations stay valid). Targeted topics (machine_access, tunnels, config) keep their machine row.
 CREATE TABLE paperboat.account_topic_generations (
     account_id text NOT NULL REFERENCES paperboat.users(id) ON DELETE CASCADE,
     topic text NOT NULL CHECK (topic IN ('machine_access', 'peer_network', 'previews', 'tunnels', 'config', 'inventory', 'machine_services')),

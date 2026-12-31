@@ -13,9 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// PLAN F21-12 (#16): POST api-tokens with an Idempotency-Key. A client that lost the
-// response retries with the same key and gets the same token and once-shown secret, instead of a
-// 409 for the taken name and a secret nobody saw.
+// POST api-tokens takes an Idempotency-Key: a client that lost the response retries with it and gets the same token and
+// once-shown secret, not a 409 for the taken name.
 
 var (
 	ErrInvalidIdempotencyKey = errors.New("Idempotency-Key must be 8-128 letters, digits, - or _")

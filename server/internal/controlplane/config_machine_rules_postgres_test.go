@@ -200,8 +200,8 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 		t.Fatalf("malformed provider replay = %v calls=%d", err, malformedCalls)
 	}
 
-	// P-09: the provider says the repository is gone: final 409 (not uncertain 503), and a replay of the same
-	// operation answers the same.
+	// The provider says the repository is gone: final 409 (not an uncertain 503), and a replay of the same operation
+	// answers the same.
 	goneCalls := 0
 	goneProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		goneCalls++

@@ -752,9 +752,8 @@ func TestRelayStartAnswersTrustDocumentPostgres(t *testing.T) {
 	}
 }
 
-// A relay observation whose node row changes while it waits for the row lock (a relay restart or a second server
-// during a rollout) loses PostgreSQL's repeatable-read check with 40001. The server replays it: the relay gets 200,
-// never 503 control_unavailable (2026-11-12 rollback of release 2026.11.12.12).
+// A relay observation whose node row changes while it waits for the row lock fails repeatable-read with 40001. The
+// server replays it: the relay gets 200, never 503 control_unavailable.
 func TestRelayObservationReplaysConcurrentUpdateConflictPostgres(t *testing.T) {
 	n := newRelaySubjectsNode(t, "relay_conflict")
 	ctx := t.Context()

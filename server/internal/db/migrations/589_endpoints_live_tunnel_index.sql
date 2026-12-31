@@ -1,10 +1,9 @@
 -- +goose NO TRANSACTION
 -- +goose Up
 SET lock_timeout = '5s';
--- An ended preview keeps its endpoint (desired_state stays 'active') as long as its lease: 32,360 of 32,366 rows on prod.
--- endpoints_tunnel_id_key also holds their NULLs, so each edge pull walked all of them to find 6 tunnels (20 ms). The owner
--- indexes serve the takedown list of banned owners and the cascade of an account deletion.
--- A CONCURRENTLY build that was interrupted leaves an invalid index of this name; drop it first.
+-- Ended previews keep their endpoints and endpoints_tunnel_id_key holds their NULLs, so each edge pull walked them all.
+-- The owner indexes serve the takedown list of banned owners and account deletion. An interrupted CONCURRENTLY build
+-- leaves an invalid index; drop it first.
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.endpoints_active_tunnel;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS endpoints_active_tunnel ON paperboat.endpoints (tunnel_id) WHERE kind = 'tunnel' AND desired_state = 'active';
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.endpoints_account;

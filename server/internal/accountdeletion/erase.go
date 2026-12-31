@@ -232,19 +232,11 @@ func planTx(ctx context.Context, tx *db.Tx, userID, status string, locked []stri
 // update those rows all the time, so erasePeerStateFirst runs these steps before the serializable erase.
 var peerSteps = []string{"CLI client sessions", "peer network identities"}
 
-// erasePeerStateFirst runs the deletion's writes of peer identity rows in a short READ COMMITTED transaction before the
+// erasePeerStateFirst ends CLI sessions and deletes peer identity rows in a short READ COMMITTED transaction before the
 // serializable erase: there they lost every retry to the machines' configuration requests (40001), here they wait for
-// the writers' row locks. It ends the deleted teams' machines' CLI sessions and peer authority (their enrollers may be
-// other accounts, whose identities those bump), then the account's peerSteps. Invariants:
-//   - only a deletion that would go ahead does anything: planTx, the same function the erase calls, under the same
-//     locks (account ENV session lock, team locks, account row lock) on committed state; otherwise nothing happens here
-//     and the erase reports the error. The erase re-checks all of it and stays the authority;
-//   - every active CLI session ends and every identity row goes: the UPDATE and DELETE re-check their rows; anything
-//     created after this step is handled by the erase's own steps (the same queries);
-//   - the identity bumps are increments on locked rows, with no read-then-write.
-//
-// If the erase then fails, the account's sessions and peer identities stay ended: the safe side for an account its
-// owner asked to delete, and the retry completes the deletion.
+// the row locks. It acts only when planTx, under the erase's own locks, says the deletion would go ahead; the erase
+// re-checks everything and stays the authority. If the erase then fails, sessions and identities stay ended (the safe
+// side for an account its owner asked to delete) and the retry completes it.
 func (s *Service) erasePeerStateFirst(ctx context.Context, userID, status string, locked []string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
 		_, _, deletedTeams, err := planTx(ctx, tx, userID, status, locked)

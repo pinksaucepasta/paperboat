@@ -1,8 +1,6 @@
 -- +goose Up
--- project_edge_bandwidth runs once per usage report (controlplane/usage.go), ~1.3/s at idle on prod (396 calls in 314 s, mean 13 ms).
--- As a SQL function every call parsed and planned its inlined body again (~2.4 ms); PL/pgSQL keeps the plan for the session and
--- force_generic_plan stops per-call custom plans (the pattern of migration 296). Body, signature and results are unchanged.
--- Scratch (767k receipts): 11.7 ms cold / 2.2 ms warm before, 0.4-0.5 ms after.
+-- project_edge_bandwidth runs once per usage report. As a SQL function every call planned its body again; PL/pgSQL with
+-- force_generic_plan keeps the plan for the session. Body, signature and results are unchanged.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.project_edge_bandwidth(receipt_operation text)

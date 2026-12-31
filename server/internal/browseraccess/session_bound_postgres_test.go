@@ -13,9 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
-// Rehearsal 2026-12-07 22:40Z: once an account held 128 live browser sessions (24 h idle lifetime, a canary signing in
-// every few minutes), every further sign-in was refused with ErrCapacity, which the API answered 503
-// authorization_unavailable. A sign-in past the bound now revokes the least recently used session and succeeds.
+// A sign-in past the per-account session bound revokes the least recently used session and succeeds.
 func TestSignInPastSessionBoundEvictsLeastRecentlyUsedPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

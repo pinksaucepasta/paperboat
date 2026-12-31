@@ -42,9 +42,8 @@ type ConfigMachineRuleView struct {
 	blocked bool
 }
 
-// MachineRule is the config_sync rule for one of the user's machines, as machineRules orders them. Where teams' policies
-// start the sync, it is the one that waits for the owner, else the one that runs (config_team_sync.go).
-// Prior art: Tailscale policy nodeAttrs (attributes chosen by tag in the policy file).
+// MachineRule is the config_sync rule for one of the user's machines, as machineRules orders them. Where teams'
+// policies start the sync, it is the one that waits for the owner, else the one that runs (config_team_sync.go).
 func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machineID string) (ConfigMachineRuleView, error) {
 	if _, err := s.ownedMachineEnvironment(ctx, userID, machineID); err != nil {
 		return ConfigMachineRuleView{}, err

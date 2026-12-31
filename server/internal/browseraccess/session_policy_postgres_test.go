@@ -111,10 +111,8 @@ func TestConfiguredResourceSessionPostgres(t *testing.T) {
 	}
 }
 
-// Production 2026-11-05: a private durable tunnel answered its own signed-in owner 403. Browser sessions
-// fenced on tunnels.generation, which every ordinary tunnel edit advances, so the next request after an
-// edit refused the owner's session (404 to the edge, rendered as No access). The fence is
-// access_generation: an edit keeps the owner in, an access-mode change still revokes, another account stays out.
+// Browser sessions are fenced on access_generation, not tunnels.generation which every edit advances: an edit keeps the
+// owner in, an access-mode change revokes, another account stays out.
 func TestTunnelOwnerSessionSurvivesAnOrdinaryTunnelEditPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -192,9 +190,8 @@ func TestTunnelOwnerSessionSurvivesAnOrdinaryTunnelEditPostgres(t *testing.T) {
 	if _, otherIssue := issue(otherSession, other); !otherIssue.Denied {
 		t.Fatal("another account was let into a private tunnel")
 	}
-	// The machine re-checks the edge's decision by grant (/v1/browser-access/ingress/authorize). An engine
-	// tunnel's decision names its runtime carrier as tunnel_id; the tunnel comes from the route instead
-	// (production 2026-11-05: the owner got 502 when the carrier id was compared with the tunnel).
+	// The machine re-checks the edge's decision by grant (/v1/browser-access/ingress/authorize). The decision names the
+	// runtime carrier as tunnel_id; the tunnel comes from the route.
 	if got, err := s.TunnelForRoute(ctx, route); err != nil || got != tunnel {
 		t.Fatalf("TunnelForRoute = %q %v, want %q", got, err, tunnel)
 	}

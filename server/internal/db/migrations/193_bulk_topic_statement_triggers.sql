@@ -1,14 +1,7 @@
 -- +goose Up
--- Bulk changes published their topics once per changed row (F21-10): deactivating a team's 1,000 members upserted
--- the inventory topic 1,000 times, revoking a user's 1,000 access sessions upserted machine_access per session and
--- bumped the endpoint identities' generations per session, and replacing many machines' service snapshots
--- upserted machine_services per row for each row's whole audience. These triggers now run once per statement over
--- their transition tables: one upsert per (account or machine, topic) however many rows changed, and one update per
--- identity. What each publishes is unchanged. Transition tables cannot be combined with UPDATE OF column lists, so
--- each update trigger compares the old and new rows itself; a statement that changed no watched column publishes
--- nothing.
--- Prior art: migrations 141 and 168 (same rewrite for inserts and certificate revocations); PostgreSQL transition
--- tables (REFERENCING OLD/NEW TABLE) are the documented set-based form of a per-row trigger.
+-- These triggers run once per statement over their transition tables: one upsert per (account or machine, topic) and
+-- one update per identity however many rows changed. Transition tables cannot be combined with UPDATE OF column lists,
+-- so each update trigger compares old and new rows itself.
 
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_team_memberships() RETURNS trigger LANGUAGE plpgsql AS $$

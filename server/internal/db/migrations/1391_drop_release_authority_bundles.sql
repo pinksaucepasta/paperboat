@@ -6,5 +6,5 @@ SET lock_timeout = '5s';
 DROP TABLE IF EXISTS paperboat.release_authority_bundles;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

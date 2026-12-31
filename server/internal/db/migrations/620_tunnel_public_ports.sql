@@ -38,5 +38,5 @@ CREATE TRIGGER tunnel_public_port_claim AFTER INSERT OR DELETE OR UPDATE OF tunn
 ON paperboat.tunnel_routes FOR EACH ROW EXECUTE FUNCTION paperboat.tunnel_public_port_claim_v1();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

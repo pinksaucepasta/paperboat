@@ -1,12 +1,7 @@
 -- +goose Up
--- The peer-network generation triggers selected an account's identities with
---   WHERE n.user_id = $1 AND n.endpoint_id = ANY (ARRAY(<subquery>))
--- The array is an InitPlan, whose size the planner cannot see, so it chose the user_id-only index with the endpoints
--- as a filter: every identity of the account was read and, under SERIALIZABLE, SIREAD-locked (3-4 page and tuple
--- locks for an account of 60 identities; the whole account at scale), and every pairing, seat or session change of
--- one machine conflicted with the others. The endpoints are now materialised first and the statement is planned
--- with their values (force_custom_plan; a generic plan has the same problem), so it probes the (user_id,
--- endpoint_id) primary key for exactly the identities it changes. Same bodies as migrations 297 and 131 otherwise.
+-- `endpoint_id = ANY (ARRAY(<subquery>))` hides the array's size from the planner, which then reads (and, under
+-- SERIALIZABLE, locks) every identity of the account. The endpoints are materialised first and the statement planned
+-- with their values (force_custom_plan), so it probes the primary key. Bodies are otherwise those of 297 and 131.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.advance_peer_network_for_machine() RETURNS trigger LANGUAGE plpgsql SET enable_seqscan = off SET plan_cache_mode = force_custom_plan AS $$

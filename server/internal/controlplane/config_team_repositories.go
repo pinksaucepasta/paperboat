@@ -21,12 +21,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
-// A team connects repositories of its own (team_config_repositories): GitHub ones, which the rest of this comment is about,
-// and any other by its address (ConnectTeamRepositoryAddress). Which machines use one is only the policy's
-// config_sync rules. A machine's owner then has a control_config_repositories row for it whose capability is
-// teamRepositoryCapability and whose authorization_ref is the team, and the server reads it with the GitHub App's
-// installation token, or without an app with the access token given for it: nobody's own GitHub connection is used, and
-// nothing is ever written to it.
+// A team connects repositories of its own (team_config_repositories): GitHub ones, described here, and any other by
+// address (ConnectTeamRepositoryAddress). Only the policy's config_sync rules say which machines use one. The server
+// reads it with the GitHub App's installation token, or the access token given for it: nobody's own GitHub connection
+// is used, and nothing is written to it.
 const teamRepositoryCapability = "team_repository"
 
 const maxTeamConfigRepositories = 50
@@ -165,9 +163,9 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 	})
 }
 
-// ConnectTeamRepositoryAddress gives the team a repository by its address: GitLab, a Git server of its own, ssh or a path on
-// the machines. Each machine reads it with credentials of its own; the server has none and never asks the address. Its ID
-// comes from the address, so another address is another repository.
+// ConnectTeamRepositoryAddress gives the team a repository by its address: any Git server, ssh or a path on the
+// machines. Each machine reads it with its own credentials; the server has none and never asks the address. The ID comes
+// from the address.
 func (s *ConfigAssignmentService) ConnectTeamRepositoryAddress(ctx context.Context, userID, teamID, address, name, branch string) error {
 	address = strings.TrimSpace(address)
 	name, branch, err := customRepository(address, name, branch)

@@ -34,11 +34,9 @@ type providerSessionRow struct {
 	version    int64
 }
 
-// refreshProviderSession rotates the provider's refresh token without holding a database
-// transaction or row lock across the provider call. Requests for one session share a
-// single call in this process (as teleport lib/web/sessions.go sessionGroup does); across
-// processes a short lease on the session row lets only one holder send the single-use
-// token, and the others wait for its stored result.
+// refreshProviderSession rotates the provider's refresh token without holding a transaction or row lock across the
+// provider call. Requests for one session share one call in this process; across processes a short lease on the
+// session row lets only one holder send the single-use token, and the others wait for its stored result.
 func (s *Service) refreshProviderSession(ctx context.Context, sessionHash, subject, sessionID string) error {
 	refresher, ok := s.verifier.(interface {
 		RefreshSession(context.Context, string) (SignInProfile, error)
@@ -154,15 +152,9 @@ func (s *Service) rotateProviderSession(ctx context.Context, refresh func(contex
 	if byCompany {
 		return tx.Commit()
 	}
-	// The verified email is an authorization input for shared browser resources.
-	// Refresh it atomically with provider credentials before this request continues.
-	// A provider email changed to another account's address ends this session
-	// (the next sign-in is refused with email_already_registered) instead of
-	// giving this account that address.
-	// Only an address change is checked. It takes the sign-in address lock with
-	// a try (this transaction already holds the session row, and ban takes the
-	// address lock before sessions): when busy, or when the address belongs to
-	// another account, the session ends and the next sign-in decides.
+	// The verified email authorizes shared browser resources, so it is refreshed with the credentials. A change to
+	// another account's address ends this session instead. The address lock is only tried (this transaction holds the
+	// session row, and ban locks the address first): when busy, the session ends and the next sign-in decides.
 	email := strings.ToLower(strings.TrimSpace(profile.Email))
 	var changed bool
 	if err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM paperboat.users WHERE id=$2 AND

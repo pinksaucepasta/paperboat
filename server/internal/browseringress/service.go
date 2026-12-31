@@ -74,11 +74,9 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 	}
 	switch {
 	case a.NavigationGated:
-		// Free plan: the route is public at the edge; this sign-in or key only lets the request through its gate. The
-		// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
-		// this decision's own grant binding is recorded below (recordUsage). Without it the projection asked an
-		// accounting authority it has no quota checker for, and every owner sign-in on a Free tunnel answered 503
-		// (2026-11-30, support_7dd7f9b5…).
+		// Free plan: the route is public at the edge and this sign-in or key only lets the request through its gate. The
+		// public projection checks entitlement but records no accounting binding (ReadOnly): the grant's binding is recorded
+		// below, and the projection has no quota checker.
 		source.ReadOnly = true
 		d, err = source.NavigationGatedRoute(ctx, node, epoch, a.RouteID, a.Hostname)
 	default:

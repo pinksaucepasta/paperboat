@@ -9,9 +9,8 @@ import (
 )
 
 // Deleting an account must not lose to its machines refreshing their peer configuration: the erase revokes the CLI
-// sessions (whose trigger bumps every machine they reached) and deletes the account's peer identity rows, the rows
-// those configuration requests update all the time; in one serializable transaction that lost every retry (the machine
-// revoke failed 4/4 so on a restored prod dump, 2026-11-20). Here 4 writers bump them without pause during the deletion.
+// sessions and deletes the peer identity rows those requests update all the time. 4 writers bump them without pause
+// during the deletion.
 func TestAccountDeletionWhileItsMachinesRefreshTheirConfig(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

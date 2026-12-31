@@ -1,10 +1,7 @@
 -- +goose Up
--- Sharing or unsharing a machine changes what every team member's own devices may dial, but migration 196 published
--- only the HOST's peer_network and machine_access topics. A member's signed peer-network document kept the unshared
--- machine's machine_access scope until the inventory fallback (5 minutes). A binding change now also moves the
--- members' inventory (wakes the daemon's peer-network renewal) and machine_access (fast machine-list refresh) account
--- topics, once per statement over the affected teams (as 193), and only for machine bindings and real changes.
--- Prior art: migrations 207 and 209 (same topics for a policy or private access change).
+-- Sharing or unsharing a machine changes what every member's own devices may dial, so a binding change also moves the
+-- members' inventory and machine_access account topics, once per statement over the affected teams, only for machine
+-- bindings and real changes.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_binding_members() RETURNS trigger LANGUAGE plpgsql AS $$

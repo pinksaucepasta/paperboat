@@ -1,13 +1,9 @@
 -- +goose Up
--- A change to a team told every member and machine of it one at a time: at 9,999 members one policy save wrote 30,000
--- topic bumps and named 10,000 peer policy keys nine times over, 1.4 s under the team's lock. Now it names the team:
---  * team_topic_bumps/team_topic_base: a topic moved for every member at once, one row and the notification "team:<id>".
---    An account's generation (the view account_topic_generations) is its own rows plus those of the teams it is in;
---    who leaves a team keeps its share as an own row (publish_team_memberships), so a generation only grows. A server
---    waits on the keys of the account's teams too (machineevents).
---  * "policy:team:<id>": every peer document carries the teams of the accounts and machines it was built from
---    (peersessions teamKeys). A write that ties an account or a machine to a team, or unties it, names that account
---    or machine as well: the document built before it does not know the team.
+-- A change to a team names the team instead of every member and machine:
+-- * team_topic_bumps/team_topic_base: one row and the notification "team:<id>". An account's generation is its own rows
+-- plus its teams'; who leaves keeps its share as an own row (publish_team_memberships), so it only grows.
+-- * "policy:team:<id>": peer documents carry their teams (peersessions teamKeys), so a write tying or untying an
+-- account or machine to a team names that account or machine too.
 SET LOCAL lock_timeout = '5s';
 -- No foreign key to teams: its check would wait for a team write, which holds the team's row for its whole transaction,
 -- while the publisher holds the machine or identity that write may want next. publish_team_topics reads the ids from teams,
@@ -38,8 +34,8 @@ CREATE OR REPLACE VIEW paperboat.account_topic_generations AS
   SELECT m.account_id, t.topic, 1::bigint FROM paperboat.team_members m JOIN paperboat.team_topic_bumps t ON t.team_id = m.team_id WHERE m.active) parts
  GROUP BY account_id, topic;
 
--- The two reads of the view that every wait and every configuration request runs. In a function a connection keeps their
--- plan: the server's own statements are planned on each call, which took most of their time.
+-- The two reads of the view that every wait and configuration request runs, in a function so a connection keeps their
+-- plan (planning took most of their time).
 -- +goose StatementBegin
 -- Every topic's generation for a machine of account, and "team:<id>" for each team the account is in.
 CREATE FUNCTION paperboat.waited_topics(machine text, account text) RETURNS TABLE (name text, total bigint)

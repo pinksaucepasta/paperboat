@@ -1,11 +1,7 @@
 -- +goose Up
--- Revoking a 1,000-machine team's credentials took 4.8 s in one transaction, 80-90% of it in row triggers on
--- cli_client_sessions, peer_endpoint_certificates and peer_network_identities (this migration and 814, 815). They now
--- run once per statement over transition tables (new EXCEPT old, as 448: transition tables have no statistics).
--- A statement bumps an identity's generation once instead of once per changed peer: config_generation and
--- relay_revocation_generation are only compared for order and change, never counted. An UPDATE that writes the same
--- values no longer bumps anything.
--- Prior art: migrations 416, 448, 460 (primary key probes from materialised arrays) and 473 (locks in key order).
+-- The triggers on cli_client_sessions, peer_endpoint_certificates and peer_network_identities run once per statement
+-- over transition tables (new EXCEPT old, as 448; this and 814, 815). A statement bumps an identity's generation once
+-- (generations are only compared, never counted), and an UPDATE writing the same values bumps nothing.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

@@ -40,10 +40,8 @@ const (
 	EnvironmentProduction  Environment = "production"
 )
 
-// DefaultTracesSampleRate is the share of the server's requests whose trace goes to GlitchTip (reporting.traces_sample_rate
-// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.3 transactions a second
-// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.1% is 0.14 a second, 11.7k
-// a day. Traffic ten times higher needs a rate ten times lower.
+// DefaultTracesSampleRate is the share of requests whose trace goes to GlitchTip (reporting.traces_sample_rate
+// overrides it), kept low for a small GlitchTip; much more traffic needs a lower rate.
 const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
@@ -81,8 +79,8 @@ type Config struct {
 	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
 	// generated and every key must be configured.
 	StateDirectory string `json:"state_directory"`
-	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every
-	// per-process secret must be shared configuration: startup refuses generated signing keys (F21-56).
+	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every per-process secret
+	// must be shared configuration: startup refuses generated signing keys.
 	ServerInstances int `json:"server_instances"`
 	// SelfhostAllowPrivateIngress lets self-hosted node claim and ingress verification (and server-node enrollment) accept private
 	// (RFC 1918 / ULA) addresses: a staging stack on a LAN. Refused in production, where it would open the
@@ -186,8 +184,8 @@ type Database struct {
 	// across statements, LISTEN) and migrations use that direct pool, because a transaction-pooled connection can
 	// hand the next statement of a session to another backend.
 	DirectDSN string `json:"direct_dsn"`
-	// ReplicaDSN is this region's read replica (empty: reads use the primary). Only reads that allow it use it,
-	// and only once the replica has replayed past the client's Paperboat-Commit-Position (PLAN 3b replicas).
+	// ReplicaDSN is this region's read replica (empty: reads use the primary). Only reads that allow it use it, and only
+	// once the replica has replayed past the client's Paperboat-Commit-Position.
 	ReplicaDSN string `json:"replica_dsn"`
 	// StartupParams sends search_path, jit and the timeouts as connection startup parameters. Unset means true. False is
 	// the PgBouncer setting: the role defaults carry them (db-role-defaults) and the pooled pool uses unnamed statements.
@@ -212,7 +210,7 @@ type Database struct {
 // SendsStartupParams reports whether connections start with the session settings as startup parameters.
 func (d Database) SendsStartupParams() bool { return d.StartupParams == nil || *d.StartupParams }
 
-// APITokens bounds workspace API tokens (F18).
+// APITokens bounds workspace API tokens.
 type APITokens struct {
 	MaxLifetimeDays     int `json:"max_lifetime_days"`
 	DefaultLifetimeDays int `json:"default_lifetime_days"`
@@ -222,8 +220,7 @@ type APITokens struct {
 	RetrySeconds int `json:"retry_seconds"`
 }
 
-// RateLimits bound sign-in and credential attempts per client network, in memory, before any
-// database work (PLAN F21-14).
+// RateLimits bound sign-in and credential attempts per client network, in memory, before any database work.
 type RateLimits struct {
 	SDKSessionPerMinute    int `json:"sdk_session_per_minute"`
 	SDKSessionBurst        int `json:"sdk_session_burst"`
@@ -247,25 +244,18 @@ type RateLimits struct {
 	// sends one per host at once, so the burst holds every host of the largest one.
 	MachineDiscoveryReportPerMinute int `json:"machine_discovery_report_per_minute"`
 	MachineDiscoveryReportBurst     int `json:"machine_discovery_report_burst"`
-	// MachineCarrierAttachmentPerMinute/Burst: a machine's requests for its runtime carriers. A healthy machine asks
-	// every 5 minutes and once per route change, one whose carrier is still connecting asks every second; past the
-	// burst a looping client (905 requests in 15 minutes on 2026-12-22) gets 429 with Retry-After.
+	// MachineCarrierAttachmentPerMinute/Burst: a machine's requests for its runtime carriers. A healthy one asks every
+	// 5 minutes and per route change, every second while a carrier connects; past the burst it gets 429 with Retry-After.
 	MachineCarrierAttachmentPerMinute int `json:"machine_carrier_attachment_per_minute"`
 	MachineCarrierAttachmentBurst     int `json:"machine_carrier_attachment_burst"`
-	// MachineUsageUploadPerMinute/Burst: a machine's usage and flow uploads (POST /v1/usage/native and
-	// /v1/usage/native-flows), one bucket per route and verified machine. A healthy host sends each about once per
-	// 5 minutes and retries a failed one every 10 s from each of its two recorders (hostd and carrier: 12 a minute);
-	// a flush after an outage sends one usage request per 64 counters, at most 2 x 8192/64 = 256 for two full
-	// recorders. 30 a minute with a burst of 300 never refuses that, while a looping client gets 429 with Retry-After
-	// (a refused flush keeps what was delivered and resumes after it).
+	// MachineUsageUploadPerMinute/Burst: a machine's usage and flow uploads, one bucket per route and verified machine.
+	// The limit never refuses the fastest healthy case (retries every 10 s from two recorders, and a flush after an
+	// outage of up to 256 requests); a looping client gets 429 with Retry-After.
 	MachineUsageUploadPerMinute int `json:"machine_usage_upload_per_minute"`
 	MachineUsageUploadBurst     int `json:"machine_usage_upload_burst"`
-	// DiagnosticUpload*: diagnostic bundle upload intents (POST /v1/diagnostic-upload-intents). A bundle (at most
-	// 25 MiB) is made only when a person runs pb bugreport, so an honest machine (one CLI session) creates a few a
-	// day. Requests: 6 an hour per machine and 20 an hour per account (token buckets, bursts of the same size) leave
-	// room to retry a failed upload, while a looping client gets 429 with Retry-After. Bytes: the bundle sizes the
-	// intents authorize in any rolling 24 hours, 100 MiB per machine (four full bundles) and 1 GiB per account (40),
-	// counted in the database so a restart never resets them; the intent that would cross either is refused.
+	// DiagnosticUpload*: diagnostic bundle upload intents (at most 25 MiB each, made by pb bugreport). Token buckets of
+	// 6 an hour per machine and 20 per account; authorized bytes in any 24 hours are capped at 100 MiB per machine and
+	// 1 GiB per account, counted in the database so a restart never resets them.
 	DiagnosticUploadMachinePerHour     int   `json:"diagnostic_upload_machine_per_hour"`
 	DiagnosticUploadAccountPerHour     int   `json:"diagnostic_upload_account_per_hour"`
 	DiagnosticUploadMachineBytesPerDay int64 `json:"diagnostic_upload_machine_bytes_per_day"`
@@ -607,15 +597,10 @@ type LoadOptions struct {
 
 var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 
-// DefaultSentryDSN and DefaultSentryRelease are populated only in official
-// release artifacts. Source builds leave both empty and keep reporting off.
-// DefaultReleaseBaseURL is the official release feed (installers and update
-// metadata) an official image serves its clients unless
-// PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
-// DefaultLocalAccessBaseDomain is the domain an official image gives machines on people's own computers: public DNS leads
-// every name under it to the computer that asks, so it works for every server. Empty falls back to local.<domain>.
-// DefaultSSHEndings are the SSH endings (comma-separated, the one to show first) an official image always accepts, beside the
-// local access domain and those PAPERBOAT_SSH_ENDINGS adds.
+// DefaultSentryDSN and DefaultSentryRelease are set only in official release artifacts; source builds report nothing.
+// DefaultReleaseBaseURL is an official image's release feed unless PAPERBOAT_RELEASE_BASE_URL names another.
+// DefaultLocalAccessBaseDomain and DefaultSSHEndings (comma-separated, the one to show first) are an official image's
+// local access domain and SSH endings; empty falls back to the public URL or local.<domain>.
 var (
 	DefaultSentryDSN             string
 	DefaultSentryRelease         string
@@ -722,8 +707,7 @@ func Default() Config {
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
 			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
 			MaxFileBytes: 5 << 20, MaxBatchBytes: 25 << 20,
-			// A watched write publishes after Debounce; repeated writes at most every MinPushInterval
-			// (Syncthing: fsWatcherDelayS 10 s, no push floor).
+			// A watched write publishes after Debounce; repeated writes at most every MinPushInterval.
 			Debounce: 2 * time.Second, MinPushInterval: 10 * time.Second, MaxDirtyDelay: time.Minute,
 			RemotePollInterval: time.Minute, RetryLimit: 5, ShutdownFlushTimeout: 30 * time.Second,
 			StaleHeartbeatAfter: 2 * time.Minute, SummaryLimit: 50, PolicyRevision: "1", WarningRevision: "config-sync-warning-v1",

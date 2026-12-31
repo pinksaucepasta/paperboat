@@ -12,5 +12,5 @@ ALTER TABLE paperboat.team_members ADD COLUMN sso_session text;
 ALTER TABLE paperboat.team_jit_requests ADD COLUMN sso_session text;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

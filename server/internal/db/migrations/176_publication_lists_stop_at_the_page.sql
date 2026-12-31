@@ -1,9 +1,6 @@
 -- +goose Up
--- Since 174 every page of the preview and tunnel lists decided the account's whole manageable set before taking
--- its page, and the daemons' completion refresh pages through it about once a minute (prod: /v1/previews was the
--- largest database cost, ~600 ms a call). The set functions take the cursor and the page size: candidates newest
--- first, each decided only until the page is full; the host checks stay once per host. Only the total decides
--- every row. The 7-argument forms stay for servers still on 175 during the rollout, as calls of the new ones.
+-- The set functions take the cursor and page size: candidates newest first, each decided only until the page is full,
+-- host checks once per host. Only the total decides every row. The 7-argument forms call the new ones.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.manageable_preview_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, owner text,
     machine text, after_created_at timestamptz, after_id text, row_limit integer) RETURNS SETOF text

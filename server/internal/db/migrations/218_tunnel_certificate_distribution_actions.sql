@@ -1,6 +1,6 @@
 -- +goose Up
--- Pending certificate distribution actions and their edge results, shared by every server instance (F21-52):
--- an edge may pull or acknowledge on any instance. Key material is sealed with the certificate master key.
+-- Pending certificate distribution actions and their edge results, shared by every server instance: an edge may pull or
+-- acknowledge on any instance. Key material is sealed with the certificate master key.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.tunnel_certificate_distribution_actions (
     action_key text PRIMARY KEY CHECK (action_key ~ '^[0-9a-f]{64}$'),

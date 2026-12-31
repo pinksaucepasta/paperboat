@@ -1,10 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
--- A machine that published to a config repository did not tell the machines pulling from it: they found the
--- commit on their next 60 s remote poll (FIX-CONFIGLATENCY, 2026-11-17: Mac applied 64-75 s after the write on L).
--- A new published revision now moves the config topic of every other machine pulling from that repository, and
--- their config workers sync on it (Syncthing announces an index update to peers instead of waiting for a rescan).
+-- A new published revision moves the config topic of every other machine pulling from that repository, so they sync at
+-- once instead of at their next remote poll.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_config_repository_revision() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

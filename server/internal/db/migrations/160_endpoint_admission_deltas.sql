@@ -1,9 +1,7 @@
 -- +goose Up
--- Endpoint admission deltas (scale matrix, PLAN 3a): an edge pulls only the endpoint
--- assignments that changed since its cursor instead of its whole set every poll. changed_at moves
--- whenever what EdgeAdmissions would answer for the row can change; time-only changes (a lease
--- lapsing, a carrier going stale) and cascade deletes are caught by the edge's periodic full pull.
--- Prior art: Tailscale sends a full map once, then PeersChanged/PeersRemoved deltas (tailcfg).
+-- Endpoint admission deltas: an edge pulls only the assignments that changed since its cursor. changed_at moves
+-- whenever what EdgeAdmissions would answer for the row can change; time-only changes and cascade deletes are caught by
+-- the edge's periodic full pull.
 
 ALTER TABLE paperboat.endpoint_edge_assignments ADD COLUMN changed_at timestamptz NOT NULL DEFAULT clock_timestamp();
 CREATE INDEX endpoint_edge_assignments_changed ON paperboat.endpoint_edge_assignments(edge_node_id, edge_process_epoch, changed_at);

@@ -1,8 +1,7 @@
 -- +goose Up
--- An edge reports running totals, so its counter row alone says what is new: a replayed or older report is not above it and
--- counts nothing. The receipt per report (890 bytes, 1.37 million rows on live, 2026-12-23) repeated the counter, the
--- report's bandwidth row and an operation id the edge derives from both. Reports are recorded without one now.
--- control_usage_receipts and project_edge_bandwidth stay for the server this release replaces; the next release drops them.
+-- An edge reports running totals, so its counter row alone says what is new: a replayed or older report counts
+-- nothing, and no receipt per report is needed. The next release drops control_usage_receipts and
+-- project_edge_bandwidth.
 SET LOCAL lock_timeout = '5s';
 
 -- project_edge_bandwidth (746) for a report instead of its receipt. The payer is the admission's; without one, the owner of

@@ -1,10 +1,7 @@
 -- +goose Up
--- A team machine keeps the user_id of the account that enrolled it, and machines_audience_accounts counted that
--- user_id for every machine: an account removed from a team kept getting account-topic bumps (inventory, previews,
--- machine services, peer network) for the team's machines, which told it when the team was active. machine_audience
--- (machine topics, migration 128) did the same to every machine of the enroller. The owning account and its machines
--- are now the audience only of its personal machines; a team machine's audience is itself, the team's active members
--- (and their machines) and the policy audience, as before. Function bodies only: no trigger, table or data changes.
+-- A team machine keeps the user_id of the account that enrolled it, but that account is its audience only for personal
+-- machines: a team machine's audience is itself, the team's active members and their machines, and the policy audience,
+-- so a removed member gets no bumps for it. Function bodies only.
 SET lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 

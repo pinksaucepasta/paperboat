@@ -1,10 +1,7 @@
 -- +goose Up
--- Browser terminals, recordings and Inbox downloads report control_routes.id (route_<uuid>) with
--- their usage_accounting_authorities authority_id (edge/internal/edgehttp/browser_terminal_bridge.go).
--- record_edge_bandwidth (1054) only checked endpoint_routes (previews) and tunnel_routes, so those
--- reports became resource_kind='route' with resource_name=route_<uuid> and no machine.
--- Resolve them through native_usage_authorities first, then control_routes -> user_machines, and
--- never store a raw route id as resource_name when nothing matches.
+-- Browser terminals, recordings and Inbox downloads report control_routes.id (route_<uuid>) as their usage authority.
+-- Resolve it through native_usage_authorities, then control_routes and user_machines, and never store a raw route id
+-- as resource_name when nothing matches.
 SET lock_timeout = '5s';
 -- +goose StatementBegin
 DROP FUNCTION IF EXISTS paperboat.record_edge_bandwidth(text,text,text,text,text,bigint,text,bigint,timestamptz,timestamptz);
@@ -59,5 +56,5 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

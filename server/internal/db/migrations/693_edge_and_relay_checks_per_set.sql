@@ -1,8 +1,6 @@
 -- +goose Up
--- An edge asks every few seconds which of its carriers are valid, and a relay asks every second which of its members
--- are still eligible. Both ran a function per machine, about 0.2 ms with a warm plan: 2,000 machines cost each poll
--- 0.4 s. These answer the whole set in one statement by the same rules; the scalar functions stay the definition
--- for one row, and a node or workspace that is not on the managed pool is still decided by them.
+-- Carrier validity and relay member eligibility answered for a whole set in one statement (per machine is too slow for
+-- thousands), by the same rules. The scalar functions stay the definition for one row and for non-managed pools.
 SET LOCAL lock_timeout = '5s';
 
 -- The routes of the edge process whose carrier runtime_carrier_valid(route, wanted_node, wanted_epoch, require_ready)
@@ -28,8 +26,8 @@ BEGIN
   SELECT * FROM runtime_carrier_attachments a WHERE a.edge_node_id = wanted_node AND a.edge_process_epoch = wanted_epoch AND EXISTS(SELECT 1 FROM node)
    AND (a.ready OR a.expires_at > now()) AND (NOT require_ready OR (a.ready AND a.observed_at > now() - interval '2 minutes'))
  ), carrier AS MATERIALIZED (
-  -- OFFSET 0 keeps the order: this edge's carriers, then one lookup by key for each. One kept plan serves an edge with
-  -- ten carriers and one with thousands; left free, it started from every route of the product.
+  -- OFFSET 0 keeps the join order: this edge's carriers, then one lookup by key for each, so one kept plan serves an edge
+  -- with ten carriers or thousands.
   SELECT a.route_id, a.account_id, m.owner_team_id
   FROM held a
   CROSS JOIN LATERAL (SELECT * FROM user_machines WHERE id = a.machine_id OFFSET 0) m

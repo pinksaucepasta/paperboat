@@ -1,15 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Usage is pre-aggregated on write: counter rows per workspace, UTC hour and day of interval_end, resource, machine, path and
--- member (the keys and hour every reader of resource_bandwidth_events groups or filters by, the same shape as the retention
--- rollup). A trigger keeps it current in the transaction that writes each usage report, so GET /v1/usage reads bucket rows
--- instead of every raw event in the window, and the totals are as fresh as the last report.
--- Idempotent with the report dedupe: a replayed report hits the events' operation_id key and its update changes nothing,
--- and a cumulative native report adds only its growth. Rows the retention worker merges into rollup:* rows were counted
--- when written, so rollup rows and the deletes that compact or expire raw rows never touch the buckets.
--- Pre-launch, no backfill: history written before this migration is not in the buckets.
--- Each event is counted twice, once in its UTC hour and once in its UTC day (span), so a 30-day window reads about 30 day
--- rows per key and only its edge days come from hour rows.
+-- Usage is pre-aggregated on write, per UTC hour and day, by the keys its readers group by. A trigger keeps the buckets
+-- current in each report's transaction; replays add nothing and cumulative reports only their growth. Retention rollups
+-- and deletes never touch them. Each event counts once per span (hour and day), so long windows read day rows.
 CREATE TABLE paperboat.resource_bandwidth_hourly (
  workspace_id text NOT NULL,
  span text NOT NULL CHECK(span IN ('hour','day')),

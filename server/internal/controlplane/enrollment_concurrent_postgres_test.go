@@ -12,12 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
-// Many machines enrolling at once (a fleet rollout, a test run's containers) exchange their enrollment credentials
-// together. The exchange touches rows no two enrollments share (its own enrollment, helper, machine and connector rows)
-// and one audit insert, so it needs no SERIALIZABLE isolation: under it the predicate locks of index pages the
-// enrollments merely sit on made a burst lose its retries and answer 503 authorization_unavailable
-// (postgres_serialization, build 2026.11.20.912). The exchange runs at READ COMMITTED: every enrollment succeeds and
-// none runs a serializable transaction.
+// Many machines enrolling at once touch no rows two enrollments share, so the exchange runs at READ COMMITTED: under
+// SERIALIZABLE, page predicate locks make a burst fail. Every enrollment succeeds and none runs serializable.
 func TestHelperEnrollmentsExchangeAtOnceWithoutSerializableConflicts(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()

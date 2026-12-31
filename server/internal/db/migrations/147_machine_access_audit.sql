@@ -1,8 +1,7 @@
 -- +goose Up
--- PLAN F19-07: every access to a machine (terminal, exec, managed SSH, files) is recorded in the
--- workspace that decided it, and every refusal with its reason. The workspace is derived here,
--- never supplied by the caller: a personal machine shared into a team is decided, and recorded,
--- in the team, so a member's access is in the team's log and not in the machine owner's.
+-- Every access to a machine (terminal, exec, managed SSH, files), and every refusal with its reason, is recorded in the
+-- workspace that decided it. The workspace is derived here, never supplied by the caller: a personal machine shared
+-- into a team is decided, and recorded, in the team.
 
 -- machine_access_decision says in which workspace an access is decided and, when refused, why.
 -- scope_set/scope_team are the request's workspace selector (scope_team NULL = personal). Reasons

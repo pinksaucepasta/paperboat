@@ -107,8 +107,8 @@ VALUES('control_plane_signed',$1||$4,$2,$1,$1||'_env',$3,'https://invalid.test',
 	step("one finished, one revoked", `UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),
 revocation_reason=CASE WHEN id=$1||'_cut' THEN 'machine_permission_revoked' ELSE 'operation_ended' END WHERE id IN ($1||'_cut',$1||'_ran2')`, cli, machine)
 	step("expiry changed", `UPDATE paperboat.user_machine_access_sessions SET expires_at=expires_at+interval '1 minute' WHERE id=$1||'_longer'`, cli, machine)
-	// Revoking an account E2EE key fences only the endpoint it belongs to (migration 302): it fenced every endpoint
-	// of the account, and the fleet's same-account peers were refused at the relay (2026-11-12 20:39Z).
+	// Revoking an account E2EE key fences only the endpoint it belongs to (migration 302), not every endpoint of the
+	// account.
 	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES('aek_'||md5($1),$1,sha256(convert_to('pk'||$1,'UTF8')),sha256(convert_to('fp'||$1,'UTF8')),$2)`, user, cli)
 	step("CLI's E2EE key revoked", `UPDATE paperboat.account_e2ee_keys SET revoked_at=now(),revocation_reason='machine_removed' WHERE user_id=$1`, cli)
 	step("machine reinstalled", `UPDATE paperboat.user_machines SET installation_generation=2 WHERE user_id=$1`, machine)

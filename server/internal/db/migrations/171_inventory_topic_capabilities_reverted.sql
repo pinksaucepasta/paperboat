@@ -1,10 +1,6 @@
 -- +goose Up
--- 162 moved the inventory topic on every change of a machine's observed capabilities set. Two writers
--- report different sets for the same machine (runtime observation vs heartbeat; e.g. {..., keep_awake,
--- environment_injection} vs {..., ssh_host}), so the set flapped on every write: ~5 inventory moves a
--- second, every peer's event wait woke at once and refetched its machine list, and prod PostgreSQL ran
--- at ~300% CPU from 23:12Z with edge control requests timing out. Back to 145's trigger until the
--- capability set has one writer.
+-- Back to 145's trigger: two writers report different capability sets for the same machine, so 162's condition flapped
+-- on every write and stormed every peer's event wait. It returns once the set has one writer.
 DROP TRIGGER user_machines_publish_inventory_update ON paperboat.user_machines;
 CREATE TRIGGER user_machines_publish_inventory_update
 AFTER UPDATE OF alias, state, seat_state, deleted_at, revoked_at, owner_team_id, last_seen_at ON paperboat.user_machines

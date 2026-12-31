@@ -280,14 +280,10 @@ func (s *EdgeService) ObserveRelayNode(ctx context.Context, in relayNodeObservat
 	return out, nil
 }
 
-// relayFairUse puts the speeds in a Paperboat-operated relay's lease (read after the commit and outside the transaction: cached,
-// bounded, fail-safe). An account's speed is its plan's fast speed (Free 10, paid 100 Mbit/s), or its plan's slower speed once any
-// workspace it belongs to used its pool (edge and relay traffic together) this month, and it is ONE bucket across relays: an account
-// on more than one live relay has its speed divided among them by the demand they report (relayshare.Shares), so one busy relay gets nearly
-// all of it and the shares never add up to more than the speed. A customer-owned relay gets none, so it is never limited.
-// Prior art: the bucket per client is Tailscale's DERP receive limiter (derp/derpserver/derpserver.go rateLimit, x/time/rate); the
-// split among them is max-min fair as in Doorman's FairShare (github.com/youtube/doorman); a central bucket would put the control plane on every
-// packet's path.
+// relayFairUse puts the speeds in a Paperboat-operated relay's lease (cached, fail-safe, outside the transaction). An
+// account gets its plan's fast speed, or the slower one once a workspace it belongs to used its pool this month. It is
+// one bucket across relays, split by reported demand (relayshare.Shares, max-min fair). Customer-owned relays are
+// never limited.
 func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand map[string]relayshare.Demand, set relaySubjectSet, now time.Time, out *relayNodeLeaseDocument) error {
 	if planlimits.NoPlans() { // the relay's own ceiling
 		return nil
@@ -399,12 +395,9 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 	if err != nil {
 		return out, set, required, err
 	}
-	// A heartbeat late past its lease, even after the reconciler marked the node offline as stale, comes from the
-	// process that owns this generation and epoch (the update below matches both): it renews the lease. Refusing it
-	// fenced the relay, which restarted under a new epoch and invalidated every grant whenever the control plane was
-	// slow (F21-01). A process that announced its own shutdown (offline within its lease) stays shut down.
-	// An operator drain stays in force past its deadline (ReconcileExpiredDrains turns it offline, deadline kept) until
-	// resume clears the deadline: the relay keeps heartbeating drained and never comes back ready on its own.
+	// A heartbeat late past its lease, even after the reconciler marked the node stale, still renews it: the process owns
+	// this generation and epoch. A process that announced its own shutdown stays shut down. An operator drain stays in
+	// force past its deadline until resume clears it.
 	operatorDraining := relayOperatorDrained(state, drainDeadline)
 	if state == "retired" || (state == "offline" && !operatorDraining && !in.Draining && expires.After(now)) {
 		return out, set, required, invalidUsage("relay_nodes.go:166")

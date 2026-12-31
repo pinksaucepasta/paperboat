@@ -5,5 +5,5 @@ SELECT pg_advisory_xact_lock(1885686843); -- tunnel_routes triggers lock shared 
 ALTER TABLE paperboat.tunnel_routes VALIDATE CONSTRAINT tunnel_routes_origin_address_check;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

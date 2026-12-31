@@ -74,7 +74,7 @@ func TestProofWindowSeparatesClockSkewFromMalformedProofs(t *testing.T) {
 	}
 }
 
-// A proof may carry a nonce (F21-13); strict claim decoding accepts it and returns it.
+// A proof may carry a nonce; strict claim decoding accepts it and returns it.
 func TestVerifyHelperProofAcceptsANonce(t *testing.T) {
 	privateKey := ed25519.NewKeyFromSeed([]byte(strings.Repeat("n", ed25519.SeedSize)))
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)

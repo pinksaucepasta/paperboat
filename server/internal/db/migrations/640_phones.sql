@@ -1,9 +1,8 @@
 -- +goose Up
 -- small-table: both tables are created here, so they are empty while their indexes are built, and their foreign keys
 -- take only brief share locks on the parents.
--- A phone is a machine: its id is a machine id that lasts as long as the app's installation and the account, over
--- sign-outs, sign-ins and updates (as a Tailscale node keeps its id while its node key changes). session_id is its
--- latest sign-in. The id names the phone and gives no access: only an active sign-in does.
+-- A phone is a machine: its machine id lasts as long as the app's installation and the account, over sign-outs,
+-- sign-ins and updates. session_id is its latest sign-in. The id gives no access: only an active sign-in does.
 SET lock_timeout = '5s';
 
 CREATE TABLE paperboat.phones (

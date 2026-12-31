@@ -7,5 +7,5 @@ ALTER TABLE paperboat.user_machines DROP CONSTRAINT user_machines_observed_capab
   (observed_capabilities <@ ARRAY['file_receive','preview_launch','terminal_host','session_host','ssh_host','keep_awake','environment_injection','file_transfer_modes','ssh_unreachable']::text[]) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

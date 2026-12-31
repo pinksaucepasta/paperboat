@@ -117,8 +117,8 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	if e != nil || !p.BrowserSignInRequired {
 		t.Fatalf("free email allowlist: %+v %v", p, e)
 	}
-	// User decision 2026-12-23: a public link with a list, or on Free, asks every request for a sign-in or an access key.
-	// The route stays public at the edge, which holds that gate (edgehttp Config.RouteListed, NavigationGated).
+	// A public link with a list, or on Free, asks every request for a sign-in or an access key. The route stays public at
+	// the edge, which holds that gate (edgehttp Config.RouteListed, NavigationGated).
 	if m := effective(free); m != "public" {
 		t.Fatalf("free route with an allowlist: edge mode %q, want public", m)
 	}
@@ -270,8 +270,8 @@ VALUES('dom_'||$1,$2,$1,$3,$4,'exact','x','x','managed','ready','cert',now()+int
 	}
 }
 
-// A free public tunnel's owner-only policy (allowed while the Free plan gates it) survives an upgrade to Pro: the
-// owner still gets in and nobody else does, instead of a tunnel dead for everyone (stack review 2).
+// A free public tunnel's owner-only policy survives an upgrade to Pro: the owner still gets in and nobody else does,
+// instead of a tunnel dead for everyone.
 func TestFreeOwnerPolicySurvivesUpgradePostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, host := f.leased("upgrade", "public", "")

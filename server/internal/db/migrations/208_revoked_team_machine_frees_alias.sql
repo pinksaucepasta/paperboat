@@ -1,7 +1,6 @@
 -- +goose Up
--- Removing a machine from a team revokes its row but leaves deleted_at NULL, so its alias kept blocking the same
--- name in the team: the next machine moved in (or renamed to it) got machine_name_conflict, deterministically on a
--- repeated test run (C209). A revoked team machine no longer holds its name.
+-- Removing a machine from a team revokes its row but leaves deleted_at NULL; a revoked team machine no longer holds its
+-- name, so another machine can take it.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.enforce_user_machine_owner_alias() RETURNS trigger
     LANGUAGE plpgsql

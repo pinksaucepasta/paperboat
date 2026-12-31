@@ -1,8 +1,7 @@
 -- +goose Up
--- F21-08: mint signing keys withdrawn while the server runs. A row is written by
--- `paperboat-server admin mint-key withdraw`, which notifies paperboat_mint_withdrawn in the same
--- transaction; every server process then refuses the key at once and publishes it in
--- withdrawn_key_ids, without a restart. Rows are never deleted: a withdrawn key stays withdrawn.
+-- Mint signing keys withdrawn while the server runs: `paperboat-server admin mint-key withdraw` writes a row and
+-- notifies paperboat_mint_withdrawn in one transaction, and every server process refuses the key at once. Rows are
+-- never deleted: a withdrawn key stays withdrawn.
 -- small-table: one row per withdrawn signing key (a handful over the deployment's life).
 CREATE TABLE paperboat.mint_withdrawn_keys (
     key_id text PRIMARY KEY CHECK (key_id <> '' AND length(key_id) <= 128),

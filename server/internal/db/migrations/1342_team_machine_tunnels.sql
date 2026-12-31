@@ -610,5 +610,5 @@ CREATE TRIGGER user_machines_end_browser_ports AFTER UPDATE OF owner_team_id ON 
  FOR EACH ROW WHEN (OLD.owner_team_id IS DISTINCT FROM NEW.owner_team_id) EXECUTE FUNCTION paperboat.end_browser_ports_of_moved_machine();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

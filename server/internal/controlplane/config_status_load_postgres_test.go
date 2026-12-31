@@ -2,15 +2,11 @@
 
 package controlplane
 
-// F21-170: config sync under load, no storm and no slow neighbor. Machines of many teams report their sync status
-// (Record: a machine proof, the assignment re-read, and, for a team-adopted assignment that has published, its team's
-// shared read lock and an audit row) while one unrelated machine reports and its owner reads the status list; the
-// neighbor's latency under that load against its latency alone is the slow-neighbor check, the database's
-// idle-in-transaction and lock-wait samples are the storm check, and the status list of a 200-machine account must
-// page from the server's total (every machine once, no page over 200 rows) while the load runs.
-//
-//	PAPERBOAT_TEST_DATABASE_DSN=... go test -tags load -run TestLoadConfigStatus -v ./internal/controlplane/
-//	(PAPERBOAT_LOAD_CFG_TEAMS, PAPERBOAT_LOAD_CFG_SECONDS: 20 teams of 5 machines and 20 s by default)
+// Config sync under load: many teams' machines report sync status while an unrelated machine reports and its owner
+// reads the status list. Checked: the neighbor's latency against its latency alone, no idle-in-transaction or
+// lock-wait pileup, and a 200-machine status list that pages completely.
+// PAPERBOAT_TEST_DATABASE_DSN=... go test -tags load -run TestLoadConfigStatus -v ./internal/controlplane/
+// (PAPERBOAT_LOAD_CFG_TEAMS, PAPERBOAT_LOAD_CFG_SECONDS: 20 teams of 5 machines and 20 s by default)
 
 import (
 	"context"

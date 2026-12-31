@@ -1,7 +1,6 @@
 -- +goose Up
--- Planning the expanded inspector view cost 120-424 ms per configuration request on prod,
--- even with no credentials. Keep its plan in PL/pgSQL, as migration 296 does for edge policy.
--- STABLE keeps every authorization check on the caller's snapshot; no authority is cached.
+-- Planning the expanded inspector view is costly on every configuration request, so PL/pgSQL keeps its plan. STABLE
+-- keeps every authorization check on the caller's snapshot; no authority is cached.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.peer_network_inspector_admissions(

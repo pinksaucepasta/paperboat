@@ -98,11 +98,9 @@ func (s *Service) Get(ctx context.Context, id string) (Run, error) {
 	return run, nil
 }
 
-// Step advances the running run by one bounded unit of its current stage. It is called on a timer by one worker;
-// a crash between steps loses nothing because each stage reads its progress from the database.
-// The stage runs outside any transaction (it makes network calls and commits its own batches); the session lock
-// keeps one server stepping at a time, which the row lock of one long transaction did before.
-// Prior art: teleport lib/backend/lock.go RunWhileLocked (a lease held across the work, not a transaction).
+// Step advances the running run by one bounded unit of its current stage, called on a timer by one worker; each stage
+// reads its progress from the database. The stage runs outside any transaction (network calls, own batches); the
+// session lock keeps one server stepping at a time.
 func (s *Service) Step(ctx context.Context) error {
 	return s.cfg.Store.UnderSessionLock(ctx, "breakglass.step", 0, s.step)
 }

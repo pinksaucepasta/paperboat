@@ -36,9 +36,8 @@ func (c *lineCounter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// F21-170: an audit export of the 1,000,000-row rowCap streams for as long as it needs without holding a database
-// slot: at no sample is a backend idle in a transaction, and a query from another request answers within a
-// second throughout. Tag load (about a minute); an isolated database only.
+// An audit export of the full rowCap streams without holding a database slot: no backend is ever idle in a transaction
+// and another request's query answers within a second. Tag load (about a minute); an isolated database only.
 func TestLoadAuditExportOfTheMillionRowCapOnPostgres(t *testing.T) {
 	store := openTestStore(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)

@@ -11,10 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Edges report usage in the same second (launch has more than two). One machine's bandwidth rows are
-// shared by every edge reporting for its environment, and the machine row is also written by heartbeats,
-// so concurrent reports used to exhaust the serializable retries and answer 503. Every report must
-// succeed, no transaction may give up, and the counters and the debit must be exact.
+// Edges report usage in the same second, sharing one machine's bandwidth rows and the machine row heartbeats write.
+// Every report must succeed, no transaction may give up, and the counters and the debit must be exact.
 func TestReconcileUsageFromManyEdgesAtOnceNeverFailsAndCountsExactly(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()

@@ -10,9 +10,8 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// 386-387: support_reports rows still alive become occurrences and groups: the same failure of one account is one
-// group with its count and first/last seen, another account's identical failure is its own group, and an expired row
-// is not carried over.
+// 386-387: live support_reports rows become occurrences and groups: the same failure of one account is one group with
+// its count and first/last seen, another account's identical failure its own, and an expired row is not carried over.
 func TestSupportReportGroupsBackfill(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_MIGRATION_TEST_DATABASE_DSN")
 	if dsn == "" {

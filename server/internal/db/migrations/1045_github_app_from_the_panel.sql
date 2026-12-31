@@ -19,5 +19,5 @@ CREATE TABLE paperboat.github_app_setups (
 );
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

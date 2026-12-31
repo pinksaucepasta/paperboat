@@ -1,10 +1,7 @@
 -- +goose Up
--- The edge's route and ingress snapshots call node_route_eligible and runtime_carrier_valid once per route. As SQL
--- functions (not inlinable: their bodies hold sublinks) every nested call inside them was parsed and planned again on
--- each outer call (PostgreSQL 17 caches a SQL function's plan only for the outer statement), ~3-13 ms per route: an
--- edge pull took seconds at ~200 routes on prod (2026-11-12) and would at 1,000 routes per edge take far longer.
--- PL/pgSQL keeps each statement's plan for the session, and force_generic_plan stops it from re-planning custom plans
--- per call: ~0.7 ms per route. Bodies, volatility (STABLE: the caller's snapshot) and results are unchanged.
+-- Edge snapshots call node_route_eligible and runtime_carrier_valid once per route. As SQL functions their nested calls
+-- are planned again on every call; PL/pgSQL with force_generic_plan keeps the plan for the session. Bodies, volatility
+-- (STABLE: the caller's snapshot) and results are unchanged.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.workspace_edge_mode(wanted_account text, wanted_team text)

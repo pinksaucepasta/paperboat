@@ -83,8 +83,8 @@ BEGIN
   SELECT a.* FROM runtime_carrier_attachments a CROSS JOIN node WHERE a.edge_node_id = wanted_node AND a.edge_process_epoch = wanted_epoch
    AND (a.ready OR a.expires_at > now()) AND (NOT require_ready OR (a.ready AND node.reporting))
  ), carrier AS MATERIALIZED (
-  -- OFFSET 0 keeps the order: this edge's carriers, then one lookup by key for each. One kept plan serves an edge with
-  -- ten carriers and one with thousands; left free, it started from every route of the product.
+  -- OFFSET 0 keeps the join order: this edge's carriers, then one lookup by key for each, so one kept plan serves an edge
+  -- with ten carriers or thousands.
   SELECT a.route_id, a.account_id, m.owner_team_id
   FROM held a
   CROSS JOIN LATERAL (SELECT * FROM user_machines WHERE id = a.machine_id OFFSET 0) m

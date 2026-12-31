@@ -1,10 +1,7 @@
 -- +goose Up
--- DDL only. On the Free plan a browser page load of a public preview or HTTP tunnel needs sign-in (the owner, or the
--- emails/domain the viewer policy lists); every other request (APIs, webhooks, WebSockets, subresources) still passes.
--- workspace_navigation_gated is the one plan test: a personal workspace without a paid Pro period, no running
--- public_browser operator grant, not riding only its own edges, and the publication not placed on a self-hosted edge (selfhost_placements). Team workspaces are never gated.
--- A saved list or owner-only policy keeps a route fully restricted (sign-in for all traffic) on every plan; only a
--- gated route with no list (or a stale "public" policy) stays public at the edge with page loads gated.
+-- On the Free plan a browser page load of a public preview or HTTP tunnel needs sign-in; other requests pass.
+-- workspace_navigation_gated is the one plan test: personal, no paid Pro period or public_browser grant, not on its own
+-- or self-hosted edges. A saved list or owner-only policy restricts all traffic on every plan.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.billing_workspace_grants DROP CONSTRAINT billing_workspace_grants_kind_check;
 ALTER TABLE paperboat.billing_workspace_grants ADD CONSTRAINT billing_workspace_grants_kind_check
@@ -44,5 +41,5 @@ CREATE OR REPLACE VIEW paperboat.current_tunnel_route_viewer_policy AS
    AND p.owner_account_id = t.account_id;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

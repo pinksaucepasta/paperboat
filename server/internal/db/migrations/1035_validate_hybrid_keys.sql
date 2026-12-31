@@ -15,5 +15,5 @@ ALTER TABLE paperboat.team_inbox_requests VALIDATE CONSTRAINT team_inbox_request
 ALTER TABLE paperboat.team_inbox_manifest_grants VALIDATE CONSTRAINT team_inbox_manifest_grants_sharing_public_check, VALIDATE CONSTRAINT team_inbox_manifest_grants_sealed_check;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

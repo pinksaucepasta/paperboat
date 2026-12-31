@@ -13,9 +13,7 @@ import (
 	"time"
 )
 
-// RFC 6238 TOTP: 30 s steps, 6 digits, one step of clock skew either way, a code usable once. Prior art: teleport
-// lib/auth/password.go checkOTP (ValidateCustom with Period/Skew/Digits and a used-token record that rejects replays) and
-// lib/auth/accountrecovery.go (recovery codes as the way back in).
+// RFC 6238 TOTP: 30 s steps, 6 digits, one step of clock skew either way, a code usable once.
 const (
 	TOTPPeriod        = 30
 	totpSkew          = 1

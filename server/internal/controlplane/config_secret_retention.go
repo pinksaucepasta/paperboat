@@ -14,12 +14,9 @@ const (
 	configSecretPruneBatch       = 500
 )
 
-// pruneExpiredConfigSecrets clears the encrypted config-sync credential and repository-access token of
-// every row past its expiry, and deletes rows an hour later (audit D2: expired ciphertexts were kept
-// forever). Replays already refuse expired rows before decrypting, and provider revocation only acts
-// on unexpired tokens, so nothing reads an expired ciphertext. Bounded batches; rows locked by another
-// instance are skipped. Prior art: Headscale hard-deletes expired OAuth tokens
-// (hscontrol/db/oauth.go:282).
+// pruneExpiredConfigSecrets clears the encrypted config-sync credential and repository-access token of every row past
+// its expiry, and deletes rows an hour later: nothing reads an expired ciphertext. Bounded batches; rows locked by
+// another instance are skipped.
 func (s *ConfigRepositoryAccessService) pruneExpiredConfigSecrets(ctx context.Context) error {
 	now := s.clock().UTC()
 	statements := []string{

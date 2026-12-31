@@ -7,5 +7,5 @@ ALTER TABLE paperboat.team_jit_requests ADD COLUMN retry_after timestamptz, ADD 
 ALTER TABLE paperboat.team_members ADD COLUMN directory_role_kept boolean NOT NULL DEFAULT false;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

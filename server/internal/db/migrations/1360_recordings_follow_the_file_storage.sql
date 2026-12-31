@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.session_recordings ADD COLUMN archive_restart boolean NOT NULL DEFAULT false;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

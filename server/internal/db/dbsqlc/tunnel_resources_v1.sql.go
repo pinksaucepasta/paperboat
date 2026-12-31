@@ -541,7 +541,7 @@ type GetTunnelConfigGenerationV1Params struct {
 	Generation int64
 }
 
-// TRK-07 route, domain, connector, enrollment, and safe log queries.
+// Route, domain, connector, enrollment, and safe log queries.
 func (q *Queries) GetTunnelConfigGenerationV1(ctx context.Context, arg GetTunnelConfigGenerationV1Params) (TunnelConfigGeneration, error) {
 	row := q.db.QueryRow(ctx, getTunnelConfigGenerationV1, arg.TunnelID, arg.Generation)
 	var i TunnelConfigGeneration

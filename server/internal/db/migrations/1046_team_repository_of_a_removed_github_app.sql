@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.team_config_repositories ADD COLUMN app_removed boolean NOT NULL DEFAULT false;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

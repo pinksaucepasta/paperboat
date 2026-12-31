@@ -1,7 +1,6 @@
 -- +goose Up
--- Data only: the still-live support_reports rows become occurrences and groups, one day of rows per statement
--- (rows live 7 days). Each statement adds a group's count only for occurrences it newly inserted, so a rerun
--- counts nothing twice.
+-- Data only: the live support_reports rows become occurrences and groups, one day of rows per statement. A group's
+-- count grows only for newly inserted occurrences, so a rerun counts nothing twice.
 -- +goose StatementBegin
 DO $$
 DECLARE d integer;

@@ -6,5 +6,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.tunnels ADD COLUMN entry_region text;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

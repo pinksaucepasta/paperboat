@@ -1,10 +1,7 @@
 -- +goose Up
--- Adding, removing or deactivating N members of a team in one statement ran the row-level peer_network triggers (196)
--- N times, each publishing every machine of the team: a 10,000-member team's statement did 10,000 publishes of the
--- whole team's hosts and ran past the statement timeout under load (TestPostgresTeamAtTenThousandMembers, 57014). The
--- triggers now run once per statement over their transition tables and publish each changed team's hosts once, like
--- 193 (topic triggers) and 365 (peer policy). An update publishes only when active or membership_generation changed
--- (the column list and WHEN of the old trigger; PostgreSQL refuses a column list with transition tables).
+-- The team_members peer_network triggers run once per statement over transition tables and publish each changed team's
+-- hosts once (per row, a large team runs past the statement timeout). An update publishes only when active or
+-- membership_generation changed (PostgreSQL refuses a column list with transition tables).
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

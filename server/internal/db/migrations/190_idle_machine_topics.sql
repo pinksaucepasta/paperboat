@@ -1,6 +1,6 @@
 -- +goose Up
--- PR-03: an idle machine asks for its availability policy and its managed SSH keys only when they change,
--- so the writes that change them publish the topics the host waits on.
+-- An idle machine asks for its availability policy and managed SSH keys only when they change, so the writes that
+-- change them publish the topics the host waits on.
 
 -- config: the machine's availability policy (POST /v1/helper-runtime-policies/resolve).
 -- +goose StatementBegin

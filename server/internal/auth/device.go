@@ -48,8 +48,8 @@ type DeviceAuthorizationInput struct {
 	Enroll            bool
 	EnrolledMachineID string
 	Workspace         string
-	// Installation is the random id one install of pb or the app keeps across sign-ins ("" = none): the session
-	// this login makes replaces that installation's older ones, as a new Tailscale login replaces the node's key.
+	// Installation is the random id one install of pb or the app keeps across sign-ins ("" = none): the session this login
+	// makes replaces that installation's older ones.
 	Installation string
 }
 
@@ -291,8 +291,8 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 	if in.Wait <= 0 || !errors.As(err, &pending) || pending.Code != "authorization_pending" {
 		return out, err
 	}
-	// The browser's approval is answered at once, as Tailscale's control holds a node's login request, instead of at
-	// the next poll. The rate limits above count a held poll once; they bound how many one network can hold.
+	// The browser's approval answers a held poll at once instead of at the next poll. The rate limits above count a held
+	// poll once and bound how many one network can hold.
 	decided, waitErr := s.waitDeviceDecision(ctx, in.DeviceCode, min(in.Wait, MaxDevicePollWait))
 	if waitErr != nil {
 		return TokenSet{}, waitErr
@@ -339,12 +339,9 @@ func waitDecision(ctx context.Context, draining <-chan struct{}, wait time.Durat
 // errAccountRateDue ends the first transaction of pollGrant for a grant that hands out tokens.
 var errAccountRateDue = errors.New("the account's rate is not taken yet")
 
-// pollGrant answers one poll of the grant. held is the second look of one held poll: it is not a new poll, so the
-// poll interval does not refuse it.
-//
-// A grant that hands out tokens runs the transaction twice: the first finds it so and ends, then the rate and the
-// enrollment are taken on their own connections, and the second checks the grant again and hands out the tokens. Taking them inside
-// it held one connection while waiting for another. Both are safe to repeat: the enrollment is one per grant.
+// pollGrant answers one poll of the grant; held is the second look of one held poll, which the poll interval does not
+// refuse. A grant that hands out tokens runs the transaction twice: rate and enrollment are taken between them on their
+// own connections, so one connection is never held while waiting for another. Both are safe to repeat.
 func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held bool) (TokenSet, error) {
 	var due dbsqlc.GetDeviceGrantForPollRow // the grant the first transaction found
 	rateTaken := false

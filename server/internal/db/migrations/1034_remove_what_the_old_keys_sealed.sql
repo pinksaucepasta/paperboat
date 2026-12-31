@@ -1,7 +1,6 @@
 -- +goose Up
--- Everything sealed to an X25519 key: no client opens the old format any more (zero users), and a kept vault would stop
--- its owner from making a new one. Recordings stay listed without their name; waiting files expire, so the normal cleanup
--- deletes them from the bucket.
+-- Everything sealed to an X25519 key: no client opens that format, and a kept vault would stop its owner from making a
+-- new one. Recordings stay listed without their name; waiting files expire and the normal cleanup deletes them.
 SET LOCAL lock_timeout = '5s';
 DELETE FROM paperboat.environment_vault_layers;
 DELETE FROM paperboat.environment_vault_hosts;
@@ -25,5 +24,5 @@ UPDATE paperboat.team_inbox_requests SET sealed_keys = NULL, writer_public = NUL
  WHERE sealed_keys IS NOT NULL OR stored_metadata IS NOT NULL;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

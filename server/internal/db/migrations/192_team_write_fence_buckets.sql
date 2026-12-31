@@ -1,9 +1,7 @@
 -- +goose Up
--- Team writes for different teams no longer serialize on one lock (F21-20, audit S2). A write for one
--- team holds team_write_fence in ROW SHARE mode (it conflicts only with the global EXCLUSIVE lock) and
--- its bucket, team_write_fence_NN, in EXCLUSIVE mode; a write that spans teams still takes the global
--- lock. All are LOCK TABLE, which takes no snapshot (see 158). Prior art: NetBird serializes writes per
--- account (management/server/store: account lock), not across accounts.
+-- Team writes for different teams do not serialize on one lock: a write for one team holds team_write_fence in ROW
+-- SHARE mode and its bucket team_write_fence_NN in EXCLUSIVE mode; a write spanning teams takes the global lock.
+-- All are LOCK TABLE, which takes no snapshot (see 158).
 CREATE TABLE paperboat.team_write_fence_00 ();
 CREATE TABLE paperboat.team_write_fence_01 ();
 CREATE TABLE paperboat.team_write_fence_02 ();

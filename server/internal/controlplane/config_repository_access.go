@@ -389,7 +389,7 @@ func (s *ConfigRepositoryAccessService) RevocationWorker(interval time.Duration,
 		defer ticker.Stop()
 		for {
 			finishProgress := workers.BeginIteration(ctx, interval)
-			// Failures are recorded and retried next tick; a worker error never stops the server (S1).
+			// Failures are recorded and retried next tick; a worker error never stops the server.
 			workers.IterationFailure(ctx, "config_provider_revoke", "config_provider_revoke_failed", s.revokeProviderAccess(ctx, batchSize))
 			workers.IterationFailure(ctx, "config_secret_retention", "config_secret_retention_failed", s.pruneExpiredConfigSecrets(ctx))
 			finishProgress(nil)

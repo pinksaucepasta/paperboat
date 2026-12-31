@@ -58,8 +58,8 @@ func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 	}
 }
 
-// A SQL function with a sublink is parsed and planned again for every calling statement (170-1,090 us for these, 20-45 us
-// with a kept plan). Replacing one as LANGUAGE sql in a later migration brings that back.
+// A SQL function with a sublink is parsed and planned again for every calling statement, several times slower than a
+// kept plan. Replacing one as LANGUAGE sql in a later migration brings that back.
 func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
 	store := hotPathStore(t)
 	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denied_ports", "machine_policy_denies", "machine_policy_denies_port",

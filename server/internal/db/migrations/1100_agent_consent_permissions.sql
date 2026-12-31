@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.agent_consents ADD COLUMN write_toolsets text[] NOT NULL DEFAULT '{}';
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

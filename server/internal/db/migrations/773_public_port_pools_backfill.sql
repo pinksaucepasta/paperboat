@@ -7,5 +7,5 @@ SELECT paperboat.reclaim_public_ports_v1(w.kind,w.id) FROM (SELECT DISTINCT spli
 DELETE FROM paperboat.tunnel_public_ports WHERE pool='';
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

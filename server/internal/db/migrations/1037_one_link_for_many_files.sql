@@ -8,5 +8,5 @@ ALTER TABLE paperboat.tunnel_routes
   CASE WHEN origin_scheme = 'file' THEN 1699 ELSE 512 END) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

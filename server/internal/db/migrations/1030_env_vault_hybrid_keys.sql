@@ -15,5 +15,5 @@ ALTER TABLE paperboat.environment_vault_team_grants
  ADD CONSTRAINT environment_vault_team_grants_envelope_check CHECK (octet_length(envelope) BETWEEN 1 AND 4816) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

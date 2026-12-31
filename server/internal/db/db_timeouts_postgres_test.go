@@ -11,11 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// The database had no time bounds (robustness #3): a stuck query or a lock queue could hold a pool
-// connection forever (a test INSERT ran 5.5 h), and the pool size was fixed. Every request connection carries the
-// configured statement, lock and idle-in-transaction timeouts: a statement blocked on a lock fails with a clear
-// lock_timeout error within its bound, a query on a full pool stops waiting at the acquire bound (F21-03), and
-// migrations, on their own pool, are not cut by them.
+// Every request connection carries the statement, lock and idle-in-transaction timeouts: a blocked statement fails with
+// a lock_timeout error within its bound, a query on a full pool stops waiting at the acquire bound, and migrations, on
+// their own pool, are not cut by them.
 func TestRequestConnectionsAreTimeBoundedOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

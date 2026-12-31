@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// GET /v1/tunnels runs a page and the total through manageable_tunnel_ids. At ~240 tunnels on one account it took 2-9 s
-// on prod (2026-11-12); plans allow 1,000 tunnels per account, and a page plus its total stays well under a second.
+// GET /v1/tunnels runs a page and the total through manageable_tunnel_ids; at the plan limit of 1,000 tunnels per
+// account both stay well under a second.
 func TestTunnelListOfAThousandTunnelsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -9,5 +9,5 @@ ALTER TABLE paperboat.billing_workspaces
  ADD COLUMN tunnels_paused_at timestamptz;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

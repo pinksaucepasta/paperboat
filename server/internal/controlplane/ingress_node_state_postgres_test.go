@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// The ingress desired-state endpoint serves only verified public edges. A relay or an unverified edge is answered with
-// a final, named status, never the retryable 503 it used to poll forever.
+// The ingress desired-state endpoint serves only verified public edges. A relay or an unverified edge gets a final,
+// named status, never a retryable 503.
 func TestIngressDesiredStateIsOnlyForVerifiedEdgesOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

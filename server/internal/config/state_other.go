@@ -4,7 +4,7 @@ package config
 
 import "os"
 
-// shortcut: no O_NOFOLLOW or owner check off unix; the server runs in a Linux container, upgrade if it ships elsewhere.
+// No O_NOFOLLOW or owner check off unix: the server runs in a Linux container.
 func openNoFollow(path string) (*os.File, error) {
 	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink != 0 {
 		if err == nil {

@@ -9,12 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// RecordMany admits bindings, one answer per binding in order (nil: admitted), exactly as Record does for each of them:
-// the node's lock and one transaction cover a whole group of one node's bindings instead of one each. An edge's ingress
-// pull re-admits every route it serves: at 1,000 tunnels that was 1,000 transactions of 13 statements each, ~10 s, longer
-// than the 10 s life of the decisions it produced, so the edge rejected them and served only the routes it had before
-// (F21-168). The workspace's period row, the node's customer-owned check and the quota are read once per workspace,
-// the node's capacity once per group, and the rows are written by one statement.
+// RecordMany admits bindings, one answer per binding in order (nil: admitted), exactly as Record does for each. One
+// node lock and transaction cover a whole group: one transaction per binding takes longer than the decisions live.
+// The workspace's period, the node's checks and the quota are read once per group and the rows written by one statement.
 func RecordMany(ctx context.Context, store *db.DB, bindings []Binding, policy QuotaChecker) []error {
 	errs := make([]error, len(bindings))
 	groups := map[string][]int{}
@@ -31,11 +28,9 @@ func RecordMany(ctx context.Context, store *db.DB, bindings []Binding, policy Qu
 	return errs
 }
 
-// recordNode admits one node's bindings. The node lock is taken before the transaction starts: taken inside it, a waiter
-// (an edge's old and new process pulling at once during a switch) decided on a snapshot from before the wait and failed
-// with 40001 until its retries ran out (503 on the edge's desired-state pull, 2026-11-12 17:17Z). Within this process the
-// node's callers queue on a mutex, so only one at a time polls the session lock (its backoff let a busy node's waiters
-// lose for over a second); the session lock orders processes.
+// recordNode admits one node's bindings. The node lock is taken before the transaction: taken inside it, a waiter
+// decides on a snapshot from before the wait and fails with 40001. Callers in this process queue on a mutex, so only
+// one polls the session lock; that lock orders processes.
 func recordNode(ctx context.Context, store *db.DB, node string, bindings []Binding, indexes []int, policy QuotaChecker, errs []error) {
 	nodeLock := nodeLocks[nodeStripe(node)]
 	select {

@@ -1,7 +1,6 @@
 -- +goose Up
--- PLAN 3a: one endpoint engine for previews and tunnels. An endpoint is served by its agent (the
--- enrolled machine's daemon) over the runtime carriers that agent already holds to each edge of its
--- workspace's edge set; an endpoint never opens a carrier of its own.
+-- One endpoint engine for previews and tunnels. An endpoint is served by its agent (the machine's daemon) over the
+-- runtime carriers that agent already holds to each edge of its workspace's edge set; it opens no carrier of its own.
 
 CREATE TABLE paperboat.endpoints (
     id text PRIMARY KEY CHECK (id ~ '^[A-Za-z0-9_-]{3,128}$'),

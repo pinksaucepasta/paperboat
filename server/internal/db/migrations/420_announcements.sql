@@ -1,8 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
 -- small-table: created empty here; announcements are an operator's handful, kept 90 days after they end.
--- Operator announcements: a notice (a row in the console bell) or a banner (the ribbon above every page), for everyone,
--- a plan, a team or one user. Rows past their end or retracted are deleted by retention; receipts go with them.
+-- Operator announcements: a notice (console bell) or a banner (ribbon), for everyone, a plan, a team or one user. Rows
+-- past their end or retracted are deleted by retention; receipts go with them.
 CREATE TABLE paperboat.announcements (
     id text PRIMARY KEY,
     seq bigint GENERATED ALWAYS AS IDENTITY,

@@ -83,7 +83,7 @@ func TestCertificateRuntimePreservesSecretResolutionCancellation(t *testing.T) {
 	}
 }
 
-// F21-16: a worker that keeps failing is restarted; the server keeps running until it is stopped.
+// A worker that keeps failing is restarted; the server keeps running until it is stopped.
 func TestRunKeepsRunningThroughAFailingWorker(t *testing.T) {
 	failures := make(chan struct{}, 8)
 	application := &App{
@@ -112,8 +112,8 @@ func TestRunKeepsRunningThroughAFailingWorker(t *testing.T) {
 	}
 }
 
-// F21-09: shutdown marks the server draining before HTTP stops, so a held wait is answered (the host
-// waits again elsewhere) instead of being reset, and readiness reports not-ready from then on.
+// Shutdown marks the server draining before HTTP stops, so a held wait is answered (the host waits again elsewhere)
+// instead of being reset, and readiness reports not-ready from then on.
 func TestShutdownAnswersHeldWaitBeforeHTTPStops(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -355,10 +355,9 @@ func configureAppTestDatabase(t *testing.T, cfg *config.Config) {
 	}
 }
 
-// A rollout sends SIGUSR1 to the retired server: its workers stop (worker leadership passes to the new
-// version) while the server keeps running for its held connections, and a later stop is clean (F21-04).
-// Its per-process listeners (machine events, mint withdrawals) keep running: the waits it still holds
-// must be woken by a change, not by the 5 s recheck. A held sign-in poll ends on the same signal as the event waits.
+// A rollout sends SIGUSR1 to the retired server: its workers stop (leadership passes on) while it keeps serving held
+// connections, and a later stop is clean. Its machine event and mint withdrawal listeners keep running, so held waits
+// are woken by a change. A held sign-in poll ends on the same signal as the event waits.
 func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -476,9 +475,8 @@ func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	}
 }
 
-// A request in flight when shutdown starts finishes with its answer, and shutdown does not cancel its context:
-// a draining server must never be what cuts an admitted request (2026-11-12: a 503 context_canceled on the old
-// server during a swap was a client hang-up, not the drain, and this pins the drain half).
+// A request in flight when shutdown starts finishes with its answer, and shutdown does not cancel its context: a
+// draining server must never cut an admitted request.
 func TestRequestInFlightAtShutdownCompletesWithItsAnswer(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

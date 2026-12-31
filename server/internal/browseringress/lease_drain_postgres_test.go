@@ -104,7 +104,7 @@ func (f leaseFixture) serves(t *testing.T, mode string) bool {
 	return err == nil
 }
 
-// F1 follow-up: a draining edge keeps its private/team temporary tunnel until the drain deadline.
+// A draining edge keeps its private/team temporary tunnel until the drain deadline.
 func TestDrainingEdgeKeepsServingATemporaryTunnelUntilDeadlinePostgres(t *testing.T) {
 	f := newLeaseFixture(t, "team")
 	exec, node, now := f.exec, f.node, f.now
@@ -128,8 +128,8 @@ func TestDrainingEdgeKeepsServingATemporaryTunnelUntilDeadlinePostgres(t *testin
 	}
 }
 
-// User decision 2026-12-22: a list on a public tunnel signs in its page loads only, on every plan: the edge gets the public
-// decision, at the list's generation, and never one that asks everybody to sign in.
+// A list on a public tunnel signs in its page loads only, on every plan: the edge gets the public decision, at the
+// list's generation, and never one that asks everybody to sign in.
 func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *testing.T) {
 	f := newLeaseFixture(t, "public")
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,product_code,state,provider_subscription_id,period_start,period_end) VALUES('personal:'||$1,$1,'pro-monthly','active','sub_'||$1,now()-interval '1 day',now()+interval '1 day')`, f.owner)
@@ -157,9 +157,8 @@ func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *test
 	}
 }
 
-// A browser viewer's decision on an edge rests on the route's assignment to that edge, not on the tunnel's readiness
-// (its summary), which waits for every holder and the host's retry: india/anvit 2026-12-17 02:40Z served a new one
-// ~6 s after us-west-1. Same rule as the public decision.
+// A browser viewer's decision on an edge rests on the route's assignment to that edge, not on the tunnel's readiness,
+// which waits for every holder. Same rule as the public decision.
 func TestTemporaryTunnelServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
 	f := newLeaseFixture(t, "team")
 	f.exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, f.lease)

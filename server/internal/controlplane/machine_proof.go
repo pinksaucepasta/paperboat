@@ -191,10 +191,8 @@ func (s *EnrollmentService) currentControlSession(ctx context.Context, identity 
 	return machine, session, superseded, nil
 }
 
-// machineControlSupersededGrace is how long a machine-control credential keeps working after a renewal replaced it.
-// Requests built with the previous credential are still in flight when the renewal commits (2026-11-12: canary-b's
-// carrier attachment got a 401 one second after a renewal and its host never recovered), so the replaced credential
-// is accepted briefly; its machine-key proof is still checked and it still expires on its own.
+// machineControlSupersededGrace is how long a machine-control credential keeps working after a renewal replaced it:
+// requests built with it are still in flight. Its machine-key proof is still checked and it expires on its own.
 const machineControlSupersededGrace = 30 * time.Second
 
 // recentlySupersededControlSession returns the session a renewal replaced within machineControlSupersededGrace,

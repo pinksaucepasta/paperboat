@@ -38,7 +38,8 @@ func TestAuditEventsResourceDedupIndexOnPostgres(t *testing.T) {
 	}
 }
 
-// Every edge usage report calls record_edge_bandwidth; as a SQL function each call planned its body again. It stays PL/pgSQL with a cached generic plan, and a report nobody owns records nothing.
+// Every edge usage report calls record_edge_bandwidth: it stays PL/pgSQL with a cached generic plan, and a report
+// nobody owns records nothing.
 func TestRecordEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
 	f := newCeilingTeam(t)
 	if f.value(`SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.pronamespace='paperboat'::regnamespace AND p.proname='record_edge_bandwidth'

@@ -60,5 +60,5 @@ CREATE TABLE paperboat.team_scim_members (
 CREATE INDEX team_scim_members_user ON paperboat.team_scim_members(team_id, user_id);
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

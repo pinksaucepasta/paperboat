@@ -4,5 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.tunnels VALIDATE CONSTRAINT tunnels_paused_by_plan_check;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

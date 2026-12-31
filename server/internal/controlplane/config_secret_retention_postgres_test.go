@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Expired config-sync credentials and repository-access tokens lose their ciphertext at expiry and the
-// row an hour later (audit D2). Live rows, and unexpired rows still waiting for provider revocation, keep it.
+// Expired config-sync credentials and repository-access tokens lose their ciphertext at expiry and the row an hour
+// later. Live rows, and unexpired rows still waiting for provider revocation, keep it.
 func TestExpiredConfigSecretsAreClearedThenDeletedOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -1,11 +1,6 @@
 -- +goose Up
--- After `pb update` the host runtime restarts, and the daemon's first inventory refresh lands before the
--- runtime re-reports its capabilities: file_receive/preview_launch read observed=false. The runtime reports
--- them seconds later, but no topic moved, so Transfer and Preview showed "degraded" for the 5-minute event
--- fallback, on the machine and on every peer. A change in the set of observed capabilities
--- now moves the inventory topic too. It changes at start-up and update only, never per heartbeat; a reordered
--- write of the same set does not count.
--- Prior art: Tailscale sends a peer change when its Hostinfo (services, capabilities) changes, not per ping.
+-- A change in the set of observed capabilities moves the inventory topic too: after `pb update` the runtime reports
+-- them only seconds after the daemon's first refresh. A reordered write of the same set does not count.
 DROP TRIGGER user_machines_publish_inventory_update ON paperboat.user_machines;
 CREATE TRIGGER user_machines_publish_inventory_update
 AFTER UPDATE OF alias, state, seat_state, deleted_at, revoked_at, owner_team_id, last_seen_at, observed_capabilities ON paperboat.user_machines

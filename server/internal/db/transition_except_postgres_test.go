@@ -9,11 +9,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Every statement trigger that compares a table's old and new transition rows must stay linear: matched by key as a
-// join, the planner ran them as nested loops (transition tables have no statistics), ~7 s for 5k rows on prod
-// 2026-11-19. Each function runs here as the UPDATE trigger of a same-shaped scratch copy of its table (constraints
-// and foreign keys left out, so 20,000 rows need no fixtures), with the transition table names it reads; a 20,000-row
-// UPDATE, run directly, from inside a PL/pgSQL block and after single-row updates on the same connection, must take under a second. The real tables' triggers are covered by their own suites.
+// Statement triggers comparing old and new transition rows must stay linear: joined by key the planner runs a nested
+// loop (no statistics). Each function runs as the UPDATE trigger of a scratch copy of its table (no constraints, so
+// 20,000 rows need no fixtures); a 20,000-row UPDATE, direct, from PL/pgSQL and after single-row updates, must take
+// under a second.
 func TestTransitionTableTriggersAreLinearOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -81,9 +80,8 @@ func TestTransitionTableTriggersAreLinearOnPostgres(t *testing.T) {
 				}
 			}
 			defer func() { _, _ = conn.ExecContext(context.Background(), `DROP TABLE IF EXISTS probe`) }()
-			// Direct, from inside a PL/pgSQL block as a trigger cascade runs it, and after single-row updates on the same
-			// connection: PL/pgSQL then reuses a generic plan made for one-row transition tables (how prod hit it: pooled
-			// connections run small updates, then one bulk change).
+			// Direct, from inside a PL/pgSQL block, and after single-row updates on the same connection: PL/pgSQL then reuses a
+			// generic plan made for one-row transition tables.
 			for _, mode := range []struct{ name, sql string }{
 				{"direct", `UPDATE probe SET ` + c.set},
 				{"nested", `DO $$ BEGIN UPDATE probe SET ` + c.set + `; END $$`},

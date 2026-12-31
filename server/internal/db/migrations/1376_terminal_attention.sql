@@ -7,5 +7,5 @@ ALTER TABLE paperboat.user_machine_terminal_sessions ADD COLUMN attention text N
 ALTER TABLE paperboat.phones ADD COLUMN terminal_notices boolean NOT NULL DEFAULT true;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

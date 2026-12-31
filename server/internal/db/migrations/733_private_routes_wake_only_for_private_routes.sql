@@ -1,10 +1,7 @@
 -- +goose Up
--- Every start, stop and carrier change of any preview or tunnel moved the account's private_routes topic, so each machine
--- of the account answered its held wait and read its private routes again (~940 times an hour for each machine of one
--- account), although that answer (ListPrivateAccessRoutesForMachineV1) holds private previews and tunnels only and nearly
--- all are public. private_routes now moves only for a resource that is, or just was, not public. The phone app shows a
--- public preview's state too: the same events move preview_routes, which only the app's account wait hears ('app:' key).
--- Prior art: headscale hscontrol/mapper/batcher.go (a change is queued for the nodes it concerns, not for every node).
+-- private_routes moves only for a resource that is, or just was, not public: the private routes answer holds private
+-- previews and tunnels only, so public ones must not wake every machine. The phone app's preview state is told by
+-- preview_routes, which only its account wait hears ('app:' key).
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_preview_routes(account_ids text[]) RETURNS void

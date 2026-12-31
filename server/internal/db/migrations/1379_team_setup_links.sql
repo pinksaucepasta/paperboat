@@ -21,5 +21,5 @@ CREATE TABLE paperboat.team_setup_sessions (
 CREATE INDEX team_setup_sessions_link ON paperboat.team_setup_sessions(link_id);
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

@@ -1,10 +1,8 @@
 -- +goose Up
--- Temporary tunnels were a kind of their own (previews) with their own permission, preview_manage. They are tunnels now, so
--- the stored policies, API token scopes and recipe reaches name tunnels, and nobody gains access: a deny on previews becomes
--- a deny on tunnels, an allow on previews alone goes away, and default_access is the stricter of the two. A rule that names a
--- preview made permanent names its tunnel; every other preview ends with this release. Data only.
--- The deny rows for preview_manage stay for the server version this one replaces; a post-deploy migration drops them.
--- A policy file with comments loses them in the version written here; the version before it keeps them.
+-- preview_manage becomes the tunnel permissions in stored policies, API token scopes and recipe reaches, and nobody
+-- gains access: a deny stays a deny, an allow on previews alone goes away, default_access is the stricter. A rule
+-- naming a preview made permanent names its tunnel. Deny rows for preview_manage are dropped post-deploy. A policy
+-- file with comments loses them in the new version. Data only.
 SET LOCAL lock_timeout = '5s';
 
 DELETE FROM paperboat.user_favorites WHERE kind = 'preview';

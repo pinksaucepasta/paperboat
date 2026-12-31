@@ -12,10 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// An edge's route snapshot runs the eligibility functions once per route. As SQL functions their nested calls were
-// planned again on every call (~3-13 ms per route), so ~200 routes took seconds on prod and edges timed out
-// (2026-11-12). Plans allow 1,000 tunnels per account: one account's 1,000 tunnels on one edge stay well under the
-// edge's control deadline.
+// An edge's route snapshot runs the eligibility functions once per route, so their plans must be kept. One account's
+// 1,000 tunnels (the plan limit) on one edge stay well under the edge's control deadline.
 func TestEdgeRouteSnapshotOfAThousandTunnelsOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

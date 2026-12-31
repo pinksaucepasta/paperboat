@@ -1,6 +1,6 @@
 -- +goose Up
--- User decision 2026-12-24: people are chosen for a tunnel, never for a hostname (1008 to 1012). The list goes with its
--- tunnel; 533 did it with each route.
+-- People are chosen for a tunnel, never for a hostname (1008 to 1012). The list goes with its tunnel; 533 did it with
+-- each route.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 -- +goose StatementBegin
@@ -14,5 +14,5 @@ CREATE TRIGGER tunnels_viewer_policy_delete AFTER DELETE ON paperboat.tunnels
     FOR EACH ROW EXECUTE FUNCTION paperboat.delete_tunnel_viewer_policy();
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

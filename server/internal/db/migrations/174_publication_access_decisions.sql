@@ -1,11 +1,7 @@
 -- +goose Up
--- The preview and tunnel lists could not count what they list: their access functions run the host checks
--- (machine_capability_allowed, workspace_publisher_host_capability_allowed) for every row, about 2.5 ms each, so
--- the lists stopped at the page and a total meant 33 s at 20k previews. The rules now live in decision functions
--- that take the host checks as arguments: the access functions call them with the checks for one publication (as
--- before, a check only when its branch needs it), and manageable_preview_ids / manageable_tunnel_ids, which the lists
--- and their counts read, call them with each host's checks computed once per host. The rules themselves are
--- unchanged (TestPublicationAccessAnswersAreUnchangedByMigration174OnPostgres).
+-- The access rules live in decision functions that take the host checks as arguments: the access functions call them
+-- for one publication, and manageable_preview_ids / manageable_tunnel_ids (lists and counts) compute each host's checks
+-- once per host. The rules are unchanged (TestPublicationAccessAnswersAreUnchangedByMigration174OnPostgres).
 
 -- workspace_preview_management_allowed's rule; host_manage is
 -- workspace_publisher_host_capability_allowed(actor, team, host, 'preview_manage') (unused when team is NULL).

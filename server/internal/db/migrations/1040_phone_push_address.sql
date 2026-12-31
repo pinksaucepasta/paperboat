@@ -5,5 +5,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.phones ADD COLUMN push_address text;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

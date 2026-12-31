@@ -1,8 +1,7 @@
 -- +goose NO TRANSACTION
 -- +goose Up
--- The retention worker (internal/retention) now bounds every per-operation table (F21-23). Each new policy finds
--- its candidates by one of these indexes, so a pass that has nothing to delete reads a few index pages, not the
--- table; partial where only finished rows are candidates.
+-- Each retention policy (internal/retention) finds its candidates by one of these indexes, so a pass with nothing to
+-- delete reads a few index pages; partial where only finished rows are candidates.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS browser_machine_credentials_expiry ON paperboat.browser_machine_credentials (expires_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS inspector_credentials_expiry ON paperboat.inspector_credentials (expires_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS control_operations_completed ON paperboat.control_operations (completed_at) WHERE completed_at IS NOT NULL;

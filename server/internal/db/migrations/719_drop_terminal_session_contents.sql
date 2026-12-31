@@ -9,5 +9,5 @@ ALTER TABLE paperboat.user_machine_terminal_sessions
     DROP COLUMN IF EXISTS runtime_participants;
 
 -- +goose Down
--- Forward only (zero users): what the columns held is not rebuilt.
+-- Forward only: what the columns held is not rebuilt.
 SELECT 1;

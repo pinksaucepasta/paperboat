@@ -3249,13 +3249,11 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	RouteDesiredState          string
 }
 
-// This is a complete desired snapshot for one edge process.  A missing row is
-// therefore an explicit authorization absence, while a failed query must
-// leave the edge's last-known-good registry untouched.
-// A tunnel on the endpoint engine (PLAN 3a step 4): its route rides on the agent's runtime carrier
-// to this edge. The carrier identity (tunnel, connector, session, generations, config hash) is the
-// runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
-// edge process that serves tunnel endpoints is told.
+// This is a complete desired snapshot for one edge process: a missing row is an explicit authorization absence, while a
+// failed query must leave the edge's last-known-good registry untouched.
+// A tunnel on the endpoint engine rides on the agent's runtime carrier to this edge: the carrier identity is that
+// carrier's, as the edge admitted it, and the route id names the tunnel route. Only an edge process that serves tunnel
+// endpoints is told.
 func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, arg ListTunnelEdgeRouteAssignmentsForNodeV1Params) ([]ListTunnelEdgeRouteAssignmentsForNodeV1Row, error) {
 	rows, err := q.db.Query(ctx, listTunnelEdgeRouteAssignmentsForNodeV1,
 		arg.EdgeNodeID,

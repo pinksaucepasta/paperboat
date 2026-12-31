@@ -1,9 +1,7 @@
 -- +goose Up
--- Encrypted config-sync credentials and repository-access tokens were kept forever after their
--- short expiry (audit D2: 10,678 and 8,346 expired rows, 0 live). The ciphertext is only needed for
--- an idempotent replay before expiry, so it is cleared at expiry and the row is deleted an hour
--- later (the controlplane config revocation worker keeps it that way). This migration clears the
--- backlog once. Prior art: Headscale hard-deletes expired OAuth tokens (hscontrol/db/oauth.go:282).
+-- Encrypted config-sync credentials and repository-access tokens are only needed for an idempotent replay before
+-- expiry: cleared at expiry, the row deleted an hour later (the controlplane worker keeps doing it). This clears the
+-- backlog once.
 ALTER TABLE paperboat.control_config_credentials ALTER COLUMN credential_ciphertext DROP NOT NULL;
 -- jti is what every lookup uses; jti_hash (the old primary key) was only ever written.
 ALTER TABLE paperboat.control_config_credentials DROP CONSTRAINT control_config_credentials_pkey;

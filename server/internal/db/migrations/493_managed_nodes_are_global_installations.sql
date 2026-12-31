@@ -1,7 +1,6 @@
 -- +goose Up
--- A managed node is a pbh installation claimed with global scope, in the operator region named by its install; there
--- is no second enrolment path (the operator-minted credential table only staging ever used). The view keeps the
--- columns every reader (serving set, wildcard DNS, eligibility functions, drain, ingress verification) already uses.
+-- A managed node is a pbh installation claimed with global scope, in the operator region named by its install; there is
+-- no other enrolment path. The view keeps the columns its readers already use.
 SET lock_timeout = '5s';
 DROP TABLE paperboat.managed_node_authority;
 CREATE VIEW paperboat.managed_node_authority AS

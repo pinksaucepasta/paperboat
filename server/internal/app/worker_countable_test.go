@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-// Every leader loop must be countable (F21-55): a worker name missing from the progress list is silently
-// unregistered, so BeginIteration never reports its runs.
+// Every leader loop must be countable: a worker name missing from the progress list is silently unregistered, so
+// BeginIteration never reports its runs.
 func TestEveryLeaderWorkerIsRegisteredForIterationCounts(t *testing.T) {
 	source, err := os.ReadFile("app.go")
 	if err != nil {

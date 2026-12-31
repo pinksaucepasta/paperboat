@@ -1,11 +1,7 @@
 -- +goose Up
--- Every-holder readiness (526) drops an edge from the wait only when the machine's carrier there has never been
--- ready since it was assigned (ever_ready, reset with attached_at) and its 45 s attach window has passed. An edge
--- that was ready and then lost its carrier (a flap, a reconnect on the same admission, which keeps attached_at)
--- is still waited for: excluding it made a preview ready, settled an address move and marked certificates and
--- health served while that edge answered 404/502. The window is measured on the database clock, the clock that
--- writes attached_at, not the caller's `at` (an app clock skewed by 45 s collapsed it).
--- 529 backfills ever_ready for carriers that are ready now. Deploy: run 528-529 before starting servers that write ever_ready (the usual migrate-then-roll order).
+-- Every-holder readiness drops an edge only when the carrier there was never ready since assigned (ever_ready) and its
+-- 45 s attach window passed; an edge that lost a ready carrier is still waited for, as it would answer 404/502. The
+-- window uses the database clock, which writes attached_at. Run 528-529 before servers that write ever_ready.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.runtime_carrier_attachments ADD COLUMN ever_ready boolean NOT NULL DEFAULT false;
 -- +goose StatementBegin

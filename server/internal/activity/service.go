@@ -1,6 +1,5 @@
-// Package activity is the workspace audit log (PLAN F19-07..09): what happened in a personal or
-// team workspace, who did it, the result, and only documented details. Raw audit metadata and
-// operational support events never cross this boundary.
+// Package activity is the workspace audit log: what happened in a personal or team workspace, who did it, the result,
+// and only documented details. Raw audit metadata and operational support events never cross this boundary.
 package activity
 
 import (
@@ -414,7 +413,7 @@ func actorKind(actorType, tokenID string) string {
 	case actorType == "admin":
 		return "operator"
 	case actorType == "deleted_user":
-		// Account deletion anonymizes the actor of the account's events (F2-09).
+		// Account deletion anonymizes the actor of the account's events.
 		return "deleted_user"
 	}
 	return "system"

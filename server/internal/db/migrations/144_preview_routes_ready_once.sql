@@ -1,9 +1,6 @@
 -- +goose Up
--- An endpoint route (PLAN 3a) counted as ready only while the preview's app was up (origin_state),
--- so when the app stopped the route looked pending and the preview showed "connecting" instead of
--- "origin_unavailable" (and the edge withdrew its ingress decision). A legacy attachment stays ready
--- while the app is down; the app's health lives in preview_leases.origin_state. The route is ready
--- once the preview has been ready (ready_at), like the attachment it replaces.
+-- An endpoint route is ready once its preview has been ready (ready_at), like a carrier attachment: an app that stopped
+-- must not turn the route back to pending. The app's health lives in preview_leases.origin_state.
 -- +goose StatementBegin
 CREATE OR REPLACE VIEW paperboat.preview_routes AS
 SELECT a.preview_id, a.account_id, a.operation_id, a.owner_machine_id, a.owner_session_id, a.host_id,

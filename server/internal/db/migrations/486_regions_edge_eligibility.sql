@@ -1,11 +1,7 @@
 -- +goose Up
--- Regions. A workspace's pair is two regions (migrations 483-485). This migration makes every caller of
--- node_workspace_edge_eligible pair-aware through one choke point: the old body (membership and the pool/mode rules) is
--- kept as node_workspace_edge_candidate, which only the code that decides the pair may call (edgeset reconcile and
--- selfhost.storePair: they must not depend on the pair they are choosing). Carriers stay valid on a node in Drain until its
--- drain_deadline, so existing connections finish; new attachments are placed only on state='ready' nodes. Publication
--- (preview/tunnel DNS targets) lists every ready node of the pair's regions: the wildcard answers with all of them
--- and edges do not forward. Function replacement only, no data change.
+-- Makes node_workspace_edge_eligible aware of the workspace's two regions. The old body is node_workspace_edge_candidate,
+-- for the code that decides the pair (it must not depend on the pair). Carriers stay valid on a draining node until
+-- drain_deadline; new attachments go to ready nodes. Publication lists every ready node of the pair's regions.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.node_workspace_edge_candidate(wanted_node text, wanted_account text, wanted_team text)

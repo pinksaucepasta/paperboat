@@ -18,10 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
-// EmailAlreadyRegisteredError refuses a new provider identity whose canonical
-// address (lowercased, +tag stripped) already belongs to an account, in any
-// order: first sign-up wins (F13-07, user decision 2026-11-27). Existing is that
-// account's exact address, the one to sign in with.
+// EmailAlreadyRegisteredError refuses a new provider identity whose canonical address (lowercased, +tag stripped)
+// already belongs to an account: first sign-up wins. Existing is that account's exact address, the one to sign in with.
 type EmailAlreadyRegisteredError struct{ Existing string }
 
 func (e *EmailAlreadyRegisteredError) Error() string {
@@ -78,11 +76,9 @@ func resolveProviderIdentity(ctx context.Context, tx *db.Tx, profile SignInProfi
 	if err != nil {
 		return "", "", err
 	}
-	// F13-07: first sign-up wins. Any other spelling of the canonical address
-	// (x after x+tag, x+1 after x+2, x+tag after x) is refused, naming the
-	// existing account's exact address.
-	// An unverified address must not learn whether an account exists.
-	// canonical and id come back so the caller reports a ban first.
+	// First sign-up wins: any other spelling of the canonical address is refused, naming the existing exact address.
+	// An unverified address must not learn whether an account exists. canonical and id come back so the caller reports a
+	// ban first.
 	if !profile.EmailVerified {
 		return canonical, id, &SignInError{Reason: "email_not_verified"}
 	}

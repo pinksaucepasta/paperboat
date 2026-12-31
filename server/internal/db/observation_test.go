@@ -98,8 +98,8 @@ func TestQueryObservationPostgres(t *testing.T) {
 	}
 }
 
-// A caller that gives up mid-transaction costs its own connection only: the rollback on that closed connection used to be
-// read as a lost server and emptied the pool, so every other session planned and prepared everything again.
+// A caller that gives up mid-transaction costs its own connection only: the failing rollback must not read as a lost
+// server and empty the pool.
 func TestCanceledTransactionKeepsTheOtherConnectionsOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

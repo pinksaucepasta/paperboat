@@ -11,8 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
-// http-01 composes without any DNS company, which is what a staging stack
-// has. dns-01 without its key must still refuse to start.
+// http-01 composes without any DNS company. dns-01 without its key must still refuse to start.
 func TestCertificateChallengeComposition(t *testing.T) {
 	cfg := config.Default()
 	cfg.Certificates = config.Certificates{

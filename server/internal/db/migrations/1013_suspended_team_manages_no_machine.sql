@@ -1,6 +1,6 @@
 -- +goose Up
--- User decision 2026-12-24: the owner and admins of a suspended team manage nothing on its machines. 590's function with that
--- one condition more, so every caller refuses it.
+-- The owner and admins of a suspended team manage nothing on its machines: the function of 590 with that one condition
+-- more, so every caller refuses it.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_management_allowed(actor text, machine text)
@@ -38,5 +38,5 @@ $function$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

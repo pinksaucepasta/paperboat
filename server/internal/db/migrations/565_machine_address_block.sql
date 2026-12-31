@@ -1,9 +1,7 @@
 -- +goose Up
--- Machine addresses move to their own block of each account's 127.100/16 (user decision 2026-12-11):
--- 127.100.0.0/24 is for Paperboat's local services (127.100.0.1 is the browser gateway), 127.100.1.1 .. 127.100.127.254
--- are machines (slots 257..32766, last octet 1..254), and 127.100.128.0/17 is kept for agentless devices. The check is
--- NOT VALID: new rows must use the block at once, 566 moves the rows outside it and 567 validates. The allocator starts
--- at slot 257 and stops at 32766; otherwise it is 199's.
+-- Machine addresses have their own block of each account's 127.100/16: 127.100.0.0/24 is Paperboat's local services,
+-- 127.100.1.1 .. 127.100.127.254 machines (slots 257..32766, last octet 1..254), 127.100.128.0/17 agentless devices.
+-- NOT VALID: new rows use the block at once, 566 moves the others and 567 validates.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.control_sync_leases DROP CONSTRAINT control_sync_leases_address_slot_check,
  ADD CONSTRAINT control_sync_leases_address_slot_check

@@ -11,13 +11,10 @@ import (
 	"testing"
 )
 
-// strictDecoders lists every server function that still refuses unknown JSON fields, with why. Requests
-// from released pb, pbh, edge and relay builds must ignore fields a newer build adds (from launch on the
-// server serves the current and previous release); only these may stay strict: signed authorization
-// claims, values the server minted itself, operator/console bodies (our web apps are always current),
-// and local files. A new strict decoder on a receiver path fails TestNoNewStrictReceivers. Because an older
-// server ignores what it does not know, a new field that narrows access must be fail-closed: a new route
-// or a capability the sender checks first (shared/capver), never a silently ignorable body field.
+// strictDecoders lists every server function that still refuses unknown JSON fields, with why. Requests from released
+// pb, pbh, edge and relay builds must ignore fields a newer build adds; only signed authorization claims, values the
+// server minted, operator/console bodies and local files may stay strict. A field that narrows access must be
+// fail-closed (a new route or a capability, shared/capver), never a silently ignorable body field.
 var strictDecoders = map[string]string{
 	"internal/controlplane/config_repository_access.go:replay":            "server-minted grant read back from its own database",
 	"internal/controlplane/helper_proof.go:strictProofJSON":               "signed helper proof claims",

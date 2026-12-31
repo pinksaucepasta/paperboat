@@ -26,10 +26,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Browser terminals always use Paperboat's managed edges at its own domain (user decision). On PostgreSQL with the
-// real carrier attachment and terminal decision: a terminal is held on a managed edge, the workspace switches to
-// its own servers (self-hosted-only), the terminal stays attached through the rechecks, and a new terminal of
-// that workspace is admitted on the managed edge at the same hostname, never on the customer's server.
+// Browser terminals always use Paperboat's managed edges at its own domain: a terminal stays attached when the
+// workspace switches to its own servers, and a new one is admitted on the managed edge at the same hostname, never
+// on the customer's server.
 func TestHeldBrowserTerminalSurvivesAnEdgeModeSwitchPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -103,9 +103,8 @@ SELECT 'control_plane_signed','session_'||$4||$1||g,$1||'_m_'||g,$1,$1||'_env_'|
 	return ceilingTeam{t: t, ctx: ctx, store: store, user: user, team: team, exec: exec, value: value, addSessions: addSessions, revoked: revoked}
 }
 
-// Deleting a team at its plan ceiling (12,001 bindings) ran three row-level triggers once per binding: 5.4 s unloaded,
-// holding locks (migration 416). They now run once per statement. This fills a team to that size with real access
-// sessions to revoke, times the bulk delete, and checks that no trigger on the table fires per row on a delete.
+// Team binding triggers run once per statement. This fills a team to its ceiling with real access sessions to revoke,
+// times the bulk delete, and checks that no trigger on the table fires per row on a delete.
 func TestCeilingSizedTeamBindingDeleteRunsStatementTriggersOnPostgres(t *testing.T) {
 	c := newCeilingTeam(t)
 	ctx, store, user, team, exec, value, addSessions, revoked := c.ctx, c.store, c.user, c.team, c.exec, c.value, c.addSessions, c.revoked

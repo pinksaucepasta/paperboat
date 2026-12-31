@@ -7,11 +7,9 @@ import (
 	"time"
 )
 
-// G-17 (golden 2026-12-17): the machine of a served tunnel stopped; its carrier ended at once (closed_by_peer) but the
-// machine is swept offline only 90 s later, so the edges answered 503 tunnel_starting or 404 for minutes. The offline
-// list names the tunnel as soon as every carrier of its machine ended after being ready, while the machine is still
-// marked online; a tunnel whose machine has a ready carrier, or whose new carrier was never ready yet (starting), is
-// not listed; a machine swept offline is.
+// A machine's carriers end at once when it stops, but it is swept offline only later. The offline list names a tunnel
+// as soon as every carrier of its machine ended after being ready, so edges do not answer "starting" or 404 meanwhile;
+// a tunnel with a ready carrier, or a new one not yet ready, is not listed.
 func TestOfflineTunnelsListAStoppedMachinesTunnelAtOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()

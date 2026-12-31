@@ -27,7 +27,6 @@ const migrationsDir = "migrations"
 
 // postDeployMarker on a migration's first line makes it a post-deployment migration: a canary or rollout applies only
 // the migrations before the first pending one (MigratePreDeploy), and the full Migrate after the promote runs the rest.
-// GitLab's post-deployment migrations: https://docs.gitlab.com/development/database/post_deployment_migrations/
 const postDeployMarker = "-- +paperboat post-deploy"
 
 // Migrate applies every pending migration, post-deployment ones included.

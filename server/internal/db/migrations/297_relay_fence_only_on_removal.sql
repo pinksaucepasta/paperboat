@@ -1,13 +1,8 @@
 -- +goose Up
--- A relay-only pair cut off from the control plane went dark about two minutes into the cut: the server marked the
--- silent machine offline, and the machine trigger advanced its relay revocation generation, so the relay fenced the
--- grant the machine still held ("fence (generation 52, held 57)"). The triggers did the same to every counterpart
--- of a changed endpoint (a CLI session's certificate renewal or key rotation fenced each machine it ever reached).
--- A relay fence is a revocation: it now moves only for the endpoint whose own right ended (removed, revoked,
--- reinstalled, its certificate or session ended). online<->offline and a peer's change move only the configuration
--- generation, so a cut-off endpoint keeps relaying on its last grant until it is revoked (the Tailscale model:
--- tailscale derp/derpserver/derpserver.go verifyClient admits any node key the tailnet still knows; liveness never revokes it). A
--- counterpart of a removed endpoint needs no fence: the removed endpoint is itself fenced off the relay.
+-- A relay fence is a revocation: it moves only for the endpoint whose own right ended (removed, revoked, reinstalled,
+-- certificate or session ended). Going offline or a peer's change move only the configuration generation, so an
+-- endpoint cut off from the control plane keeps relaying on its last grant. A counterpart of a removed endpoint needs
+-- no fence: the removed endpoint is itself fenced off.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.advance_peer_network_for_machine() RETURNS trigger LANGUAGE plpgsql SET enable_seqscan = off AS $$

@@ -1,6 +1,6 @@
 -- +goose Up
--- Coordinator decision 2026-12-25: a team's own tunnel is open to a member, natively too, only while the team's single
--- sign-on lets them in, like the machine's other ports. 602's function with that one condition more (team_member_sso_ok).
+-- A team's own tunnel is open to a member, natively too, only while the team's single sign-on lets them in, like the
+-- machine's other ports.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, machine text, port integer) RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
@@ -50,5 +50,5 @@ $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

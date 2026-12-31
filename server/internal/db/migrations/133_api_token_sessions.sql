@@ -1,8 +1,7 @@
 -- +goose Up
--- F18-06: an API token used with pb becomes a token-backed CLI session. The session carries the
--- token; it authenticates only while the token is live, and every machine authorization of it
--- also checks the token's scope. The scope is stored like policy rules: machines by ID, tags and
--- every machine by name, resolved per request against the workspace's policy tags.
+-- An API token used with pb becomes a token-backed CLI session: it authenticates only while the token is live, and
+-- every machine authorization of it also checks the token's scope. The scope is stored like policy rules (machines by
+-- ID, tags and "every machine" by name), resolved per request.
 ALTER TABLE paperboat.cli_client_sessions ADD COLUMN api_token_id text REFERENCES paperboat.api_tokens(id);
 CREATE INDEX cli_client_sessions_api_token ON paperboat.cli_client_sessions(api_token_id) WHERE api_token_id IS NOT NULL;
 

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// F21-13 (#16): a proof nonce is used once until the proof expires; GET/HEAD are not reserved;
-// a keyed re-send is accepted only with the same Idempotency-Key, and a proof without a nonce is refused.
+// A proof nonce is used once until the proof expires; GET/HEAD are not reserved; a keyed re-send is accepted only with
+// the same Idempotency-Key, and a proof without a nonce is refused.
 func TestProofNonceIsUsedOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
@@ -68,9 +68,8 @@ func TestProofNonceIsUsedOnce(t *testing.T) {
 	}
 }
 
-// Support support_fb7b442e (2026-11-05 12:08:16Z): two concurrent signed requests of one edge each
-// deleted the signer's expired nonces and deadlocked (503 carrier_unavailable). Reserving a nonce
-// touches only its own row, so a lock another transaction holds on any other row never blocks it.
+// Reserving a nonce touches only its own row, so a lock another transaction holds on any other row never blocks it
+// (deleting the signer's expired nonces here deadlocked concurrent requests).
 func TestProofNonceReserveLocksOnlyItsOwnRowPostgres(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()

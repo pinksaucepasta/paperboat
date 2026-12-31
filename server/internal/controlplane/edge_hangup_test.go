@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// 2026-11-06 00:10:00Z: the same hang-up on an edge control request was reported as control_unavailable.
+// A hang-up on an edge control request is not reported as control_unavailable.
 func TestEdgeFailureOfAHungUpEdgeIsNotReportedAsAnOutage(t *testing.T) {
 	var logs bytes.Buffer
 	previous := slog.Default()

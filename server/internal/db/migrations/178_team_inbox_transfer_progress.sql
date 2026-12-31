@@ -1,7 +1,6 @@
 -- +goose Up
--- The sender's progress on a Team Inbox transfer (PLAN 3b File transfer modes): its mode, a transfer
--- state beside the approval status, why it is paused, and the bytes the destination committed. The
--- sender reports it at most every few seconds; total bytes come from the manifest.
+-- The sender's progress on a Team Inbox transfer: its mode, a transfer state beside the approval status, why it is
+-- paused, and the bytes the destination committed. Reported at most every few seconds; the total comes from the manifest.
 ALTER TABLE paperboat.team_inbox_requests
     ADD COLUMN transfer_mode text CHECK (transfer_mode IN ('automatic', 'unlimited')),
     ADD COLUMN transfer_state text CHECK (transfer_state IN ('sending', 'paused', 'done', 'failed')),

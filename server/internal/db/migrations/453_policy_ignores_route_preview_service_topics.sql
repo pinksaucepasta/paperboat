@@ -1,15 +1,8 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- A peer policy document (peersessions/policy_cache.go) was dropped by every bare machine_events notification of its
--- account. Prod 11-19: one account's private_routes, previews and machine_services topics bump about once a second, so
--- every configuration renewal of its 168 endpoints was a full build (~300 ms, 19 slow builds a minute). Those topics
--- wake daemons (Watch reads the bare keys) but name nothing the document reads: the tables it reads each notify
--- 'policy:<key>' themselves (migrations 334-366, 418, 443; TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres).
--- The cache now honours only 'policy:' payloads, and the topic publishers send one for every topic but these three.
--- The invalidation suite showed two writes that only these topics named: a private tunnel route edit and the machine
--- service toggle. The tables a document reads through machine_service_authorities (tunnels, tunnel_routes and the
--- toggle's user_machines columns) now notify 'policy:' themselves; the edge-route, carrier and lease tables behind the
--- topics are not read by a document.
+-- The peer policy cache honours only 'policy:' notifications: private_routes, previews and machine_services bump all
+-- the time and name nothing the document reads. The topic publishers send one for every other topic, and the tables
+-- read through machine_service_authorities (tunnels, tunnel_routes, the service toggle) notify it themselves.
 
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_peer_policy_tunnel() RETURNS trigger LANGUAGE plpgsql AS $$

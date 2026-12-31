@@ -10,10 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
-// Anybody who knows an address can enter wrong passwords for it, so at a sign-in they lock the network they come from, not the
-// account: its owner still gets in from elsewhere. Only maxGuesses in an hour, from many networks, lock the password itself.
-// Wrong codes go to Fail, for they need the password first; the two locks are apart, so that a new password ends only this one.
-// Prior art: better-auth packages/core/src/utils/ip.ts (limits per address).
+// Anybody who knows an address can enter wrong passwords for it, so at a sign-in they lock the network they come from,
+// not the account; only maxGuesses in an hour from many networks lock the password itself. Wrong codes go to Fail (they
+// need the password first); the two locks are apart, so a new password ends only this one.
 const maxGuesses = 100
 
 // guesses names the holder's rows in auth_rate_limits: one per network, one for all of them, and the lock.

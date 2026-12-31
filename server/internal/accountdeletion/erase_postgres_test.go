@@ -342,9 +342,8 @@ func (v fixedVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth
 	return auth.SignInProfile{Subject: v.subject, Email: v.email, EmailVerified: true, DisplayName: "Again"}, nil
 }
 
-// FIX-TEAMLOCK2: a deletion waits for its own account's ENV and teams, never for another account's. With
-// another account's ENV transaction open (ROW SHARE on the team write fence, that account's ENV lock) the
-// deletion completes; with the deleted account's own ENV transaction open it waits until that one ends.
+// A deletion waits for its own account's ENV and teams, never for another account's: it completes while another
+// account's ENV transaction is open, and waits while the deleted account's own one is.
 func TestAccountDeletionWaitsOnlyForItsOwnAccount(t *testing.T) {
 	f := newFixture(t)
 	u := f.user("scoped")

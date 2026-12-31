@@ -1,9 +1,7 @@
 -- +goose Up
--- F1 follow-up: a plain drain promises carriers valid until drain_deadline (nodedrain). Self-hosted tunnel routes and
--- non-managed-only previews ask node_route_eligible / node_preview_eligible, which went only through
--- publication_edge_nodes (ready nodes only), so they dropped the moment a drain started. publication_edge_nodes keeps
--- excluding draining nodes (it drives DNS and new placement); eligibility additionally accepts a node that is draining
--- before its deadline and otherwise passes the same per-node checks. Same gate as endpoints/edge.go.
+-- A draining node keeps its carriers valid until drain_deadline. publication_edge_nodes keeps excluding draining nodes
+-- (DNS and new placement), so eligibility also accepts a draining node before its deadline that passes the same checks
+-- (as endpoints/edge.go does).
 
 SET LOCAL lock_timeout = '5s';
 
@@ -47,5 +45,5 @@ END
 $function$;
 -- +goose StatementEnd
 -- +goose Down
--- Forward only (zero users; reinstall a test database instead).
+-- Forward only.
 SELECT 1;

@@ -1,6 +1,5 @@
 -- +goose Up
--- Server nodes are equal peers (PLAN 3b "Regional control plane"): every node heartbeats its own row here,
--- the shared database is the one record of which nodes exist, and any node's panel reads the same rows.
+-- Server nodes are equal peers: each heartbeats its own row here, and any node's panel reads the same rows.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.control_server_nodes (
     id text PRIMARY KEY CHECK (octet_length(id) BETWEEN 1 AND 128),

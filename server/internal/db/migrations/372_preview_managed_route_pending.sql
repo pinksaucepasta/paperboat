@@ -1,9 +1,6 @@
 -- +goose Up
--- decoratePreviewEndpoints ran one view-heavy statement (preview_routes twice, node_workspace_edge_eligible per edge) for
--- every preview it returned: on every GET, list item and renewal. Planning it took 326 ms for 30 ms of execution (staging,
--- 170 live previews, 2026-11-16), so a machine's renewals and a create's ten status polls were planning-bound and 749 of
--- 972 previews lost their owner. As a PL/pgSQL function with force_generic_plan (the pattern of migration 296) the plan is
--- kept for the session. Body and result are the statement's third column, unchanged.
+-- The pending flag of a preview's managed route as a PL/pgSQL function with force_generic_plan: planning the statement
+-- cost many times its execution, on every preview read.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.preview_managed_route_pending(wanted_preview text)

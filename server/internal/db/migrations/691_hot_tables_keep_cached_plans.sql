@@ -1,9 +1,6 @@
 -- +goose Up
--- PostgreSQL discards every cached plan that reads a table when that table is analyzed or vacuumed, in every connection.
--- These tables are small and updated by every heartbeat, so the default thresholds (50 rows + 10 or 20 %) had them
--- analyzed about once a minute each, and the plans of the access and routing functions were made again each time:
--- runtime_carrier_valid takes 7.9 ms with a new plan and 0.2 ms with a kept one. Their rows are read by key and their
--- updates are HOT, so neither the statistics nor the dead rows need that pace.
+-- Analyze or vacuum discards every cached plan reading a table, in every connection, and these small heartbeat tables
+-- were analyzed about once a minute. They are read by key and updated HOT, so they need neither pace.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 DO $$

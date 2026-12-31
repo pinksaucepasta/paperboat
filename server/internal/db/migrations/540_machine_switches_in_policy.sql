@@ -1,13 +1,9 @@
 -- +goose Up
--- One way to turn a service off on a machine: the access policy (user decision 2026-12-04). The per-machine switch
--- (pb machine capabilities) is gone; a deny rule in the machine's home policy (its owner's personal policy, or the
--- owning team's for a team machine) replaces it:
---   src ["*"]           turns the service off on that machine for everyone, the owner and every team included;
---   src the owner       (user, role or group naming the owner of a personal machine) takes it from the owner alone.
--- A deny beats the owner default (prior art: Tailscale applies the tailnet policy to a node's own owner with no bypass,
--- ref/tailscale tailcfg/tailcfg.go:2767 SSHAction.Reject, ssh/tailssh/tailssh.go:389). Only a deny covering every port
--- (together) counts here (shortcut: an owner's partial private_access port deny is not enforced for the owner; upgrade when
--- someone needs per-port self-limits).
+-- A service is turned off on a machine by a deny rule in its home policy (the owner's, or the owning team's):
+-- src ["*"]           off for everyone, owner and teams included;
+-- src the owner       (user, role or group naming the owner of a personal machine) off for the owner alone.
+-- A deny beats the owner default. Only a deny covering every port counts here, so an owner's partial private_access
+-- port deny is not enforced for the owner.
 SET LOCAL lock_timeout = '5s';
 
 -- 542 derives a tunnel_host switch (tunnel_manage) next to preview_launch, and the switches are copied into the observed

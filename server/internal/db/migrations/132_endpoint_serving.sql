@@ -4,13 +4,10 @@
 -- endpoints, so a rollout never strands a preview on an edge that cannot admit its route.
 ALTER TABLE paperboat.control_tunnel_nodes ADD COLUMN endpoints_epoch text;
 
--- PLAN 3a step 2: one read model for "where is this preview served". Until the per-preview carrier
--- path is deleted (step 5) a preview is served either by its own carrier attachment or, when its
--- agent serves endpoints, by an endpoint route on the agent's runtime carrier. Every reader of
--- preview serving state reads this view; only the old attachment writers touch the table.
--- An endpoint route appears only on an edge that observed it within 30 s over a valid runtime
--- carrier, so DNS and browser access never name an edge that lacks the route. An endpoint route has
--- no lease generation of its own (renewal never fences it), so it reports 1.
+-- One read model for "where is this preview served": its own carrier attachment, or an endpoint route on the agent's
+-- runtime carrier. Every reader uses this view; only the attachment writers touch the table. An endpoint route appears
+-- only on an edge that observed it within 30 s over a valid carrier. It has no lease generation of its own, so it
+-- reports 1.
 -- +goose StatementBegin
 CREATE VIEW paperboat.preview_routes AS
 SELECT a.preview_id, a.account_id, a.operation_id, a.owner_machine_id, a.owner_session_id, a.host_id,

@@ -1,6 +1,6 @@
 -- +goose Up
--- Leases outside the machine block (565) get new slots from the allocator, one account at a time (a few test
--- machines pre-launch). The insert publishes the account's inventory, so daemons pick up the new address.
+-- Leases outside the machine block (565) get new slots from the allocator, one account at a time. The insert publishes
+-- the account's inventory, so daemons pick up the new address.
 -- +goose StatementBegin
 DO $$
 DECLARE

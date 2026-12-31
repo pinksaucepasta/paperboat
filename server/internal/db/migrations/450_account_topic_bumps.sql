@@ -1,12 +1,7 @@
 -- +goose Up
--- An account topic's generation was one row that every machine event of the account updated in its own transaction
--- (publish_account_topic). Two serializable transactions that update the same row cannot both commit: a revoke lost
--- that race to every enrollment of its account, all 10 retries, and returned 40001 to the user (CI 2026-11-19, tiny
--- predicate-lock pool test, 1 run in 8). A publish now appends a bump row (inserts never conflict); a topic's
--- generation is its base row plus its bumps, and the usermachines worker folds bumps into the base row in bounded
--- batches (fold_account_topic_bumps), so the sum only grows. The table becomes account_topic_base and
--- account_topic_generations a view of base + bumps per account and topic, so every reader is unchanged (machineevents
--- changed, peersessions meshSignal); an account_id filter is pushed into both branches (both indexed).
+-- One generation row per account topic, updated by every machine event, makes serializable transactions fail with
+-- 40001. A publish appends a bump row instead; a topic's generation is its base row plus its bumps, folded in batches
+-- (fold_account_topic_bumps), so the sum only grows. account_topic_generations is now a view, so readers are unchanged.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 ALTER TABLE paperboat.account_topic_generations RENAME TO account_topic_base;

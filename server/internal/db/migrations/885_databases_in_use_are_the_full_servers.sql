@@ -3,5 +3,5 @@
 INSERT INTO paperboat.installation_edition(edition) SELECT 'full' WHERE EXISTS(SELECT 1 FROM paperboat.users) ON CONFLICT DO NOTHING;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

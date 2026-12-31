@@ -976,13 +976,11 @@ SET desired_revision = desired_revision + 1, applied_revision = 0, applied_node_
 WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached','replacing');
 
 -- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
--- This is a complete desired snapshot for one edge process.  A missing row is
--- therefore an explicit authorization absence, while a failed query must
--- leave the edge's last-known-good registry untouched.
--- A tunnel on the endpoint engine (PLAN 3a step 4): its route rides on the agent's runtime carrier
--- to this edge. The carrier identity (tunnel, connector, session, generations, config hash) is the
--- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
--- edge process that serves tunnel endpoints is told.
+-- This is a complete desired snapshot for one edge process: a missing row is an explicit authorization absence, while a
+-- failed query must leave the edge's last-known-good registry untouched.
+-- A tunnel on the endpoint engine rides on the agent's runtime carrier to this edge: the carrier identity is that
+-- carrier's, as the edge admitted it, and the route id names the tunnel route. Only an edge process that serves tunnel
+-- endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
  -- The valid carriers of the machines with a tunnel here, in one pass; the account's edge eligibility runs once per account,
  -- not once per route.

@@ -22,10 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-// Config sync a team's policy starts: a config_sync rule with "start". On a machine the team owns it starts by itself; on
-// a member's own machine only after that member accepted this repository and branch, and again after the paths it writes
-// changed. The rule is read from the policy on every step, never kept: what it no longer says stops.
-// Prior art: Tailscale and Headscale nodeAttrs (a setting for the devices a target names); neither asks a device's owner.
+// Config sync a team's policy starts: a config_sync rule with "start". It starts by itself on a team's machine; on a
+// member's own only after that member accepted this repository and branch, and again after its written paths change.
+// The rule is read from the policy on every step, never kept.
 
 type teamSyncState string
 

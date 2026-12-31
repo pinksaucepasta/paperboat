@@ -95,5 +95,5 @@ END
 $function$;
 -- +goose StatementEnd
 -- +goose Down
--- Forward only: the previous binding copy is not rebuilt (zero users; reinstall a test database instead).
+-- Forward only: the previous binding copy is not rebuilt.
 SELECT 1;

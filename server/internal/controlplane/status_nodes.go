@@ -21,10 +21,9 @@ type StatusNode struct {
 
 const maxStatusNodes = 200
 
-// ListStatusNodes lists the managed (operator-claimed, global) edge and relay roles in enabled regions that the page
-// should show: ready, or offline (a node that missed its heartbeat stays listed so it reads red). A node that is not yet
-// ready after enrolment (or with no endpoint yet), draining, retired or in a disabled region is not listed, so enrolling or removing a node in the
-// panel adds or removes its status unit by itself (prior art: tailscale cmd/derpprobe probes the nodes of the DERP map).
+// ListStatusNodes lists the managed edge and relay roles in enabled regions that the status page shows: ready, or
+// offline (so it reads red). Nodes not yet ready, draining, retired or in a disabled region are left out, so enrolling
+// or removing a node adds or removes its status unit by itself.
 func (s *EdgeService) ListStatusNodes(ctx context.Context) ([]StatusNode, error) {
 	rows, err := s.store.SQL().QueryContext(ctx, `
 SELECT DISTINCT n.id, role, r.id, r.display_name, coalesce((SELECT max(v.name) FROM selfhost_installations o JOIN selfhost_servers v ON v.server_id=o.server_id WHERE o.node_id=n.id AND o.state='active'),''), n.endpoint_host, n.endpoint_tcp_port

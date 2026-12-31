@@ -1,9 +1,7 @@
 -- +goose Up
--- A login's relay grant pairs with a team's machines for up to 12 hours, also when the team is deleted or suspended, or
--- its plan or the single sign-on that let the login in runs out, before that. The login's row now names the teams its grants depend on, and
--- the relays refuse those grants once one of the teams is lost (controlplane relayFloor). Nothing is written when it
--- happens: a plan and a sign-in run out without a write, and fencing every member's logins in the transaction that suspends a large
--- team lost all its retries to the logins' own renewals.
+-- A login's relay grant pairs with a team's machines for up to 12 hours, so its row names the teams it depends on and
+-- relays refuse the grant once one is lost (controlplane relayFloor). Nothing is written when that happens: a plan or
+-- sign-in runs out without a write, and fencing a large team's logins on suspension would lose to their own renewals.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.peer_network_identities ADD COLUMN relay_teams text[] NOT NULL DEFAULT '{}';
 

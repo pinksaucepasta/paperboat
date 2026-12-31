@@ -1,9 +1,7 @@
 -- +goose Up
--- The functions the hot paths still ran as SQL functions (runtime observation, carrier attachment, the edges' ingress pull,
--- access checks). A SQL function holding a sublink is not inlined, and PostgreSQL 17 parses and plans it, and every SQL
--- function nested in it, again for each calling statement: 170-1,090 us a call. PL/pgSQL with a generic plan keeps the plan
--- for the session (the pattern of migrations 296, 553 and 554). Bodies, volatility and results are unchanged;
--- use_column resolves a name that is both an argument and a column the way a SQL function does.
+-- The hot path functions as PL/pgSQL with a generic plan, so the plan is kept for the session (a SQL function holding a
+-- sublink is planned again for each calling statement). Bodies, volatility and results are unchanged; use_column
+-- resolves a name that is both argument and column as a SQL function does.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_capability_allowed(actor text, machine text, capability text)

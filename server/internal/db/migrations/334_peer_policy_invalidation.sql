@@ -1,15 +1,9 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- The server keeps each endpoint's peer policy document in memory (peersessions/policy_cache.go) and drops it when a
--- machine_events notification names one of its parties: its endpoint, its machine, its account, or a peer's. The
--- topic triggers already notify for most writes, but not for every input the document reads (grant and admission
--- rows on the client side, certificates, environments, terminal grants, policy rules, recording keys, ...). This is
--- the one owner of the rest: publish_peer_policy sends 'policy:<key>' notifications (no generation row is written,
--- and waiting hosts ignore the prefix), and every table the document reads gets a trigger that names the parties
--- the change can affect. A team change names the whole team: every member's account, its owner, and every machine
--- the team owns or is shared.
--- Prior art: headscale recompiles on every policy-relevant write (hscontrol/policy/v2/policy.go updateLocked); NetBird
--- bumps the account network serial on every write (management/server/types/account_components.go).
+-- The server caches each endpoint's peer policy document (peersessions/policy_cache.go) and drops it when a
+-- notification names one of its parties. Topic triggers do not cover every input, so publish_peer_policy sends
+-- 'policy:<key>' notifications (no generation row), with a trigger on every table the document reads. A team change
+-- names every member, the owner and every machine the team owns or is shared.
 
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_peer_policy(keys text[]) RETURNS void LANGUAGE sql AS $$

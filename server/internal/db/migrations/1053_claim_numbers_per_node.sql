@@ -5,5 +5,5 @@ SELECT pg_advisory_xact_lock(1885686843);
 SELECT paperboat.reclaim_public_ports_v1(scope_kind,scope_id) FROM paperboat.selfhost_pool_policies WHERE capability='tunnel' AND mode='self-hosted-only' ORDER BY scope_kind,scope_id;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

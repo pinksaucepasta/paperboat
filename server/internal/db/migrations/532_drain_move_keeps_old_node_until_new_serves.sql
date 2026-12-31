@@ -72,5 +72,5 @@ END
 $function$;
 -- +goose StatementEnd
 -- +goose Down
--- Forward only (zero users; reinstall a test database instead).
+-- Forward only.
 SELECT 1;

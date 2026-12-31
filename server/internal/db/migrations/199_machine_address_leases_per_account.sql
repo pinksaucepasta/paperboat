@@ -1,16 +1,8 @@
 -- +goose Up
 -- contract-after: 184
--- Machine local addresses are per account (PLAN 3b "Multi-account hosts", release B, the contract step after 184):
--- a lease is one (account, machine) with a slot that is unique only inside its account, in 127.100/16 (slots 2..65534,
--- last octet 1..254). The global pool is gone: the slot primary key and unique(machine_id) (two accounts may hold the
--- same slot, and one machine has a lease per account that can see it), the /10 pool table and its quarantine, released
--- rows and their release stamp (a deleted machine's leases are deleted with it), the sync tags (no reader left since
--- the control sync server was deleted), and the global allocator ensure_control_sync_lease. One allocator remains,
--- ensure_machine_address_leases(account, machines): set-based, serialized per account by an advisory lock, lowest free
--- slots of that account; nothing takes a table lock.
--- Prior art: Tailscale hands each node one address from 100.64.0.0/10 and keeps it when shared; here each account has
--- its own 127.100/16 because the addresses are local to a computer, and the host guard resolves clashes between the
--- accounts of one computer.
+-- Contract step after 184: a lease is one (account, machine), its slot (2..65534 in 127.100/16, last octet 1..254)
+-- unique only inside the account. The global pool and its allocator are gone. ensure_machine_address_leases(account,
+-- machines) is the one allocator: set-based, serialized per account by an advisory lock, lowest free slots, no table lock.
 
 -- Released rows (quarantine) and rows without an owner account go.
 DELETE FROM paperboat.control_sync_leases WHERE machine_id IS NULL OR account_id IS NULL;

@@ -1,9 +1,6 @@
 -- +goose Up
--- The revocation trigger bumped the owner's peer_network topic once per inserted row: revoking 9,000 certificates in
--- one statement updated the same account_topic_generations row 9,000 times, each update walking the versions the
--- statement had already left (2.7 s of trigger time, quadratic). It now runs once per statement over its transition
--- table: one bump per account however many rows (6.6 ms). Prior art: PostgreSQL transition tables
--- (REFERENCING NEW TABLE) are the documented way to make a per-row trigger set-based.
+-- The revocation trigger runs once per statement over its transition table: one bump per account however many rows.
+-- Per row, one statement updates the same generation row thousands of times, which is quadratic.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.publish_peer_certificate_revocations() RETURNS trigger
     LANGUAGE plpgsql AS $$

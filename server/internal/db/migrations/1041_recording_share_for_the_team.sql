@@ -6,5 +6,5 @@ ALTER TABLE paperboat.recording_shares
  ADD CONSTRAINT recording_shares_audience_check CHECK (audience IN ('public', 'specific_emails', 'team')) NOT VALID;
 
 -- +goose Down
--- Forward only (zero users).
+-- Forward only.
 SELECT 1;

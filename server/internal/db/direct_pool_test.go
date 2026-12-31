@@ -41,7 +41,7 @@ func TestOpenWithoutDirectDSNUsesPooledDSN(t *testing.T) {
 }
 
 // startup_params=false is the pooler setting: no startup parameters and no named prepared statements on the pooled
-// pool, which PgBouncer in transaction mode cannot honour (F21-15). The direct pool and the default keep both.
+// pool, which PgBouncer in transaction mode cannot honour. The direct pool and the default keep both.
 func TestPoolerModeSendsNoStartupParamsAndUsesUnnamedStatements(t *testing.T) {
 	off := false
 	for _, tc := range []struct {

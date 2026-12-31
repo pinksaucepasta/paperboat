@@ -1,10 +1,8 @@
 -- +goose NO TRANSACTION
 -- +goose Up
 SET lock_timeout = '5s';
--- Two indexes ended in a column that every heartbeat moves, so no heartbeat could be a HOT update: each one wrote a new
--- entry into every index of the table, and the dead entries had the 26-row control_tunnel_nodes vacuumed every minute
--- (36,109 times in 25 days). A vacuum also discards every cached plan that reads the table, in every connection.
--- registry_expires_at filters the few ready nodes of a region; a machine has one update observation.
+-- Indexes ending in a column every heartbeat moves prevent HOT updates: every heartbeat then writes every index, and
+-- the constant vacuums discard cached plans. registry_expires_at filters the few ready nodes of a region.
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.control_tunnel_nodes_ready_region;
 CREATE INDEX CONCURRENTLY control_tunnel_nodes_ready_region ON paperboat.control_tunnel_nodes (state, ready, region);
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.control_tunnel_nodes_regional_candidates;

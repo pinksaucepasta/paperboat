@@ -1,15 +1,8 @@
 -- +goose Up
--- observed_capabilities had two writers with different sets: the runtime observation (every heartbeat:
--- file_receive, preview_launch, terminal_host, session_host, keep_awake[, environment_injection]) and the
--- capability-apply report (file_receive, preview_launch, terminal_host, session_host, ssh_host). The
--- column flipped on every write, so 162's inventory trigger stormed and had to be reverted (171).
--- Both writers now compute the column with one function: the runtime's reported set, plus ssh_host when
--- the applied capability selection has it (only the apply report knows ssh_host), sorted and deduplicated. Equal inputs give an equal value, so the trigger moves the inventory topic
--- only on a real change (start-up, update, capability change).
--- Prior art: Tailscale keeps one Hostinfo per node, sent by the node, and sends a peer change only
--- when it differs.
--- The capability-apply report's selection gets its own column: it used to be read back from
--- observed_capabilities, which the runtime also wrote.
+-- observed_capabilities is computed by one function for both writers (runtime observation and capability-apply
+-- report): the runtime's set, plus ssh_host when the applied selection has it, sorted and deduplicated. Equal inputs
+-- give an equal value, so the inventory topic moves only on a real change. The apply report's selection gets its own
+-- column.
 ALTER TABLE paperboat.user_machines ADD COLUMN capabilities_applied text[] NOT NULL DEFAULT '{}';
 UPDATE paperboat.user_machines SET capabilities_applied = CASE
   WHEN capabilities_status = 'applied' AND capabilities_observed_version = capabilities_desired_version THEN configured_capabilities

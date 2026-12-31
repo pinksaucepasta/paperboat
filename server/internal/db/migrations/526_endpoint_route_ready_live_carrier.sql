@@ -1,13 +1,7 @@
 -- +goose Up
--- Every-holder readiness (preview gate and managed pending flag, 525; address move) counts only edges on which
--- the machine's carrier is up or still attaching (ra.ready, set by that edge's own report). An assignment is made for every carrier
--- row, including one to an edge the machine never managed to reach (firewalled, attach failing), and that edge
--- could never observe the route, so the preview never became ready (F2, support_f5af40d7). An edge whose carrier
--- is up still has to serve the route (525's guarantee); with no carrier up anywhere it stays not ready.
--- An edge whose carrier is only connecting (first attach, worker handover, edge restart: attached_at is reset
--- whenever a new carrier is assigned there) is still waited for during a bounded attach window, 45 s (the agent's
--- connect takes up to 12 s per try with backoff), so a slow second edge does not get a 404/502 or lose the old
--- address of a move. Any-holder mode is unchanged: observed_ready already requires a ready carrier.
+-- Every-holder readiness counts only edges where the machine's carrier is up or attaching: an assignment also exists for
+-- an edge the machine never reached, which could never observe the route. A carrier still connecting is waited for
+-- during a 45 s attach window, so a slow second edge loses nothing. Any-holder mode is unchanged.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.runtime_carrier_attachments ADD COLUMN attached_at timestamptz NOT NULL DEFAULT now();
 -- +goose StatementBegin

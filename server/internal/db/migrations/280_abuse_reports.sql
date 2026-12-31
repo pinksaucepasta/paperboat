@@ -1,8 +1,7 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Abuse reports (phishing, malware, ...) about links Paperboat serves, from anyone, no account needed
--- (edge abuse plan 3.6.2). Operators act on them; rows older than 180 days are deleted by the writer.
--- No reporter IP is kept.
+-- Abuse reports about links Paperboat serves, from anyone, no account needed. Operators act on them; rows older than
+-- 180 days are deleted by the writer. No reporter IP is kept.
 CREATE TABLE paperboat.abuse_reports (
     id text PRIMARY KEY CHECK (id ~ '^abuse_[0-9a-f-]{36}$'),
     hostname text NOT NULL CHECK (char_length(hostname) BETWEEN 1 AND 253),

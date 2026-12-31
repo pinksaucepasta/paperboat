@@ -355,12 +355,9 @@ func (s *Service) raiseFloor(ctx context.Context, run Run, stage *StageState) (b
 	return err == nil, err
 }
 
-// retire refuses the old keys: the retiring CAs are removed at once (not when their certificates expire: they may
-// be forged) and the stage waits until machines fetched the CA set without them. The old mint keys are withdrawn
-// last, MintDrain after the run began: before that, machines still hold credentials signed by them and would be
-// refused by the server until they renew (the drill of 2026-11-18 left both machines offline for the credential's
-// remaining life). The window is the price of not reinstalling machines; the operator who must cut it short revokes
-// the key by hand (control-plane-credential-rotation.md, Emergency revocation).
+// retire refuses the old keys. Retiring CAs go at once (they may be forged) and the stage waits until machines fetched
+// the set without them. Old mint keys go last, MintDrain after the run began: machines still hold credentials signed by
+// them until they renew. To cut that short an operator revokes by hand (control-plane-credential-rotation.md).
 func (s *Service) retire(ctx context.Context, run Run, stage *StageState) (bool, error) {
 	if done, _ := stage.Detail["cas_removed_all"].(bool); !done {
 		moved, committed, err := s.advanceAccounts(ctx, run.OperatorID, stage, `HAVING bool_or(state = 'retiring')`, "cas_removed")
