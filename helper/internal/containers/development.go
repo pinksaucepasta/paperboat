@@ -35,8 +35,33 @@ func StorageAnswers(ctx context.Context) error {
 	}
 }
 
-// KeepServices has the file storage and the error tracker in dir run until ctx ends, as the service of pbh does. The containers stay.
+const trackerSQLScript = `import sys
+from django.db import connection
+with connection.cursor() as cursor:
+    cursor.execute(sys.stdin.read())
+print("statement is done")
+`
+
+// trackerSQLInside is TrackerSQL for a computer that may have no psql: the statement runs in the tracker's own container.
+func trackerSQLInside(dir string) func(context.Context, string, string) error {
+	return func(ctx context.Context, _, sql string) error {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		said, err := trackerShell(ctx, TrackerContainer(dir), trackerSQLScript, func(to io.Writer) error {
+			_, err := io.WriteString(to, sql)
+			return err
+		})
+		if err != nil || !strings.Contains(said, "statement is done") {
+			return errors.New("holding the error tracker to its limits failed")
+		}
+		return nil
+	}
+}
+
+// KeepServices has the file storage and the error tracker in dir run until ctx ends, and holds the tracker to its limits, as the
+// service of pbh does. The containers stay.
 func KeepServices(ctx context.Context, dir, email string, out io.Writer) {
+	TrackerSQL = trackerSQLInside(dir)
 	s := &serverRuntime{dir: dir, c: ServerConfig{Email: email}, owner: installationOwner(dir), out: out}
 	var both sync.WaitGroup
 	both.Go(func() { s.keepStorage(ctx) })

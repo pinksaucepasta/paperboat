@@ -116,6 +116,12 @@ if docker version >/dev/null 2>&1; then
   grep -q '"uploaded": *true' <<<"$uploaded" || fail "nothing was stored: $uploaded"
   echo "a file of pb is in the file storage"
   browser services full || fail "file storage, error tracker or watcher"
+  # Its daily and size limits are set once a minute: a tracker that takes nothing takes errors again.
+  tracker_sql() { docker exec "$(docker ps --format '{{.Names}}' | grep 'paperboat-dev-.*-database')" psql -U postgres -Atc "$1" paperboat_glitchtip; }
+  tracker_sql "update organizations_ext_organization set is_accepting_events=false" >/dev/null
+  accepts() { [ "$(tracker_sql 'select bool_and(is_accepting_events) from organizations_ext_organization')" = t ]; }
+  until_true 150 accepts || fail "nothing holds the error tracker to its limits: $(grep 'error tracker has a problem' "$log")"
+  echo "the error tracker is held to its limits"
 else
   grep -q 'no file storage and no error tracker' "$log" || fail "make dev does not say what is missing without Docker"
   browser services || fail "watcher"
