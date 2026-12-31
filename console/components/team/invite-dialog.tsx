@@ -6,7 +6,15 @@ import Link from "next/link"
 import { useRef, useState } from "react"
 import { ApiError, clientConfigQuery, useApiQuery, type Workspace } from "@/lib/api"
 import { formatPrice, notLiveTitle, seatPreviewQuery, type BillingWorkspace } from "@/lib/billing"
-import { freeSeats, inviteAll, seatNeed, type Outcome, type SeatNeed, type SeatPurchase } from "@/lib/invite-seats"
+import {
+  freeSeats,
+  inviteAll,
+  seatNeed,
+  type InviteResult,
+  type Outcome,
+  type SeatNeed,
+  type SeatPurchase,
+} from "@/lib/invite-seats"
 import { invitationCheckQuery, memberNames, teamLive, type Team, type TeamRole } from "@/lib/teams"
 import { PreviewLine } from "@/components/billing/billing-sections"
 import { CopyRow } from "@/components/copy-button"
@@ -53,31 +61,56 @@ export function InviteDialog({
   onOpenChange,
   ...form
 }: InviteTo & { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [made, setMade] = useState<Outcome[]>()
+  const [made, setMade] = useState<InviteResult>()
+  // Kept here: sending goes on when the window is closed meanwhile, and what failed is said then too.
+  const [failed, setFailed] = useState<InviteResult>()
   if (made)
     return (
       <InvitationLinks
-        made={made}
+        made={made.outcomes}
+        seats={made.seats}
         onDone={() => {
           setMade(undefined)
           onOpenChange(false)
         }}
       />
     )
+  if (failed && !open)
+    return (
+      <Dialog open onOpenChange={() => setFailed(undefined)}>
+        <DialogContent className="gap-4 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{failed.error ? "No invitation was sent" : "Some invitations failed"}</DialogTitle>
+          </DialogHeader>
+          <InviteFailure result={failed} />
+          <DialogFooter>
+            <Button variant="secondary" size="lg" onClick={() => setFailed(undefined)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  const change = (next: boolean) => {
+    setFailed(undefined)
+    onOpenChange(next)
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite members</DialogTitle>
         </DialogHeader>
-        {open && <InviteForm {...form} onLinks={setMade} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <InviteForm {...form} failed={failed} onFailed={setFailed} onLinks={setMade} onDone={() => change(false)} />
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
 /** The links of a server that sends no email. They are shown once, so only Done closes this. */
-export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () => void }) {
+export function InvitationLinks({ made, seats = 0, onDone }: { made: Outcome[]; seats?: number; onDone: () => void }) {
   const links = made.filter((each) => each.url)
   const failed = made.filter((each) => each.error)
   return (
@@ -99,7 +132,7 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
             </li>
           ))}
         </ul>
-        {failed.length > 0 && <Outcomes outcomes={failed} />}
+        {failed.length > 0 && <InviteFailure result={{ outcomes: failed, seats }} />}
         <DialogFooter>
           <Button variant="secondary" size="lg" onClick={onDone}>
             Done
@@ -107,6 +140,27 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** What went wrong with an attempt, and that seats bought for it stay. */
+function InviteFailure({ result: { outcomes, seats, error } }: { result: InviteResult }) {
+  return (
+    <>
+      {error && (
+        <p className="text-sm text-destructive">
+          <ErrorMessage error={error} />
+        </p>
+      )}
+      {seats > 0 && (
+        <p className="text-sm">
+          {seats === 1
+            ? "1 seat was bought. It stays with the team."
+            : `${seats} seats were bought. They stay with the team.`}
+        </p>
+      )}
+      {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
+    </>
   )
 }
 
@@ -194,9 +248,16 @@ function InviteForm({
   team,
   owner,
   billing,
+  failed,
+  onFailed,
   onLinks,
   onDone,
-}: InviteTo & { onLinks: (made: Outcome[]) => void; onDone: () => void }) {
+}: InviteTo & {
+  failed?: InviteResult
+  onFailed: (result: InviteResult | undefined) => void
+  onLinks: (made: InviteResult) => void
+  onDone: () => void
+}) {
   const queryClient = useQueryClient()
   const [text, setText] = useShellState(
     "team/invite-dialog.tsx:text",
@@ -207,7 +268,6 @@ function InviteForm({
     setText(next)
   }
   const [role, setRole] = useShellState<TeamRole>("team/invite-dialog.tsx:role", "member")
-  const [outcomes, setOutcomes] = useState<Outcome[]>([])
   const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   const time = useTimeFormat()
   const emails = parseEmails(text)
@@ -249,25 +309,28 @@ function InviteForm({
         buys ? { quantity: need!.quantity, preview: preview.data! } : undefined,
         purchase,
       ),
-    onSuccess: (results) => {
+    onMutate: () => onFailed(undefined),
+    onError: (error) => onFailed({ outcomes: [], seats: 0, error }),
+    onSuccess: (result) => {
+      const results = result.outcomes
       change(
         results
           .filter((result) => result.error)
           .map((result) => result.email)
           .join("\n"),
       )
-      if (results.some((result) => result.url)) return onLinks(results)
+      if (results.some((result) => result.url)) return onLinks(result)
       if (results.every((result) => !result.error)) return onDone()
-      setOutcomes(results)
+      onFailed(result)
     },
     onSettled: () => {
       running.current = false
     },
   })
-  const seatRequired = outcomes.some((o) => o.error instanceof ApiError && o.error.code === "seat_required")
+  const seatRequired = failed?.outcomes.some((o) => o.error instanceof ApiError && o.error.code === "seat_required")
   const toBilling =
     billing?.can_manage &&
-    (need?.missing ? need.way === "granted" || need.way === "plan" || preview.isError || send.isError : seatRequired)
+    (need?.missing ? need.way === "granted" || need.way === "plan" || preview.isError || failed?.error : seatRequired)
   const blocked =
     (tight && (!check.data || check.isFetching)) ||
     (Boolean(need?.missing) && (!buys || !preview.data || preview.isFetching || preview.isError))
@@ -329,12 +392,8 @@ function InviteForm({
         billing && <SeatLine need={need} billing={billing} team={team} preview={preview} priced={buys} />
       )}
       {refused.length > 0 && <Outcomes outcomes={refused} />}
-      {outcomes.length > 0 && !refused.length && <Outcomes outcomes={outcomes} />}
-      {send.isError && (
-        <p className="text-sm text-destructive">
-          <ErrorMessage error={send.error} /> No invitation was sent.
-        </p>
-      )}
+      {failed && !refused.length && <InviteFailure result={failed} />}
+      {failed?.error && <p className="text-sm">No invitation was sent.</p>}
       <DialogFooter>
         {toBilling && (
           <Button

@@ -117,6 +117,7 @@ const preview = {
   next_invoice_at: "2027-01-20T00:00:00Z",
   product_code: "team-month",
   seats_bought: 2,
+  priced_at: 1798700000,
 }
 const overview = {
   usage_bytes: 0,
@@ -162,10 +163,11 @@ const run = (emails: string[], purchase: { current?: SeatPurchase } = {}, quanti
 
 test("the seats are bought first, once, then everybody is invited", async () => {
   const seen = server()
-  const out = await run(["b@example.test", "c@example.test"])
+  const { outcomes: out, seats } = await run(["b@example.test", "c@example.test"])
   expect(out.map(({ error }) => error)).toEqual([undefined, undefined])
   expect(seen).toMatchObject({ bought: 4, charged: 2, invited: ["b@example.test", "c@example.test"] })
   expect(seen.keys).toHaveLength(1)
+  expect(seats).toBe(2)
   // The purchase carries the price that was shown.
   expect(seen.shown).toEqual([preview])
 })
@@ -204,7 +206,8 @@ test("an unknown outcome is asked again with the same key while the seat is not 
 test("an invitation that fails after the payment is named, the seats stay, and a retry buys nothing", async () => {
   const refuse = ["bad@example.test"]
   const seen = server({ refuse })
-  const out = await run(["b@example.test", "bad@example.test"])
+  const { outcomes: out, seats } = await run(["b@example.test", "bad@example.test"])
+  expect(seats).toBe(2)
   expect(out.filter(({ error }) => error).map(({ email }) => email)).toEqual(["bad@example.test"])
   expect(seen).toMatchObject({ bought: 4, charged: 2 })
   refuse.length = 0

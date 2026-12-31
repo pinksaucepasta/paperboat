@@ -17390,6 +17390,11 @@ export interface components {
             product_code: string;
             /** @description The seats the team has before the change. */
             seats_bought: number;
+            /**
+             * Format: int64
+             * @description The second the price is for, in Unix time. A purchase within an hour costs exactly this.
+             */
+            priced_at: number;
         };
         WorkspaceTopupRequest: {
             product_code: string;

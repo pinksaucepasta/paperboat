@@ -90,7 +90,13 @@ func (s *WorkspaceService) reapplySeatReductionOnResume(ctx context.Context, cur
 
 // restoreSeatReduction puts a planned removal back at Stripe after the payment that released it failed. When that does not work
 // the plan is taken out of the workspace too, and the error says so: the renewal keeps the seats, and nothing says otherwise.
+//
+// It holds the subscription's reconcile gate from the read to the write, so a webhook at the same moment does not schedule the
+// removal a second time. Callers hold no database lock: the gate always comes first.
 func (s *WorkspaceService) restoreSeatReduction(ctx context.Context, subscription, workspaceID string) error {
+	gate := &subscriptionReconcileGates[subscriptionGate(subscription)]
+	gate.Lock()
+	defer gate.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	var err error

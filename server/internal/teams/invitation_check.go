@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 )
@@ -25,10 +24,8 @@ type InvitationCheck struct {
 
 const maximumInvitationCheck = 20
 
-var errOnlyChecked = errors.New("only checked")
-
-// CheckInvitations says for each address what Invite would do with it, in order, before seats are paid for them. It makes
-// the invitations in a transaction that it rolls back, so that two spellings of one address and the limits count as they will.
+// CheckInvitations says for each address what Invite would do with it, in order, before seats are paid for them. It only
+// reads, in one snapshot and without the membership lock, so nobody's change waits for it.
 func (s *Service) CheckInvitations(ctx context.Context, account, team string, r InvitationCheckRequest) ([]InvitationCheck, error) {
 	if r.Role == "" {
 		r.Role = "member"
@@ -37,38 +34,39 @@ func (s *Service) CheckInvitations(ctx context.Context, account, team string, r 
 		return nil, ErrInvalid
 	}
 	var out []InvitationCheck
-	err := s.inMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = make([]InvitationCheck, 0, len(r.Emails))
-		if err := LockTeam(ctx, tx, team); err != nil {
-			return err
-		}
-		t, err := readForWriteTx(ctx, tx, team, []string{account})
+		role, err := viewerRoleTx(ctx, tx, team, account)
 		if err != nil {
 			return err
 		}
-		m, ok := currentMember(t, account)
-		if !ok || t.Deleted || !mayGrantRole(m.Role, r.Role) {
+		if role == "" {
 			return ErrForbidden
 		}
-		if t.Suspended {
-			return ErrSuspended
-		}
-		if err = SSOGuardTx(ctx, tx, team, account); err != nil {
+		var deleted, suspended bool
+		if err = tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL,suspended FROM teams WHERE team_id=$1`, team).Scan(&deleted, &suspended); err != nil {
 			return err
 		}
+		if deleted || !mayGrantRole(role, r.Role) {
+			return ErrForbidden
+		}
+		if suspended {
+			return ErrSuspended
+		}
+		if _, err = SSOCheckTx(ctx, tx, team, account); err != nil {
+			return err
+		}
+		fresh := map[string]bool{} // addresses a new invitation goes to, as the server spells them
 		for _, email := range r.Emails {
-			seat, err := checkInvitationTx(ctx, tx, account, team, m.Role, r.Role, email)
+			seat, err := invitationSeatTx(ctx, tx, team, role, r.Role, email, fresh)
 			if err != nil && !isInvitationRefusal(err) {
 				return err
 			}
 			out = append(out, InvitationCheck{Email: email, Seat: seat, Refused: err})
 		}
-		return errOnlyChecked
+		return nil
 	})
-	if errors.Is(err, errOnlyChecked) {
-		return out, nil
-	}
-	return nil, err
+	return out, err
 }
 
 // isInvitationRefusal: an answer about the address, not a failure to look.
@@ -81,11 +79,11 @@ func isInvitationRefusal(err error) bool {
 	return false
 }
 
-func checkInvitationTx(ctx context.Context, tx *db.Tx, account, team, inviterRole, role, email string) (seat bool, err error) {
-	if email, err = emailpolicy.Normalize(ctx, tx, email); err != nil {
+func invitationSeatTx(ctx context.Context, tx *db.Tx, team, inviterRole, role, email string, fresh map[string]bool) (seat bool, err error) {
+	if email, err = emailpolicy.Normalize(ctx, tx, email); err != nil || fresh[email] {
 		return false, err
 	}
-	pending, err := checkNewInvitation(ctx, tx, team, InviteRequest{Email: email, Role: role})
+	pending, err := invitationAnswerTx(ctx, tx, team, InviteRequest{Email: email, Role: role}, len(fresh))
 	if err != nil {
 		return false, err
 	}
@@ -96,7 +94,6 @@ func checkInvitationTx(ctx context.Context, tx *db.Tx, account, team, inviterRol
 		}
 		return false, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role)
- VALUES($1,$2,$3,$4,now()+interval '1 hour',$5)`, "invitation_"+uuid.NewString(), team, email, account, role)
-	return err == nil, err
+	fresh[email] = true
+	return true, nil
 }

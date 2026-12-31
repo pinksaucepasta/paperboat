@@ -5870,6 +5870,7 @@ price_increase
 price_month
 price_verified
 price_year
+priced_at
 prices
 primary
 primary_email

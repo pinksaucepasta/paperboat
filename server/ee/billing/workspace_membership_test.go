@@ -28,6 +28,8 @@ type membershipStripeFake struct {
 	declines   int
 	// refuseReductions: Stripe takes no planned removal.
 	refuseReductions bool
+	// price is what a purchase costs now, by its change; nil is 750 a seat.
+	price func(billing.SeatChange) int64
 }
 
 func (f *membershipStripeFake) runProbe() {
@@ -75,6 +77,9 @@ func (f *membershipStripeFake) PreviewSeats(_ context.Context, in billing.SeatCh
 	amount := int64(0)
 	if in.Quantity > in.PreviousQuantity {
 		amount = int64(in.Quantity-in.PreviousQuantity) * 750
+		if f.price != nil {
+			amount = f.price(in)
+		}
 	}
 	return billing.SeatPreview{AmountDueNow: amount, Currency: "usd", NextInvoiceAmount: int64(in.Quantity) * 1500, NextInvoiceAt: in.PeriodEnd}, nil
 }

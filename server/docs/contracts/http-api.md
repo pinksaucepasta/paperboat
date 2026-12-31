@@ -148,7 +148,7 @@ those credentials, adopt a default, or apply configuration to a host.
 - `POST /v1/billing/workspaces/teams/{team_id}/portal`
 - `POST /v1/billing/workspaces/teams/{team_id}/topups`
 - `GET /v1/billing/workspaces/teams/{team_id}/seats/preview?quantity=N`
-- `POST /v1/billing/workspaces/teams/{team_id}/seats` (`{quantity, shown}`: `shown` is the preview the buyer saw; 409 `seats_changed` when it no longer holds)
+- `POST /v1/billing/workspaces/teams/{team_id}/seats` (`{quantity, shown}`: `shown` is the preview the buyer saw; priced at its `priced_at` for up to an hour; 409 `seats_changed` when it no longer holds)
 
 Product discovery uses `limit` (1–200, default 50) and `offset`, returning
 `{items,pagination:{limit,offset,total,next_offset}}`. Each product includes its

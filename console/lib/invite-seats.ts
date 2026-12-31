@@ -53,12 +53,15 @@ export function seatNeed(billing: BillingWorkspace, count: number, now: number):
   }
 }
 
+/** What came of one attempt: each address, the seats bought for them, and the error that stopped it before any invitation. */
+export type InviteResult = { outcomes: Outcome[]; seats: number; error?: Error }
+
 export type Outcome = { email: string; url?: string; error?: ApiError | Error }
 
 /** One attempt to buy a seat count: a retry sends the same key until the payment is known to have failed. */
 export type SeatPurchase = { quantity: number; key: string }
 
-/** Buys the seats shown, after the server said that each address can be invited. It throws when nobody may be invited yet. */
+/** Buys the seats shown, after the server said that each address can be invited. Returns how many; it throws when nobody may be invited yet. */
 async function buySeats(
   queryClient: QueryClient,
   workspace: Workspace,
@@ -72,7 +75,7 @@ async function buySeats(
     queryClient.fetchQuery(invitationCheckQuery(workspace.id, emails, role)),
   ])
   const need = seatNeed(billing, checks.filter(({ seat }) => seat).length, Date.now())
-  if (!need.missing) return
+  if (!need.missing) return 0
   if (checks.some(({ refused }) => refused))
     throw new ApiError(409, "invitation_refused", "Some addresses cannot be invited. Remove them first.")
   if (need.way !== "buy" || need.quantity !== shown.quantity)
@@ -87,6 +90,7 @@ async function buySeats(
     throw error
   }
   purchase.current = undefined
+  return need.missing
 }
 
 /**
@@ -100,10 +104,11 @@ export async function inviteAll(
   role: TeamRole,
   buy: { quantity: number; preview: ChangePreview } | undefined,
   purchase: { current?: SeatPurchase },
-): Promise<Outcome[]> {
+): Promise<InviteResult> {
+  let seats = 0
   if (buy)
     try {
-      await buySeats(queryClient, workspace, emails, role, buy, purchase)
+      seats = await buySeats(queryClient, workspace, emails, role, buy, purchase)
     } catch (error) {
       // The next try is about the price and the seats as they are now.
       await Promise.all(
@@ -131,5 +136,5 @@ export async function inviteAll(
       seatPreviewKey(workspace),
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   )
-  return results
+  return { outcomes: results, seats }
 }

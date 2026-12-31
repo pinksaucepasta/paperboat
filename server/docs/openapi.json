@@ -16827,7 +16827,8 @@
           "next_invoice_amount",
           "next_invoice_at",
           "product_code",
-          "seats_bought"
+          "seats_bought",
+          "priced_at"
         ],
         "properties": {
           "amount_due_now": {
@@ -16852,6 +16853,11 @@
           "seats_bought": {
             "type": "integer",
             "description": "The seats the team has before the change."
+          },
+          "priced_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The second the price is for, in Unix time. A purchase within an hour costs exactly this."
           }
         }
       },

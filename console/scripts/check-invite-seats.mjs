@@ -14,18 +14,21 @@ const expect = (ok, what) => {
 }
 
 /** A page of Acme as `scenario`, with `seats` over the stub's billing; `pay` answers a purchase. */
-async function step(name, { scenario = "rows", seats = {}, pay = () => 200, access }, run) {
+async function step(name, { scenario = "rows", seats = {}, pay = () => 200, access, stub }, run) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" })
   await context.addCookies([
     { name: "pb-dev-session", value: scenario, url: origin },
     { name: "pb-workspace", value: "acme", url: origin },
+    ...(stub ? [{ name: "pb-stub", value: stub, url: origin }] : []),
   ])
-  const world = { price: 600, bought: 7, used: 7, buys: [], invited: [] }
+  const world = { price: 600, bought: 7, used: 7, buys: [], invited: [], asked: [] }
   const refusal = (status, code, message) => ({ status, json: { error: { code, message } } })
   await context.route(/\/api\/v1\/billing\/workspaces\/teams\/acme$/, async (route) => {
     const response = await route.fetch()
     const { data } = await response.json()
-    await route.fulfill({ json: { data: { ...data, seats_bought: world.bought, seats_used: world.used, ...seats } } })
+    await route.fulfill({
+      json: { data: { ...data, seats_bought: world.bought, priced_at: 1798700000, seats_used: world.used, ...seats } },
+    })
   })
   await context.route(/\/teams\/acme\/seats(\/preview.*)?$/, async (route) => {
     const price = {
@@ -105,6 +108,7 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
       route.fulfill({ json: { data: { new_machine: access } } }),
     )
   const page = await context.newPage()
+  page.on("request", (request) => world.asked.push(new URL(request.url()).pathname))
   page.setDefaultTimeout(60_000)
   const dialog = page.getByRole("dialog")
   const invite = async (emails) => {
@@ -191,6 +195,27 @@ await step("an address the server refuses is named before anything is paid", {},
   await it.dialog.getByLabel("Email addresses").fill("new@example.test")
   await add(it.dialog, 1).waitFor()
   expect(it.world.buys.length === 0, `bought: ${it.world.buys}`)
+})
+await step("a window closed while sending still says what failed and what was bought", {}, async (it) => {
+  await it.invite("bad@example.test")
+  await add(it.dialog, 1).click()
+  await it.page.keyboard.press("Escape")
+  await it.says("1 seat was bought. It stays with the team.")
+  await it.says("bad@example.test")
+  await it.picture("closed-while-sending")
+  await it.dialog.getByRole("button", { name: "Done" }).click()
+  await it.dialog.waitFor({ state: "detached" })
+})
+await step("a server without billing offers no seats and asks nothing about them", { stub: "selfhost" }, async (it) => {
+  await it.invite("new@example.test")
+  const send = it.dialog.locator('button[type="submit"]')
+  await it.page.waitForTimeout(1000)
+  expect(!/seat/i.test(await it.dialog.innerText()), "the window speaks of seats")
+  await send.click()
+  await it.page.waitForFunction(() => !document.querySelector("#invite-emails"))
+  expect(it.world.invited.length === 1, `invited: ${it.world.invited}`)
+  const wrong = it.world.asked.filter((path) => /billing|invitations\/check/.test(path))
+  expect(wrong.length === 0, `asked: ${wrong}`)
 })
 await step("an admin sees who can add seats and cannot send", { scenario: "admin" }, async (it) => {
   await it.invite("new@example.test")

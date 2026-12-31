@@ -128,7 +128,7 @@ func TestPurchasedSeatHTTPContractPostgres(t *testing.T) {
 		if err = json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Data) != 6 || response.Data["seats_bought"] != float64(2) || response.Data["product_code"] != team || response.Data["amount_due_now"] != float64(750) || response.Data["currency"] != "usd" || response.Data["next_invoice_amount"] != float64(4500) || response.Data["next_invoice_at"] == nil {
+		if len(response.Data) != 7 || response.Data["priced_at"] == nil || response.Data["seats_bought"] != float64(2) || response.Data["product_code"] != team || response.Data["amount_due_now"] != float64(750) || response.Data["currency"] != "usd" || response.Data["next_invoice_amount"] != float64(4500) || response.Data["next_invoice_at"] == nil {
 			t.Fatal("seat response contract mismatch")
 		}
 	}

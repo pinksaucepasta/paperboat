@@ -34,9 +34,20 @@ type SeatPreview struct {
 	// ProductCode and SeatsBought are the plan and the seats the preview starts from.
 	ProductCode string `json:"product_code"`
 	SeatsBought int    `json:"seats_bought"`
+	// PricedAt is the second the proration was computed for; a purchase at that second costs exactly this.
+	PricedAt int64 `json:"priced_at"`
 }
 
-// covers says whether now is what the buyer was shown, or costs less: a proration shrinks by the second.
+// maximumPreviewAge is how long a shown price can be bought at.
+const maximumPreviewAge = time.Hour
+
+// buyable says whether the change can still be priced at the second that was shown: recent, not to come, and in this period.
+func (shown SeatPreview) buyable(in SeatChange, now time.Time) bool {
+	at := time.Unix(shown.PricedAt, 0)
+	return !at.After(now) && now.Sub(at) <= maximumPreviewAge && !at.Before(in.PeriodStart) && at.Before(in.PeriodEnd)
+}
+
+// covers says whether now, priced at the same second, is what the buyer was shown, or costs less.
 func (shown SeatPreview) covers(now SeatPreview) bool {
 	return shown.SeatsBought == now.SeatsBought && shown.ProductCode == now.ProductCode && shown.Currency == now.Currency &&
 		shown.NextInvoiceAt.Equal(now.NextInvoiceAt) && now.AmountDueNow <= shown.AmountDueNow && now.NextInvoiceAmount <= shown.NextInvoiceAmount
@@ -101,7 +112,7 @@ func (s *WorkspaceService) PreviewSeats(ctx context.Context, account, team strin
 
 func previewSeats(ctx context.Context, provider SeatProvider, in SeatChange) (SeatPreview, error) {
 	out, err := provider.PreviewSeats(ctx, in)
-	out.ProductCode, out.SeatsBought = in.ProductCode, in.PreviousQuantity
+	out.ProductCode, out.SeatsBought, out.PricedAt = in.ProductCode, in.PreviousQuantity, in.ProrationAt
 	return out, err
 }
 
@@ -140,6 +151,12 @@ func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string
 		return s.applySeatOperation(ctx, key)
 	}
 	in := first.change
+	if shown != nil {
+		if !shown.buyable(in, time.Now()) {
+			return SeatPreview{}, ErrSeatsChanged
+		}
+		in.ProrationAt = shown.PricedAt
+	}
 	if in.Preview, err = previewSeats(ctx, provider, in); err != nil {
 		return SeatPreview{}, err
 	}

@@ -1,9 +1,12 @@
 package teams
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 )
 
@@ -15,6 +18,26 @@ func TestCheckInvitationsAnswersLikeInvitePostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.team_invitations WHERE team_id=$1`, f.team)
 	})
+	// Somebody else's team change does not hold it up, nor it theirs.
+	held, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = f.service.inMembershipTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := LockTeam(ctx, tx, f.team); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	quick, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	_, err := f.service.CheckInvitations(quick, f.owner, f.team, InvitationCheckRequest{Emails: []string{"new@example.test"}})
+	cancel()
+	close(release)
+	if err != nil {
+		t.Fatalf("while a team change runs: %v", err)
+	}
 	count := func() (n int) {
 		t.Helper()
 		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1`, f.team).Scan(&n); err != nil {
