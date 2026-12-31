@@ -35,7 +35,9 @@ What is not obvious from the code: how the console and the server share work, an
 - A saved value is never shown, on purpose: the engine has no action that returns one. Copy, move and import hand over sealed
   records.
 - The closest value wins: one machine, then all your machines, then the team. "Vault" means only a named set for recipes.
-- After a change the browser seals a key for each machine that has none for that place yet.
+- While the variables are unlocked in a visible tab, the browser seals a key for each machine that lacks one: after a change,
+  and by itself for a machine added later (`lib/envvault/deliver.ts`, at most one round a minute). When that fails, the
+  machine's list says why and offers "Send them".
 
 ## Terminals
 

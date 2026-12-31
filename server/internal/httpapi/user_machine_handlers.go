@@ -119,7 +119,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			Alias: body.Alias, Platform: body.Platform, DeviceType: body.DeviceType, Architecture: body.Architecture,
 			WorkspaceRoot: body.WorkspaceRoot, PublicIdentityKey: body.PublicIdentityKey,
 			RuntimeVersions: body.RuntimeVersions, AcceptBetaPlatform: body.AcceptBetaPlatform,
-			KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, CLIClientSessionID: principal.Client.SessionID,
+			KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, CLIClientSessionID: principal.Client.SessionID, SignedInWithToken: principal.Client.APITokenID != "",
 		})
 		var full *usermachines.RecipeFullError
 		switch {

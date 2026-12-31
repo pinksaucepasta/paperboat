@@ -849,6 +849,7 @@ func New(opts Options) (*App, error) {
 			return nil, fmt.Errorf("passkeys of the console: %w", err)
 		}
 		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.NoticeTx
+		userMachineService.Notice = signIn.NoticeTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
