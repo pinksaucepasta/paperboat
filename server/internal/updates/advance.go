@@ -334,10 +334,22 @@ func (s *Service) begin(ctx context.Context, tx *db.Tx, r run, p step) (bool, er
 
 // request asks a node's pbh to go to version, as the Update button of one node does (selfhost.RequestUpdate).
 func (s *Service) request(ctx context.Context, tx *db.Tx, r run, p step, version string) (bool, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at) VALUES($1,$2,$3,$4,'requested',$5,$5)
- ON CONFLICT (node_id) DO UPDATE SET id=excluded.id,target_version=excluded.target_version,requested_by=excluded.requested_by,state='requested',detail='',support_reference='',created_at=excluded.created_at,updated_at=excluded.updated_at
- WHERE selfhost_update_requests.state IN `+finishedRequestIn, p.node, r.taskID(p), version, r.by, s.Now().UTC())
+	tag, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at,way_back_hours) VALUES($1,$2,$3,$4,'requested',$5,$5,$6)
+ ON CONFLICT (node_id) DO UPDATE SET id=excluded.id,target_version=excluded.target_version,requested_by=excluded.requested_by,state='requested',detail='',support_reference='',created_at=excluded.created_at,updated_at=excluded.updated_at,way_back_hours=excluded.way_back_hours
+ WHERE selfhost_update_requests.state IN `+finishedRequestIn, p.node, r.taskID(p), version, r.by, s.Now().UTC(), int(r.wayBack(p)/time.Hour))
 	return tag.RowsAffected() == 1, err
+}
+
+// wayBack is how long p's node must let itself be taken back: until the last node of its region was updated and watched, one
+// after the other, each at its longest. At least a week.
+func (r run) wayBack(p step) time.Duration {
+	nodes := 0
+	for _, q := range r.steps {
+		if q.node != "" && q.region == p.region {
+			nodes++
+		}
+	}
+	return max(7*24*time.Hour, time.Duration(nodes)*(nodePickupLimit+nodeUpdateLimit+2*r.hold+healthyGrace)+time.Hour)
 }
 
 // working looks at how far a node is with its request. The machines of the installation report by themselves (Ask).

@@ -3115,6 +3115,7 @@ type SelfhostUpdateRequest struct {
 	SupportReference string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	WayBackHours     int32
 }
 
 type ServiceAddressCounter struct {
