@@ -525,8 +525,10 @@ func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
-	_, err = in.enterTx(ctx, tx, account)
-	return err
+	if _, err = in.enterTx(ctx, tx, account); err != nil {
+		return err
+	}
+	return in.groupsChangedTx(ctx, tx, in.team)
 }
 
 // accountTx finds the person's account, or makes it, and connects it to the company account for this team.

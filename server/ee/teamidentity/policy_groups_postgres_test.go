@@ -424,4 +424,12 @@ func TestPostgresPolicyWarnsOfPeopleWhoseGroupsWereNeverRead(t *testing.T) {
 	c.in("p1", []string{})
 	p.may("signed in again", early["p0"], "files", false)
 	warned("two signed in again", text+"Person p2, Person p3, Person p4, Person p5, Person p6")
+	// An admin's test asks for groups and counts for them at once.
+	p.may("before the test", c.owner, "files", true)
+	c.person("owner", "owner@"+c.domain)
+	c.issuer.Claims["groups"] = []string{"interns"}
+	if _, err = c.test(); err != nil {
+		t.Fatal(err)
+	}
+	p.may("after the test", c.owner, "files", false)
 }
