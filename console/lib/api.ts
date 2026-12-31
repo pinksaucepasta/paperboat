@@ -38,10 +38,8 @@ export { ApiError, idempotencyKey, isFinalRefusal }
 export const unavailable = { code: "unavailable", message: "Paperboat is temporarily unavailable." }
 
 /**
- * Asks the console's own origin.
- *
- * Maintenance is decided here and nowhere else: a refused read waits and asks again when it is over, so its page only
- * loads longer; a refused change fails, because only the person may send it again. components/maintenance.tsx covers the page.
+ * Asks the console's own origin. Maintenance is decided only here: a refused read waits and asks again; a refused
+ * change fails, because only the person may send it again.
  */
 export function send(input: string, init?: RequestInit): Promise<Response> {
   const reads = isRead(init)
@@ -91,7 +89,7 @@ export function resetSigningInForTests(): void {
 }
 if (typeof window !== "undefined") watchLeaving(window as unknown as Parameters<typeof watchLeaving>[0])
 
-/** The page as it is now: captured before a request so a later redirect returns to it (G-02). */
+/** The page as it is now: captured before a request so a later redirect returns to it. */
 export function currentPage(): string {
   if (typeof window === "undefined" || !window.location) return ""
   return window.location.pathname + window.location.search
@@ -206,13 +204,9 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
 export const ServerQueries = createContext<ReadonlySet<string>>(new Set())
 
 /**
- * useQuery for data the console fetches in the browser. Until hydration finishes it reports
- * loading, exactly as the server rendered; otherwise a response that lands before React
- * hydrates a boundary would make the client markup differ from the server's. Data the server
- * prefetched is the exception: both sides render it, so it shows from the first paint.
- *
- * A read that failed with nothing to show stays failed while it is tried again. react-query reports "pending" for
- * each new try, so a polled list would swap its error for placeholders every few seconds.
+ * useQuery for browser-fetched data. It reports loading until hydration finishes, so markup never differs from the
+ * server's (prefetched data excepted). A failed read with nothing to show stays failed while retried, so a polled list
+ * does not swap its error for placeholders.
  */
 export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
@@ -316,7 +310,7 @@ export const clientConfigQuery = queryOptions({
 })
 
 /**
- * `sso_required`/`sso_signed_in` (F19): a team that requires a company sign-in you haven't done lists
+ * `sso_required`/`sso_signed_in`: a team that requires a company sign-in you haven't done lists
  * only its name until you do.
  */
 export type Workspace = Schemas["Workspace"]
@@ -674,10 +668,8 @@ export const allPages = <T>(path: string, params: Record<string, string> = {}, s
   allItems<T>((at) => api<ServerPage<T>>(`${path}?${new URLSearchParams({ ...params, ...at })}`, { signal }))
 
 /**
- * What each machine is running: open terminal sessions, active tunnels, from
- * the server's per-machine counts (one computation serves every tab, at most 10 s old). Machines
- * running nothing are left out; when the server stopped short (`truncated`), a machine it left out
- * is unknown rather than idle.
+ * What each machine is running (terminal sessions, tunnels), from the server's counts, at most 10 s old. Idle machines
+ * are left out; when `truncated`, a missing machine is unknown rather than idle.
  */
 export const runningQuery = (workspace: string) =>
   queryOptions({

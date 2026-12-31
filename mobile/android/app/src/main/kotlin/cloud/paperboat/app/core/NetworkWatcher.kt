@@ -11,13 +11,12 @@ import java.net.Inet6Address
 import java.util.concurrent.Executors
 
 /**
- * Tells the core when the device's real (non-VPN) network changes: its DNS servers, for names outside the local domain,
- * and its interface and handle, so the peer engines rebind to it (direct and relay paths) and terminals reconnect.
- * Copied from tailscale-android's NetworkChangeCallback
- * (~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt:81-180): the non-VPN
- * networks are tracked from the callbacks themselves, so a handover (Wi-Fi lost before mobile data is the default)
- * never leaves the app "offline" while a network is up. Only a change is reported: callbacks that change nothing
- * (signal strength, bandwidth) and returns to the foreground on the same network leave live terminals alone.
+ * Tells the core when the real (non-VPN) network changes, so the peer engines rebind to it and terminals reconnect.
+ * Networks are tracked from the callbacks, so a handover (Wi-Fi lost before mobile data is the default) never leaves
+ * the app "offline". Only a change is reported.
+ *
+ * Copied from tailscale-android's NetworkChangeCallback.kt.
+ * Copyright (c) Tailscale Inc & AUTHORS. SPDX-License-Identifier: BSD-3-Clause
  */
 object NetworkWatcher {
     @Volatile private var manager: ConnectivityManager? = null

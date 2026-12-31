@@ -1,10 +1,6 @@
-// Browser check that every machine shows its device icon in the list and that the Edit dialog's device type picker saves.
-// It runs the console from this checkout against a stub control plane (no real server, nothing is changed) with one machine
-// of each device type: the list's icons, the picker's "Automatic (<detected>)" first choice, choosing a type sends
-// PATCH {"device_type": id}, choosing Automatic sends {"device_type": ""}.
-// usage: [SHOTS=<dir>] node scripts/check-device-type.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS writes console-devices-list.png (the list with all twelve types) and console-devices-picker.png (the picker open).
-// Exits 1 when a step fails.
+// Browser check of the device icons and the Edit dialog's device type picker, against a stub control plane.
+// usage: [SHOTS=<dir>] [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-device-type.mjs
+// SHOTS writes pictures of the list and the picker. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { readFileSync, mkdirSync } from "node:fs"
 import { spawn } from "node:child_process"

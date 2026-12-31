@@ -314,7 +314,7 @@ internal class TerminalView(
     inputView.alpha = 0.01f
     inputView.isFocusableInTouchMode = true
     inputView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    // Termux: IME_FLAG_NO_FULLSCREEN and no action (TerminalView.java:339-341), so the key is Enter, not Send.
+    // No fullscreen editor and no action, so the key is Enter, not Send.
     inputView.imeOptions = TerminalImeOptions.plainEnter(
       EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
     )

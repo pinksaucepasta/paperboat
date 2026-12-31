@@ -8,13 +8,9 @@ import { Choice, ChoiceText } from "@/components/choice"
 import { DropdownMenuItem } from "@/components/dropdown-menu"
 
 /*
- * Who can open a tunnel. The server keeps an access mode and, for a browser, a list of people; the console offers the
- * four answers they add up to:
- *   private, or public with its people limited  only me, or the people I choose where somebody is listed
- *   public                                      anyone
- *   team                                        set from pb or by the workspace's policy
- * People are limited on the Free plan's public link on a Paperboat edge (server browseraccess, applyNavigationGate) and on a
- * public one with a list.
+ * Who can open a tunnel: the server keeps an access mode and a list of people, and the console offers the four answers
+ * they add up to (only me, people I choose, anyone, team). People are limited on the Free plan's public link on a
+ * Paperboat edge and on a public one with a list (server browseraccess).
  */
 
 export type Mode = "public" | "private" | "team"

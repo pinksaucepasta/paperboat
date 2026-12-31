@@ -34,7 +34,7 @@ export function useTimeFormat(intervalMs?: number) {
     now,
     relative: (iso: string) => formatRelative(iso, now || made),
     // Once hydrated the browser's own zone and locale win: the cookie is what the server saw, which is UTC on a
-    // first visit and the old zone after the viewer travelled (X-27).
+    // first visit and the old zone after the viewer travelled.
     dateTime: (iso: string) => (now ? formatDateTime(iso) : viewer ? formatDateTime(iso, viewer) : formatStable(iso)),
     date: (iso: string, style: DateStyle) =>
       now ? formatDate(iso, style) : viewer ? formatDate(iso, style, viewer) : formatDateStable(iso, style),

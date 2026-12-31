@@ -1,9 +1,6 @@
-// The Terminals list, and the file names of a teammate's send, against scripts/pages-stub.mjs (its header says how to start the stub and the console), with the
-// machines answered by scripts/machine-stub.mjs: rows show at once from the server, what each terminal shows and whether
-// it is in use come from the machines over the encrypted channel, nothing moves when they arrive, and the server is
-// never sent and never sends any of it.
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-terminal-details.mjs
+// The Terminals list and a teammate's file names: what machines say comes over the encrypted channel and never through the
+// server. Against pages-stub.mjs and machine-stub.mjs.
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir>] node scripts/check-terminal-details.mjs
 import { mkdirSync } from "node:fs"
 import { stubMachines } from "./machine-stub.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

@@ -22,8 +22,8 @@ export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
  * Team features whose server side is not deployed yet; their controls render disabled.
- * `businessRoles`: billing and auditor roles (F19, live 2026.10.23.8); `security`: the Security
- * tab (SSO, directory sync; live 2026.10.23.10).
+ * `businessRoles`: billing and auditor roles; `security`: the Security
+ * tab (SSO, directory sync).
  */
 export const teamLive = { inviteRole: true, rename: true, mail: true, businessRoles: true, security: true } as const
 

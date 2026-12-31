@@ -1,9 +1,5 @@
-// Fails when a server module (app/** and lib/server/** without "use client") imports a non-component value from a
-// "use client" module. Next hands the server a client reference instead: calling a function there throws
-// ("Attempted to call X() from the server"), and a constant arrives as an object. Components are PascalCase; type
-// imports are erased and skipped. Direct imports only; a server module reaching a client function through a plain
-// helper is not seen.
-// usage: node scripts/check-server-imports.mjs [console root]
+// Fails when a server module imports a non-component value from a "use client" module: Next hands the server a client
+// reference, so calling it throws. Direct imports only. usage: node scripts/check-server-imports.mjs [console root]
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"

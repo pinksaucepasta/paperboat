@@ -1,8 +1,6 @@
-// The app's selection on top of Ghostty's (tested by mobile/native/test/selection_test.cpp).
-//
-// Ghostty keeps an installed selection on its text through scrolling, reflow and into the history. This adds what it
-// does not (Termux: textselection/TextSelectionCursorController.java, TerminalView.onScreenUpdated): the ends a drag
-// extends from, a viewport that stays put while output arrives, and the end of the selection once its text is gone.
+// The app's selection on top of Ghostty's (tested by mobile/native/test/selection_test.cpp). Ghostty keeps a selection
+// on its text through scrolling, reflow and history; this adds the ends a drag extends from, a viewport that stays put
+// while output arrives, and the end of the selection once its text is gone.
 #pragma once
 
 #include <utility>

@@ -41,11 +41,8 @@ type Props = {
 }
 
 /**
- * Terminals as tabs on one page, like the Paperboat app's: the bar of the pane with the keyboard, a strip of the open
- * terminals and a "+" that starts another on the same machine (the arrow beside it, on any machine). A tab splits into
- * panes, right and down, each its own terminal; not on a phone. A new terminal is there at once and takes keys; the
- * shell joins it when the machine has started it. Every terminal stays connected while another is shown, so switching never reconnects.
- * Closing a tab or a pane only leaves it; the shell keeps running (the power button in its bar ends it).
+ * Terminals as tabs on one page, splittable into panes (not on a phone). A new terminal takes keys at once. Every
+ * terminal stays connected while another is shown. Closing a tab or pane only leaves it; the shell keeps running.
  */
 export function TerminalTabs(props: Props) {
   // What this browser remembers is read once, on the client, under the account and workspace it was saved for.

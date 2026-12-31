@@ -8,8 +8,7 @@ import 'terminal_themes.dart';
 
 final _defaultJson = jsonEncode([for (final k in defaultExtraKeys) k.toJson()]);
 
-/// What the terminal does when a program rings its bell (BEL): ConnectBot's bell, bellVibrate, bellNotification
-/// and bellVolume.
+/// What the terminal does when a program rings its bell (BEL).
 @immutable
 class BellPrefs {
   const BellPrefs({
@@ -101,8 +100,7 @@ class TerminalPrefs extends ChangeNotifier {
   static const _themeKey = 'terminal.theme';
   static const _accountThemeKey = 'terminal.accountTheme';
 
-  /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
-  /// TermuxPropertyConstants.java:263-266).
+  /// How much taller or shorter than 44 dp the key rows are.
   static const minKeyScale = 0.75;
   static const maxKeyScale = 1.5;
 
@@ -120,7 +118,7 @@ class TerminalPrefs extends ChangeNotifier {
   /// A notification when a terminal needs the person or finishes long work.
   bool get notices => _notices;
 
-  /// True when the volume keys make the text larger and smaller (ConnectBot's volumefont, on by default).
+  /// True when the volume keys make the text larger and smaller (on by default).
   bool get volumeKeys => _volumeKeys;
   List<ExtraKeyDef> get extraKeys => _extraKeys;
   bool get extraKeysAreDefault =>

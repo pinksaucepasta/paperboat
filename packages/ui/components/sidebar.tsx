@@ -1,6 +1,6 @@
 "use client"
 
-// Ours, from shadcn's sidebar: it keeps no cookie, takes no Ctrl+B (tmux's own key, in the terminal), and does not make
+// Ours, from shadcn's sidebar: it keeps no cookie, takes no Ctrl+B (the terminal needs it), and does not make
 // React hydrate the whole page on a phone. A wrapper could not take those away.
 
 import * as React from "react"

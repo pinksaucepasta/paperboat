@@ -311,14 +311,14 @@ try {
     "its ports are offered",
   )
   await dialog.getByLabel("Port", { exact: true }).fill("8000")
-  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
-  await shows("coolify.nas.homelab.boats.example.test").click()
+  await dialog.getByLabel("Name", { exact: true }).fill("deploy")
+  await shows("deploy.nas.homelab.boats.example.test").click()
   log(
     await seen(page.getByRole("menuitemradio", { name: /Under nas/ })),
     "the address under the device is said in words",
   )
   log((await page.getByRole("menuitemradio").count()) === 2, "beside the short name, and no other")
-  await page.getByRole("menuitemradio", { name: /^coolify\.boats/ }).click()
+  await page.getByRole("menuitemradio", { name: /^deploy\.boats/ }).click()
   await runsOn("nas").click()
   await page.getByRole("option", { name: /raspberrypi/ }).click()
   log(
@@ -330,36 +330,36 @@ try {
   await runsOn("192.168.1.64").click()
   await page.getByRole("option", { name: /^nas/ }).click()
   await dialog.getByLabel("Port", { exact: true }).fill("8000")
-  await dialog.getByLabel("Name", { exact: true }).fill("coolify")
+  await dialog.getByLabel("Name", { exact: true }).fill("deploy")
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "it is published as an app and opens")
   await closePanel()
   await button(row("nas"), "nas").click()
   log(
     (await seen(panel.getByRole("heading", { name: "Apps", exact: true }))) &&
-      (await seen(panel.getByRole("button", { name: /coolify.*8000/ }))),
+      (await seen(panel.getByRole("button", { name: /deploy.*8000/ }))),
     "the device panel lists the apps published on it",
   )
-  await panel.getByRole("button", { name: /coolify.*8000/ }).click()
+  await panel.getByRole("button", { name: /deploy.*8000/ }).click()
   log(await seen(panel.getByText("App · Port 8000 on nas near homelab")), "clicking an app opens its panel")
   await button(panel, "nas").click()
   await button(panel, "New app").click()
   log(await seen(runsOn("nas")), "the device panel's New app button opens the dialog filled in")
   await button(dialog, "Cancel").click()
   await gone(dialog)
-  await menu("coolify", "Change port")
+  await menu("deploy", "Change port")
   await dialog.getByLabel("Port").fill("8001")
   await button(dialog, "Save").click()
-  log(await seen(row("coolify").getByText("Port 8001 on nas")), "Change port keeps it on the device")
+  log(await seen(row("deploy").getByText("Port 8001 on nas")), "Change port keeps it on the device")
   await menu("nas", "Unpublish")
   log(
     await seen(page.getByRole("alertdialog").getByText(/The app published on it ends too\./)),
     "unpublishing the device says its app ends",
   )
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
-  await menu("coolify", "Unpublish")
+  await menu("deploy", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
-  await gone(row("coolify"))
+  await gone(row("deploy"))
 
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
@@ -819,7 +819,7 @@ try {
       fetch("/api/v1/services?workspace=personal", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "coolify", kind: "host_port", machine_id: "m1", on: "svc2", port: 8000 }),
+        body: JSON.stringify({ name: "deploy", kind: "host_port", machine_id: "m1", on: "svc2", port: 8000 }),
       }),
     )
     for (const [label, viewport] of [
@@ -845,7 +845,7 @@ try {
           .getByRole("button", { name: "nas", exact: true })
           .click()
         await span.getByRole("heading", { name: "Apps", exact: true }).waitFor()
-        await span.getByRole("button", { name: /coolify.*8000/ }).waitFor()
+        await span.getByRole("button", { name: /deploy.*8000/ }).waitFor()
         await span.getByRole("heading", { name: "Apps", exact: true }).scrollIntoViewIfNeeded()
         await sp.screenshot({ path: `${SHOTS}/device-apps-${label}-${scheme}.png`, animations: "disabled" })
         await sp.context().close()
@@ -879,7 +879,7 @@ try {
     await page.evaluate(() =>
       fetch("/api/v1/services?workspace=personal")
         .then((r) => r.json())
-        .then((j) => j.data.items.find((s) => s.name === "coolify" && s.kind === "host_port"))
+        .then((j) => j.data.items.find((s) => s.name === "deploy" && s.kind === "host_port"))
         .then((s) => s && fetch(`/api/v1/services/${s.id}?workspace=personal`, { method: "DELETE" })),
     )
   }

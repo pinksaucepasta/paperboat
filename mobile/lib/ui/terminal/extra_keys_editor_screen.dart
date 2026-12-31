@@ -8,8 +8,7 @@ import '../../widgets/sheets.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys.dart';
 
-/// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own
-/// (ConnectBot's keyboard editor, data/keyboard/KeyboardRepository.kt).
+/// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own.
 class ExtraKeysEditorScreen extends StatelessWidget {
   const ExtraKeysEditorScreen({super.key});
 

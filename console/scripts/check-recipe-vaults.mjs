@@ -1,10 +1,6 @@
-// Recipes that read named ENV vaults, in the console (F26, W-08 types): a recipe naming a vault the workspace lacks
-// offers "Create vault" (the vault engine wraps the new key), needs ENV unlocked, is created with its token's
-// public key and the vault's key wrapped to it, can be edited, and its rotation wraps the vault to the new key.
-//   STATE=<storage state of the account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin>
-//   VAULT_PASSWORD_FILE=<file holding that account's ENV vault password> [PW_MODULE=<playwright-core index.mjs>]
-//   node check-recipe-vaults.mjs
-// Works in the personal workspace through the console's own pages. Makes one recipe and one vault named check-<random> and removes both. Nothing secret is printed.
+// Recipes that read named ENV vaults, in the console, in the personal workspace; what it makes is removed.
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin>
+//   VAULT_PASSWORD_FILE=<file with the account's ENV vault password> [PW_MODULE=<playwright-core index.mjs>] node check-recipe-vaults.mjs
 import { readFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

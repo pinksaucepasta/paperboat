@@ -1,20 +1,8 @@
-// What every main page costs before it can be used and while it stays open, for a first visit, a reload with a warm cache
-// and a client navigation back. A round trip to the console is about 0.2 s from India, so every request that waits for
-// another is felt, and every read is load on the control plane. Against scripts/pages-stub.mjs and machine-stub.mjs.
+// What every main page costs: the longest chain of requests in a row until it is usable, and the control-plane reads.
+// Every browser request is held 200 ms by a local HTTP/2 proxy (needs openssl); against pages-stub.mjs and machine-stub.mjs.
 //   next build && PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-request-chains.mjs
-//   ORIGIN=<running console>   measure it instead of starting `next start`; it must be a production build whose
-//                              PAPERBOAT_SERVER_URL is http://127.0.0.1:$STUB_PORT (default 4171)
-//   CHAINS=1                   print every chain, not only those of failing rows
-//   IDLE=0                     skip the second table (open 60 s, refocus, reconnect; about 3 minutes, all pages at once)
-// Every browser request goes through a local HTTP/2 proxy (needs openssl for its certificate) that holds it 200 ms; the
-// HTTP cache works as usual, and HTTP/2 keeps the browser's six-connections queue out of the count.
-// "In a row" is the longest chain of requests each starting after the one before ended, until the page is usable. A
-// streamed page (document, RSC) counts as ended at its first byte; router prefetches, fonts, pictures and the held
-// presence request are left out (nothing waits for them). "Server" is the same for control-plane reads while rendering, each held 20 ms.
-// "Reads" is everything that reached the control plane, the browser's through the console's relay plus the render's,
-// until usable and 5 s after; a path read more than once is named under the row.
-// The stand-in terminal worker loads what the real one loads (output-flow.js, wasm_exec.js and browserterminal.wasm together), empty: sizes and
-// compile time are not measured, nor is the WebSocket to the machine. Exits 1 when a row needs more than agreed.
+//   ORIGIN=<running production build using http://127.0.0.1:$STUB_PORT>   CHAINS=1 prints every chain
+//   IDLE=0 skips the second table (open 60 s, refocus, reconnect). Exits 1 when a row needs more than agreed.
 import { createServer, request as httpRequest } from "node:http"
 import { createSecureServer } from "node:http2"
 import { spawn, execFileSync } from "node:child_process"

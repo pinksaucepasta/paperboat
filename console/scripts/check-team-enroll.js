@@ -1,9 +1,5 @@
-// Browser check for F12-04 (default access shown while a machine enrolls into a team). Paste into the
-// console of a signed-in tab on /machines of an account that has at least one team. Opens the Add
-// machine dialog, picks a team in the Workspace list and checks the "Who can use it" line (nobody
-// until an owner or admin grants access in Machine access, the team's name, no grant implied), then
-// picks Personal and checks the line is gone. Enrollments the dialog creates are cancelled when it
-// closes; the check confirms that on the server. Prints the steps (window.__checkSteps).
+// Browser check of the default access shown while a machine enrolls into a team. Paste into a signed-in tab on /machines
+// of an account with a team. Prints the steps (window.__checkSteps).
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

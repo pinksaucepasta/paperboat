@@ -151,7 +151,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     parse(reopened.call("core.state", "{}"))
                 }
                 // The browser is in front until the user approves: the process is held in the foreground from the tap
-                // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
+                // (the app still in front, before the browser opens) until the wait ends.
                 "signIn.start" -> {
                     if (signInHold.get() == NO_HOLD) {
                         val token = PaperboatVpnService.hold(activity)
@@ -238,8 +238,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     /**
-     * Approved: back over the sign-in page, as Tailscale (MainActivity.kt:476-494). Android may refuse the start from
-     * the background; the notice then says where to go, and goes when the app is opened.
+     * Approved: back over the sign-in page. Android may refuse the start from the background; the notice then says
+     * where to go, and goes when the app is opened.
      */
     private fun backToApp() {
         if (Notices.appVisible) return
@@ -408,8 +408,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     /**
      * The first time the VPN is turned on (not at app start) Android 13+ is asked to allow its notification. Allowed or
-     * not, the VPN goes on: the service runs without the notification being shown (tailscale-android only checks the
-     * permission and posts nothing without it, App.kt:701-713). Android shows the question at most twice.
+     * not, the VPN goes on: the service runs without the notification being shown. Android shows the question at most
+     * twice.
      */
     private fun startVpn(result: MethodChannel.Result) = askNotifications { consentAndStart(result) }
 

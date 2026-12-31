@@ -1,4 +1,4 @@
-// Browser check for F9-06. Paste into the console of a signed-in tab on a machine's page
+// Browser check of network latency. Paste into the console of a signed-in tab on a machine's page
 // (/machines/<id>). Reads the machine's measured latency from the API and compares it with the
 // Network section: every edge and relay time the API returns must be on the page, and the page
 // must show no time the API did not return (no sample data). Prints one row per check.

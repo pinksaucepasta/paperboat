@@ -5,7 +5,7 @@ import { api, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
 /**
- * File transfer modes (PLAN 3b), turned on as the parts deploy: the account preference
+ * File transfer modes, turned on as the parts deploy: the account preference
  * (GET/PATCH /v1/me/preferences), then transfer progress on Team Inbox requests.
  */
 export const transferModesLive = { preference: true, progress: true } as const

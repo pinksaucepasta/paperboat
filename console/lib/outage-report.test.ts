@@ -134,7 +134,6 @@ describe("the console's sites", () => {
   })
 
   test("a browser that goes away mid-request is not an outage and logs no failure", async () => {
-    // Golden run 2026-12-17: 105 "control plane unreachable" + "console api failure 503" lines were all ResponseAborted.
     const controller = new AbortController()
     answer = () => {
       controller.abort()

@@ -1,12 +1,6 @@
-// Every pb and pbh command the site shows is checked against the real CLI, so a command that
-// would not run as written cannot be published. pb is asked for its own definition
-// (`pb --json` lists the commands, `pb <command> --help --json` gives usage and flags); pbh has
-// no such output, so its subcommands and flags are read from its generated reference, helper/docs/cli.
-//
-// Checked: the command exists, every flag exists, flags marked required are present, and enough
-// positional arguments are given for the usage line. Placeholders such as <tunnel> count as
-// arguments. A command inside a sentence (<code>pb tunnel status</code>) is checked for its name
-// and flags only, because prose often names a command without its arguments.
+// Every pb and pbh command the site shows is checked against the real CLI (pb's own `--json` definition; pbh's generated
+// reference, helper/docs/cli): command and flags exist, required flags and positional arguments are there. A command
+// inside a sentence is checked for name and flags only.
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"

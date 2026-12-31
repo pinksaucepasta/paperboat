@@ -15,14 +15,9 @@ export function focusTerminal(host: HTMLElement) {
 }
 
 /**
- * The keys of a terminal with selected text. A key typed or pasted ends the selection, as in xterm.js.
- *
- * Ctrl+C is the shell's interrupt. The renderer takes it for Copy when text is selected anywhere on the page, and on a
- * Mac too, where Copy is Cmd+C. Here only what is selected in this terminal counts, and it is copied once, as in Windows
- * Terminal; Ctrl+Shift+C always copies. On a Mac, Ctrl+C and Ctrl+V are the shell's.
- *
- * For the window's capture phase, which runs before the renderer's own listener, and also sees the keys of a terminal
- * whose selection took the focus to the page.
+ * The keys of a terminal with selected text; typing or pasting ends the selection. Ctrl+C copies only what is selected
+ * in this terminal (not anywhere on the page), Ctrl+Shift+C always copies, and on a Mac Ctrl+C and Ctrl+V are the
+ * shell's. Runs in the window's capture phase, before the renderer's listener.
  */
 export function copyKeys(host: HTMLElement, terminal: () => WTerm | null, send: (data: Uint8Array) => void) {
   return (event: KeyboardEvent) => {

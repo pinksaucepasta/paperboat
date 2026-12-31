@@ -1,10 +1,6 @@
-// Browser check for Network > Regions > Routing > Tunnels > Change: switching between Paperboat's regions and your own (one region, and a
-// backup region if you like) while tunnels run. The server API is stubbed (no account or server needed), so the check shows what the
-// dialog does with the 409 `tunnels_running` answer and the three follow-ups: the refusal lists what runs by name, "Stop these and
-// switch" stays disabled until "switch regions" is typed, confirming stops each before asking again, and the dialog then shows the
-// cutover view with each hostname's DNS state. Then an outage: one region down, with and without a backup. Users see regions only.
-//   ORIGIN=<console origin, e.g. http://localhost:3199> CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node check-edge-switch.mjs
-// The console only needs any session cookie (proxy.ts); every /api/v1 call is answered here.
+// Browser check of switching tunnels between Paperboat's regions and your own while tunnels run, and of a region outage,
+// on a stubbed server API.
+//   ORIGIN=<console origin> CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node check-edge-switch.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { ORIGIN: origin, CHROME } = process.env
 if (!origin || !CHROME) throw new Error("ORIGIN and CHROME are required; see the header of check-edge-switch.mjs")

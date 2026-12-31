@@ -152,8 +152,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   var selectionDelegate: TerminalSelectionDelegate? = null
 
   /**
-   * Another window sets the PTY size and the screen is that window's grid: it is drawn smaller to fit this view
-   * (tmux draws a client that does not control the size at the window's size), and a tap asks for this view's size.
+   * Another window sets the PTY size and the screen is that window's grid: it is drawn smaller to fit this view,
+   * and a tap asks for this view's size.
    */
   var hosted = false
     set(value) {
@@ -243,7 +243,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     isClickable = true
     isFocusable = true
     isFocusableInTouchMode = true
-    // The screen is readable text for TalkBack (ConnectBot: util/PreferenceConstants.kt:44 terminal accessibility).
+    // The screen is readable text for TalkBack.
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     paint.typeface = typefaces.regular
     ViewCompat.setAccessibilityDelegate(this, accessibilityRows)
@@ -332,9 +332,9 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     invalidate()
   }
 
-  // Back ends the selection and nothing else (Termux: TerminalView.onKeyPreIme). Android 13 and newer ask the window's
-  // callbacks, where this stands above Flutter's own; the floating menu registers none. Older ones send a key to the
-  // focused view (TerminalView.dispatchKeyEventPreIme).
+  // Back ends the selection and nothing else. Android 13 and newer ask the window's callbacks, where this stands above
+  // Flutter's own; the floating menu registers none. Older ones send a key to the focused view
+  // (TerminalView.dispatchKeyEventPreIme).
   private fun holdBack() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
       if ((parent as? View)?.hasFocus() != true) requestFocus()
@@ -726,7 +726,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     }
     val col = if (grabbed == GRABBED_START) selected.startCol else selected.endCol
     val row = if (grabbed == GRABBED_START) selected.startRow else selected.endRow
-    // The drag moves the cell the handle hangs from, not the one under the finger (Termux: TextSelectionHandleView).
+    // The drag moves the cell the handle hangs from, not the one under the finger.
     startDrag(px, py, px - (cells.left(col) + cells.width / 2), py - (cells.top(row) + cells.height / 2), col to row)
     dragSelecting = true
     selectionDelegate?.anchorSelection(grabbed)

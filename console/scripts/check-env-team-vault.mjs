@@ -1,13 +1,7 @@
-// Headless check for F10-08 and the ENV team rows (team variables on the Environment page's Settings tab) on a live console, with TWO throwaway accounts that
-// are both active members of one team (tools/device-smoke/fresh_account.mjs signup DIR twice; final_fixtures.py --email A
-// --member B makes the team; A owns it). Neither account may have an ENV vault yet.
-//   ORIGIN=<console origin> STATE_A=<owner's storage state> STATE_B=<member's storage state> PW_CHROMIUM=<chromium> \
+// Headless check of team variables on a live console with two throwaway accounts in one team (A owns it), neither with an
+// ENV vault yet: share, remove a member, rotate and reset keys. Passwords are made here and never printed or sent.
+//   ORIGIN=<console origin> STATE_A=<owner's storage state> STATE_B=<member's> PW_CHROMIUM=<chromium> \
 //     [PW_MODULE=<playwright-core index.mjs>] node check-env-team-vault.mjs
-// Both people set up their vault in the browser. Then: the owner turns the team's variables on and gives the member the key, the member's
-// browser takes it in on unlock and lists the owner's team variable; removing the member while a rule covers everyone is explained, then without it the member
-// loses the variable; the owner replaces the team key,
-// replaces the personal key (variables survive), starts the team over (its name typed), and the member starts the personal
-// variables over (typed "RESET ENV", new password, old password dead, variables gone). Passwords are made here and never printed or sent.
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 

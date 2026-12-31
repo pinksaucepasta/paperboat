@@ -10,9 +10,8 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * What the Permissions page reads from Android and the Android settings pages it opens (CONTRACT.md `permissions.status`,
- * and `settings.open`). Prior art for the same rows: Pangolin MainActivity.kt:995-1045, ConnectBot
- * SettingsScreen.kt:378-387, Tailscale PermissionsView.kt.
+ * What the Permissions page reads from Android and the Android settings pages it opens (CONTRACT.md `permissions.status`
+ * and `settings.open`).
  */
 object SystemSettings {
     fun permissions(context: Context): Map<String, Any?> = mapOf(

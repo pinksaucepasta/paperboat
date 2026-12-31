@@ -1,11 +1,5 @@
-// Browser check for F15-06 (Logs). Paste into the console of a signed-in tab on /logs (any workspace).
-// Activity view: the old /activity address lands on /logs; the feed lists events (tr[data-log-row]) newest
-// first, every row has a time, an actor and a written phrase (no raw event codes); the retention line
-// (data-logs-retention) says how long the plan keeps them; a row opens its drawer (data-log-drawer) with every field;
-// the search narrows the list and clearing it brings the feed back. Set `window.__expect` to phrase
-// fragments (for example ["added the domain"]) that real, recent events must show.
-// Network view: it renders (connections, "No connections yet" or the plan upgrade state, never an error), and a Free
-// workspace (the personal one, when the server says the plan has no flow logs) shows the upgrade state. Prints the steps.
+// Browser check of Logs (both views). Paste into the console of a signed-in tab on /logs. Set `window.__expect` to
+// phrase fragments that real, recent events must show. Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

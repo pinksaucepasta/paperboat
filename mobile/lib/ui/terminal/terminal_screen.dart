@@ -151,7 +151,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _altLock = alt && (altLock ?? _altLock);
       });
 
-  /// The view is up: the keyboard opens with the first terminal, as Termux's does; another tab leaves it as it is.
+  /// The view is up: the keyboard opens with the first terminal; another tab leaves it as it is.
   void _created(TerminalSurfaceController controller) {
     _controller = controller;
     if (_typed) return;

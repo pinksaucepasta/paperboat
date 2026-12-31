@@ -1,10 +1,6 @@
-// Headless check for F2-09 account deletion on the live console. It DELETES the account, so run
-// it only with a throwaway: STATE=<its Playwright storage state> EMAIL=<its email> CHROME=<a
-// Chromium> CONSOLE_ORIGIN=<console origin> node check-account-deletion.mjs (playwright-core
-// installed). Checks: Account offers Delete account…; the page lists what goes; the red button
-// stays disabled until the exact email is typed; DELETE answers 204; the page ends on
-// /auth/deleted; the session is gone (/me 401). Confirm afterwards: the machine's `pb status` says
-// signed out, the deletion email arrived, and the email can sign up again as a new account.
+// Headless check of account deletion on a live console. It DELETES the account, so run it only with a throwaway:
+//   STATE=<storage state> EMAIL=<its email> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-account-deletion.mjs
+// Confirm afterwards: the machine's `pb status` says signed out, the email arrived, and the email can sign up again.
 import { chromium } from "playwright-core"
 
 const { STATE, EMAIL, CHROME, CONSOLE_ORIGIN: origin } = process.env

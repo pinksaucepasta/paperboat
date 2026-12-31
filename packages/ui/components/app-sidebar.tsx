@@ -66,7 +66,7 @@ export function NavigationGroups({
         isActive={isActive(href)}
         render={<Link href={href} prefetch={prefetch} onClick={() => setOpenMobile(false)} />}
       >
-        {/* Filled marks where you are, the way Tailscale and Linear do. */}
+        {/* Filled marks where you are. */}
         <Icon weight={isActive(href) ? "fill" : "regular"} />
         <span>{title}</span>
       </SidebarMenuButton>

@@ -44,8 +44,7 @@ class Settings extends ChangeNotifier {
   Settings._(this._store);
 
   /// The terminal text sizes, in sp: one definition, handed to the native view (pinch and the volume keys clamp to
-  /// it there) and used by the settings. The top is Termux's (termux-shared TermuxAppSharedPreferences.java:141,
-  /// 256; ConnectBot stops at 30 sp); the bottom is a single unit, as the person asked, where Termux stops at 4 dp.
+  /// it there) and used by the settings.
   static const minFontSize = 1.0;
   static const maxFontSize = 256.0;
   static const defaultFontSize = 14.0;
