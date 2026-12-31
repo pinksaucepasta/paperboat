@@ -77,7 +77,7 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 		}
 		for _, service := range machine.LANServices {
 			if service.Kind == wire.KindHost {
-				add(service.ID, serviceNames[service.ID], service.Address, service.Ports, true)
+				add(service.ID, serviceNames[service.ID], service.Address, string(service.Ports), true)
 			}
 		}
 		for _, service := range machine.LANServices {
@@ -87,7 +87,7 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 					if owner[alias] == machine.MachineID {
 						called = []string{lanaddr.HostLabels(ip) + "." + alias}
 					}
-					add(lanroute.HostID(service.ID, host.Address), called, host.Address, host.Ports, false)
+					add(lanroute.HostID(service.ID, host.Address), called, host.Address, string(host.Ports), false)
 				}
 			}
 		}
@@ -216,7 +216,7 @@ func (c *Core) servicesList(a arguments) (any, error) {
 func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineServicesMachine, names sshnames.Endings) map[string]any {
 	row := map[string]any{
 		"id": s.ID, "name": s.Name, "kind": s.Kind, "host": strings.Replace(names.BrowserHost(s.FQDN), ".*.", ".<any machine>.", 1),
-		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "hostCount": s.HostCount, "mac": s.MAC,
+		"target": s.Target, "ports": string(s.Ports), "portsChecking": s.PortsChecking, "hostCount": s.HostCount, "mac": s.MAC,
 		"noAccess": s.Scope != wire.ScopeAllMachines && !s.ReachableByYou, "everyMachine": s.Scope == wire.ScopeAllMachines,
 	}
 	if s.Wake != nil {
@@ -250,7 +250,7 @@ func subnetDevices(id string, listings []api.MachineServicesMachine, names sshna
 				continue
 			}
 			for _, h := range service.Hosts {
-				device := map[string]any{"name": h.Name, "kind": wire.KindHost, "target": h.IP, "ports": h.Ports}
+				device := map[string]any{"name": h.Name, "kind": wire.KindHost, "target": h.IP, "ports": string(h.Ports)}
 				if addr, ok := serviceAddress(h.Address); ok {
 					device["address"], device["localAddress"] = addr.String(), h.Address
 					if ip, err := netip.ParseAddr(h.IP); err == nil {

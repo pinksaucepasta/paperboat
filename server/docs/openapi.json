@@ -20220,10 +20220,10 @@
             ],
             "description": "connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, does not have that repository connected, with that branch in a personal policy."
           },
-          "sync": {
+          "start": {
             "type": "string",
             "enum": [
-              "pull_only"
+              "automatic"
             ],
             "description": "The team's policy starts config sync by itself; absent when the owner starts it."
           },
@@ -22769,9 +22769,14 @@
             "description": "host and subnet: how many host_port services stand on it; absent when none."
           },
           "ports": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, \"8000-8100\", \"53/udp\"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "ports_more": {
             "type": "boolean",
@@ -22891,9 +22896,14 @@
             "description": "Its client address (127.100.128.1-127.100.255.254), unique in the workspace."
           },
           "ports": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, \"8000-8100\", \"53/udp\"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "name": {
             "type": "string",
@@ -22962,9 +22972,14 @@
             "description": "host_port: the id of the host or subnet service of this machine it stands on. It ends when that is unpublished."
           },
           "ports": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked)."
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "description": "host and subnet: ports and ranges like [22, 80, \"8000-8100\", \"53/udp\"]; may be left out (a host's common ports are checked)."
           },
           "scope": {
             "type": "string",
@@ -23043,8 +23058,14 @@
             "type": "string"
           },
           "ports": {
-            "type": "string",
-            "description": "host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "description": "host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, \"8000-8100\", \"53/udp\"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "port": {
             "type": "integer",

@@ -464,13 +464,13 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		// The same service again: a port name moves to the new port, a LAN service gains the ports and its host is
 		// checked again.
 		var ports string
-		if ports, e = wire.AddPorts(held.Ports, in.Ports); e != nil {
+		if ports, e = wire.AddPorts(held.Ports, string(in.Ports)); e != nil {
 			return "", "", e
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
  ports_check_requested_at=CASE WHEN kind='host' THEN now() END,scope=$4 WHERE id=$1`, id, in.Port, ports, in.Scope)
 		if e == nil && in.Ports != "" {
-			e = keepPortsTx(ctx, tx, id, in.Ports, "")
+			e = keepPortsTx(ctx, tx, id, string(in.Ports), "")
 		}
 		if e == nil && (in.Kind == wire.KindHost || in.Kind == wire.KindSubnet) {
 			e = forgetNetworkTx(ctx, tx, id)
@@ -482,15 +482,15 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		if e = workspaceServiceLimitTx(ctx, tx, scope.TeamID, actor); e != nil {
 			return "", "", e
 		}
-		named := in.Ports
+		named := string(in.Ports)
 		if in.Kind == wire.KindHost {
 			var hinted string
 			if hinted, e = discoveredPortsTx(ctx, tx, in.MachineID, in.Target); e != nil {
 				return "", "", e
 			}
-			in.Ports = unionPorts(in.Ports, hinted)
+			in.Ports = wire.PortList(unionPorts(string(in.Ports), hinted))
 		}
-		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports, in.Scope, scope.TeamID, device, network).Scan(&id)
+		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, string(in.Ports), in.Scope, scope.TeamID, device, network).Scan(&id)
 		if refused := (*pgconn.PgError)(nil); errors.As(e, &refused) && refused.ConstraintName == "machine_port_names_address_check" {
 			e = ErrServiceLimit // every address of the workspace is in use
 		}

@@ -343,7 +343,7 @@ func (s *ConfigAssignmentService) AssignTargets(ctx context.Context, userID, mac
 const (
 	ConfigSourceMachine = "machine"
 	ConfigSourceTagRule = "tag_rule"
-	// ConfigSourceTeamPolicy: the rule also starts it ("sync"); it stops with the rule (config_team_sync.go).
+	// ConfigSourceTeamPolicy: the rule also starts it ("start"); it stops with the rule (config_team_sync.go).
 	ConfigSourceTeamPolicy = "team_policy"
 )
 
@@ -398,7 +398,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	if source == ConfigSourceTeamPolicy && (rule.Sync != mode || !rule.ReadOnly || rule.RepositoryID == "" || rule.RepositoryID != pullRepositoryID || !automaticUpdates || len(bindings) > 0) {
+	if source == ConfigSourceTeamPolicy && ((rule.Start == "" || mode != ConfigModePullOnly) || !rule.ReadOnly || rule.RepositoryID == "" || rule.RepositoryID != pullRepositoryID || !automaticUpdates || len(bindings) > 0) {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
 	}
 	teamID := ""

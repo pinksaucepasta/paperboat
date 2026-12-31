@@ -168,6 +168,8 @@ var credentialTables = map[string]string{
 	"inspector_credentials":         "any origin that may inspect the tunnel: that tunnel alone, at most five minutes, also after the origin ended",
 	"selfhost_join_tokens":          "a console session alone",
 	"team_scim_tokens":              "a signed-in person alone (tokenNever, recipeRoute)",
+	"team_setup_links":              "a signed-in person alone (tokenNever, recipeRoute)",
+	"team_setup_sessions":           "a setup link: one team's sign-in settings alone",
 	"operator_sessions":             "the operators' own sign-in",
 	"operator_invitations":          "the operators' own sign-in",
 	"breakglass_runs":               "the operators' own sign-in",

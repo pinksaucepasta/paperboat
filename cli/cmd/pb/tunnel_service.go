@@ -148,7 +148,7 @@ func tunnelServicePort(service api.Service, asked int) (int, error) {
 	case asked != 0:
 		return asked, nil
 	}
-	if port, err := strconv.Atoi(service.Ports); err == nil { // it has only one
+	if port, err := strconv.Atoi(string(service.Ports)); err == nil { // it has only one
 		return port, nil
 	}
 	return 0, localArgumentError(fmt.Sprintf("say which port of the device, such as --service %s:443", service.Name))

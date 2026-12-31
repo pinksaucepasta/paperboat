@@ -50,8 +50,8 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		  "remove_after_offline": "30m", "machine_lifetime": "8h",
 		  "reach": [{"dst": ["tag:ci"], "allow": ["exec", "files"]}, {"dst": ["machine:db"], "allow": ["private_access"], "ports": [5432, "8000-8100"]}],
 		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles", "on_conflict": "repository_wins"},
-		  "tunnels": [{"name": "dash", "target": "8123", "ttl": "7d"}, {"target": "http://localhost:80", "access": "team"}, {"target": "3000", "ttl": "2h", "access": "private", "host_header": "localhost:3000", "domain": "p.example.test", "allow": ["Ana@Example.test", "*@example.test"], "subdomain": "my-shop"}, {"target": "127.0.0.1:80", "access": "public"}],}`,
-		`{"services": [{"target": "192.168.1.10", "name": "nas", "ports": "22,443"}, {"target": "10.0.0.0/24"}, {"target": "3000", "name": "app"}], "exit_node": true}`,
+		  "tunnels": [{"name": "dash", "target": "8123", "ttl": "7d"}, {"target": "http://localhost:80", "access": "team"}, {"target": "3000", "ttl": "2h", "access": "private", "host_header": "localhost", "domain": "p.example.test", "allow": ["Ana@Example.test", "*@example.test"], "subdomain": "my-shop"}, {"target": "127.0.0.1:80", "access": "public"}],}`,
+		`{"services": [{"target": "192.168.1.10", "name": "nas", "ports": [22, "443", "8000-8100", "53/udp"]}, {"target": "10.0.0.0/24"}, {"target": "3000", "name": "app"}], "exit_node": true}`,
 	}
 	invalid := []struct{ doc, want string }{
 		{`{"tag": ["x"]}`, `unknown key "tag". Did you mean "tags"?`},

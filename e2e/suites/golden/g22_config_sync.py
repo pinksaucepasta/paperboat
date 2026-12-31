@@ -135,7 +135,7 @@ def run(t):
 
     with t.step('pb config sync apply writes the tracked file'):
         machine.write(machine_file, json.dumps({
-            'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
+            'automatic_updates': True, 'mode': 'bidirectional',
             'pull': {'repository': repository_name}, 'push': {'repository': repository_name},
             'paths': {TRACKED: {'local_path': managed, 'kind': 'file'}}}).encode())
         if t.broken('worker-stopped'):

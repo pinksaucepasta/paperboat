@@ -30,7 +30,7 @@ const extra = {
         machine_id: "m1",
         machine_alias: "homelab",
         target: "192.168.1.20",
-        ports: "22",
+        ports: [22],
         address: "127.100.128.7",
         created_at: at,
         can_manage: true,
