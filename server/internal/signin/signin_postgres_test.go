@@ -34,6 +34,7 @@ const (
 	testPassword = "a long enough test password"
 	console      = "https://console.example.test"
 	panel        = "https://admin.example.test"
+	api          = "https://api.example.test"
 )
 
 func testService(t *testing.T) (*Service, context.Context) {
@@ -67,7 +68,7 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
+		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, PublicBaseURL: api, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
 	s.Operators.Changed, s.Operators.Notice = s.OperatorChangedTx, s.NoticeTx
 	if s.Passkeys, err = passkeys.Console(console); err != nil {
 		t.Fatal(err)

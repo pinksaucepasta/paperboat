@@ -75,10 +75,10 @@ start_pocket_id() { # a real sign-in provider for TestPocketID, with a certifica
   mkdir -p $dir/data && chmod 777 $dir/data
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout $dir/key.pem -out $dir/cert.pem 2>/dev/null
   chmod 644 $dir/key.pem
-  docker run -d --name pocket-id -p 127.0.0.1:1411:1411 -v $dir:/tls:ro -v $dir/data:/app/data -e APP_URL=https://localhost:1411 \
+  docker run -d --name pocket-id --add-host host.docker.internal:host-gateway -p 127.0.0.1:1411:1411 -v $dir:/tls:ro -v $dir/data:/app/data -e APP_URL=https://localhost:1411 \
     -e ENCRYPTION_KEY="$(openssl rand -hex 32)" -e STATIC_API_KEY="$key" -e DISABLE_RATE_LIMITING=true -e TLS_CERT_FILE=/tls/cert.pem -e TLS_KEY_FILE=/tls/key.pem \
     -e ANALYTICS_DISABLED=true -e VERSION_CHECK_DISABLED=true \
-    pocketid/pocket-id:v3.3.0@sha256:61e663242502fd0db1207219b3837ac08e6cfa3b82c5391b22852a5fd758aa75 >/dev/null
+    pocketid/pocket-id:v3.6.0@sha256:ac9641f9d6edf9f98f02aa946706206fea63ffe18e8d7c05fe142c8f03b9de21 >/dev/null
   export PAPERBOAT_TEST_POCKET_ID_URL=https://localhost:1411 PAPERBOAT_TEST_POCKET_ID_CA=$dir/cert.pem PAPERBOAT_TEST_POCKET_ID_KEY=$key
   for _ in $(seq 60); do curl -fsS --cacert $dir/cert.pem https://localhost:1411/healthz >/dev/null 2>&1 && return 0; sleep 1; done
   docker logs pocket-id; return 1

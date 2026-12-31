@@ -27,8 +27,8 @@ func (s *Service) provider(t *testing.T, ctx context.Context, f *oidclogintest.I
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", p.ID) })
-	if p.CallbackURL != console+"/login/provider/"+p.ID || p.AdminCallbackURL != panel+"/login/provider/"+p.ID {
-		t.Fatalf("callback addresses: %+v", p)
+	if p.CallbackURL != console+"/login/provider/"+p.ID || p.AdminCallbackURL != panel+"/login/provider/"+p.ID || p.SignOutURL != api+"/v1/auth/providers/"+p.ID+"/sign-out" {
+		t.Fatalf("addresses to enter: %+v", p)
 	}
 	return p
 }

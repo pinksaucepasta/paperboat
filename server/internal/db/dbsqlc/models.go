@@ -2500,6 +2500,7 @@ type OperatorSession struct {
 	RevokedAt  sql.NullTime
 	MfaPending bool
 	AnyAddress bool
+	Method     sql.NullString
 }
 
 type OperatorTotp struct {
@@ -3149,6 +3150,7 @@ type Session struct {
 	Client                       string
 	Address                      string
 	LastSeenAt                   sql.NullTime
+	Method                       sql.NullString
 	CompanyTeamID                sql.NullString
 	ByCompany                    bool
 }

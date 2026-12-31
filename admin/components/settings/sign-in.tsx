@@ -430,6 +430,7 @@ function ProviderDialog({ provider, next, ...control }: { provider?: Provider; n
             [
               ["Callback address", addresses.callback_url, "Copy callback address"],
               ["Admin callback address", addresses.admin_callback_url, "Copy admin callback address"],
+              ["Sign-out address", addresses.sign_out_url, "Copy sign-out address"],
             ] as const
           ).map(([label, url, copyLabel]) => (
             <Field key={label} className="gap-1.5">

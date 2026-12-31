@@ -1633,6 +1633,7 @@ try {
             ...posted,
             callback_url: `https://app.boat.example.test/login/provider/${posted.provider_id}`,
             admin_callback_url: `https://admin.boat.example.test/login/provider/${posted.provider_id}`,
+            sign_out_url: `https://api.boat.example.test/v1/auth/providers/${posted.provider_id}/sign-out`,
           },
         }),
       })
@@ -1645,6 +1646,9 @@ try {
     await cb.getByText("https://admin.boat.example.test/login/provider/0123456789abcdef").waitFor()
     await cb.getByRole("button", { name: "Copy callback address" }).waitFor()
     await cb.getByRole("button", { name: "Copy admin callback address" }).waitFor()
+    await cb.getByText("Sign-out address", { exact: true }).waitFor()
+    await cb.getByText("https://api.boat.example.test/v1/auth/providers/0123456789abcdef/sign-out").waitFor()
+    await cb.getByRole("button", { name: "Copy sign-out address" }).waitFor()
     const aboveFields = await dialog().evaluate((el) => {
       const box = el.querySelector("[data-provider-callbacks]")
       const input = el.querySelector("input")

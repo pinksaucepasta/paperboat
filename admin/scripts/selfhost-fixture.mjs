@@ -31,6 +31,7 @@ const provider = {
   trusts_email: true,
   callback_url: "https://app.boat.example.test/login/provider/company",
   admin_callback_url: "https://admin.boat.example.test/login/provider/company",
+  sign_out_url: "https://api.boat.example.test/v1/auth/providers/company/sign-out",
 }
 
 const disks = (used) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]
@@ -70,6 +71,7 @@ export const selfhostReads = {
       provider_id: "0123456789abcdef",
       callback_url: "https://app.boat.example.test/login/provider/0123456789abcdef",
       admin_callback_url: "https://admin.boat.example.test/login/provider/0123456789abcdef",
+      sign_out_url: "https://api.boat.example.test/v1/auth/providers/0123456789abcdef/sign-out",
     },
   },
   "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },

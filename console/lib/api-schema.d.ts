@@ -10325,6 +10325,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/providers/{provider_id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A sign-in provider ended somebody's session
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the console and admin panel sessions this provider began: the one the token's sid names, else all of its sub. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
+         */
+        post: operations["post_v1_auth_providers_provider_id_sign_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/providers/{provider_id}/callback": {
         parameters: {
             query?: never;
@@ -12371,6 +12391,26 @@ export interface paths {
          * @description It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_access_off, company_work_only, company_sign_in_off, company_provider_unreachable.
          */
         post: operations["post_v1_auth_teams_team_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A team's company provider ended somebody's session
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the browser sessions the company opened, and with Require SSO on the team asks the member for the company sign-in again; nothing else of the person changes. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
+         */
+        post: operations["post_v1_auth_teams_team_id_sign_out"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17428,6 +17468,11 @@ export interface components {
                 callback_url: string;
                 /** @description The team's direct link. */
                 sign_in_url: string;
+                /**
+                 * Format: uri
+                 * @description To enter at the provider as its back-channel logout address.
+                 */
+                sign_out_url: string;
             };
             directory: {
                 /** @description SCIM is on. */
@@ -19595,6 +19640,11 @@ export interface components {
              * @description To enter at the provider too, for signing in to the admin panel.
              */
             admin_callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider as its back-channel logout address.
+             */
+            sign_out_url: string;
         };
         SignInProviderCallbacks: {
             provider_id: string;
@@ -19608,6 +19658,11 @@ export interface components {
              * @description To enter at the provider too, for signing in to the admin panel.
              */
             admin_callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider as its back-channel logout address.
+             */
+            sign_out_url: string;
         };
         SignInProviderInput: {
             /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
@@ -45162,6 +45217,35 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_auth_providers_provider_id_sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done, also when nobody here is meant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     post_v1_auth_providers_provider_id_callback: {
         parameters: {
             query?: never;
@@ -50028,6 +50112,35 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done, also when nobody here is meant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
