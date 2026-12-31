@@ -22,12 +22,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 const (
 	maxName = 80
-	// mailsPerHour bounds what one address gets from forms anybody can send.
-	mailsPerHour = 5
+	// mailsPerHour bounds what one address gets from forms anybody can send, asked for from one network;
+	// mailsPerHourInAll what it gets from all networks together.
+	mailsPerHour      = 5
+	mailsPerHourInAll = 20
 )
 
 // passwordRules reads the rules and refuses what they refuse before any account is looked at: the caller's address, and
@@ -257,13 +260,21 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 }
 
 // mayMailTx counts the mails that forms anybody can send make for one address, each form apart: nobody may use
-// up the mails for a forgotten password on the sign-up page.
+// up the mails for a forgotten password on the sign-up page, nor another network's from their own.
 func mayMailTx(ctx context.Context, tx *db.Tx, form, email string) (bool, error) {
 	sum := sha256.Sum256([]byte(email))
+	bucket := "sign-in-mail:" + form + ":" + hex.EncodeToString(sum[:])
 	now := time.Now().UTC()
-	// The row is named by the end of its hour: every other counter in this table deletes rows older than a minute.
-	count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-in-mail:" + form + ":" + hex.EncodeToString(sum[:]), RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
-	return int(count) <= mailsPerHour, err
+	take := func(which string, limit int) (bool, error) {
+		// The row is named by the end of its hour: every other counter in this table deletes rows older than a minute.
+		count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: bucket + which, RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
+		return err == nil && int(count) <= limit, err
+	}
+	// The network first: what it is refused does not count for everybody.
+	if may, err := take(":from:"+addrlimit.Key(audit.ClientFrom(ctx).IP), mailsPerHour); err != nil || !may {
+		return false, err
+	}
+	return take(":all", mailsPerHourInAll)
 }
 
 // ChangePassword is for a signed-in person who proves who they are (proveTx; never with a recovery code, as in the admin panel). Every other

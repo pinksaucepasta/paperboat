@@ -778,6 +778,41 @@ func TestSignUpDoesNotUseUpTheMailsForAForgottenPassword(t *testing.T) {
 	}
 }
 
+func TestAStrangerDoesNotUseUpTheMailsOfAnAddress(t *testing.T) {
+	s, ctx := testService(t)
+	email := address("mails-network")
+	// asks sends the form n times from one network and answers how many mails it got.
+	asks := func(ip string, n int) (mails int) {
+		t.Helper()
+		from := audit.WithClient(ctx, audit.Client{IP: ip})
+		for range n {
+			if err := s.Store.InTx(from, func(ctx context.Context, tx *db.Tx) error {
+				may, err := mayMailTx(ctx, tx, "forgot", email)
+				if may {
+					mails++
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return mails
+	}
+	if got := asks("198.51.100.9", 3*mailsPerHourInAll); got != mailsPerHour {
+		t.Fatalf("one network got %d mails, want %d", got, mailsPerHour)
+	}
+	if asks("203.0.113.7", 1) != 1 {
+		t.Fatal("a stranger's network used up the owner's mails")
+	}
+	got := mailsPerHour + 1
+	for n := range mailsPerHourInAll {
+		got += asks(fmt.Sprintf("192.0.2.%d", n+1), 2)
+	}
+	if got != mailsPerHourInAll {
+		t.Fatalf("all networks together got %d mails, want %d", got, mailsPerHourInAll)
+	}
+}
+
 // whileMailIsRemoved runs act while another transaction takes the mail server away, and ends that one once act waits for it.
 func (s *Service) whileMailIsRemoved(t *testing.T, ctx context.Context, act func() error) {
 	t.Helper()
