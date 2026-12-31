@@ -318,7 +318,7 @@ func (a *App) AddTx(ctx context.Context, tx *db.Tx, owner string, response []byt
 	return name, err
 }
 
-// AnswerOfferTx: the owner added a passkey, or does not want to. No sign-in offers one again.
+// AnswerOfferTx keeps that the owner added a passkey, or does not want to. No sign-in offers one again.
 func (a *App) AnswerOfferTx(ctx context.Context, tx *db.Tx, owner string) error {
 	table, where, _ := strings.Cut(a.offer, " WHERE ")
 	_, err := tx.Exec(ctx, `UPDATE paperboat.`+table+` SET passkey_offer_answered=true WHERE `+where, owner)
