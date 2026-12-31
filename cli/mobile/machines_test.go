@@ -139,16 +139,18 @@ func TestANewerAppSaysThatTheServerIsOlder(t *testing.T) {
 	buildinfo.Version = "2026.12.30.1"
 	const notice = "This app 2026.12.30.1 is newer than your server (2026.12.23.3). Ask your admin to update it."
 	var refusal atomic.Pointer[string]
+	var named atomic.Value
+	named.Store("2026.12.23.3")
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/client/update-policy" {
-			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"2026.12.23.3"}}`)
+			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"`+named.Load().(string)+`"}}`)
 			return
 		}
-		if code := refusal.Load(); code != nil {
+		if code := refusal.Load(); code != nil && r.URL.Path != "/v1/client-configuration" {
 			refuse(w, map[string]int{"not_on_this_server": 404, "forbidden": 403}[*code], *code)
 			return
 		}
-		_, _ = io.WriteString(w, `{"data":{"version":"1","features":[]}}`)
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","features":[],"installer_server_url":"https://api.example.test"}}`)
 	})
 	if first, again := call(t, c, "server.features", `{}`), call(t, c, "server.features", `{}`); first["notice"] != notice || again["notice"] != "" {
 		t.Fatalf("said %v, then %v", first["notice"], again["notice"])
@@ -158,5 +160,11 @@ func TestANewerAppSaysThatTheServerIsOlder(t *testing.T) {
 		if _, err := c.Call("machines.list", `{}`); err == nil || strings.Contains(err.Error(), notice) != said {
 			t.Errorf("%s: %v", code, err)
 		}
+	}
+	named.Store("2026.12.30.1") // the admin updated it
+	missing := "not_on_this_server"
+	refusal.Store(&missing)
+	if _, err := c.Call("machines.list", `{}`); err == nil || strings.Contains(err.Error(), notice) {
+		t.Errorf("after the server's update: %v", err)
 	}
 }

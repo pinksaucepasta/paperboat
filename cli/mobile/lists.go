@@ -320,27 +320,29 @@ func (c *Core) serverFeatures(arguments) (any, error) {
 	return map[string]any{"features": configuration.Features, "notice": c.olderServerOnce()}, nil
 }
 
-// olderServer says that the account's server is older than this app, else "". The server is asked at most every 10 minutes.
+// olderServer says that the account's server is older than this app, else "". An answer without a notice is kept for 10
+// minutes; one with a notice is asked again, because the admin may have updated the server since.
 func (c *Core) olderServer() string {
 	if !releaseindex.IsVersion(buildinfo.Version) {
 		return ""
 	}
 	c.mu.Lock()
-	version, asked := c.serverVersion, c.serverAsked
+	kept, asked := c.olderNotice, c.olderAsked
 	c.mu.Unlock()
-	if time.Since(asked) > 10*time.Minute {
-		ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
-		defer cancel()
-		policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http)
-		if err != nil {
-			return ""
-		}
-		version = policy.ServerVersion
-		c.mu.Lock()
-		c.serverVersion, c.serverAsked = version, time.Now()
-		c.mu.Unlock()
+	if kept == "" && time.Since(asked) < 10*time.Minute {
+		return ""
 	}
-	return api.OlderServerNotice("This app", buildinfo.Version, version)
+	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+	defer cancel()
+	policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http)
+	if err != nil {
+		return kept
+	}
+	notice := api.OlderServerNotice(ctx, c.issuer, c.http, "This app", buildinfo.Version, policy.ServerVersion)
+	c.mu.Lock()
+	c.olderNotice, c.olderAsked = notice, time.Now()
+	c.mu.Unlock()
+	return notice
 }
 
 // olderServerOnce is olderServer the first time for this account and these two versions, else "".

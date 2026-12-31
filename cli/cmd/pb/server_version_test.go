@@ -31,6 +31,7 @@ const (
 type joinFixture struct {
 	server   *httptest.Server
 	named    string
+	own      string // the server discovery names for the installer; "" on Paperboat's own
 	service  func(adminapi.Request) (adminapi.Response, error)
 	asked    []string // versions asked of the service
 	elevated [][]string
@@ -39,13 +40,13 @@ type joinFixture struct {
 
 func newJoinFixture(t *testing.T) *joinFixture {
 	t.Helper()
-	f := &joinFixture{named: newVersion}
+	f := &joinFixture{named: newVersion, own: "https://api.example.test"}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/client/update-policy":
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"schema": "paperboat.client-update-policy/v1", "revision": 0, "server_version": f.named}})
 		case "/v1/client-configuration":
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"version": "1", "installer_base_url": "https://get.example.test", "machines_url": "https://console.example.test/machines"}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"version": "1", "installer_base_url": "https://get.example.test", "installer_server_url": f.own, "machines_url": "https://console.example.test/machines"}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -178,6 +179,10 @@ func TestJoiningAnOlderServerKeepsTheNewerPB(t *testing.T) {
 		if out != "pb "+ownVersion+" is newer than your server ("+hostVersion+"). Ask your admin to update it.\n" || len(f.asked) != 0 || f.restarts != 0 {
 			t.Fatalf("asked %v, restarts %d, said %q", f.asked, f.restarts, out)
 		}
+		f.own = "" // Paperboat's own server while a release goes out
+		if out := f.join(t); out != "" || len(f.asked) != 0 || f.restarts != 0 {
+			t.Fatalf("Paperboat's own server: asked %v, restarts %d, said %q", f.asked, f.restarts, out)
+		}
 	}
 }
 
@@ -188,6 +193,10 @@ func TestAFailureOnAnOlderServerSaysSo(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/client/update-policy" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"schema": "paperboat.client-update-policy/v1", "revision": 0, "server_version": named}})
+			return
+		}
+		if r.URL.Path == "/v1/client-configuration" {
+			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","installer_server_url":"https://api.example.test"}}`))
 			return
 		}
 		w.WriteHeader(status)
@@ -257,7 +266,7 @@ func TestGoingToTheServersVersionAsksBeforeGoingDown(t *testing.T) {
 
 func TestWhatTheServersVersionMeansInWords(t *testing.T) {
 	for want, raw := range map[string]string{
-		"pb 2 is newer than your server (1). Ask your admin to update it.":         `{"result":"newer","from":"2","to":"1"}`,
+		"pb 2 is newer than your server (1) and stays as it is.":                   `{"result":"newer","from":"2","to":"1"}`,
 		"Your server cannot be reached. Last known version: 2, already installed.": `{"result":"up_to_date","from":"2","to":"2","server_silent":true}`,
 		"This server names no version. pb stays on 2.":                             `{"result":"no_version","from":"2"}`,
 	} {

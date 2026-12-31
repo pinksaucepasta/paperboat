@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
@@ -73,14 +74,16 @@ func takeServerVersion(ctx context.Context, w io.Writer, server string) error {
 		return nil // a build of one's own stays
 	}
 	askCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	policy, err := api.FetchUpdatePolicy(askCtx, server, authDependenciesOf(ctx).httpClient())
-	cancel()
 	version := policy.ServerVersion
 	if err != nil || !releaseindex.IsVersion(version) || version == running || version == asked {
 		return ctx.Err() // a server that does not answer is named by the sign-in itself
 	}
-	if notice := api.OlderServerNotice("pb", running, version); notice != "" {
-		fmt.Fprintln(w, notice)
+	if order, _ := selfupdate.CompareVersions(version, running); order < 0 {
+		if notice := api.OlderServerNotice(askCtx, server, authDependenciesOf(ctx).httpClient(), "pb", running, version); notice != "" {
+			fmt.Fprintln(w, notice)
+		}
 		return nil
 	}
 	if _, err := buildinfo.ReleaseRepository(); err != nil {
@@ -355,7 +358,7 @@ func (o updateOutcome) sentence() string {
 	case "no_version":
 		return "This server names no version. pb stays on " + o.From + "."
 	case "newer":
-		return "pb " + o.From + " is newer than your server (" + o.To + "). Ask your admin to update it."
+		return "pb " + o.From + " is newer than your server (" + o.To + ") and stays as it is."
 	case "add_again":
 		return "pb " + o.To + " keeps its data in another format than " + o.From + ". To use it, remove this computer, install pb " + o.To + " and add the computer again."
 	case "older":

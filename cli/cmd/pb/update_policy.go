@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/spf13/cobra"
 )
@@ -110,12 +111,15 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 	return nil
 }
 
+func updatePolicyClient() *http.Client {
+	return &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 // askCLIUpdatePolicy asks the server and keeps its answer.
 func askCLIUpdatePolicy(ctx context.Context, issuer, cachePath string) (api.UpdatePolicy, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	client := &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	policy, err := updatePolicyDependenciesOf(ctx).fetch(ctx, issuer, client)
+	policy, err := updatePolicyDependenciesOf(ctx).fetch(ctx, issuer, updatePolicyClient())
 	if err == nil {
 		_ = saveCLIUpdatePolicy(cachePath, policy)
 	}
@@ -133,15 +137,15 @@ func olderServerNotice(command *cobra.Command) string {
 	if !ok {
 		return ""
 	}
-	kept, err := freshCLIUpdatePolicy(cachePath)
-	notice := api.OlderServerNotice("pb", running, kept.ServerVersion)
-	if err == nil && notice == "" {
-		return ""
+	policy, err := freshCLIUpdatePolicy(cachePath)
+	if order, _ := selfupdate.CompareVersions(policy.ServerVersion, running); err != nil || order < 0 {
+		if asked, err := askCLIUpdatePolicy(command.Context(), issuer, cachePath); err == nil {
+			policy = asked
+		}
 	}
-	if asked, err := askCLIUpdatePolicy(command.Context(), issuer, cachePath); err == nil {
-		return api.OlderServerNotice("pb", running, asked.ServerVersion)
-	}
-	return notice
+	ctx, cancel := context.WithTimeout(command.Context(), time.Second)
+	defer cancel()
+	return api.OlderServerNotice(ctx, issuer, updatePolicyClient(), "pb", running, policy.ServerVersion)
 }
 
 // withOlderServer adds that sentence to the message of a failure an older server can cause.

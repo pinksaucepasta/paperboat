@@ -120,9 +120,9 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
-	// serverVersion is the release the server named at serverAsked (olderServer).
-	serverVersion string
-	serverAsked   time.Time
+	// olderNotice is what olderServer found at olderAsked.
+	olderNotice string
+	olderAsked  time.Time
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
 	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
