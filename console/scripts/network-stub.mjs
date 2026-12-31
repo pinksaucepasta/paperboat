@@ -613,7 +613,8 @@ export async function startNetworkStub() {
           items: [
             { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false, placement: "primary" },
             { region: "hel1", role: "edge", name: "Helsinki", rtt_ms: 34, self_hosted: false, placement: "backup" },
-            { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
+            { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false, connected: true },
+            { region: "hel1", role: "relay", name: "Helsinki", rtt_ms: 38, self_hosted: false },
           ],
         })
     }

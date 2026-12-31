@@ -333,7 +333,7 @@ func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 	if results[0].LatencyMillis == nil || *results[0].LatencyMillis != 57 || results[1].LatencyMillis == nil || *results[1].LatencyMillis != 169 {
 		t.Fatalf("latency not from this machine's probes: %+v", results)
 	}
-	setRelayLatency(results, []api.MachineLatency{{Role: "relay", Region: "eu", RTTMillis: 900}})
+	setRelayLatency(results, []api.MachineLatency{{Role: "relay", Region: "eu", RTTMillis: new(int64(900))}})
 	if *results[0].LatencyMillis != 57 {
 		t.Fatalf("the server's older report replaced this machine's own probe: %d", *results[0].LatencyMillis)
 	}

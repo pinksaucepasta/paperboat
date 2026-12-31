@@ -17019,8 +17019,7 @@
         "required": [
           "region",
           "name",
-          "role",
-          "rtt_ms"
+          "role"
         ],
         "description": "The best connect time this machine measured to the edges or relays of one region (per role). Display data: it never selects a path or confers access.",
         "properties": {
@@ -17050,7 +17049,12 @@
             ],
             "description": "On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions."
           },
+          "connected": {
+            "type": "boolean",
+            "description": "Present (true) on the relay region whose relay the online machine is connected to now."
+          },
           "rtt_ms": {
+            "description": "Absent only on a connected relay region without a fresh time.",
             "type": "integer",
             "minimum": 0,
             "maximum": 10000
