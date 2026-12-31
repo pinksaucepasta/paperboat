@@ -27,7 +27,11 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 		if !valid {
 			return
 		}
-		items, total, err := service.TerminalSessionInventory(personalWorkspaceContext(r.Context()), account, usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, MachineID: machineID})
+		ctx := r.Context()
+		if query.Owner != "shared" { // what is shared by email is in no workspace
+			ctx = personalWorkspaceContext(ctx)
+		}
+		items, total, err := service.TerminalSessionInventory(ctx, account, usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, MachineID: machineID})
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Terminal sessions could not be loaded.", err)
 			return

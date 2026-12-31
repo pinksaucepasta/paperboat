@@ -297,7 +297,7 @@ export interface paths {
         };
         /**
          * List owned and explicitly shared terminal sessions
-         * @description Returns a bounded catalog. Team membership or machine access alone does not expose sessions. Sessions are ordered by name; when closed=true (or state=closed) they are ordered by closed_at, newest first.
+         * @description Returns a bounded catalog. Team membership or machine access alone does not expose sessions. Sessions are ordered by name; when closed=true (or state=closed) they are ordered by closed_at, newest first. owner=shared without a workspace lists what is shared with the account in any way, also by email.
          */
         get: operations["get_v1_terminal_sessions"];
         put?: never;

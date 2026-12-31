@@ -122,7 +122,7 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	if _, err := rand.Read(id); err != nil {
 		t.Fatal(err)
 	}
-	e := &e2eCore{t: t, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
+	e := &e2eCore{t: t, ownerAuth: &mxAuth{session: e2eSession, csrf: e2eCSRF}, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
 		internal: "127.0.0.1:" + internal, mintKey: "e2e:" + base64.RawURLEncoding.EncodeToString(seed), machines: machines,
 		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS"), who: e2eAccounts{Owner: e2eLogin{ID: "usr_e2e"}, Member: e2eLogin{ID: e2eMember},
 			Operator: e2eLogin{Session: e2eOperatorSession, CSRF: e2eOperatorCSRF}}}
@@ -290,6 +290,8 @@ type e2eCore struct {
 	// previous is the skew check's directory of the previous release's pb, paperboat-edge, paperboat-relay and
 	// selfhost-node.test (tools/device-smoke/skew_check.sh); empty runs HEAD everywhere.
 	previous string
+	// ownerAuth is the owner's seeded console session: the server renews its cookies on use, so every step shares it.
+	ownerAuth *mxAuth
 	// matrixAuth is the upgrade matrix's console session (e2e_update_matrix_test.go), shared by its parallel cases.
 	matrixAuth *mxAuth
 	// p3 is the matrix's signed release channel (e2e_update_p3_test.go).

@@ -15,7 +15,7 @@ import (
 // joinSharedTerminals opens terminals of the owner's machine host with pb session join on the member's machine guest,
 // whose account has no access to host: one shared by email, one with a join code and one whose share ends meanwhile.
 func (e *e2eCore) joinSharedTerminals(host, guest string) {
-	api := e.apiOf(&mxAuth{session: e2eSession, csrf: e2eCSRF})
+	api := e.apiOf(e.ownerAuth)
 	var machineID string
 	e.step("shared terminal: "+guest+" reaches the edge as a computer outside does", func() error {
 		database, err := db.Open(config.Database{Driver: "postgres", DSN: os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")})
