@@ -44,11 +44,18 @@ await step(
     const held = new Promise((done) => (run = done))
     await page.route(/\/_next\/static\/.*\.js/, async (route) => {
       await held
-      await route.continue()
+      await route.continue().catch(() => {}) // asked for by a load before the last one
     })
-    await page.goto(`${origin}/`, { waitUntil: "commit" })
     const search = page.getByRole("button", { name: "Search", exact: true }).filter({ visible: true }).first()
-    await search.waitFor()
+    // A page stays invisible until its code runs when its data took over 300 ms (prefetch.ts), as on a server just started.
+    for (let loads = 1, shown = false; !shown; loads++) {
+      await page.goto(`${origin}/network/domains`, { waitUntil: "commit" })
+      shown = await search.waitFor({ timeout: 5_000 }).then(
+        () => true,
+        () => false,
+      )
+      expect(shown || loads < 10, "Domains never shows its buttons before its code runs")
+    }
     expect(await page.locator("[data-waiting]").count(), "the page's code ran: nothing was tried early")
     const box = await search.boundingBox()
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
