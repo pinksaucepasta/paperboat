@@ -136,7 +136,7 @@ const visit = (page, path) => page.goto(origin + path)
 await step("the team's page shows the open account and goes to the company with it", entrance("sign_in"), async (t) => {
   await visit(t.page, "/login/team/acme")
   await button(t.page, "Sign in with Acme").waitFor()
-  expect(await t.page.getByText("ana@example.test").isVisible(), "the open account is not shown")
+  await t.page.getByText("ana@example.test").waitFor() // once the account says that it does not hide it
   const another = await t.page.getByRole("button", { name: "Use another" }).getAttribute("href")
   expect(another === "/auth/switch?return_to=%2Flogin%2Fteam%2Facme", `Use another leads to ${another}`)
   await t.picture("sign-in")
