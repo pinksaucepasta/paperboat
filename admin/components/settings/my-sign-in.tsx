@@ -165,7 +165,7 @@ export function MySignIn() {
             Change
           </Button>
         </SettingRow>
-        <SettingRow label="Authenticator" description="Asked for at every sign-in.">
+        <SettingRow label="Authenticator" description="Asked for after your password.">
           <Button variant="outline" size="lg" onClick={() => setOpen("authenticator")}>
             Replace
           </Button>

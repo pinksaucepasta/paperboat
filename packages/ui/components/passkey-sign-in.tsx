@@ -54,8 +54,9 @@ export function PasskeyButton<T>({
     mutationFn: async (chosen?: PasskeyAnswer) => {
       const ready = waiting.current?.ready
       await waiting.current?.end()
-      const credential =
-        chosen ?? (await askPasskey(ready && Date.now() - ready.at < freshMs ? ready.options : await start()))
+      // eslint-disable-next-line no-restricted-syntax -- after a click or once on the page, never in a server render
+      const fresh = ready && Date.now() - ready.at < freshMs
+      const credential = chosen ?? (await askPasskey(fresh ? ready.options : await start()))
       return credential && { result: await finish(credential) }
     },
     onSuccess: (done) => done && onSignedIn(done.result),
@@ -77,6 +78,7 @@ export function PasskeyButton<T>({
       while (!stop.signal.aborted) {
         const options = await start()
         if (stop.signal.aborted) return
+        // eslint-disable-next-line no-restricted-syntax -- after a click or once on the page, never in a server render
         mine.ready = { options, at: Date.now() }
         const turn = new AbortController()
         const end = () => turn.abort()
