@@ -46,7 +46,8 @@ await step(
       await held
       await route.continue()
     })
-    await page.goto(`${origin}/`, { waitUntil: "commit" })
+    // Domains shows its buttons before its code runs; the overview keeps them invisible until then.
+    await page.goto(`${origin}/network/domains`, { waitUntil: "commit" })
     const search = page.getByRole("button", { name: "Search", exact: true }).filter({ visible: true }).first()
     await search.waitFor()
     expect(await page.locator("[data-waiting]").count(), "the page's code ran: nothing was tried early")
