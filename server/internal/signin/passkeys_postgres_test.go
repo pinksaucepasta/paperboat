@@ -572,7 +572,7 @@ func TestThePanelMakesNoPasskeyItWouldNotTake(t *testing.T) {
 	if err != nil || verified.Passkeys != nil {
 		t.Fatalf("after the code: %+v %v", verified.Passkeys, err)
 	}
-	if _, err = s.Operators.StartPasskey(ctx, session.Token, session.CSRF, testPassword, code); !errors.Is(err, operatorauth.ErrPasswordOff) {
+	if _, err = s.Operators.StartPasskey(ctx, verified.Token, verified.CSRF, testPassword, code); !errors.Is(err, operatorauth.ErrPasswordOff) {
 		t.Fatalf("adding one: %v", err)
 	}
 }

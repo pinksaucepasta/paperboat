@@ -70956,10 +70956,15 @@
                     "data": {
                       "type": "object",
                       "required": [
+                        "csrf_token",
                         "mfa",
                         "recovery_codes"
                       ],
                       "properties": {
+                        "csrf_token": {
+                          "type": "string",
+                          "description": "The session is a new one, with this value and the cookie of the answer."
+                        },
                         "mfa": {
                           "$ref": "#/components/schemas/OperatorMfaState"
                         },
@@ -71039,9 +71044,14 @@
                     "data": {
                       "type": "object",
                       "required": [
+                        "csrf_token",
                         "mfa"
                       ],
                       "properties": {
+                        "csrf_token": {
+                          "type": "string",
+                          "description": "The session is a new one, with this value and the cookie of the answer."
+                        },
                         "mfa": {
                           "$ref": "#/components/schemas/OperatorMfaState"
                         },

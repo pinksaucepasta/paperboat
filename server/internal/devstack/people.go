@@ -157,6 +157,7 @@ func SignUp(ctx context.Context, store *db.DB, client *http.Client, api, console
 	if err != nil {
 		return out, err
 	}
+	out.Admin.OperatorCSRF, _ = confirmed["csrf_token"].(string)
 	codes, _ := confirmed["recovery_codes"].([]any)
 	for _, code := range codes {
 		out.RecoveryCodes = append(out.RecoveryCodes, fmt.Sprint(code))

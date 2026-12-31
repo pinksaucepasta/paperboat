@@ -42168,6 +42168,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The session is a new one, with this value and the cookie of the answer. */
+                            csrf_token: string;
                             mfa: components["schemas"]["OperatorMfaState"];
                             recovery_codes: string[];
                         };
@@ -42235,6 +42237,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The session is a new one, with this value and the cookie of the answer. */
+                            csrf_token: string;
                             mfa: components["schemas"]["OperatorMfaState"];
                             passkeys?: components["schemas"]["PasskeysAfterSignIn"];
                         };

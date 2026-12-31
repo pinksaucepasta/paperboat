@@ -198,10 +198,11 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _ := credentials.TOTPCode(enrollment.Secret, time.Now())
-	if _, _, err = s.Operators.EnrollConfirm(ctx, out.Operator.Token, out.Operator.CSRF, code); err != nil {
+	_, full, err := s.Operators.EnrollConfirm(ctx, out.Operator.Token, out.Operator.CSRF, code)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Operators.Authenticate(ctx, out.Operator.Token, "", false); err != nil {
+	if _, err = s.Operators.Authenticate(ctx, full.Token, "", false); err != nil {
 		t.Fatalf("this session works from anywhere: %v", err)
 	}
 	// One account, one second factor: the console asks for it now too, and the admin cannot turn it off.
