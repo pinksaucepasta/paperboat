@@ -15674,6 +15674,10 @@
             "format": "uri",
             "description": "Only in the answer to a resend on a server without mail: the link to send by hand. Shown once."
           },
+          "from_directory": {
+            "type": "boolean",
+            "description": "The company's directory made it, in the name of the owner (created_by)."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -15710,6 +15714,7 @@
           "display_name",
           "created_by_email",
           "created_by_name",
+          "from_directory",
           "created_at",
           "last_sent_at",
           "delivery_state"

@@ -16045,6 +16045,8 @@ export interface components {
              * @description Only in the answer to a resend on a server without mail: the link to send by hand. Shown once.
              */
             url?: string;
+            /** @description The company's directory made it, in the name of the owner (created_by). */
+            from_directory: boolean;
             /** Format: date-time */
             created_at: string;
             /**

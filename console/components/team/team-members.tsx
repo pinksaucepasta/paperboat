@@ -671,9 +671,11 @@ function InvitationsTable({
             header: "Invited by",
             className: "hidden w-28 md:table-cell xl:w-[18%]",
             cell: (invitation) =>
-              invitation.created_by === me.id
-                ? "You"
-                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—"),
+              invitation.from_directory
+                ? "Company directory"
+                : invitation.created_by === me.id
+                  ? "You"
+                  : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—"),
           },
           {
             header: "Expires",

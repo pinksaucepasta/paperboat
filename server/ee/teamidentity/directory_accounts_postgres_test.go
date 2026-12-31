@@ -129,9 +129,12 @@ func TestPostgresADirectoryInvitationReachesAnAccount(t *testing.T) {
 	if here, nobody := mails("here"), mails("nobody"); here != 1 || nobody != 0 {
 		t.Fatalf("invitation mails: %d to the account, %d to nobody's address", here, nobody)
 	}
+	if n := f.count(`SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload->'to'->>0=$1 AND payload->>'text' LIKE '%Your company added you to SCIM team%' AND payload->>'text' NOT LIKE '%admin invited%'`, "here@"+f.domain); n != 1 {
+		t.Fatal("the mail does not say that the company added them")
+	}
 	people := teams.NewService(f.store)
 	list, _, err := people.InvitationInventory(ctx, account, "", "", "pending", "", "received", 10, 0)
-	if err != nil || len(list) != 1 || list[0].InvitationID != f.invitation(id) {
+	if err != nil || len(list) != 1 || list[0].InvitationID != f.invitation(id) || !list[0].FromDirectory {
 		t.Fatalf("the account's invitations: %+v %v", list, err)
 	}
 	if _, err = people.Accept(ctx, account, list[0].InvitationID, teams.AcceptRequest{OperationID: "op_here_" + f.x}); err != nil || f.role(account) != "member" {

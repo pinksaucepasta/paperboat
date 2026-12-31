@@ -43,6 +43,7 @@ const invitation = () => ({
   display_name: "Me",
   created_at: new Date().toISOString(),
   last_sent_at: null,
+  from_directory: true,
   delivery_state: "sent",
   team_id: "stubteam",
   account_id: "me",
@@ -197,6 +198,10 @@ log(await waitBell("15"), "count drops to 15 after the answer")
 
 await tab(/^Invitations 1$/).click()
 log(await pop.getByText("Join stubteam as member").isVisible(), "invitation reads 'Join stubteam as member'")
+log(
+  (await pop.getByText("Your company added you").isVisible()) && !(await pop.getByText("Invited by").count()),
+  "an invitation of the company's directory names nobody as the inviter",
+)
 await pop.getByRole("button", { name: "Decline" }).first().click()
 await waitAnswer("inv-1 decline")
 log(state.answers.at(-1) === "inv-1 decline", "Decline declines the invitation", state.answers.at(-1))

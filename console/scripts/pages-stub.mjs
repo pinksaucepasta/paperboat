@@ -679,6 +679,7 @@ const invitations = [
     expires_at: ahead(12 * day),
     created_at: ago(2 * day),
     last_sent_at: ago(2 * day),
+    from_directory: false,
     delivery_state: "sent",
   }),
   named("TeamInvitationSummary", {
@@ -693,6 +694,7 @@ const invitations = [
     expires_at: ahead(3 * day),
     created_at: ago(5 * day),
     last_sent_at: null,
+    from_directory: false,
     delivery_state: "failed",
   }),
 ]
