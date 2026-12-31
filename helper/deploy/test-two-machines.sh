@@ -100,7 +100,8 @@ there "$lib/pbh" apply
 [ "$(named)" = machine-b ] || fail "the console's name is with '$(named)'"
 [ "$(there docker ps --format '{{.Names}}' | sed 's/.*-\(console\|proxy\).*/\1/' | sort | xargs)" = "console proxy" ] || fail "the second machine runs $(there docker ps)"
 there test ! -e "$state/server.json" || fail "the second machine has a server's configuration"
-[ "$(there cat "$state/server/console.env")" = "$(sudo cat "$state/server/console.env")" ] || fail "the pages sign with different keys"
+there grep -q "^PAPERBOAT_CONSOLE_CLIENT_IP_KEY=." "$state/server/console.env" || fail "the second machine's pages have no key"
+[ "$(there cat "$state/server/console.env")" != "$(sudo cat "$state/server/console.env")" ] || fail "both machines sign with one key"
 [ "$(there stat -c %a "$state/server/console.env")" = 600 ] || fail "others can read the key"
 there sh -c 'docker exec "$(docker ps -qf name=console-)" env' >"$work/there" # nobody wrote these on that machine
 grep -qx PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2 "$work/there" && grep -qx "WORKOS_REDIRECT_URI=https://$console/auth/callback" "$work/there" || fail "the console does not get its settings"
