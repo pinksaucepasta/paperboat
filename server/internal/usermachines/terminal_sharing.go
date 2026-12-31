@@ -471,37 +471,6 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 	}
 	return s.TerminalSessionSharing(ctx, account, sessionID)
 }
-func (s *Service) RemoveTerminalParticipant(ctx context.Context, account, sessionID, target, operation string, expected uint64) (SharedTerminalSession, error) {
-	// Personal owners can manage a Team grant on their Personal terminal, while
-	// exact catalog authorization still fences terminals from other workspaces.
-	current, err := s.TerminalSessionSharing(ctx, account, sessionID)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if !current.CanManage {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-
-	// A guest who joined with the join code is a session of this terminal, not an account: removing
-	// it deletes the session, which ends its connection at the next ticket check; no team is involved.
-	removed, err := s.db.SQL().ExecContext(ctx, `DELETE FROM terminal_guest_sessions WHERE terminal_session_id=$1 AND id=$2`, sessionID, target)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if n, _ := removed.RowsAffected(); n > 0 {
-		return s.TerminalSessionSharing(ctx, account, sessionID)
-	}
-
-	var team string
-	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND active AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4)`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); err != nil {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if _, err := teams.NewService(s.db).RemoveTerminalParticipant(ctx, account, team, sessionID, target, operation, expected); err != nil {
-		return SharedTerminalSession{}, err
-	}
-	return s.TerminalSessionSharing(ctx, account, sessionID)
-}
 
 // terminalDisplayState is the state people see. confirmed: the host said so just now, or in its fresh signed report;
 // without that nothing promises running. It never overrides an accepted close request.

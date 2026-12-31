@@ -486,7 +486,7 @@ function JoiningInfo({
         ) : guests > 0 && !change.isPending ? (
           <>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {live ? "Made in another browser" : "Expired: nobody new can join"}
+              {live ? "Made in another browser" : "Nobody new can join"}
             </span>
             <Button
               variant="outline"

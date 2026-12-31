@@ -171,7 +171,7 @@ func terminalSessionEndSharing(service *usermachines.Service) http.HandlerFunc {
 		writeTerminalSharingMutation(w, r, item, err)
 	}
 }
-func terminalSessionRemoveParticipant(service *usermachines.Service) http.HandlerFunc {
+func terminalSessionRemoveParticipant(service *usermachines.Service, gateway *browserterminal.Gateway) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)
 		if !ok {
@@ -184,7 +184,11 @@ func terminalSessionRemoveParticipant(service *usermachines.Service) http.Handle
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		item, err := service.RemoveTerminalParticipant(r.Context(), account, r.PathValue("session_id"), r.PathValue("account_id"), in.OperationID, in.ExpectedGeneration)
+		session := r.PathValue("session_id")
+		item, err := service.RemoveTerminalParticipant(r.Context(), account, session, r.PathValue("account_id"), in.OperationID, in.ExpectedGeneration)
+		if gateway != nil {
+			gateway.Recheck(session)
+		}
 		writeTerminalSharingMutation(w, r, item, err)
 	}
 }
@@ -203,14 +207,20 @@ func terminalSessionParticipantRole(service *usermachines.Service, gateway *brow
 		}
 		session := r.PathValue("session_id")
 		item, err := service.SetTerminalParticipantRole(r.Context(), account, session, r.PathValue("account_id"), in.Role, in.ConfirmInteractiveAccess)
-		if err == nil && gateway != nil {
+		if gateway != nil { // also after a change that one share took and another did not
 			gateway.Recheck(session)
 		}
 		writeTerminalSharingMutation(w, r, item, err)
 	}
 }
 func writeTerminalSharingMutation(w http.ResponseWriter, r *http.Request, item usermachines.SharedTerminalSession, err error) {
+	var half *usermachines.TerminalAccessHalfChangedError
+	var wider *usermachines.TerminalWiderShareError
 	switch {
+	case errors.As(err, &half):
+		writeError(w, r, http.StatusServiceUnavailable, "terminal_access_half_changed", half.Now+" Try again.", half.Err)
+	case errors.As(err, &wider):
+		writeError(w, r, 409, "terminal_person_in_wider_share", "Everyone in "+wider.Share+" can open this terminal, so one person can’t be removed. Change that in Share first.")
 	case errors.Is(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, teams.ErrForbidden):

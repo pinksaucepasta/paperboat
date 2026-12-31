@@ -62,7 +62,8 @@ type TerminalGuestSession struct {
 	ExpiresAt time.Time
 }
 
-// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining, so Guests
+// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining (a guest has the
+// expiry the code had when they joined, and removing somebody ends the code early), so Guests
 // then still lists everyone it let in; Enabled says whether the code lets anyone new in.
 func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID string) (TerminalCodeAccess, error) {
 	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer, Guests: []TerminalCodeGuest{}}
@@ -293,7 +294,7 @@ func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, toke
 	sum := sha256.Sum256(secret)
 	var guest TerminalGuestSession
 	err = s.db.Pool().QueryRow(ctx, `SELECT g.id,g.terminal_session_id,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
- WHERE g.token_hash=$1 AND g.terminal_session_id=$2 AND g.expires_at>now() AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation`, sum[:], sessionID).Scan(&guest.ID, &guest.SessionID, &guest.ExpiresAt)
+ WHERE g.token_hash=$1 AND g.terminal_session_id=$2 AND g.expires_at>now() AND c.enabled AND c.generation=g.code_generation`, sum[:], sessionID).Scan(&guest.ID, &guest.SessionID, &guest.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalGuestSession{}, ErrTerminalCodeInvalid
 	}

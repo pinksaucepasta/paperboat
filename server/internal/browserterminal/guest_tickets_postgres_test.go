@@ -116,6 +116,12 @@ func TestGuestTicketsPostgres(t *testing.T) {
 			t.Fatalf("guest %q is logged as %q, want %q: %v", named.name, label, named.want, err)
 		}
 	}
+	// A code that ended early, because somebody was removed, leaves the guests who are in.
+	exec(`UPDATE terminal_code_access SET expires_at=now()-interval '1 second' WHERE terminal_session_id=$1`, terminal)
+	if _, err = tickets.Consume(ctx, issue().Value, in.Origin, terminal); err != nil {
+		t.Fatalf("a guest after the code ended for new people: %v", err)
+	}
+	exec(`UPDATE terminal_code_access SET expires_at=now()+interval '1 hour' WHERE terminal_session_id=$1`, terminal)
 	clearPending := func() {
 		exec(`DELETE FROM browser_terminal_tickets WHERE guest_session_id=$1 AND consumed_at IS NULL`, guest)
 	}
@@ -123,7 +129,6 @@ func TestGuestTicketsPostgres(t *testing.T) {
 		{"ticket expiry", `UPDATE browser_terminal_tickets SET created_at=now()-interval '1 minute',expires_at=now()-interval '1 second' WHERE guest_session_id=$1 AND consumed_at IS NULL`, ``},
 		{"guest expiry", `UPDATE terminal_guest_sessions SET created_at=now()-interval '1 minute',expires_at=now()-interval '1 second' WHERE id=$1`, `UPDATE terminal_guest_sessions SET expires_at=now()+interval '1 hour' WHERE id=$1`},
 		{"code reset", `UPDATE terminal_code_access SET generation=3 WHERE terminal_session_id=$1`, `UPDATE terminal_code_access SET generation=2 WHERE terminal_session_id=$1`},
-		{"code expiry", `UPDATE terminal_code_access SET expires_at=now()-interval '1 second' WHERE terminal_session_id=$1`, `UPDATE terminal_code_access SET expires_at=now()+interval '1 hour' WHERE terminal_session_id=$1`},
 		{"code stop", `UPDATE terminal_code_access SET enabled=false,code_hash=NULL,expires_at=NULL WHERE terminal_session_id=$1`, `UPDATE terminal_code_access SET enabled=true,code_hash=$2,expires_at=now()+interval '1 hour' WHERE terminal_session_id=$1`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -138,7 +143,7 @@ func TestGuestTicketsPostgres(t *testing.T) {
 				t.Fatalf("invalidated guest ticket admitted: %v", err)
 			}
 			if test.name != "ticket expiry" {
-				wantActive := test.name == "guest expiry" || test.name == "code expiry"
+				wantActive := test.name == "guest expiry"
 				if active, err := tickets.GuestSessionActive(ctx, guest); err != nil || active != wantActive {
 					t.Fatalf("invalid guest session active: %v %v", active, err)
 				}

@@ -663,7 +663,10 @@ guest sessions (display name and expiry, at most the shared-terminal viewer cap)
 the code is open the ones who may connect, after its expiry the ones still connected.
 `PUT /v1/terminal-sessions/{session_id}/participants/{account_id}/role` lets the owner have one person who has access,
 a guest of the code included, type or only watch. It changes every share that lets them in; their connection ends at
-once and returns with the new role. The access policy's decision and an expired code refuse it.
+once and returns with the new role. The access policy's decision and an expired guest refuse it. Lowering anybody makes
+the code watch only for new guests; guests who are in keep their role. Removing somebody (`.../remove`) excludes them from
+the team's share, takes their address off the browser share and ends the code for new people, while everybody else stays;
+a browser share for a whole team or domain refuses it and is named.
 Reset/stop deletes these sessions and their tickets without changing account policy;
 so does ending the terminal's sharing (`pb session unshare`).
 

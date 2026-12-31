@@ -8181,6 +8181,7 @@ tenant_id
 terminal
 terminal-capable
 terminal-title
+terminal_access_half_changed
 terminal_access_policy_changed
 terminal_access_required
 terminal_accounts
@@ -8216,6 +8217,7 @@ terminal_orphan_reconcile_failed
 terminal_output_commit
 terminal_output_unsaved
 terminal_participant_not_found
+terminal_person_in_wider_share
 terminal_reconnect_failed
 terminal_resume_failed
 terminal_role_set_by_policy

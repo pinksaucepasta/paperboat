@@ -202,6 +202,10 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if _, err = service.ResolveTerminalGuestRole(ctx, guest.ID, session); err != nil {
 		t.Fatalf("admitted guest lost authority at credential expiry: %v", err)
 	}
+	if _, err = service.AuthenticateTerminalGuest(ctx, session, guest.Token); err != nil {
+		t.Fatalf("the bearer of a guest whose own expiry is later: %v", err)
+	}
+	insert(`UPDATE terminal_guest_sessions SET created_at=now()-interval '1 minute',expires_at=now()-interval '1 second' WHERE id=$1`, guest.ID)
 	if _, err = service.AuthenticateTerminalGuest(ctx, session, guest.Token); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("expired bearer %v", err)
 	}

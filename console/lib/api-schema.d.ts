@@ -398,7 +398,7 @@ export interface paths {
         put?: never;
         /**
          * Remove a terminal participant
-         * @description Owner-only. Installs a selected exclusion that overrides all-member access and fences prior credentials.
+         * @description Owner-only. Keeps one account or guest out until the terminal is shared with them again: excludes them from the team's share, takes their address off the browser share, ends their connections, and ends the join code for new people; everybody else stays. A browser share for a whole team or domain that lets them in refuses it (terminal_person_in_wider_share). terminal_access_half_changed says what holds when only one share changed.
          */
         post: operations["post_v1_terminal_session_participant_remove"];
         delete?: never;
@@ -420,7 +420,7 @@ export interface paths {
         get?: never;
         /**
          * Change what one person in a terminal may do
-         * @description Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role.
+         * @description Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role. Lowering anybody makes the join code watch only for new guests. terminal_access_half_changed says what holds when only one share changed.
          */
         put: operations["put_v1_terminal_session_participant_role"];
         post?: never;

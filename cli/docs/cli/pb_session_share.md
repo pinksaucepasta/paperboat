@@ -6,7 +6,7 @@ Grant a team or teammate viewer or interactive access
 
 Sharing includes up to 64 KiB of recent output, further bounded by attachment capacity, then live output. Recent output may reveal secrets regardless of ENV permissions. Interactive typing may interleave in host receive order and uses the shell's OS permissions.
 
-Grant a named teammate or team viewer or interactive access to one exact session. --all selects the all-team audience; --role controls whether the recipient can type. Without --team, --member and --role change what somebody who already has access can do, also a guest who joined with a code (by the ID `pb session participants` shows).
+Grant a named teammate or team viewer or interactive access to one exact session. --all selects the all-team audience; --role controls whether the recipient can type. Without --team, --member and --role change what somebody who already has access can do, also a guest who joined with a code (by the ID `pb session participants` shows). After somebody is lowered to viewer, the join code lets new guests only watch.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 

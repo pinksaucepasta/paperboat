@@ -4,8 +4,9 @@ import { DotsThreeVerticalIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
+import { ApiError, useApiQuery } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { changeRole, removeParticipant, terminalKeys, type CodeAccess } from "@/lib/terminal/queries"
+import { changeRole, codeAccessQuery, removeParticipant, terminalKeys, type CodeAccess } from "@/lib/terminal/queries"
 import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import {
@@ -61,6 +62,8 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
     if (existing) {
       existing.windows++
       existing.typing ||= !!participant.typing
+      // One window that can type is a person who can type.
+      if (existing.role === "viewer") existing.role = participant.role
       if (participant.connected_at < existing.since) existing.since = participant.connected_at
     } else {
       byAccount.set(key, {
@@ -96,6 +99,10 @@ export function personName(
   if (person.guest) return "Guest"
   return `Participant ${person.accountId.slice(-4)}`
 }
+
+/** Their name in a question about them: a guest may have typed somebody else's. */
+const nameToConfirm = (person: Person, meId: string | undefined) =>
+  personName(person, meId) + (person.guest && person.displayName ? " (guest)" : "")
 
 /** A letter tile, the same as the workspace switcher's, so people look like the rest of the console. */
 export function PersonAvatar({ name, className }: { accountId?: string; name: string; className?: string }) {
@@ -139,12 +146,23 @@ export function TerminalPeople({
   const change = useMutation({
     mutationFn: ({ person, role }: { person: Person; role: CodeAccess["role"] }) =>
       changeRole(session, person.accountId, role),
-    onSuccess: (updated) => {
+    onSuccess: async (updated, { role }) => {
       queryClient.setQueryData(terminalKeys.session(session.id), updated)
-      // Share shows the same people.
-      void queryClient.invalidateQueries({ queryKey: terminalKeys.policy(session.id) })
+      if (role !== "viewer") return
+      // Nobody types again by joining with the code: it lets new guests only watch from now on.
+      const before = queryClient.getQueryData<CodeAccess>(terminalKeys.code(session.id))
+      const code = await queryClient.fetchQuery(codeAccessQuery(session.id)).catch(() => undefined)
+      if (code?.enabled && before?.role !== "viewer") toast.success("New guests can only watch now")
     },
-    onError: (error) => errorToast("Their role wasn’t changed", error),
+    onError: (error) =>
+      errorToast(
+        error instanceof ApiError && error.code === "terminal_access_half_changed"
+          ? "Their role is only partly changed"
+          : "Their role wasn’t changed",
+        error,
+      ),
+    // Share shows the same people.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: terminalKeys.policy(session.id) }),
   })
 
   return (
@@ -171,7 +189,8 @@ export function TerminalPeople({
           <ul className="divide-y divide-divider border-b border-divider">
             {people.map((person) => {
               const name = personName(person, meId)
-              const removable = isOwner && person.role !== "owner"
+              // Not the owner's own agent either.
+              const removable = isOwner && person.accountId !== session.owner_account
               return (
                 <li
                   key={`${person.accountId}:${person.agent}`}
@@ -241,7 +260,7 @@ export function TerminalPeople({
           <AlertDialogHeader>
             <AlertDialogTitle>Let them type?</AlertDialogTitle>
             <AlertDialogDescription>
-              {allowing && personName(allowing, meId)} will be able to run commands on {session.target.name} as you.
+              {allowing && nameToConfirm(allowing, meId)} will be able to run commands on {session.target.name} as you.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -262,7 +281,7 @@ export function TerminalPeople({
         <RemoveParticipant
           session={session}
           person={removing}
-          name={personName(removing, meId)}
+          name={nameToConfirm(removing, meId)}
           onClose={() => setRemoving(null)}
         />
       )}
@@ -282,12 +301,18 @@ function RemoveParticipant({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const { data: code } = useApiQuery({ ...codeAccessQuery(session.id), enabled: !person.guest })
   const remove = useMutation({
     mutationFn: () => removeParticipant(session, person.accountId),
     onSuccess: (updated) => {
       queryClient.setQueryData(terminalKeys.session(session.id), updated)
       toast.success(`${name} removed`)
       onClose()
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: terminalKeys.session(session.id) }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: terminalKeys.policy(session.id) })
+      void queryClient.invalidateQueries({ queryKey: terminalKeys.code(session.id) })
     },
   })
   return (
@@ -296,7 +321,8 @@ function RemoveParticipant({
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {name} is disconnected and can’t rejoin until you share this terminal with them again.
+            {name} is disconnected{!person.guest && " and can’t rejoin until you share this terminal with them again"}.
+            {(person.guest || code?.enabled) && " The join code stops working. People already here stay."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {remove.isError && (

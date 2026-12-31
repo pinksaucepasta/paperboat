@@ -41,8 +41,7 @@ func (s *Service) TerminalDetailGrants(ctx context.Context, viewer TerminalViewe
 		machine SharedTerminalTarget
 		ids     []string
 		people  string // the scope
-		// shared is a session a teammate shared, while none of the viewer's own is asked for: their own reach the
-		// machine by their standing access to it.
+		// shared is a session a teammate shared; the viewer's own reach the machine by their standing access to it.
 		shared *SharedTerminalSession
 	}
 	var asks []*ask
@@ -53,27 +52,22 @@ func (s *Service) TerminalDetailGrants(ctx context.Context, viewer TerminalViewe
 		if item.Target.Status != "ready" || item.DesiredState != "open" || terminalSessionRuntimeClosed(item.RuntimeState) || native && item.BrowserOnly {
 			continue
 		}
-		key := item.Target.MachineID
-		if item.BrowserOnly {
-			key += "\x00"
+		key, people := item.Target.MachineID, terminaldetails.ScopeOthers
+		switch {
+		case item.BrowserOnly:
+			key, people = key+"\x00", ""
+		case item.CanManage:
+			key, people = key+"\x00own", terminaldetails.ScopePeople
 		}
 		one := open[key]
 		if one == nil || len(one.ids) == terminaldetails.MaxSessions {
-			one = &ask{machine: item.Target}
-			if !item.BrowserOnly {
-				one.people = terminaldetails.ScopePeople
-			}
-			if native {
+			one = &ask{machine: item.Target, people: people}
+			if native && !item.CanManage {
 				one.shared = item
 			}
 			open[key], asks = one, append(asks, one)
 		}
 		one.ids = append(one.ids, item.ID)
-		if item.CanManage {
-			one.shared = nil
-		} else if !item.BrowserOnly {
-			one.people = terminaldetails.ScopeOthers
-		}
 	}
 	for _, one := range asks {
 		if held, err := s.heldToCredential(ctx, one.machine.MachineID, "terminal"); err != nil {

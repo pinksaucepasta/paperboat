@@ -133,7 +133,7 @@ VALUES('control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 		t.Fatal(err)
 	}
 	refused("somebody who was removed", set(f.account, shared, mate, types), ErrTerminalParticipantGone)
-	exec(`UPDATE terminal_code_access SET expires_at=now()-interval '1 second' WHERE terminal_session_id=$1`, coded)
+	exec(`UPDATE terminal_guest_sessions SET created_at=now()-interval '1 minute',expires_at=now()-interval '1 second' WHERE terminal_session_id=$1`, coded)
 	refused("a guest whose code has expired", set(f.account, coded, guests[1].ID, types), ErrTerminalGuestCodeExpired)
 	exec(`UPDATE user_machine_terminal_sessions SET desired_state='closed',runtime_state='closed' WHERE id=$1`, shared)
 	refused("a terminal that has ended", set(f.account, shared, outsider, watch), ErrTerminalSessionEnded)
