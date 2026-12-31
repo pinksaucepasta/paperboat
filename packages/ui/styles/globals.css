@@ -382,6 +382,16 @@ html:has([data-slot="sidebar-wrapper"]) {
   animation-delay: 2s;
 }
 
+/*
+ * In the server's HTML a button has no handler until the page's code runs, and in the prerendered shell it never gets
+ * one: a click would be lost, so until then every button looks and is disabled, as Button is by itself. Links work.
+ */
+body:has([data-waiting]) button,
+.shell-delay[data-html] button {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
 @keyframes shell-reveal {
   from {
     visibility: hidden;

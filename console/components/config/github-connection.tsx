@@ -53,7 +53,7 @@ export function GitHubConnection() {
       <Section
         title="GitHub accounts"
         action={
-          <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+          <Button variant="outline" size="lg" disabled aria-hidden>
             <GithubLogoIcon data-icon="inline-start" weight="fill" />
             Connect account
           </Button>
