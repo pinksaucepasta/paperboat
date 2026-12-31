@@ -443,6 +443,9 @@ func TestAPlaceThatFailsDoesNotKeepTheTeamsKeyFromAMachine(t *testing.T) {
 	if err := v.SyncTeamGrants(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if err := v.SetScopeVariable(t.Context(), "personal", v.AccountID, "", "MINE", []byte("test-mine")); err != nil {
+		t.Fatal(err)
+	}
 	v.WorkspaceID = "team_sync"
 	if err := v.SetScopeVariable(t.Context(), "team", "team_sync", "", "TEAM_GLOBAL", []byte("test-global")); err != nil {
 		t.Fatal(err)
