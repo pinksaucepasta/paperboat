@@ -64,8 +64,8 @@ export function Fields({ rows }: { rows: [string, string][] }) {
       <tbody className="divide-y divide-divider">
         {rows.map(([name, value], index) => (
           <tr key={`${name}-${index}`} className="[&>td]:py-1 [&>td]:align-top">
-            <td className="w-[45%] pr-3 break-all text-muted-foreground sm:w-1/3">{name}</td>
-            <td className="break-all">{value}</td>
+            <td className="w-[45%] pr-3 wrap-anywhere text-muted-foreground sm:w-1/3">{name}</td>
+            <td className="wrap-anywhere">{value}</td>
           </tr>
         ))}
       </tbody>

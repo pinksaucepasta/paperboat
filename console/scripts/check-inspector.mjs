@@ -155,6 +155,10 @@ const check = async ({ name: view, ...device }, colorScheme) => {
       detail.getByText("belongs to another route").waitFor(),
     )
     await detail.locator("#replay-path").fill("/hooks/billing?retry=1")
+    pass(
+      `${at}: the refusal goes with the next change`,
+      (await detail.getByText("belongs to another route").count()) === 0,
+    )
     await body.getByText("cus_81").dblclick()
     await page.keyboard.insertText("cus_82")
     await detail.locator(".cm-changed-line").waitFor()
@@ -245,8 +249,10 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     await shot("filter-text")
     await search.fill("method:post status:2xx")
     await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 2)
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Escape")
+    pass(`${at}: Escape keeps the filter`, (await search.inputValue()) === "method:post status:2xx")
     const listed = await exported(async () => {
-      await page.keyboard.press("Escape")
       await page.getByRole("button", { name: "More for all requests" }).click()
       await page.getByRole("menuitem", { name: "Export as HAR", exact: true }).click()
     })

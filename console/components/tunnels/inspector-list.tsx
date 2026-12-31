@@ -7,7 +7,8 @@ import { resultOf, span } from "@/components/tunnels/inspector-result"
 import { ListTable } from "@/components/list-table"
 import { useNow } from "@/lib/use-now"
 
-const cells = "[&>td]:h-8 [&>td]:px-2 [&>td:first-child]:pl-3 [&>td:last-child]:pr-3 font-mono text-code"
+const cells =
+  "[&>td]:h-8 [&>td]:px-2 [&>td:first-child]:pl-3 [&>td:first-child]:pr-0 [&>td:last-child]:pr-3 font-mono text-code"
 
 /** One request; a replay under its original says what it is instead of the path they share. */
 const CaptureRow = memo(function CaptureRow({
@@ -104,9 +105,9 @@ export function CaptureList({
     <>
       <ListTable className="tabular-nums" aria-label="Requests" data-inspector-list>
         <colgroup>
-          <col className="w-20" />
-          <col />
           <col className="w-18" />
+          <col />
+          <col className="w-17" />
           <col className="w-16" />
         </colgroup>
         <thead className="sr-only">

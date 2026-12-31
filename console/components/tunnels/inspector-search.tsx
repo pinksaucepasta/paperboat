@@ -25,13 +25,14 @@ export function InspectorSearch({
       items={items}
       mode="none"
       value={value}
-      onValueChange={onChange}
+      // Escape closes the list; with none open it would empty the field.
+      onValueChange={(next, { reason }) => reason !== "escape-key" && onChange(next)}
       open={open && items.length > 0}
       onOpenChange={setOpen}
       openOnInputClick
       itemToStringValue={(item: Completion) => item.value}
     >
-      <InputGroup className="h-8 border-transparent bg-surface dark:bg-surface">
+      <Autocomplete.InputGroup render={<InputGroup className="h-8 border-transparent bg-surface dark:bg-surface" />}>
         <InputGroupAddon>
           <MagnifyingGlassIcon className="size-4" />
         </InputGroupAddon>
@@ -53,7 +54,7 @@ export function InspectorSearch({
             </TextButton>
           </InputGroupAddon>
         )}
-      </InputGroup>
+      </Autocomplete.InputGroup>
       <Autocomplete.Portal>
         <Autocomplete.Positioner className="isolate z-50 outline-none" sideOffset={4} align="start">
           <Autocomplete.Popup className="max-h-(--available-height) w-(--anchor-width) min-w-56 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">

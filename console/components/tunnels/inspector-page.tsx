@@ -470,7 +470,7 @@ function Panes({
 }) {
   const rows = useMemo(() => withReplays(shown), [shown])
   return (
-    <div className="grid items-start lg:grid-cols-[20rem_minmax(0,1fr)]">
+    <div className="grid items-start lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]">
       <div
         className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 lg:min-h-80 lg:border-r lg:border-divider ${picked ? "max-lg:hidden" : ""}`}
       >

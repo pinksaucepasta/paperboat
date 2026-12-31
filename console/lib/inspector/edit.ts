@@ -46,7 +46,7 @@ function bodyToSend(draft: Draft): string | undefined {
 }
 
 /** Only what changed, as the machine takes it; nothing when the request is sent as it was. */
-export async function editOf(draft: Draft, secret: string, now: number): Promise<ReplayEdit | undefined> {
+export async function editOf(draft: Draft, secret: string, now = Date.now()): Promise<ReplayEdit | undefined> {
   const { record } = draft
   const edit: ReplayEdit = {}
   // An empty path would mean the captured one to the machine.

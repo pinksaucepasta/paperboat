@@ -52,14 +52,18 @@ export function EditReplay({
   const [captured] = useState(() => draftOf(record))
   // Counts the resets: the body's editor keeps its own text and starts again with a new one.
   const [body, setBody] = useState(0)
-  const set = (part: Partial<Draft>) => onDraft({ ...draft, ...part })
   const signature = now ? signatureOfEdit(draft, now) : undefined
   // Once the body is another one, it is all here to be signed.
   const canSign = signature && (draft.body !== captured.body || !unsignable(record))
   const secret = (signature && canSign && secrets[signature.scheme]) || ""
   const run = useMutation({
-    mutationFn: async () => onReplay(record.id, await editOf(draft, secret, Date.now())),
+    mutationFn: async () => onReplay(record.id, await editOf(draft, secret)),
   })
+  const set = (part: Partial<Draft>) => {
+    // The refusal was about what is being changed now.
+    if (run.isError) run.reset()
+    onDraft({ ...draft, ...part })
+  }
   const headers = changedHeaders(draft)
   const lines = captured.headers ? captured.headers.split("\n").length : 0
   return (

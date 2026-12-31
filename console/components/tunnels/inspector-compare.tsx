@@ -29,7 +29,9 @@ function TextDiff({ before, after, lang }: { before: string; after: string; lang
     import("@/components/code-view")
       .then(async (code) => {
         if (stop.signal.aborted) return
-        const diff = await code.loadDiff(before, after, lang, stop.signal)
+        // Two texts without a last newline differ in nothing there: no line says so.
+        const end = before.endsWith("\n") || after.endsWith("\n") ? "" : "\n"
+        const diff = await code.loadDiff(before && before + end, after && after + end, lang, stop.signal)
         if (!stop.signal.aborted) setShown({ before, after, diff, view: code.CodeDiff })
       })
       .catch((error: unknown) => {

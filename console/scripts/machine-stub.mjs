@@ -299,6 +299,7 @@ function inspectorWorker(now, event, signature, strange) {
       Object.assign(next.request_headers, from.request_headers)
       for (const [name, values] of Object.entries(body.edit?.headers ?? {})) next.request_headers[name] = values
       next.started_at = new Date().toISOString()
+      next.responded_at = new Date(Date.now() + 17).toISOString()
       next.finished_at = new Date(Date.now() + 21).toISOString()
       set.records.push(next)
       return reply(200, { replay_record_id: next.id, response_status: 200 })
