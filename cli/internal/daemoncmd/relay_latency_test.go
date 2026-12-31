@@ -30,8 +30,8 @@ func TestRelayTargetsKeepOnlyRelaysWithATCPEndpoint(t *testing.T) {
 	}
 }
 
-// 12 regions of 8 nodes that are a relay and a tunnel edge each: one per region is measured, once for both, plus the relays in use, and
-// the worker's question about them dials nothing again.
+// 12 regions of 8 nodes that are a relay and a tunnel edge each: one per region is measured, once for both, plus the
+// relays in use, and the worker's question about them dials nothing again.
 func TestEveryNodeIsMeasuredOnce(t *testing.T) {
 	var nodes []tailnet.RegionalNode
 	for i := range 96 {

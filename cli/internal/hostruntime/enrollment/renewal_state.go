@@ -19,21 +19,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 )
 
-// A renewal the server refuses with 401 (and a Date within a minute of our clock) will be refused again: the machine
-// was removed or its credential revoked (prod 2026-11-11: six orphan daemons retried every ~65 s for hours; rehearsal
-// 2026-11-30: stale copies on one network sent about one refused renewal a second). The refusal is written to the state
-// root against the credential it was for, and every process (the daemon, a restarted one, a one-shot pb command)
-// reads it before any renewal: no renewal request is made for that credential again. Pairing or signing in again
-// writes a new credential, which the record does not match. Transient failures back off from the first one, doubling
-// with jitter to a cap (shared/backoff) and honoring Retry-After; the schedule is written to the state root too, so
-// a new process waits out the window an earlier one opened.
+// A renewal refused with 401 (with a Date near our clock) will be refused again: the machine was
+// removed or its credential revoked. The refusal is written to the state root against that credential,
+// and every process reads it before renewing, so no further request is made for it; pairing or signing
+// in again writes a new credential. Transient failures back off, doubling with jitter to a cap and
+// honoring Retry-After; that schedule is written to the state root too.
 const (
 	renewalRefusedFile    = "renewal-refused.json"
 	renewalBackoffFile    = "renewal-backoff.json"
 	renewalBackoffStart   = 5 * time.Second
 	renewalBackoffMaximum = 2 * time.Minute // well inside RenewBefore: a credential still has time to be renewed
 	// renewalRetryAfterMaximum bounds a server's Retry-After, so a wrong header cannot stop renewal past expiry.
-	renewalRetryAfterMaximum = 5 * time.Minute // Tailscale control/controlclient auto.go maxRetryWindow
+	renewalRetryAfterMaximum = 5 * time.Minute
 	renewalStateFileMaximum  = 4096
 )
 

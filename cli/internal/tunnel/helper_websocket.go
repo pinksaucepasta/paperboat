@@ -537,10 +537,9 @@ func (c *helperTerminalConn) nextWrite() (helperWrite, bool) {
 	}
 }
 
-// helperStallAfter is how long the host may send nothing before the terminal shows it is reconnecting. The host sends
-// a heartbeat every 5 s (hostruntime runtime terminalHeartbeatInterval); two missed ones, like ET's 11 s server bound
-// for a 5 s keepalive (~/ref/EternalTerminal/src/base/Headers.hpp:226). The link is kept: it resumes on its own when the network
-// returns, with the input it queued, so a stall only changes what the user sees.
+// helperStallAfter is how long the host may send nothing before the terminal shows it is reconnecting: two missed
+// heartbeats (one every 5 s). The link is kept and resumes on its own when the network returns, with its queued input,
+// so a stall only changes what the user sees.
 var helperStallAfter = terminalprotocol.StallAfter
 
 func (c *helperTerminalConn) ObserveRecording(observer func(recordingID string)) {
@@ -584,10 +583,8 @@ func (c *helperTerminalConn) watchSilence() {
 }
 
 // checkSilence reports the host silent once nothing came from it for stallAfter. A tick far later than the ticker's
-// interval means this process was not running (Android freezes an app in the background), so nothing could be heard
-// meanwhile: that time is left out of the silence, or switching apps for a moment made every terminal reconnect.
-// Silence before and after it still counts. Tailscale's netmon also reads a late timer as a process that slept
-// (~/ref/tailscale/net/netmon/netmon.go:736 checkWallTimeAdvanceLocked).
+// interval means this process was not running (Android freezes an app in the background), so that time is left out of
+// the silence, or switching apps would reconnect every terminal. Silence before and after it still counts.
 func (c *helperTerminalConn) checkSilence(now, previousTick time.Time, interval time.Duration) {
 	if away := now.Sub(previousTick) - interval; away > 2*interval {
 		for { // forward only, never past now: readLoop may have stored a newer message meanwhile
@@ -760,7 +757,7 @@ func (c *helperTerminalConn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if c.current != nil { // a cut that came while this chunk was half painted drops its rest too (X-24)
+	if c.current != nil { // a cut that came while this chunk was half painted drops its rest too
 		if kept, ok := c.skipDropped(*c.current); ok {
 			c.current = &kept
 		} else {
@@ -891,7 +888,7 @@ func (c *helperTerminalConn) Write(p []byte) (int, error) {
 	for rest := p; len(rest) > 0; {
 		size := min(len(rest), helperInputChunkBytes)
 		// Ctrl-C goes in a record of its own: the host delivers a lone interrupt ahead of input the program has not
-		// read (a paste into a flood), however stdin reads joined it to the bytes before it (F3-11 N6).
+		// read (a paste into a flood), however stdin reads joined it to the bytes before it.
 		if at := bytes.IndexByte(rest[:size], 0x03); at == 0 {
 			size = 1
 		} else if at > 0 {

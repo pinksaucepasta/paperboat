@@ -117,7 +117,7 @@ for (const [path, html] of pages)
   if (/^\/(features|use-cases)\/[^/]+\/$/.test(path) && !/class="[^"]*\b(sheet|term)\b/.test(html))
     fail(path, "no command example")
 
-// Claims that must match the server's configuration and the plan table (PLAN 1.3).
+// Claims that must match the server's configuration and the plan table.
 const home = pages.get("/")
 const pricing = text(pages.get("/pricing/")).replace(/\s+/g, " ")
 if (!home.includes(`data-copy="curl -fsSL ${config.installer_base_url} | sh"`))
@@ -169,7 +169,7 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 //   then this page is changed by hand); the prices of the plans (server/ee/billing/catalogue.go, the same); audit log
 //   retention and the SAML add-on price (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
-//   NOT checked: the 7-day grace after a failed payment. It follows PLAN.md 1.3.
+//   NOT checked: the 7-day grace after a failed payment. No server setting states it.
 const source = (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "")
 const serverConfig = source("server/internal/config/config.go")
 const limitsSource = source("server/internal/limits/limits.go")

@@ -41,10 +41,10 @@ func (c *Core) inboxPath(arguments) (any, error) {
 	return map[string]any{"path": c.inboxDir()}, nil
 }
 
-// Sending files from the device to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
-// run in-process: prepare (inbox request, mode and descriptor in one call), wait for a teammate's approval, open one
-// native transfer lease on this device's peer client, and SendBatch, resuming the same batch after a cut and renewing
-// the descriptor when it expires. The device sends as its own endpoint: the source id is its cli session.
+// Sending files from the device to a machine's Inbox. The flow is `pb send`'s run in-process: prepare (inbox request,
+// mode and descriptor in one call), wait for a teammate's approval, open one native transfer lease on this device's
+// peer client, and SendBatch, resuming the same batch after a cut and renewing the descriptor when it expires. The
+// device sends as its own endpoint: the source id is its cli session.
 
 const (
 	maxSendFiles       = 100                    // one pick; the server's policy may allow fewer

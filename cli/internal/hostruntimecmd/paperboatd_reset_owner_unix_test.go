@@ -30,10 +30,8 @@ func (p wipingPlatform) RunUserDir(ctx context.Context, record statedir.Install,
 	return nil, errors.New("unexpected userdir op " + op)
 }
 
-// P-05's successor: the CLI gate is gone; who may act is the install record (roles) and the owner pin, both in
-// root/. pb reset by the login user wipes only user/: the record still names alice and the pin is byte-for-byte
-// the same, so alice keeps working (her owner's sets apply, she re-binds after pb login) and every other account
-// stays refused with the sentence naming alice. Before, reset left residue that opened the computer to everyone.
+// pb reset by the login user wipes only user/: the install record and owner pin in root/ are
+// unchanged, so that account keeps working and every other stays refused.
 func TestResetKeepsTheLoginUserAndTheOwnerPin(t *testing.T) {
 	d, ssh := sshKeysTestPaperboatd(t)
 	platform := wipingPlatform{ssh}

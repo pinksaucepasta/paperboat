@@ -7,17 +7,16 @@ import (
 
 const (
 	bracketedPasteEnableSequence = "\x1b[?2004h"
-	// win32InputDisableSequence keeps keys and pastes coming from the local console as the plain bytes pb reads. A Windows
-	// target's ConPTY asks for win32-input-mode (DECSET 9001) when it starts; a local console that obeys encodes every
-	// byte as a key record (ESC[Vk;Sc;Uc;Kd;Cs;Rc_), which hides a paste or a dropped file, Ctrl-C and the ~ escapes.
-	// The target takes plain input, as from Linux or macOS. As tmux, which never passes the mode to the outer terminal.
+	// win32InputDisableSequence keeps keys and pastes coming from the local console as the plain bytes pb reads. A
+	// Windows target's ConPTY asks for win32-input-mode (DECSET 9001) when it starts; a local console that obeys
+	// encodes every byte as a key record (ESC[Vk;Sc;Uc;Kd;Cs;Rc_), which hides a paste or a dropped file, Ctrl-C and
+	// the ~ escapes. The target takes plain input, as from Linux or macOS.
 	win32InputDisableSequence = "\x1b[?9001l"
 )
 
 // RemotePaste is bracketed paste as the remote program asked for it. The local terminal has it on for the whole attach,
-// so pb can tell a paste or a dropped file from typing; a paste is framed for the remote only while Enabled. As tmux:
-// tty.c:393 enables it on the outer terminal, input.c:2099 tracks the pane's DECSET 2004 and input-keys.c:667 drops
-// the markers for a pane without it. After a gap in the output the tunnel sends every mode as the host has it.
+// so pb can tell a paste or a dropped file from typing; a paste is framed for the remote only while Enabled. After a
+// gap in the output the tunnel sends every mode as the host has it.
 type RemotePaste struct {
 	enabled atomic.Bool
 	seq     []byte // the escape sequence being read, which may span output chunks; only follow touches it

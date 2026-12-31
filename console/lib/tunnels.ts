@@ -138,10 +138,8 @@ export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>
 export const isRouting = ({ lease }: TemporaryTunnel) => lease.state === "ready" || lease.state === "origin_unavailable"
 
 /**
- * How often to re-read a tunnel: closely while its address moves, which settles within seconds, and `false` once a
- * temporary one ended (stopped, expired, owner lost, past its deadline) and, with `untilReady`, once it is ready.
- * Waiting on an unreachable app slows to 3 s so starting it clears the warning without reloading. A page that is not
- * shown never polls: the query client leaves refetchIntervalInBackground off.
+ * How often to re-read a tunnel: closely while its address moves, 3 s while waiting on an unreachable app, and `false`
+ * once a temporary one ended or, with `untilReady`, once ready.
  */
 export function tunnelPoll(ms: number, untilReady = false) {
   return (query: { state: { data?: Tunnel } }) => {

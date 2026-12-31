@@ -14,11 +14,10 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// Redactor applies the anonymizer to a support bundle's entries: public IP addresses, IPv6 ULA, MAC addresses and
-// domains get consistent placeholders; private and CGNAT IPv4 ranges and the service's own domain stay.
-// Email addresses are always masked, whatever their domain. NetBird tells the anonymizer which structured fields hold
-// a domain; here every JSON string value is one that may (an event value, health prose, a doctor reason), except the
-// fields that name code. Plain text entries (profiles) hold only code names, so only known domains are replaced there.
+// Redactor anonymizes a support bundle's entries: public IP addresses, IPv6 ULA, MAC addresses and
+// domains get consistent placeholders; private and CGNAT IPv4 and the service's own domain stay.
+// Email addresses are always masked. Every JSON string value may hold a domain, except the fields
+// that name code. Plain text entries (profiles) hold code names, so only known domains are replaced.
 type Redactor struct {
 	anonymizer *Anonymizer
 	seen       map[seenValue]string

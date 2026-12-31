@@ -4,15 +4,9 @@ import Link from "next/link"
 import { useCallback, useEffect, useId, useRef } from "react"
 
 /**
- * The sidebar's brand bar. On load (and on click) the boat glides in and slows as it reaches the
- * name, which fades in behind it while it crosses the word at a calm, steady pace; past it it picks up speed
- * and runs out to the right, then sweeps back in from the left and eases into its berth.
- *
- * While moving it planes like a speedboat: the bow lifts with speed, pivoting near the stern.
- *
- * One clock drives everything. The boat's path is simulated from a speed profile (so speeds
- * join without jumps), and each frame sets the name's reveal edge and the boat's motion blur
- * from that same position and speed, so nothing can drift out of step.
+ * The sidebar's brand bar. On load and on click the boat slows as it reaches the name, which fades in behind it, then
+ * runs out and sweeps back into its berth. One simulated speed profile drives the boat, the reveal edge and the motion
+ * blur, so nothing drifts out of step.
  */
 const cruise = 85 // px/s while crossing the name: slow enough to read the reveal
 const approach = 450 // px/s entering from off-screen, slowing to cruise before the name

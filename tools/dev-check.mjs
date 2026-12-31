@@ -1,4 +1,4 @@
-// The browser half of tools/dev-check.sh: node dev-check.mjs signin|token|reload|again (PW_MODULE: playwright-core).
+// The browser half of tools/dev-check.sh: node dev-check.mjs signin|token|services [full]|reload|again (PW_MODULE: playwright-core).
 import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
@@ -8,6 +8,7 @@ const accounts = JSON.parse(readFileSync(".dev/accounts.json", "utf8"))
 const consoleUrl = "http://app.localhost:3100"
 const adminUrl = "http://admin.localhost:3200"
 const spentFile = ".dev/check-spent"
+const started = Date.now()
 const signInForm = "packages/ui/components/sign-in-form.tsx"
 
 /** The next authenticator code: each works once. */
@@ -65,9 +66,27 @@ async function withCode(use) {
 
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 const open = async (url) => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true })).newPage()
   await page.goto(url, { timeout: 180_000 })
   return page
+}
+
+async function adminPanel() {
+  const admin = await open(adminUrl + "/login")
+  await post(admin, "/api/v1/operator/login", { email: accounts.AdminEmail, password: accounts.AdminPassword })
+  await withCode((now) => post(admin, "/api/v1/operator/mfa/verify", { code: now }))
+  return admin
+}
+
+/** Asks every second until good says so of the answer. */
+async function until(page, path, good, seconds = 120) {
+  let answer
+  for (let left = seconds; left > 0; left--) {
+    answer = await page.evaluate(async (path) => (await fetch(path)).text(), path)
+    if (good(JSON.parse(answer).data)) return console.error(`${path} is as it should be`)
+    await new Promise((done) => setTimeout(done, 1000))
+  }
+  throw new Error(`${path}: ${answer.slice(0, 1500)}`)
 }
 
 async function owner() {
@@ -86,9 +105,7 @@ const steps = {
     await post(member, "/api/v1/auth/password/sign-in", { email: accounts.MemberEmail, password: accounts.MemberPassword })
     const teams = await member.evaluate(async () => (await fetch("/api/v1/teams")).text())
     if (!teams.includes("dev-team")) throw new Error(`the member is not in the team: ${teams.slice(0, 300)}`)
-    const admin = await open(adminUrl + "/login")
-    await post(admin, "/api/v1/operator/login", { email: accounts.AdminEmail, password: accounts.AdminPassword })
-    await withCode((now) => post(admin, "/api/v1/operator/mfa/verify", { code: now }))
+    const admin = await adminPanel()
     await admin.goto(adminUrl + "/regions", { timeout: 180_000 })
     await shows(admin, "Development")
   },
@@ -96,6 +113,37 @@ const steps = {
     const { bootstrap_token: token } = await post(await owner(), "/api/v1/machine-enrollments", {})
     if (!token) throw new Error("no token")
     process.stdout.write(token)
+  },
+  /** The machine with its parts, no problem of storage, tracker or backups, and an error of a page that reaches the tracker. */
+  async services() {
+    const full = process.argv[3] === "full"
+    const admin = await adminPanel()
+    const wanted = full ? ["storage", "tracker", "watcher", "server"] : ["watcher", "server"]
+    await until(admin, "/api/v1/admin/main-servers", ({ machines }) =>
+      machines.some((m) => m.last_report_at && !m.silent && wanted.every((part) => m.parts.includes(part))),
+    )
+    if (!full) return
+    await until(admin, "/api/v1/admin/settings/backups", (plan) => plan.state === "off")
+    const page = await open(consoleUrl + "/login")
+    await page.evaluate(() => setTimeout(() => { throw new TypeError("dev-check") }, 0))
+    await until(admin, "/api/v1/admin/sentry/issues", (list) => JSON.stringify(list).includes("TypeError"))
+    await until(admin, "/api/v1/admin/problems", ({ checked_at: at, open }) => {
+      const bad = open.filter((p) => /storage|error tracker|backup/i.test(p.title))
+      if (bad.length > 0 && Date.now() - Date.parse(at) < 30_000) console.error(`open: ${JSON.stringify(bad)}`)
+      return Date.parse(at) > started && bad.length === 0
+    }, 240)
+    const tracker = await open("https://errors.localhost/login")
+    const signedIn = await tracker.evaluate(
+      async ([email, password]) => {
+        await fetch("/_allauth/browser/v1/config")
+        const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ""
+        const headers = { "content-type": "application/json", "x-csrftoken": token }
+        return (await fetch("/_allauth/browser/v1/auth/login", { method: "POST", headers, body: JSON.stringify({ email, password }) })).status
+      },
+      [accounts.AdminEmail, readFileSync(".dev/tracker-password", "utf8")],
+    )
+    if (signedIn !== 200) throw new Error(`the sign-in to the error tracker answers ${signedIn}`)
+    console.error("the printed password signs in to the error tracker")
   },
   async reload() {
     const page = await open(consoleUrl + "/login")

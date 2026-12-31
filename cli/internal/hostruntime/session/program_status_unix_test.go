@@ -21,8 +21,8 @@ func statusState(s Snapshot) string {
 	return s.Status.State
 }
 
-// The exchange of Claude Code 2.1.358 at its start, recorded on Linux: it asks for the protocol and then for the device
-// attributes, and speaks OSC 7501 only when the first answer comes first.
+// Claude Code's exchange at start: it asks for the protocol and then the device attributes, and speaks
+// OSC 7501 only when the first answer comes first.
 func TestAProgramAsksForTheStatusProtocolAndIsAnsweredOnceByTheHost(t *testing.T) {
 	manager, root, shell := realManager(t)
 	answers := filepath.Join(root, "answers")

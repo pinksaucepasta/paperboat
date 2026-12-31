@@ -392,7 +392,7 @@ type quietRefusal struct{}
 func (quietRefusal) Error() string      { return "held back" }
 func (quietRefusal) QuietFailure() bool { return true }
 
-// X-41: every runtime loop of a revoked machine reported each held-back retry; a locally explained refusal is no event.
+// A locally explained refusal of a revoked machine is no event.
 func TestObserveFailureSkipsLocallyExplainedRefusals(t *testing.T) {
 	var seen int
 	defer InstallFaultObserver(func(context.Context, Fault) { seen++ })()

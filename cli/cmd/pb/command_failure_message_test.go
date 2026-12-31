@@ -19,7 +19,7 @@ func TestSetupCommandFailuresAreCaptured(t *testing.T) {
 	}
 }
 
-// 2026.12.01.1 macOS rerun: the generic line named no step. A setup failure now names it.
+// A setup failure names its step.
 func TestGenericSetupFailureNamesTheStepAndCause(t *testing.T) {
 	generic := "The command did not finish. Check the current state and try again; run `pb doctor` if it keeps failing."
 	got := withGenericCause(generic, errorreport.Fault{Operation: "login", Stage: "service_readiness", Cause: "connection_refused"})

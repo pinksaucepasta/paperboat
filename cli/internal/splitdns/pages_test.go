@@ -333,7 +333,7 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 		return BrowserRoute{Address: ServiceDialKey(id), Port: port, MachineID: "mch_1", ServiceID: id}
 	}
 	listing := api.MachineServicesMachine{MachineID: "mch_1", Alias: "Laptop", ExitNode: true, BlockedServices: []api.BlockedService{{Name: "secretbox"}},
-		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}, {Name: "coolify", Port: 8080}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8080}},
+		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}, {Name: "blog", Port: 8080}}, TopLevelNames: []api.PortName{{Name: "blog", Port: 8080}},
 		LANServices: []api.LANService{
 			{ID: "svc_test", Name: "test", Names: []string{"test.laptop"}, Kind: "host", Target: "192.168.1.20", Ports: "22,53/udp"},
 			{ID: "svc_nas", Name: "nas", Names: []string{"nas", "nas.laptop"}, Kind: "host", Target: "192.168.1.22", Ports: "22"},
@@ -345,7 +345,7 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 	proxy, err := NewProxy(ProxyConfig{Domain: domain,
 		Routes: map[string]BrowserRoute{
 			"8080.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "jellyfin.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"},
-			"coolify." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "test.laptop." + domain: device("svc_test", 80), "web.laptop." + domain: device("svc_web", 443),
+			"blog." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "test.laptop." + domain: device("svc_test", 80), "web.laptop." + domain: device("svc_web", 443),
 			"nas." + domain: device("svc_nas", 80), "nas.laptop." + domain: device("svc_nas", 80), "photos.nas." + domain: {Address: ServiceDialKey("svc_photos"), Port: 2283, MachineID: "mch_1", ServiceID: "svc_photos", OnePort: true},
 		},
 		Listing: func(alias, machineID string) (api.MachineServicesMachine, bool) {
@@ -385,11 +385,11 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 	}
 	services := get("http://laptop." + domain + "/")
 	check("the machine page", services, []string{`href="?tab=services" aria-current="page"`, `href="?tab=ports">All ports`,
-		`href="https://jellyfin.laptop.` + domain + `/"`, "App, port 8080", `href="https://coolify.` + domain + `/"`,
+		`href="https://jellyfin.laptop.` + domain + `/"`, "App, port 8080", `href="https://blog.` + domain + `/"`,
 		`title="dns.laptop.` + domain + `:53"`, `href="https://test.laptop.` + domain + `/"`, "Device, 192.168.1.20",
 		"Network", "192.168.1.0/24", "Exit node", "pb exit use laptop",
 		`href="https://nas.` + domain + `/"`, "App on 192.168.1.22", `href="https://photos.nas.` + domain + `/"`},
-		"secretbox", "This machine", "coolify.laptop", "nas.laptop")
+		"secretbox", "This machine", "blog.laptop", "nas.laptop")
 	// A device opened by its longer name shows its short one, and the app on it.
 	for _, name := range []string{"nas", "nas.laptop"} {
 		check("the device as "+name, get("http://"+name+"."+domain+"/?tab=services"), []string{"<h1>nas</h1>", `href="https://photos.nas.` + domain + `/"`}, "nas.laptop")

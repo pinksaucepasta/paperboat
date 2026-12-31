@@ -10,10 +10,9 @@ func (c *Client) inventoryRequest() clientapi.Request {
 	return clientapi.Request{Do: c.do, InvalidResponse: func(err error) error { return &ResponseDecodeError{Err: err} }}
 }
 
-// retryingInventoryRequest reads list pages for a command a person or script waits on: a 503/429 or a lost answer is
-// asked again with bounded backoff (F21-164: 14 of 91 session cleanups failed on one `pb session list` 503 while the
-// server was busy). The daemon's background refresh keeps inventoryRequest: it retries on its own outage backoff and
-// reports one fault per refresh.
+// retryingInventoryRequest reads list pages for a command a person or script waits on: a 503, 429 or
+// lost answer is asked again with bounded backoff. The daemon's background refresh uses
+// inventoryRequest: it has its own outage backoff and reports one fault per refresh.
 func (c *Client) retryingInventoryRequest() clientapi.Request {
 	request := c.inventoryRequest()
 	request.Do = func(ctx context.Context, method, path string, body, out any) error {

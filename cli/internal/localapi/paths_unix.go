@@ -36,8 +36,8 @@ func CurrentPaths(uid int) (Paths, error) {
 }
 
 // ResolvePaths is CurrentPaths with the environment given: PAPERBOAT_RUNTIME_STATE_ROOT (absolute) moves the whole
-// layout below it (state in <root>/daemon, socket in <root>/run), for tests and a login user's own tools. home is
-// no longer used: nothing of the local API lives in a home directory.
+// layout below it (state in <root>/daemon, socket in <root>/run), for tests and a login user's own tools. home is not
+// used: nothing of the local API lives in a home directory.
 func ResolvePaths(environ func(string) string, _ string, uid int) (Paths, error) {
 	if environ == nil || uid < 0 {
 		return Paths{}, ErrInvalidConfig

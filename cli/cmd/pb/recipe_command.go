@@ -18,7 +18,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pb recipe (PLAN F26): a recipe is a small file that says what a machine becomes when it pairs.
+// pb recipe: a recipe is a small file that says what a machine becomes when it pairs.
 func recipeCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "recipe", Short: "Create and manage recipes that pair and set up machines", Long: `A recipe is a small JSON file (with comments, .jsonc) that says what happens on a machine when it
 joins: its tags, what it may reach, which ENV vaults it reads, which repository it

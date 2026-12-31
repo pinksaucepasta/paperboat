@@ -69,9 +69,8 @@ func reconnectUploader(t *testing.T, unreachable int32, status int) (*Uploader, 
 	return uploader, queue, transport
 }
 
-// Sessions started while Paperboat was unreachable are audited once it is back: an upload that never opened a
-// connection retries within seconds, not after the doubling backoff or the 30 s spacing (measured on a macOS host: the
-// backlog went up 5 min after the network came back).
+// Sessions started while Paperboat was unreachable are audited once it is back: an upload that never
+// opened a connection retries within seconds, not after the longer backoff or spacing.
 func TestUploaderFlushesSoonAfterTheServerBecomesReachable(t *testing.T) {
 	shortenUnreachable(t, 20*time.Millisecond, 20*time.Millisecond)
 	uploader, queue, transport := reconnectUploader(t, 3, http.StatusOK)

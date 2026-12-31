@@ -1,15 +1,6 @@
-// Browser check of two console details against a stub control plane (no real server, nothing is changed):
-// 1. a phone is a row of the machines list like any other: the phone icon, "Connected" or its last-seen time,
-//    its platform, and no "Paperboat app" placeholder;
-// 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
-// 2b. Send files: the app machine's row, its page, the Files page and an Inbox file's "Send to" share one dialog with every machine
-//    and app machine in one list, narrowed by its tags and a search, with "Add all" for what is left; a closed app machine can be chosen and says what will happen; an offline machine is listed, not choosable;
-// 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
-//    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
-// 3b. an app machine, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
-// 4. a page below a single item (a tunnel's Requests) keeps its whole path clear of the bell.
-// usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
+// Browser check against a stub control plane: phones in the machines list, the two edges of a machine, Send files,
+// the machine page header, app machines without computer buttons, and breadcrumbs clear of the bell.
+// usage: [SHOTS=<dir>] [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-phone-edges.mjs
 import { createServer } from "node:http"
 import { readFileSync, mkdirSync } from "node:fs"
 import { spawn } from "node:child_process"

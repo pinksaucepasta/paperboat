@@ -108,10 +108,9 @@ func (s *managedSSHKeyReconciler) Start(ctx context.Context) error {
 // nobody can pb ssh to it until then.
 const firstPublishRetries = 3
 
-// run re-reads the host keys every interval (a local read) and asks the server when they changed (C066:
-// the server must hold regenerated keys as pending for trust-host), when a key change is published
-// (machine_access), after a failure, every interval while change delivery is down, and otherwise every
-// managedSSHKeyFallback (PR-03).
+// run re-reads the host keys every interval (a local read) and asks the server when they changed
+// (regenerated keys must be held pending for trust-host), when a key change is published, after a
+// failure, every interval while change delivery is down, and otherwise every managedSSHKeyFallback.
 func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{}, accepted bool) {
 	defer safego.Report()
 	defer close(done)
@@ -180,10 +179,9 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		s.refusals.Store(0)
 	}
 	if err != nil {
-		// Paperboat unreachable: the last verified keys stay until a revocation the host receives, as
-		// the peer network does (user decision "offline until revoked", F5-08). An explicit answer
-		// (refused, revoked, host keys in use, invalid) still removes them. A set older than the recorded one, or a
-		// worker that stops, says nothing about the keys another worker has written.
+		// Paperboat unreachable: the last verified keys stay until a revocation the host receives. An explicit
+		// answer (refused, revoked, host keys in use, invalid) still removes them. A set older than the
+		// recorded one, or a stopping worker, says nothing about keys another worker has written.
 		if !s.hostKeyInUse.Load() && (retryableManagedSSHAuthorityError(err) || errors.Is(err, auth.ErrCASetStale) || ctx.Err() != nil) {
 			return &managedSSHAuthorityUnavailable{cause: err}
 		}
@@ -289,7 +287,7 @@ func (s *managedSSHKeyReconciler) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	cancel()
-	// The last verified keys stay across a restart (F5-08); turning managed SSH off removes them
+	// The last verified keys stay across a restart; turning managed SSH off removes them
 	// (managedSSHService.cleanupPersisted).
 	select {
 	case <-done:
@@ -314,17 +312,16 @@ func retryableManagedSSHAuthorityError(err error) bool {
 	}
 	var response *clientapi.APIError
 	if errors.As(err, &response) {
-		// Over the key cap is the account's size, not a revocation: emptying authorized_keys locked every
-		// client out of this host whenever another machine enrolled (prod canary, 2026-11-13).
+		// Over the key cap is the account's size, not a revocation: emptying authorized_keys would lock every
+		// client out.
 		capacity := response.Status == http.StatusConflict && response.Code == "managed_ssh_key_capacity"
 		return capacity || response.Status == http.StatusRequestTimeout || response.Status == http.StatusTooManyRequests || response.Status >= 500 && response.Status <= 599
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	// Any network failure: a refused or timed-out connect (*net.OpError), a failed lookup (*net.DNSError), an HTTP client
-	// timeout (*url.Error). Paperboat unreachable keeps the last verified keys until a revocation the host receives (F5-08);
-	// only an explicit answer removes them. Matching *net.OpError alone dropped them on a lookup failure.
+	// Any network failure (*net.OpError, *net.DNSError, an HTTP client timeout as *url.Error): Paperboat
+	// unreachable keeps the last verified keys; only an explicit answer removes them.
 	var network net.Error
 	return errors.As(err, &network)
 }

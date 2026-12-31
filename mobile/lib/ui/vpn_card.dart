@@ -97,9 +97,9 @@ Future<void> _denied(BuildContext context, String message) async {
   if (again == true && context.mounted) await toggleVpn(context);
 }
 
-/// The VPN as a switch at the top of the home screen (Tailscale, NetBird), and the exit node beside it: two equal
-/// halves. The VPN's half turns it on or off; what does not fit a half (a failure, a blocked exit node) is below
-/// both, across the width. Never colour alone: a dot and a word.
+/// The VPN as a switch at the top of the home screen, and the exit node beside it: two equal halves. The VPN's half
+/// turns it on or off; what does not fit a half (a failure, a blocked exit node) is below both, across the width.
+/// Never colour alone: a dot and a word.
 class VpnCard extends StatelessWidget {
   const VpnCard({super.key});
 

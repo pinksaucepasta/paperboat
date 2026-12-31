@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Golden G-21 (Linux, macOS, Windows): pb uninstall left diagnostics/last-setup-failure.json, and pb doctor on the
-// next fresh install read it back as a current failure. It is Paperboat's, so it is removed with the state root.
+// diagnostics/last-setup-failure.json is Paperboat's and is removed with the state root, or pb doctor on the next fresh
+// install would report it as a current failure.
 func TestUninstallRemovesTheLastSetupFailureRecord(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

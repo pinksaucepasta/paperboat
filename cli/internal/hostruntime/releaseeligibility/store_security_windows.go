@@ -14,13 +14,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The deferral record is updater-owned state. It is deliberately machine
-// scoped: LocalSystem owns it and only LocalSystem and Administrators receive
-// full control. Both directory and record ACLs are protected from inheritance
-// so an untrusted parent cannot grant access after validation. The directory
-// (root\update) may also be Administrators-owned: the elevated installer
-// creates it before the service first runs, and with this protected list that
-// owner is no more trusted than LocalSystem.
+// The deferral record is updater-owned and machine scoped: only LocalSystem and Administrators have
+// full control, and directory and record ACLs are protected from inheritance so an untrusted parent
+// cannot grant access after validation. The directory may also be Administrators-owned (the elevated
+// installer creates it).
 const (
 	windowsEligibilityDirectoryDACL = "O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 	windowsEligibilityRecordDACL    = "O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)"

@@ -257,9 +257,8 @@ func TestCovR3Mac06CleanupDarwinTrustEntriesPreflightRefusals(t *testing.T) {
 	})
 }
 
-// readOwnedTrustFile is the per-manifest gate cleanupDarwinTrustEntriesWithRunner
-// applies at uninstall_darwin.go:88-95; its refusal is testable without root
-// even though the protected directory around it is not.
+// readOwnedTrustFile is the per-manifest gate of cleanupDarwinTrustEntriesWithRunner; its refusal is testable without
+// root even though the protected directory around it is not.
 func TestCovR3Mac06ReadOwnedTrustFileRefusals(t *testing.T) {
 	writeWithPerm := func(t *testing.T, perm os.FileMode) string {
 		t.Helper()

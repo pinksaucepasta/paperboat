@@ -43,9 +43,9 @@ func TestStatusProgramOnWindows(t *testing.T) {
 	time.Sleep(time.Minute)
 }
 
-// ConPTY passes a program's status to the host. It answers the device attributes itself, before the host's answer to the
-// protocol query can arrive: a program that waits for that answer first (Claude Code) takes it as a no on Windows. When this
-// fails because "status" came first, Windows has learned it and the limit is gone.
+// ConPTY passes a program's status to the host but answers the device attributes itself, before the
+// host's answer to the protocol query, so a program waiting for that answer first takes it as a no on
+// Windows. If "status" comes first, this limit is gone.
 func TestConPTYPassesTheStatusButAnswersTheQuestionItself(t *testing.T) {
 	root := t.TempDir()
 	adapter, err := pty.NewAdapter(root)

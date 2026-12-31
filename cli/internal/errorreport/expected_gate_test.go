@@ -31,8 +31,8 @@ func gateCounts(t *testing.T, report func(*Reporter)) (exceptions, logs, counts 
 	return exceptions, logs, counts
 }
 
-// The tracker gets panics, our own bugs and setup failures. An expected cause (the network's or a caller's doing)
-// is a log line and a counter, whichever code reports it (cloudflared ignoredErrors, Teleport IsOKNetworkError).
+// The tracker gets panics, our own bugs and setup failures. An expected cause (the network's or a
+// caller's doing) is a log line and a counter, whichever code reports it.
 func TestExpectedCausesAreLoggedAndCountedNeverExceptions(t *testing.T) {
 	for cause, err := range map[string]error{
 		"connection_reset":    &net.OpError{Op: "read", Err: syscall.ECONNRESET},

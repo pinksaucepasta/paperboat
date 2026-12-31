@@ -9,11 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// ownerRefusalWindow is how long renewals that the server refuses with 401, 403 or 412 are retried. A host just back
-// from sleep is refused (401: its short-lived machine credential expired during the sleep and is not renewed yet;
-// 403: its presence is not yet re-established; 412: a readiness step moved the generation) until it is online again,
-// a few seconds later (X-26; the 401 ended a background temporary tunnel at once on 2026-11-16). A machine removed from
-// Paperboat is told so (machine_not_active) and asks no more.
+// ownerRefusalWindow is how long renewals refused with 401, 403 or 412 are retried: a host just back
+// from sleep is refused until its credential, presence and readiness are restored a few seconds later.
+// A machine removed from Paperboat is told so (machine_not_active) and asks no more.
 var ownerRefusalWindow = 2 * time.Minute
 
 // renewAttemptTimeout bounds one renew request of a foreground session, which has no deadline of its own.

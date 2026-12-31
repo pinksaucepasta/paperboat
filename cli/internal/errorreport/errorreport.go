@@ -83,12 +83,11 @@ type Reporter struct {
 // Flip it to false to make automatic reporting opt-in.
 const DefaultReportingOn = true
 
-// ReportingChoice says whether automatic reporting is on and where that choice came from:
-// "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
-// "default", "other_server" (this pb is used with a server that is not ours: on, and the reports go to that server, or
-// off because this computer also uses another), "unknown_server" (off by default: nothing says yet which server it
-// is), or "unavailable" (this build has no reporting address: dev and test builds).
-// An unrecognised env value turns it off.
+// ReportingChoice says whether automatic reporting is on and where that choice came from: "env"
+// (PB_TELEMETRY or PB_SENTRY_ENABLED), "config" (pb config set telemetry), "default",
+// "other_server" (not our server: reports go there, or are off because this computer also uses
+// another), "unknown_server" (off: nothing says yet which server), or "unavailable" (no reporting
+// address: dev and test builds). An unrecognised env value turns it off.
 func ReportingChoice() (on bool, source string) {
 	on, source, _ = reportingChoice(buildinfo.DefaultSentryDSN)
 	return on, source
@@ -437,9 +436,9 @@ func (r *Reporter) SDKHTTPFailures() uint64 {
 	return r.httpFailures.Load()
 }
 
-// ExportRefusal is why the tracker last refused an export, as "<status>" or "<status>:<reason>" (the reason code of
-// its X-Sentry-Rate-Limits answer, e.g. "429:error_usage_exceeded"); "" when the last answer was accepted or there
-// was none. A quiet tracker is otherwise indistinguishable from a quota or key the tracker rejects.
+// ExportRefusal is why the tracker last refused an export, as "<status>" or "<status>:<reason>" (the
+// reason code of its rate-limit header); "" when the last answer was accepted or there was none.
+// Without it a quiet tracker looks the same as a rejected quota or key.
 func (r *Reporter) ExportRefusal() string {
 	if r == nil {
 		return ""

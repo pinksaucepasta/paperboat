@@ -33,9 +33,10 @@ type installFakes struct {
 // sandboxSerial gives each sandbox its own service names: a deleted service's name may stay taken for a while.
 var sandboxSerial int
 
-// sandboxInstall points InstallService at scratch Program Files and ProgramData folders and service names of its
-// own, and replaces the steps that would start a real paperboatd or provision OpenSSH: PaperboatSshd's setup
-// succeeds, a start of Paperboat is counted, and Paperboat is ready. The real SCM registers the test's service.
+// sandboxInstall points InstallService at scratch Program Files and ProgramData folders and its own
+// service names, and replaces the steps that would start a real paperboatd or provision OpenSSH:
+// PaperboatSshd's setup succeeds, a start of Paperboat is counted, and Paperboat is ready. The real
+// SCM registers the test's service.
 func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 	t.Helper()
 	if allowed, err := checkAdministrator(); err != nil {

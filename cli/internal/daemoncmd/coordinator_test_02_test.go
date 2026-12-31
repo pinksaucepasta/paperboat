@@ -743,7 +743,6 @@ func (c *coordinatorCleanupClient) ReplaceNames(ctx context.Context, names map[s
 func (c *coordinatorCleanupClient) Close() error { _ = c.coordinatorNameClient.Close(); return c.cause }
 
 // One peer entry whose address cannot be mapped is left out and named; every other machine keeps its local access
-// (audit A P2-6: one bad entry withdrew every route and published zero machines).
 func TestCoordinatorKeepsOtherMachinesWhenOneSnapshotEntryIsBad(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}

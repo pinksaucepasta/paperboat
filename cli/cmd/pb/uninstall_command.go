@@ -53,9 +53,8 @@ func uninstallCommand() *cobra.Command {
 				return err
 			}
 			adminclient.AssumeYes() // the elevated re-run must not ask again
-			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
-			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.
-			// A service that is already down is fine for root.
+			// paperboatd stops both children and stops restarting them (an administrator operation, so the login user's pb re-runs
+			// itself with sudo/UAC here); then this root CLI removes the installation. A service already down is fine for root.
 			if err := stopServiceForUninstall(command.Context()); err != nil {
 				return err
 			}
@@ -724,7 +723,7 @@ func printForeignPaths(output io.Writer, paths []string) {
 
 func pathWithinOrEqual(root, candidate string) bool {
 	// macOS and Windows volumes are case-insensitive by default: the note lives under "paperboat" and the daemon's
-	// state under "Paperboat", one directory, so a case-sensitive match removed the preserved diagnostics (F1-09).
+	// state under "Paperboat", one directory, so a case-sensitive match removed the preserved diagnostics.
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		root, candidate = strings.ToLower(root), strings.ToLower(candidate)
 	}

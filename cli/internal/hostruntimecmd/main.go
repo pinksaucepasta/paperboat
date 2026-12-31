@@ -39,9 +39,9 @@ const NoPendingInstallationExitCode = 80
 // RollbackIncompleteExitCode preserves "the command failed and restoring the previous state did not finish".
 const RollbackIncompleteExitCode = 81
 
-// EnrollmentRefusedExitCode is `bootstrap --enroll-only` (the host child enrolling with paperboatd's credential) when
-// the server finally refused the token: expired, already used, revoked, or for another OS. Offering it again can never
-// work, so paperboatd stops offering it, and a container's pb daemon --foreground ends with the refusal (G-08).
+// EnrollmentRefusedExitCode is `bootstrap --enroll-only` when the server finally refused the token
+// (expired, used, revoked or for another OS): paperboatd stops offering it, and a container's
+// pb daemon --foreground ends with the refusal.
 const EnrollmentRefusedExitCode = 83
 
 // enrollmentExitCode is a failed bootstrap's exit code: EnrollmentRefusedExitCode for an enroll-only final refusal.
@@ -221,9 +221,8 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	}
 	outputFailed := false
 	message := "pb: " + commandhint.Rewrite(runtimeFailureMessage(err))
-	// A not-ready rollback is classified, but its caller says the failing step "is printed above": print it.
-	// A pairing that fails without a classified message names its failing step and reason too: "host runtime command
-	// failed" alone left the us-west-1 pair canary (2026-12-07) without a cause.
+	// A not-ready rollback's caller says the failing step "is printed above": print it. A pairing failure
+	// without a classified message also names its failing step and reason.
 	if longRunningRuntimeService(serviceOperation) || serviceOperation == "bootstrap" && runtimeFailureMessage(err) == genericRuntimeFailure || serviceOperation == "service" && runtimeFailureMessage(err) == genericRuntimeFailure {
 		// Services run under the service manager with nobody to ask; the journal
 		// is the only place their real cause can be found. The privileged install

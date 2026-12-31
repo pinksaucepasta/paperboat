@@ -17,8 +17,8 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
-// TestMain names the release source commit so publication does not depend on running inside a git checkout
-// (a copied tree, as on a Windows test machine, has no .git).
+// TestMain names the release source commit so publication does not depend on running inside a git checkout (a copied
+// tree has no .git).
 func TestMain(m *testing.M) {
 	if os.Getenv("PAPERBOAT_RELEASE_SOURCE_COMMIT") == "" {
 		os.Setenv("PAPERBOAT_RELEASE_SOURCE_COMMIT", strings.Repeat("c", 40))

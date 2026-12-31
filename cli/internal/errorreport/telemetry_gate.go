@@ -14,10 +14,9 @@ var samplerInterval = 30 * time.Second
 
 var errTelemetryOff = errors.New("telemetry is off")
 
-// ApplyChoice re-reads the reporting choice (environment, then pb config set telemetry) and applies it to the
-// running reporter: off stops every submission and drops what the SDK still has queued; on resumes. It never
-// enables what the build or environment disables, because ReportingChoice owns that rule (Tailscale's runtime gate:
-// logtail.SetEnabled). Local diagnostics are not affected: they run before the reporter is asked.
+// ApplyChoice re-reads the reporting choice and applies it to the running reporter: off stops every
+// submission and drops what the SDK still has queued; on resumes. It never enables what the build or
+// environment disables. Local diagnostics are not affected: they run before the reporter is asked.
 func (r *Reporter) ApplyChoice() {
 	if r == nil || r.client == nil {
 		return

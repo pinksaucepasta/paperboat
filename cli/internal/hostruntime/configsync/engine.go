@@ -75,7 +75,7 @@ type Engine struct {
 	lastPush       time.Time
 	dirtySince     time.Time
 	status         Status
-	// unreachableUntil holds timed passes after the server said the repository is gone (P-09).
+	// unreachableUntil holds timed passes after the server said the repository is gone.
 	unreachableUntil time.Time
 	unreachableHold  time.Duration
 }

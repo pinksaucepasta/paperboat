@@ -62,8 +62,8 @@ func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	}
 }
 
-// A container's paperboatd that is not root (docker run --user) runs the guard, which checks callers itself, and loads no
-// firewall rules: only root can.
+// A non-root container paperboatd runs the guard, which checks callers itself, and loads no firewall
+// rules: only root can.
 func TestPaperboatdWithoutRootRunsTheGuardWithoutRules(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)

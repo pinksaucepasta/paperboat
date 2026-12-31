@@ -26,10 +26,10 @@ const (
 	maxDeniedTargets = 16
 )
 
-// Identical connections share one row for this long after its first one, with their count, bytes and last time (as
-// netbird's flow store aggregates equal flows per window). The server caps and counts a machine's rows per hour, so
-// an hour costs a repeating connection one row per counter hour. Refusals get a shorter one: a row reaches the
-// audit streams only once it is final, and refusals are what an alert waits for.
+// Identical connections share one row for this long after the first, with count, bytes and last
+// time. The server caps a machine's rows per hour, so a repeating connection costs one row per
+// counter hour. Refusals get a shorter one: a row reaches the audit streams only once it is final,
+// and refusals are what an alert waits for.
 const (
 	flowSpan   = time.Hour
 	deniedSpan = 10 * time.Minute

@@ -16,7 +16,7 @@ func TestBrowserDomainRejectsBroadAndInvalidTrust(t *testing.T) {
 }
 func TestParseBrowserHostname(t *testing.T) {
 	for _, tc := range []struct{ host, machine, label string }{{"laptop.mynet.xyz", "laptop", ""}, {"3000.laptop.mynet.xyz", "laptop", "3000"}, {"jellyfin.laptop.mynet.xyz", "laptop", "jellyfin"},
-		{"coolify.nas.laptop.mynet.xyz", "laptop", "coolify.nas"}} {
+		{"blog.nas.laptop.mynet.xyz", "laptop", "blog.nas"}} {
 		m, l, err := ParseBrowserHostname(tc.host, "mynet.xyz")
 		if err != nil || m != tc.machine || l != tc.label {
 			t.Fatalf("%s: %s %s %v", tc.host, m, l, err)

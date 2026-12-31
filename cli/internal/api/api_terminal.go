@@ -152,8 +152,7 @@ func (c *Client) UserMachineConnectionDescriptorWithSessionCreate(ctx context.Co
 		TerminalSession TerminalSession      `json:"terminal_session"`
 	}
 	create := map[string]any{"name": name, "idempotency_key": idempotencyKey, "client_starts": clientStarts}
-	// A 503 under a burst of opens (F21-164: 1 in 100 printed "temporarily unavailable") is asked again: the
-	// idempotency key resolves a repeat to the same session.
+	// A busy 503 is asked again: the idempotency key resolves a repeat to the same session.
 	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/connection-descriptor", map[string]any{
 		"source_machine_id": c.sourceMachineID,
 		"create_session":    create,
@@ -185,8 +184,7 @@ func (c *Client) UserMachineConnectionDescriptorForSession(ctx context.Context, 
 	if values != nil {
 		body = values
 	}
-	// A busy 503 is asked again (F21-164: 9 of 50 viewers joining one session at once exited "temporarily
-	// unavailable"); a repeat only issues the connection again.
+	// A busy 503 is asked again: a repeat only issues the connection again.
 	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/connection-descriptor", body, &out, false)
 	if err == nil {
 		err = NormalizeConnectionDescriptor(&out)
@@ -235,8 +233,8 @@ func (c *Client) MachineFileTransferDescriptor(ctx context.Context, destinationM
 	return c.MachineFileTransferDescriptorForRequest(ctx, destinationMachineID, sourceMachineID, sessionID, "", "", TransferDeclaration{})
 }
 
-// TransferDeclaration is what a send declares for its credential (PLAN 3b File transfer modes): the mode and the
-// batch total in bytes. The server signs an automatic credential with max_bytes = Bytes. Zero declares nothing.
+// TransferDeclaration is what a send declares for its credential: the mode and the batch total in
+// bytes. The server signs an automatic credential with max_bytes = Bytes. Zero declares nothing.
 type TransferDeclaration struct {
 	Mode  string
 	Bytes int64

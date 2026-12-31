@@ -32,12 +32,12 @@ type HostTarget struct {
 	Readiness    SSHReadiness
 }
 
-// HostConfig has no session limit: like Tailscale and NetBird, the machine's own sshd (MaxStartups,
-// MaxSessions) decides how many sessions it takes (user decision 2026-10-26).
+// HostConfig has no session limit: the machine's own sshd (MaxStartups, MaxSessions) decides how many sessions it
+// takes.
 type HostConfig struct {
 	ProbeTimeout time.Duration
 	DialTimeout  time.Duration
-	// Audit records the sessions the host serves, refuses and ends (F5-12). Optional.
+	// Audit records the sessions the host serves, refuses and ends. Optional.
 	Audit SessionAudit
 	// LoginDenied: when LoginDenied(user) is true for the OS user a stream logs in as (WithLoginUser), the machine's
 	// sshd refuses that user (macOS Remote Login restricted to other users), so the stream is refused with the reason
@@ -238,11 +238,11 @@ func (h *Host) Disable(ctx context.Context) error {
 	}
 }
 
-// SetRevoked replaces the revoked certificate key IDs of this machine ("paperboat:<account>:<session>:<machine>",
-// the server's revoked list): a stream from such an (account, CLI session) is refused before sshd, and its open
-// sessions end now. sshd checks only at login, and every managed certificate is bound to this bridge's loopback
-// connection (source-address), so this check is the revocation on every OS; Windows' sshd also reads them as a KRL.
-// Like Teleport's LockWatcher (~/ref/teleport lib/services/watcher.go) it touches no other user's session.
+// SetRevoked replaces the revoked certificate key IDs of this machine ("paperboat:<account>:<session>:<machine>", the
+// server's revoked list): a stream from such an (account, CLI session) is refused before sshd, and its open sessions
+// end now. sshd checks only at login, and every managed certificate is bound to this bridge's loopback connection
+// (source-address), so this check is the revocation on every OS; Windows' sshd also reads them as a KRL. No other
+// user's session is touched.
 func (h *Host) SetRevoked(keyIDs []string) {
 	if h == nil {
 		return

@@ -276,8 +276,7 @@ func TestLeaseObserverPendingPollBacksOff(t *testing.T) {
 }
 
 // The temporary tunnels topic does not move when a pending temporary tunnel becomes ready (only insert, stop, access and target
-// changes move it), so a pending lease is polled: waiting for the topic left `pb preview --background` waiting 30 s
-// for readiness that had landed (end-to-end core, 2026-11-13).
+// changes move it), so a pending lease is polled: waiting for the topic would miss readiness that already landed.
 func TestLeaseObserverCarrierPollsPendingLeaseWithoutTopicMove(t *testing.T) {
 	now := time.Now().UTC()
 	pending := Lease{

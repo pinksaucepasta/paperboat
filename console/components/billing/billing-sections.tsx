@@ -56,7 +56,7 @@ function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: b
 }
 
 /**
- * Seats are bought, members and pending invitations use them (NOTES.md "Teams"). Adding seats is
+ * Seats are bought, members and pending invitations use them. Adding seats is
  * charged now, prorated to the billing date; removing them lowers the next invoice only.
  */
 export function Seats({ workspace, billing }: { workspace: Workspace; billing: BillingWorkspace }) {

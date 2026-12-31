@@ -11,9 +11,8 @@ import (
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// Paperboat being unreachable keeps the managed keys whatever shape the network failure takes; only an explicit answer
-// (refused, signed out) removes them. A DNS failure used to count as an answer: the keys went and every client was
-// refused for the length of the outage.
+// Paperboat being unreachable keeps the managed keys whatever shape the network failure takes,
+// including DNS; only an explicit answer (refused, signed out) removes them.
 func TestManagedSSHAuthorityNetworkFailuresKeepTheKeys(t *testing.T) {
 	for name, err := range map[string]error{
 		"connect refused or dropped": &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connect: invalid argument")},

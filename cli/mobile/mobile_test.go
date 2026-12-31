@@ -94,8 +94,8 @@ func (f *fakePlatform) Interfaces() (string, error) {
 	return string(raw), err
 }
 
-// Android denies net.Interfaces to apps, so a device published no endpoint and machines on its Wi-Fi could never reach
-// it (pbvm2 test 2026-12-15: endpoints_n=0). The core must take the app's list.
+// Android denies net.Interfaces to apps: the core must take the app's list, or machines on the same Wi-Fi cannot reach
+// the device.
 func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
 	platform := &fakePlatform{interfaces: `[{"name":"wlan0","index":30,"mtu":1500,"up":true,"broadcast":true,"multicast":true,
 		"addrs":[{"ip":"192.0.2.50","prefixLen":24},{"ip":"fe80::1%wlan0","prefixLen":64},{"ip":"bogus","prefixLen":8}]},{"name":"","addrs":[]}]`}
@@ -311,15 +311,14 @@ func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	}
 }
 
-// One failure, one reference (12-17 09:09 IST: a sign-in refused with 400 was stored by the server under its
-// reference while the app minted, showed and reported another): the server's reference is the one shown and reported.
+// One failure, one reference: the server's reference is the one shown and reported.
 func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 	c := testCore(t)
 	server := supportref.New()
 	var faults []errorreport.Fault
 	t.Cleanup(errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) }))
 	refused := failure("network", "Paperboat could not start sign-in. Check the connection and try again.", &api.APIError{Status: 400, Code: "invalid_request", SupportReference: server})
-	// With reports off, as before a sign-in or on another server, the server's reference is still in the server's log.
+	// With reports off (before a sign-in or on another server), the server's reference is still in the server's log.
 	if quiet := c.shown("signIn", refused); quiet.reference != server || len(faults) != 0 {
 		t.Fatalf("reports off: shown %q, %d reported; want the server's %q and none", quiet.reference, len(faults), server)
 	}
@@ -349,8 +348,7 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 }
 
 // Every failure the screen shows names its step and, unless the user caused it, carries the support reference that
-// finds it: the server's for a refusal, else the one it was reported with (phone test 2026-12-15: "something went
-// wrong" after picking a file, with nothing to look up).
+// finds it: the server's for a refusal, else the one it was reported with.
 func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	c := testCore(t)
 	allowReports(t)
@@ -407,9 +405,8 @@ func (s *sentEvents) Flush(time.Duration) bool              { return true }
 func (s *sentEvents) FlushWithContext(context.Context) bool { return true }
 func (s *sentEvents) Close()                                {}
 
-// Phone test 2026-12-16: a terminal and a file send to a machine that could not be reached showed a support
-// reference that was in neither the server nor GlitchTip, because the reporter drops timeouts and resets as expected
-// faults. Every reference the screen shows must be on an event; a server refusal keeps the server's own reference.
+// Every support reference on screen must be on a reported event, including timeouts and resets that the reporter would
+// drop as expected faults; a server refusal keeps the server's own reference.
 func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 	sent := &sentEvents{}
 	defer errorreport.Install(errorreport.NewReporterOn(sent))()
@@ -601,8 +598,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 	}
 }
 
-// The server's machine states are pending|online|offline|disconnected|revoked|deleted (user_machines_state_check);
-// the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
+// The server's machine states are pending|online|offline|disconnected|revoked|deleted; "active" is not one of them.
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
 	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
@@ -708,8 +704,7 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 	}
 }
 
-// The phone gateway is the laptop's proxy over the published services (phone test 2026-12-15: http://100.127.0.1
-// showed one line where a laptop lists machines and ports).
+// The phone gateway is the laptop's proxy over the published services.
 func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	c := testCore(t)
 	g, dialed := testGateway(t, c)
@@ -889,8 +884,8 @@ func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	}
 }
 
-// Review of the gateway (2026-12-15): routes follow the laptop's rules, and a connection never carries a request to a
-// machine that no longer holds the address.
+// Routes follow the laptop's rules, and a connection never carries a request to a machine that no longer holds the
+// address.
 func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	c := testCore(t)
 	g, dialed := testGateway(t, c)
@@ -940,9 +935,9 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	}
 }
 
-// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915), and
-// it takes the app's own lookups too: the app is slow or fails with the VPN off as well. The VPN state names it on or
-// off, and every change is announced.
+// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail, and it takes the app's own
+// lookups too: the app is slow or fails with the VPN off as well. The VPN state names it on or off, and every change is
+// announced.
 func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	platform := &eventPlatform{events: make(chan map[string]any, 16)}
 	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
@@ -1041,7 +1036,7 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		{"relays unusable here says nothing of the machine", relaysUnusable, stagedFailure("peer_connect"), plain},
 		{"relay up on this phone says nothing of the machine", wss, stagedFailure("peer_connect"), plain},
 		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
-		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
+		// The phone reaches the relay but the machine never does (private addresses only).
 		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
 		{"terminal wrapper hides the stage", offRelay, outerUnknown{stagedFailure("peer_connect")}, "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
 		{"another machine is off the relay", otherOffRelay, stagedFailure("peer_connect"), plain},

@@ -45,7 +45,7 @@ func teamCobraCommand() *cobra.Command {
 }
 
 // nameSuspendedTeam makes the leaf commands that take a team as their first argument say which team
-// is suspended when the server refuses a change with team_suspended (F12-06).
+// is suspended when the server refuses a change with team_suspended.
 func nameSuspendedTeam(command *cobra.Command) {
 	subcommands := command.Commands()
 	for _, sub := range subcommands {

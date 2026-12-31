@@ -10,10 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
-// Steps the daemon runs at start or in the background that report into the daemon's step tracker
-// (DaemonConfig.Steps). Each is retried with backoff until it succeeds; while one is failing, the snapshot
-// names it so pb status and pb doctor show it. Prior art: tailscale's health.Tracker Warnables
-// (health/health.go), which tailscale status prints (cmd/tailscale/cli/status.go).
+// Steps the daemon runs at start or in the background that report into the daemon's step tracker (DaemonConfig.Steps).
+// Each is retried with backoff until it succeeds; while one is failing, the snapshot names it so pb status and pb
+// doctor show it.
 const (
 	StepRegisterNetwork = "register_network"
 	StepPeerAuthority   = "peer_authority"
@@ -30,9 +29,9 @@ var stepTitles = map[string]string{
 
 const stepRecovery = "Paperboat retries this on its own. If it keeps failing, check this computer's network and that the Paperboat server is reachable."
 
-// stepRootCauses are the health items every step depends on: while one is shown, a step failing because of it
-// is not shown again (tailscale Warnable.DependsOn). It also keeps control_plane_unavailable the only item
-// during a server outage, which the updater's gate relies on (UpdateProbe.ControlPlaneUnavailableOnly).
+// stepRootCauses are the health items every step depends on: while one is shown, a step failing because of it is not
+// shown again. It also keeps control_plane_unavailable the only item during a server outage, which the updater's gate
+// relies on (UpdateProbe.ControlPlaneUnavailableOnly).
 var stepRootCauses = []string{"control_plane_unavailable", maintenance.Code, NetworkDownCode, "authentication_required"}
 
 // applySteps adds one error health item per failing step, named and with its cause. A healthy daemon adds none.

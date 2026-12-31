@@ -171,8 +171,8 @@ func Build(s State) Menu {
 	status, icon := headline(s)
 	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s)}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
-	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
-	// or disconnects. Where there is nothing to switch the status is a plain label.
+	// One switch row: the app name, its status underneath and a switch that connects or disconnects. Where there is
+	// nothing to switch the status is a plain label.
 	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
 	if switched {
 		id, on := ActionDisconnect, s.Service != ServiceOff

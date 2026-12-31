@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Builds the browser ENV vault WASM from cli/cmd/environmentvault-wasm into public/environment-vault,
-# with the wasm_exec.js of the same toolchain: standard Go (about 2.3 MB gzipped). Never TinyGo: its
-# size-optimized, asyncify-instrumented code runs the vault password's Argon2id (64 MiB, 3 passes) so
-# slowly that unlocking took minutes (2026-11-16: over 170 s, against 4 s with standard Go).
-# The build is skipped while the outputs are newer than their sources (and this script), so
-# `next dev` starts fast.
+# Builds the browser ENV vault WASM from cli/cmd/environmentvault-wasm with standard Go. Never TinyGo: its code runs the
+# vault password's Argon2id far too slowly. Skipped while the outputs are newer than their sources.
 set -euo pipefail
 
 console_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

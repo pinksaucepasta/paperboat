@@ -546,8 +546,8 @@ func TestFileTransferHTTPDeleteInterruptsBlockedUpload(t *testing.T) {
 	}
 }
 
-// F21-166: a Create refused because the destination is at its transfer limit is not remembered under its operation ID,
-// so the sender's retry (same batch, same ID) gets the slot once one frees instead of the replayed refusal.
+// A Create refused because the destination is at its transfer limit is not remembered under its
+// operation ID, so the sender's retry gets a slot once one frees.
 func TestFileTransferHTTPBusyCreateRefusalIsNotReplayedToTheRetry(t *testing.T) {
 	handler, _ := fileTransferTestHandler(t)
 	data := []byte("x")

@@ -56,8 +56,8 @@ func addRootHelper(t *testing.T, dir, name string) {
 	write(t, filepath.Join(dir, name), "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\")\" >> \"$PM_LOG\"\ncase \"$*\" in '-n true'|-v) exit 0 ;; esac\n[ \"$1\" != -n ] || shift\nexec \"$@\"\n", 0o700)
 }
 
-// A computer without ssh-keygen gets it from its package manager first (NetBird and Tailscale install gnupg the same way),
-// through sudo or doas unless already root; verification is never skipped.
+// A computer without ssh-keygen gets it from its package manager first, through sudo or doas unless already root;
+// verification is never skipped.
 func TestInstallerInstallsAMissingSshKeygenThroughThePackageManager(t *testing.T) {
 	skipOnWindows(t)
 	for _, c := range []struct {
@@ -198,7 +198,7 @@ func TestInstallerVerifiesWithOpenSSLWhereSshKeygenCannotRun(t *testing.T) {
 	}
 }
 
-// Like Tailscale's installer (scripts/installer.sh 399-407): no download tool is an error that says what to install.
+// No download tool is an error that says what to install.
 func TestInstallerAsksForCurlWhenItIsMissing(t *testing.T) {
 	skipOnWindows(t)
 	r := linuxRelease(t)

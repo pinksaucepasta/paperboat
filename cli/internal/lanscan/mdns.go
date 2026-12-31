@@ -165,7 +165,7 @@ func queryMDNS(ctx context.Context, own []netip.Prefix, wait time.Duration, whol
 }
 
 // blockedByOS: without the person's permission macOS fails every send to the local network at once with "no route to
-// host" (measured on macOS 26.7 and 27.0); a multicast send never waits for a host, so nothing else gives that answer.
+// host"; a multicast send never waits for a host, so nothing else gives that answer.
 func blockedByOS(err error) bool { return runtime.GOOS == "darwin" && neterr.Unreachable(err) }
 
 type mdnsPacket struct {

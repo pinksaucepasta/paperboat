@@ -250,7 +250,7 @@ func TestFloodLeavesTheEventLoopRunning(t *testing.T) {
 }
 
 // The page drops its own backlog and asks for the screen (api.resync): with no lag on this side, the request still
-// goes out, and the screen it brings lets output continue (W9 Ctrl-C after a flood).
+// goes out, and the screen it brings lets output continue.
 func TestPageResyncRequestsAScreen(t *testing.T) {
 	h := newFloodHarness(t)
 	line := bytes.Repeat([]byte("1234567\n"), 90)

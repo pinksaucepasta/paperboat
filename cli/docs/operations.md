@@ -160,7 +160,7 @@ scripts counts only when pb is started from an elevated terminal, never through 
 elevated process started pb: an elevated shell the administrator opened, or, with UAC or Admin Approval Mode off, any
 process, since everything is elevated then), recipe pairing prints the recipe session's account, and `pb login`
 pins the account it signed in as (the service checks the session with the server itself). Trust is per OS user, the
-same model as Tailscale: a process of the computer's recorded login user can sign in and re-pin; another OS user
+same rule throughout: a process of the computer's recorded login user can sign in and re-pin; another OS user
 cannot. Until then `pb ssh` to that machine says to run `pb login` there; `pb reset` keeps the account, and
 `pb set --user` or uninstall removes it. A host child that stops sending sets freezes the CA set it last wrote on that
 machine (an attacker must already run code as the login user); a revoked certificate still ends at its own short
@@ -314,7 +314,7 @@ copy a runtime state directory to another machine.
 ## Containers (`pb daemon --foreground`)
 
 Any Linux container can run Paperboat without systemd. `pb daemon --foreground` is the
-container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
+container's main command: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
 transfers, tunnels) as the user that started it: root in a stock container, uid N
 with `--user N`. There is no separate service account. It runs what the installed service runs:

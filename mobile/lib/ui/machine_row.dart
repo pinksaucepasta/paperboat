@@ -59,8 +59,8 @@ class MachineName extends StatelessWidget {
   }
 }
 
-/// A machine: a tap opens its page, and the ⋮ menu or a long press its actions (Tailscale). One line under the name says the one thing worth knowing: why it cannot be used, when
-/// it was last seen, or its address.
+/// A machine: a tap opens its page, and the ⋮ menu or a long press its actions. One line under the name says the one
+/// thing worth knowing: why it cannot be used, when it was last seen, or its address.
 class MachineRow extends StatefulWidget {
   const MachineRow({
     super.key,

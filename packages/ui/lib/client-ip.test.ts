@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createHmac } from "node:crypto"
 import { consoleClientIpHeaders } from "./client-ip"
 
-describe("consoleClientIpHeaders (G-02)", () => {
+describe("consoleClientIpHeaders", () => {
   test("signs the visitor IP with the shared key", () => {
     const got = consoleClientIpHeaders(
       new Headers({ "x-forwarded-for": "198.51.100.7, 10.0.0.1" }),

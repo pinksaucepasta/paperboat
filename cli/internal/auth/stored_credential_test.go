@@ -22,8 +22,8 @@ func storedCredentialFixture(t *testing.T, issuer string, expires time.Time) con
 	return store
 }
 
-// P-23: a token inside its 60 s refresh window is still good for a stream open, and a refresh in flight (holding
-// retry.mu while Paperboat does not answer) must not hold the reader.
+// A token inside its refresh window is still good for a stream open, and a refresh in flight
+// (holding retry.mu) must not hold the reader.
 func TestStoredCredentialServesAValidTokenWithoutRefreshOrWaiting(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("StoredCredential reached the server: %s", r.URL.Path)

@@ -163,9 +163,8 @@ func TestWorkPipeIsPerAccount(t *testing.T) {
 	}
 }
 
-// The login user's runtime\ (and config\, logs\) are its own and carry the protected owner-only DACL: the session
-// catalog refused an inherited copy of user\'s DACL, or an owner other than the login user, so no sessions owner
-// published on a fresh Windows install (2026-12-14).
+// The login user's runtime\, config\ and logs\ are its own with the protected owner-only DACL: the
+// session catalog refuses an inherited copy of user\'s DACL or another owner.
 func TestUserDirEnsureProtectsTheUserFolders(t *testing.T) {
 	windowsLayout(t)
 	if err := UserDirEnsure(); err != nil {

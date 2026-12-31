@@ -1,9 +1,6 @@
-// Scripted browser check of the operator announcements in the console: the banner above every page (severity, link,
-// dismissal remembered by the server, no layout overflow on a phone, nothing when there is nothing) and the notices in the
-// header's bell (unread count, mark read). It runs the BUILT console against a fixture control plane (no real server, no
-// database); the fixture keeps what the account did, as the server does.
-//   build first:  NEXT_DIST_DIR=.next-check PAPERBOAT_SERVER_URL=http://127.0.0.1:3197 WORKOS_REDIRECT_URI=http://127.0.0.1:3196/auth/callback bunx next build
-//   run:          PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> bun scripts/check-announcements.ts [screenshot dir]
+// Browser check of the operator announcements (banner and bell) on the built console against a fixture control plane.
+//   build: NEXT_DIST_DIR=.next-check PAPERBOAT_SERVER_URL=http://127.0.0.1:3197 WORKOS_REDIRECT_URI=http://127.0.0.1:3196/auth/callback bunx next build
+//   run:   PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> bun scripts/check-announcements.ts [screenshot dir]
 // Prints PASS/FAIL per step and exits 1 when one failed.
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"

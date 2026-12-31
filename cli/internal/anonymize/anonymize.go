@@ -49,7 +49,6 @@ type Anonymizer struct {
 
 func DefaultAddresses() (netip.Addr, netip.Addr) {
 	// 198.51.100.0 (RFC 5737 TEST-NET-2), 2001:db8:ffff:: (RFC 3849 documentation, last /48)
-	// The old start 100:: (discard, RFC 6666) is now used for fake IPs on Android.
 	return netip.AddrFrom4([4]byte{198, 51, 100, 0}), netip.MustParseAddr("2001:db8:ffff::")
 }
 
@@ -375,8 +374,8 @@ func withTrailingDot(domain string, hasDot bool) string {
 	return domain
 }
 
-// isCGNAT reports whether addr is in 100.64.0.0/10 (RFC 6598), the range
-// NetBird assigns overlay peer addresses from.
+// isCGNAT reports whether addr is in 100.64.0.0/10 (RFC 6598), the range overlay peer addresses
+// come from.
 func isCGNAT(addr netip.Addr) bool {
 	cgnatRangeStart := netip.AddrFrom4([4]byte{100, 64, 0, 0})
 	cgnatRange := netip.PrefixFrom(cgnatRangeStart, 10)

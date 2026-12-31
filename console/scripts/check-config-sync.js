@@ -1,11 +1,5 @@
-// Browser check for F11-05 (console Config sync screens). READ ONLY: paste into the console of a
-// signed-in tab on /config (the workspace whose machines have config sync). Compares the all-machines
-// table with `GET /v1/config-sync/status` (machine, repository, direction, files, status wording,
-// last synced, chosen by) and each repository's "Used by N machines", then opens the machine page of
-// the most interesting row (conflicts first, then waiting for approval, then the first) and compares
-// its details and its Conflicts / Waiting for approval / Skipped lists with the server. It clicks only table links and Refresh; it never
-// resolves, approves, pulls or pushes anything (those are `pb config` commands on the machine).
-// Prints the steps (window.__checkSteps).
+// Read-only browser check of the Config sync screens against the API. Paste into the console of a signed-in tab on
+// /config. It never resolves, approves, pulls or pushes. Prints the steps (window.__checkSteps).
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

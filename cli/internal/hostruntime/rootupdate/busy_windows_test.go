@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Restores main 15fc66e584 TestOpenConnectionsOverAMissingPipeCountsNone: no host child listening on the work pipe
-// is a failed probe, not an open connection, so the update's idle wait goes on at once.
+// No host child listening on the work pipe is a failed probe, not an open connection, so the update's
+// idle wait goes on at once.
 func TestOpenConnectionsOverAMissingPipeCountsNone(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

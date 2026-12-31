@@ -30,7 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// A machine paired from a recipe (PLAN F26) applies its recipe's sections by running this pb's own
+// A machine paired from a recipe applies its recipe's sections by running this pb's own
 // commands (pb tunnel create, pb config sync apply, pb env hook), each an "ensure": what
 // exists and matches is left alone, what is missing is created, what the recipe no longer lists is
 // removed. It re-reads GET /v1/recipe-machine when the server moves the machine's "recipe" topic, on
@@ -72,7 +72,7 @@ type recipeApplier struct {
 	statePath string
 	machine   func() string // tunnel name when the recipe gives none: this machine's name
 	machineID string
-	// machineSource is this machine's config sync file: a recipe's [config] pulls only (PLAN F26), so the
+	// machineSource is this machine's config sync file: a recipe's [config] pulls only, so the
 	// file is created with "mode": "pull_only" when there is none; an existing file is the user's.
 	machineSource string
 	run           recipeRunner
@@ -80,8 +80,8 @@ type recipeApplier struct {
 	linkTunnel func(ctx context.Context, tunnelID, entry string) error
 	// configRepository is the ID of the repository this machine syncs from now, empty for none.
 	configRepository func(ctx context.Context) (string, error)
-	// removeEnv takes the recipe's vault ENV off this machine (systemenv): it runs when the server
-	// rejects the recipe session, so a removed machine keeps no copy (P-21). nil does nothing.
+	// removeEnv takes the recipe's vault ENV off this machine (systemenv): it runs when the server rejects the recipe
+	// session, so a removed machine keeps no copy. nil does nothing.
 	removeEnv func() error
 }
 
@@ -539,8 +539,8 @@ func recipeClients(serverURL, machineID string, auth *sessionauth.Source, transp
 		}
 		state, err := c.RecipeMachine(ctx)
 		if errors.Is(err, api.ErrUnauthenticated) {
-			// A bare 401 is also what a server swap answers for a while; the refresh's answer tells a revoked
-			// recipe session (invalid_grant: signed out) from that (P-21).
+			// A bare 401 is also what a server swap answers for a while; the refresh's answer tells a revoked recipe session
+			// (invalid_grant: signed out) from that.
 			if _, refreshErr := auth.WithContext(ctx).Refresh(); refreshErr != nil {
 				err = errors.Join(err, refreshErr)
 			}
@@ -646,7 +646,7 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	return errors.Join(err, report(ctx, state.Revision, sections, public))
 }
 
-// recipeAccessEnded: the server's final answer that this machine may no longer read its recipe (P-21).
+// recipeAccessEnded: the server's final answer that this machine may no longer read its recipe.
 func recipeAccessEnded(err error) bool { return sessionauth.RecipeAccessEnded(err) }
 
 // recipeStepError names a rejected recipe session in the recipe's terms: its credential comes from the

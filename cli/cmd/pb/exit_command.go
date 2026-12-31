@@ -24,8 +24,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop
-// (machine managers) say which machines may be one. Prior art: tailscale cmd/tailscale/cli/exitnode.go.
+// exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop (machine
+// managers) say which machines may be one.
 func exitCobraCommand() *cobra.Command {
 	exit := &cobra.Command{Use: "exit", Short: "Send browser traffic through one of your machines", Long: `Use a machine as an exit node: web browsing and apps that use the system proxy on this
 computer then reach the internet through that machine. Other apps keep using your own

@@ -864,9 +864,8 @@ func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	}
 }
 
-// Pairing replaces the login's session with the machine's own and can still fail after that (pbvm2 2026-12-22: the
-// host service never came up). The next `pb login` finishes that pairing without a new approval; it used to replay
-// the approved session over the new one and end in a bare "could not finish the command".
+// Pairing replaces the login's session with the machine's own and can still fail after that. The next `pb login`
+// finishes that pairing without a new approval and without replaying the approved session over the new one.
 func TestBrowserLoginResumesAfterPairingReplacedTheSession(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "personal"}}
 	srv := loginDeviceServer(t, f)
@@ -1044,8 +1043,8 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 	}
 }
 
-// G-33: the install command was silent for 18 s before the sign-in link, and the link must stay on its own line, ending
-// with a newline before any wait line, so a person can copy it.
+// The wait for the sign-in link shows a step, and the link stays on its own line, ending with a newline before any wait
+// line, so a person can copy it.
 func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
 	srv := loginDeviceServer(t, f)
@@ -1074,7 +1073,7 @@ func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testin
 }
 
 // A login resumed from the saved state (after a failed pairing) pairs without the approved account: the state on disk
-// could have been written by another process of this user, so the Windows pairing asks again (golden 2026-12-17 review).
+// could have been written by another process of this user, so the Windows pairing asks again.
 func TestBrowserLoginResumedFromSavedStatePairsWithoutTheAccount(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
 	srv := loginDeviceServer(t, f)

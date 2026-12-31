@@ -1,12 +1,5 @@
-// Browser check for the Machines table's pages, without a large real account. Run in a signed-in
-// tab on / (Personal), e.g. a headless Chromium. It stubs this tab's fetch of GET /api/v1/machines
-// (130 machines in use by default, 12 more with ?state=revoked, cloned from one real record,
-// honouring limit, cursor, state and q) and GET /api/v1/machines/summary, both in the documented
-// OpenAPI shapes (the console rejects any other answer), waits
-// for the table's next refresh, and checks: the card's online/offline; pages of 50 with the range
-// "1–50 of 130", Next to page 3 ("101–130 of 130"), Previous; the page in the URL and a ?page=3 deep
-// link; a new search starts at page 1; Status → Revoked lists the 12 revoked. Changes nothing on
-// the server; reload the tab afterwards. Prints the steps (window.__checkSteps).
+// Browser check of the Machines table's pages: stubs this tab's machine reads with 130 machines and checks ranges,
+// paging, search and the Revoked filter. Run in a signed-in tab on /; reload afterwards.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

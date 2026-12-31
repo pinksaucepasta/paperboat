@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// TokenScopeCode is the local API code for a peer connection the control plane refused because
-// the CLI session's API token scope does not cover the target (F18-06).
+// TokenScopeCode is the local API code for a peer connection the control plane refused because the CLI session's API
+// token scope does not cover the target.
 const TokenScopeCode = "outside_token_scope"
 
 // RecipeReachCode is the same refusal for a machine paired from a recipe whose [[reach]] does not
@@ -72,9 +72,6 @@ func writeServerRefusal(writer http.ResponseWriter, requestID string, err error)
 		writeErrorReference(writer, http.StatusForbidden, requestID, refused.Code, FitText(refused.Error()), reference)
 		return true
 	case errors.As(err, &refused) && refused.Code == UpdateRequiredCode && safeText(refused.Message):
-		// A below-floor client: the daemon answered exec, ssh and probe with the generic 'peer stream unavailable' while
-		// the control plane had said 'update required' (F14-07 on Windows: the 1 s policy fetch of the command lost to the
-		// round trip and failed open). The message already names the floor (api.apiErrorMessageFor).
 		writeErrorReference(writer, http.StatusUpgradeRequired, requestID, UpdateRequiredCode, refused.Message, reference)
 		return true
 	case errors.As(err, &refused) && refused.Code == maintenance.Code:

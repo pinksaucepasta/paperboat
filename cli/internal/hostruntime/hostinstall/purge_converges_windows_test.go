@@ -12,14 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 TestWindowsPurgeConvergesWhileAnOldCLIIsRunning onto the one-service Uninstall
-// (paperboat_service_windows.go): Uninstall ends every process running from the installed pb.exe before it removes
-// the install root, so a purge with an old CLI still running from the install converges in one run. The pieces
-// (terminateInstalledProcesses, removeOwnedTree) are tested separately in
-// uninstall_running_image_windows_test.go; this pins the order inside Uninstall itself: with the order reversed the
-// root would go with the image moved aside and registered for deletion at the restart, and the old CLI would
-// still be running when Uninstall returned. The installed-binary seam and a temporary state base keep it off the
-// real Program Files and ProgramData trees, so it runs on a runner other elevated tests have used.
+// Uninstall ends every process running from the installed pb.exe before it removes the install root,
+// so a purge with an old CLI still running converges in one run. A temporary state base and the
+// installed-binary seam keep it off the real Program Files and ProgramData trees.
 func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 

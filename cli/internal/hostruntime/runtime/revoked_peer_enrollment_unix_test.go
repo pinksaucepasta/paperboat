@@ -36,9 +36,8 @@ type revokedPeerTestExecutions struct{ execprocess.Service }
 
 func (revokedPeerTestExecutions) ActiveSnapshots() []execprocess.Snapshot { return nil }
 
-// A revoked machine whose endpoint certificate was not stored yet asks POST /v1/machine-peer-identity during
-// worker feature-host construction and receives 401 machine_identity_invalid. Worker construction must stay up
-// degraded (NeedsLogin) instead of failing fatally and triggering a host-child exit loop (S4_revoked, 2026-12-10).
+// A revoked machine without a stored endpoint certificate receives 401 machine_identity_invalid during
+// worker construction, which must stay up degraded (NeedsLogin), not loop the host child.
 func TestRevokedMachinePeerEnrollment401StartsFeatureHostDegraded(t *testing.T) {
 	root := shorttemp.Dir(t)
 	t.Setenv(localtestroot.EnvName, root)

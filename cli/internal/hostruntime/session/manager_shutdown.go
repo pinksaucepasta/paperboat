@@ -210,9 +210,8 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return result
 }
 
-// awaitCloses collects the results of count session closes. When ctx ends first it stops waiting and reports
-// ctx.Err, but a close that already finished is still counted: with every result in, the shutdown is complete
-// whatever ctx says (a random pick between a ready result and a done ctx used to fail a finished shutdown).
+// awaitCloses collects the results of count session closes. When ctx ends first it reports ctx.Err,
+// but with every result already in, the shutdown is complete whatever ctx says.
 func awaitCloses(ctx context.Context, results <-chan error, count int) (complete bool, result error) {
 	for ; count > 0; count-- {
 		var err error

@@ -157,7 +157,7 @@ func runDemo(name string, open, notify bool) {
 	ui.run(func() {
 		ui.show(tray.Build(state))
 		if notify {
-			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From hermes: build.log, report.pdf", Action: tray.ActionInbox})
+			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From studio: build.log, report.pdf", Action: tray.ActionInbox})
 		}
 		if open {
 			openMenu(ui)

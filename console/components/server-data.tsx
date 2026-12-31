@@ -31,17 +31,10 @@ export function follow(client: QueryClient, { key, value }: LateRead) {
 }
 
 /**
- * Seeds the query cache with what the server fetched for this page, and tells `useApiQuery` it
- * may render that data during hydration (the server rendered the same).
- *
- * The data is written during render, not via `HydrationBoundary`: that defers queries already
- * in the cache to an effect, and on the server the streamed page's loading fallback has already
- * created them (empty), so the server would render skeletons while the browser renders data.
- * `hydrate` only overwrites older data, so a fresher browser result is kept.
- *
- * What the server is still waiting for (`late`) arrives in the same response: its queries are being fetched already, so
- * nobody asks twice. The browser alone knows how the page looked last time, so its HTML stays unseen until all of it is
- * the browser's own.
+ * Seeds the query cache with what the server fetched, and tells `useApiQuery` it may render that data during hydration.
+ * The data is written during render, not via `HydrationBoundary`, which defers queries already in the cache to an
+ * effect: the server would render skeletons while the browser renders data. `hydrate` only overwrites older data.
+ * Queries the server is still waiting for (`late`) arrive in the same response, so nobody asks twice.
  */
 export function ServerData({
   state,

@@ -101,8 +101,8 @@ type paperboatd struct {
 	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
 	paused  bool
 	retired bool // uninstall: stop both children and never start them again
-	// hostFailure is why the last host child did not start or ended by itself, until one reports ready: Status gives
-	// it to an install waiting for readiness, so its error names the real cause (macOS fork/exec, 2026-12-11).
+	// hostFailure is why the last host child did not start or ended by itself, until one reports ready:
+	// Status gives it to an install waiting for readiness, so its error names the real cause.
 	hostFailure string
 	// stopGuard ends the in-process machine guard and waits for it (uninstall: machineguard.Purge needs it stopped).
 	stopGuard  func()
@@ -337,10 +337,9 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 	}
 }
 
-// enrollmentRefused handles a host child that ended because the server finally refused the offered enrollment
-// credential (EnrollmentRefusedExitCode; it printed why): the credential is never offered again. A container's
-// foreground paperboatd then ends with a failure, as Tailscale's containerboot exits when `tailscale up` fails,
-// instead of restarting the child with the same spent token forever. It reports whether supervision stops.
+// enrollmentRefused handles a host child ended because the server finally refused the offered
+// enrollment credential: it is never offered again. A container's foreground paperboatd then fails
+// instead of restarting with the same spent token. It reports whether supervision stops.
 func (d *paperboatd) enrollmentRefused(code int) bool {
 	if code != EnrollmentRefusedExitCode {
 		return false
@@ -506,9 +505,9 @@ func (d *paperboatd) RestartHost(ctx context.Context) error {
 	return d.hold(ctx, func() error { return nil })
 }
 
-// Reset stops both children, has the login user empty user/ and re-create its tree (paperboatd never deletes by
-// path inside user/, AMENDMENT 1 B8; nothing of the old machine stays, P-10), then starts them again. root/ and the
-// install record stay. A failure before the wipe starts is adminapi.ErrStateKept: the caller may say nothing was lost.
+// Reset stops both children, has the login user empty user/ and re-create its tree (paperboatd never
+// deletes by path inside user/), then starts them again. root/ and the install record stay. A failure
+// before the wipe starts is adminapi.ErrStateKept: the caller may say nothing was lost.
 func (d *paperboatd) Reset(ctx context.Context) error {
 	wiping := false
 	err := d.hold(ctx, func() error {
@@ -1024,8 +1023,8 @@ func askServerPolicy(ctx context.Context, server string) (api.UpdatePolicy, erro
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 }
 
-// updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service (start at boot), the host
-// child is ready and the computer is signed in (user decision 2026-12-07; e2e update matrix S10/P3).
+// updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service, the host
+// child is ready and the computer is signed in.
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
 	if d.serviceDisabled(ctx) {
 		return false
@@ -1099,11 +1098,10 @@ func (d *paperboatd) rolledBack(err error) error {
 	return err
 }
 
-// startInOrder starts what can expose or block this machine only once the machine guard protects it (main
-// b9adb6c4c1): the guard's fail-closed rules, then READY to systemd (paperboatd.service is Type=notify and
-// Before=systemd-user-sessions.service, so no login starts before the rules: the old deny unit's guarantee), the
-// guard, then the container's sshd (which may install a package) and enrollment, the login user's state, the
-// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) loads no rules: it cannot.
+// startInOrder starts what can expose or block this machine only once the machine guard protects it:
+// the guard's fail-closed rules, then READY to systemd (no login starts before the rules), the guard,
+// then the container's sshd and enrollment, the login user's state, the sessions child and host child.
+// A non-root paperboatd loads no rules.
 func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(context.Context) error)) (hostDone <-chan struct{}) {
 	record := d.current()
 	if d.platform.Root() {

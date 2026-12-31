@@ -11,8 +11,7 @@ import '../widgets/nav_row.dart';
 import '../widgets/reason_card.dart';
 
 /// What Android lets Paperboat do: notifications, running in the background, always-on VPN. Each row says where it
-/// stands and opens Android's own page for it (Pangolin MainActivity.kt:995-1045, ConnectBot SettingsScreen.kt:378-387,
-/// Tailscale PermissionsView.kt). The state is read again when the person comes back from Android's settings.
+/// stands and opens Android's own page for it. The state is read again when the person comes back.
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key});
 

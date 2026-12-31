@@ -84,15 +84,15 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return message
 	}
 	if !localDaemonStopped(err) && boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrTransportUnavailable }) {
-		// The command never left this computer: its own Paperboat service is not answering (G-07: a non-root
-		// container login that started none). Say that instead of the generic line.
+		// The command never left this computer: its own Paperboat service is not answering. Say that instead of the generic
+		// line.
 		return localServiceUnavailableMessage
 	}
 	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled && boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrDaemonNotAnswering }) {
-		// The service accepted the request but never answered (issue #141): say so instead of the generic line.
+		// The service accepted the request but never answered: say so instead of the generic line.
 		return localServiceNotAnsweringMessage
 	}
-	// A terminal whose access was withdrawn ends with the reason, not the generic message (X-21).
+	// A terminal whose access was withdrawn ends with the reason, not the generic message.
 	var ended accessEndedError
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(accessEndedError); ended = v; return ok }) {
 		return ended.Error()
@@ -465,7 +465,7 @@ const responseLostRecovery = "Check the current state with the matching list or 
 
 const accessTunnelGoneMessage = "The private access session ended (its route was removed or the local Paperboat service stopped hearing from this command). Run the command again to open a new one."
 
-// sshFailureMessage is an SSH refusal or dial failure in pb's own words (F5-09). soleCommandOwner bounds the walk.
+// sshFailureMessage is an SSH refusal or dial failure in pb's own words. soleCommandOwner bounds the walk.
 func sshFailureMessage(err error) string {
 	switch owner := soleCommandOwner(err).(type) {
 	case *managedssh.RefusedError, *sshDialError:
@@ -492,8 +492,8 @@ func sshFailureMessage(err error) string {
 	return ""
 }
 
-// nativeLaunchMessage names the tool that could not start and, when the system says it does not exist, that it is missing:
-// `pb rsync` on a Windows computer without rsync used to say only 'the native SSH or transfer tool' (X-18).
+// nativeLaunchMessage names the tool that could not start and, when the system says it does not exist, that it is
+// missing.
 func nativeLaunchMessage(launch managedssh.NativeLaunchError) string {
 	var missing *exec.Error
 	if errors.As(launch.Err, &missing) && errors.Is(missing.Err, exec.ErrNotFound) {

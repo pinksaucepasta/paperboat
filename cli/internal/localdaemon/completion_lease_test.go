@@ -98,8 +98,8 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 	}
 }
 
-// Machine names still complete when the temporary tunnel or session lists cannot be read (the server answered
-// /v1/tunnels 503 under load and every new daemon completed nothing); the failure is still reported.
+// Machine names still complete when the temporary tunnel or session lists cannot be read; the failure is still
+// reported.
 func TestCompletionKeepsMachineNamesWhenLeasesAndSessionsFail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

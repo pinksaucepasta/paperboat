@@ -15,10 +15,8 @@ import (
 )
 
 // InventoryCacheFile is the last machine list the server answered, under the daemon's state root. A daemon restarted
-// while Paperboat is unreachable starts from it, so a restart behaves like a sleep: commands resolve the machines it
-// last knew (the peer network itself restores its last verified configuration). The first answered refresh replaces
-// it; signing out removes it. Prior art: Tailscale persists its last netmap and loads it before contacting control
-// (ipn/ipnlocal/local.go:3246-3277, ipn/ipnlocal/netmapcache/netmapcache.go).
+// while Paperboat is unreachable starts from it, so commands resolve the machines it last knew. The first answered
+// refresh replaces it; signing out removes it.
 const InventoryCacheFile = "machine-inventory.json"
 
 // inventoryCachePath is the cache file under the daemon's state root; no state root, no cache.

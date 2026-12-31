@@ -15,10 +15,8 @@ import {
 } from "@/lib/envvault/vault"
 
 /*
- * Team vaults and key changes in the browser: what `pb env team …`, `pb env rotate` and `pb env reset`
- * do, with the same WASM engine and the same server calls. The keys stay in the worker; each call here only
- * feeds it server state and sends back the sealed result. Every flow needs the vault unlocked, except the
- * reset of a vault whose password is lost.
+ * Team vaults and key changes in the browser, with the same WASM engine and server calls as `pb env`. The keys stay in
+ * the worker. Every flow needs the vault unlocked, except resetting a vault whose password is lost.
  */
 
 /** Team ENV vault operations carry at most this many members (server code vault_team_too_large). */

@@ -6,14 +6,10 @@ import { isAnalyticsOff } from "@/lib/privacy"
 import { serverReporting } from "@/lib/reporting"
 
 /**
- * Product analytics (PostHog), explicit events only: no autocapture, no session replay, no cookies, no SDK.
- * An event carries the account's server id (pseudonymous), a per-tab session id (sessionStorage), the page
- * as a path template without ids, names or a query string, the coarse browser, OS and device class, and
- * `app: "console"`; never an email, machine or team name, command, file name or anything typed. PostHog
- * derives the country from the request address and discards the address (project setting). The project
- * is the one an admin set on the server (lib/reporting.ts). Without one, with
- * Do Not Track, Global Privacy Control or the Settings switch off, nothing is sent. A blocked or failing request
- * is ignored. The events are listed in NOTES.md.
+ * Product analytics (PostHog), explicit events only: no autocapture, replay, cookies or SDK. An event carries the
+ * account id, a per-tab session id, the path template without ids or names, browser, OS and device class; never an
+ * email, name, command, file name or anything typed. Nothing is sent without a configured project, or with Do Not
+ * Track, Global Privacy Control or the Settings switch off.
  */
 type Properties = Record<string, string | number | boolean>
 

@@ -1,5 +1,5 @@
 /**
- * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
+ * What the pricing page compares. Free and Pro have everything
  * for personal use and differ in limits, bandwidth (`plans` in site.ts) and who can open a public link; Team adds people.
  */
 import { auditRetention, flowLogRetention, plans, rawTunnels, speeds, samlAddon, topUp } from "./site"

@@ -77,12 +77,11 @@ func TestStoreLeaseSendsTheListeningSocketToSystemd(t *testing.T) {
 	}
 }
 
-// A guard replacement: the socket the old guard stored is inherited by the new one, keeps accepting connects while
-// no guard owns it, and is handed to the daemon that re-acquires the same listener; another user is refused it.
-// runInOwnLoopback reruns the calling test in a new user and network namespace with only loopback up, so the
-// host's own machine guard (which rejects 127.100.0.0/16 except its leases) cannot refuse the test's dials. It
-// (as root of that namespace: only it may bring loopback up) reports true when the rerun did the test; false means run it here (inside the namespace, or where the host
-// allows no unprivileged namespace, such as GitHub runners, which have no guard either).
+// A guard replacement: the socket the old guard stored is inherited by the new one, keeps accepting connects while no
+// guard owns it, and is handed to the daemon that re-acquires the same listener; another user is refused it.
+// runInOwnLoopback reruns the calling test in a new user and network namespace with only loopback up, so the host's own
+// machine guard cannot refuse the test's dials. It reports true when the rerun did the test; false means run it here
+// (inside the namespace, or where the host allows no unprivileged namespace).
 const noOwnLoopback = 42
 
 func runInOwnLoopback(t *testing.T) bool {

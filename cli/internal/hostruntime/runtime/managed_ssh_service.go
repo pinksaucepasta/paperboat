@@ -156,8 +156,8 @@ func (s *managedSSHService) run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if localCleanupPending && s.gate.Enabled("ssh.v1") {
-			// Managed SSH is on (the persisted policy holds across a restart): the keys on disk are
-			// the last verified set and stay until the authority answers (F5-08).
+			// Managed SSH is on (the persisted policy holds across a restart): the keys on disk are the last
+			// verified set and stay until the authority answers.
 			localCleanupPending = false
 		}
 		if localCleanupPending {
@@ -264,8 +264,8 @@ func (s *managedSSHService) run(ctx context.Context) {
 // sshProbeInterval spaces the probes of the machine's sshd.
 const sshProbeInterval = 30 * time.Second
 
-// observeServer records whether the machine's sshd answers once two probes in a row agree, so a restarting sshd reports
-// nothing. Prior art: Tailscale's Hostinfo, which a peer hears of only when it changes.
+// observeServer records whether the machine's sshd answers once two probes in a row agree, so a
+// restarting sshd reports nothing.
 func (s *managedSSHService) observeServer(ctx context.Context, now time.Time) {
 	if s.probe == nil || !s.gate.Enabled("ssh.v1") {
 		s.unreachable.Store(false)

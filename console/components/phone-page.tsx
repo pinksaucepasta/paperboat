@@ -72,12 +72,7 @@ export function LoadingPhone() {
   )
 }
 
-/**
- * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name and icon (edited in
- * place) and tags,
- * Send files where a computer has New terminal, what it is and what waits for it, and removing it. A phone hosts
- * nothing, so it has no tabs.
- */
+/** A phone's page: a computer's Overview with only what applies to a phone. A phone hosts nothing, so it has no tabs. */
 export function PhonePage({ phone }: { phone: PhoneMachine }) {
   const owner = useOwnerName(phone)
   const shown = {

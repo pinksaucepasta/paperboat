@@ -101,7 +101,7 @@ export const linkTarget = (href: string) =>
 export const installCommand = `curl -fsSL ${installerBase} | sh`
 export const windowsInstallCommand = `irm ${installerBase} | iex`
 
-/** Plans and prices (PLAN 1.3): the one place the site states them. */
+/** Plans and prices: the one place the site states them. */
 export const plans = [
   {
     name: "Free",
@@ -139,7 +139,7 @@ export const plans = [
 ] as const
 
 /**
- * Traffic through our servers is never cut off (user decision 2026-11-19): once the plan's
+ * Traffic through our servers is never cut off: once the plan's
  * bandwidth is used it is slowed until the month resets. Relays also have a top speed.
  */
 /** A plan's monthly bandwidth and the speed after it, for the pricing tables: "100 GB/seat/mo, then 1 Mbit/s". */
@@ -153,12 +153,12 @@ export const speeds = {
   relay: ["10 Mbit/s", "100 Mbit/s", "100 Mbit/s"],
 } as const
 
-/** Extra bandwidth (PLAN 1.3): bought in 100 GB units for a paid workspace, used after the plan's own allowance. */
+/** Extra bandwidth: bought in 100 GB units for a paid workspace, used after the plan's own allowance. */
 export const topUp = { size: "100 GB", price: "$5" }
 
 /** How long each plan keeps its audit log (server config business.audit_retention_*). The privacy policy states it too. */
 export const auditRetention = ["30 days", "90 days", "365 days"] as const
-/** Network flow log retention per plan (who connected to which machine, when). Paid plans only (user decision 2026-12-09). */
+/** Network flow log retention per plan (who connected to which machine, when). Paid plans only. */
 export const flowLogRetention = ["–", "30 days", "90 days"] as const
 
 /** Team includes sign-in with OpenID Connect and directory sync. SAML is a paid add-on at any size, dollars a month (server

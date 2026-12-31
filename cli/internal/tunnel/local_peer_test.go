@@ -730,8 +730,8 @@ type stallingPeerRemote struct {
 func (c *stallingPeerRemote) ObserveLinkState(observer func(bool)) { c.observer <- observer }
 func (c *stallingPeerRemote) Wait() (int, error)                   { <-c.done; return 0, nil }
 
-// F3-15: a stalled host link shows as reconnecting in pb connect at once; the link is kept, so input typed while it
-// is stalled still reaches the host exactly once, and hearing the host again shows it resumed.
+// A stalled host link shows as reconnecting in pb connect at once; the link is kept, so input typed while it is stalled
+// still reaches the host exactly once, and hearing the host again shows it resumed.
 func TestStalledLinkIsShownAndKeepsInput(t *testing.T) {
 	localClient, localServer := net.Pipe()
 	remoteServer, remotePeer := net.Pipe()
@@ -776,8 +776,8 @@ func TestStalledLinkIsShownAndKeepsInput(t *testing.T) {
 	}
 }
 
-// F3-16: a write the daemon IPC could not send says so (ErrInputNotSent), and marking the link lost ends it as a
-// transport loss, which reconnects, instead of a clean end, which would close the terminal.
+// A write the daemon IPC could not send says so (ErrInputNotSent), and marking the link lost ends it as a transport
+// loss, which reconnects, instead of a clean end, which would close the terminal.
 func TestLocalPeerConnFailedWriteIsNotSentAndLost(t *testing.T) {
 	localClient, localServer := net.Pipe()
 	conn, err := NewLocalPeerConn(localClient, nil, nil)
@@ -807,9 +807,9 @@ func (r *stoppingRemote) Read([]byte) (int, error) { <-r.dead; return 0, io.EOF 
 func (r *stoppingRemote) Wait() (int, error)       { <-r.dead; return 1, ErrTransportLost }
 func (r *stoppingRemote) Close() error             { r.once.Do(func() { close(r.closed) }); return nil }
 
-// A stopping daemon's peer streams fail before the CLI's socket closes: the failure says the daemon stopped, so the
-// CLI shows Paperboat on this computer restarted, not that the machine's connection was lost (N14, F3-18). A stream
-// that fails while the daemon runs is still a machine transport loss.
+// A stopping daemon's peer streams fail before the CLI's socket closes: the failure says the daemon stopped, so the CLI
+// shows Paperboat on this computer restarted, not that the machine's connection was lost. A stream that fails while the
+// daemon runs is still a machine transport loss.
 func TestDaemonStopReadsAsDaemonLost(t *testing.T) {
 	for _, stop := range []bool{true, false} {
 		localClient, localServer := net.Pipe()

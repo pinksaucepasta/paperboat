@@ -24,10 +24,7 @@ export function MachineOptionLabel({ machine }: { machine: Machine }) {
   )
 }
 
-/**
- * What a person needs to know about reachability, in the words Tailscale users expect. "Last seen"
- * needs the clock, so it waits for hydration (until then: Offline).
- */
+/** Reachability in words a person needs. "Last seen" needs the clock, so it waits for hydration (until then: Offline). */
 function useMachineStatusLabel(machine: Machine): string {
   const time = useTimeFormat()
   if (machine.state === "revoked") return "Revoked"

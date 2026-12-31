@@ -518,8 +518,8 @@ func warnTransferClose(writer io.Writer, err error) {
 	}
 }
 
-// transferCutError is a transfer whose stream ended early and outlived the client's own resume window (GO-4F): the
-// link failed, not pb. Only the transfer step names it; an unexpected EOF anywhere else stays a bug report.
+// transferCutError is a transfer whose stream ended early and outlived the client's own resume window: the link failed,
+// not pb. Only the transfer step names it; an unexpected EOF anywhere else stays a bug report.
 type transferCutError struct{ cause error }
 
 func (e transferCutError) Error() string { return "file transfer: " + e.cause.Error() }

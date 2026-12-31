@@ -254,9 +254,9 @@ func addressesMoved(before, after map[string]BrowserRoute) bool {
 	return false
 }
 
-// SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners,
-// so a service that just started is reachable at once instead of after a gateway restart (// private-https to a fresh port saw TLS internal errors and refused connections during the rebuild).
-// Cached certificates are issued per request, so names no longer routed are refused at the next hello.
+// SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners, so a service
+// that just started is reachable at once instead of after a gateway restart. Cached certificates are issued per
+// request, so names no longer routed are refused at the next hello.
 func (p *Proxy) SetRoutes(explicit map[string]BrowserRoute, deniedHosts map[string]bool) error {
 	routes, denied, machines, err := browserRouteTable(explicit, deniedHosts, p.domain)
 	if err != nil {
@@ -470,8 +470,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), as
-// tunnels detect it (eaeb0ec7d). The browser would follow it forever.
+// errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), which the browser
+// would follow forever.
 var errOriginRedirectLoop = errors.New("service redirects to the URL it was asked for")
 
 const unknownHostMessage = "This is not an address Paperboat serves on this computer. Open the machine from the Paperboat console or `pb`."
@@ -485,10 +485,9 @@ const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat al
 // maxHTTPSTransports bounds the pooled HTTPS transports: a wildcard route takes any single label as its SNI.
 const maxHTTPSTransports = 256
 
-// httpsTransport returns the pooled transport that dials the service over TLS with serverName as SNI and no
-// certificate verification: the hop is inside Paperboat's encrypted connection (f164f76ae; cloudflared's
-// noTLSVerify + originServerName do the same).
-// pool is the map read with the request's route; once retired, a transport added to it is never handed out again.
+// httpsTransport returns the pooled transport that dials the service over TLS with serverName as SNI and no certificate
+// verification: the hop is inside Paperboat's encrypted connection. pool is the map read with the request's route; once
+// retired, a transport added to it is never handed out again.
 func (p *Proxy) httpsTransport(pool map[string]*http.Transport, serverName string) *http.Transport {
 	p.certCacheMu.Lock()
 	defer p.certCacheMu.Unlock()

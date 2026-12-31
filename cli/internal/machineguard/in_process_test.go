@@ -44,7 +44,7 @@ func TestRunInProcessStartsAndStops(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the guard did not stop with its context")
 	}
-	// L9 D1: fail closed before any socket is bound and again after the guard stopped.
+	// Fail closed before any socket is bound and again after the guard stopped.
 	if got := strings.Join(events, ","); got != "fail-closed,serve,fail-closed" {
 		t.Fatalf("events = %s", got)
 	}

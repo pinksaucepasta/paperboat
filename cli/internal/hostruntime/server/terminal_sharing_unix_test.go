@@ -121,8 +121,8 @@ func TestSharedAttachZeroStartsAtBoundedRetainedTailAfterOverflow(t *testing.T) 
 	}
 }
 
-// The server signs a shared join for the process generation it was shared at and no longer asks the host first:
-// the host itself refuses a grant for any other generation.
+// The server signs a shared join for the process generation it was shared at without asking the host
+// first: the host itself refuses a grant for any other generation.
 func TestSharedAttachAtAnotherGenerationIsRefused(t *testing.T) {
 	dispatcher, root := execDispatcher(t)
 	joins := 0

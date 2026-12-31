@@ -70,11 +70,10 @@ func childPath(path string, uid uint32) string {
 	return strings.Join(entries, string(filepath.ListSeparator))
 }
 
-// adminEnvironment is what an administrator sets on the service itself (a systemd drop-in, launchd's
-// EnvironmentVariables, docker run -e) for the children: the proxy policy, the control plane's CA file and issuer,
-// the config repository hosts, the list of certificate authorities (behind a proxy that opens https, or for a server
-// with an authority of its own, the host child reaches nothing without it). paperboatd passes these on from its own environment, which as root is the service
-// manager's, never the login user's. The worker checks each value: an invalid proxy refuses to start it.
+// adminEnvironment is what an administrator sets on the service itself (systemd drop-in, launchd
+// EnvironmentVariables, docker run -e) for the children: proxy policy, control plane CA file and
+// issuer, config repository hosts and certificate authorities. paperboatd passes them on from its own
+// environment, never the login user's. The worker checks each value; an invalid proxy refuses start.
 var adminEnvironment = []string{
 	"PAPERBOAT_HTTP_PROXY", "PAPERBOAT_HTTPS_PROXY", "PAPERBOAT_NO_PROXY",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",

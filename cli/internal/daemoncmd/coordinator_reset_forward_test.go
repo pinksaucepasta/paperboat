@@ -164,8 +164,8 @@ func TestCoordinatorStopCutsForwardsKeptAcrossAReset(t *testing.T) {
 	}
 }
 
-// Review #3: a snapshot that withdraws the machine cuts a forward kept across a reset even while the guard is
-// still unavailable; withdrawal must not depend on rebuilding the local listeners.
+// A snapshot that withdraws the machine cuts a forward kept across a reset even while the guard is still unavailable;
+// withdrawal must not depend on rebuilding the local listeners.
 func TestCoordinatorWithdrawalCutsDrainingForwardsWhileTheGuardIsUnavailable(t *testing.T) {
 	f := newResetForwardFixture(t)
 	defer f.c.Stop()
@@ -180,8 +180,8 @@ func TestCoordinatorWithdrawalCutsDrainingForwardsWhileTheGuardIsUnavailable(t *
 	}
 }
 
-// Review #4: withdrawing one exported port (8080) while the machine keeps another (9090) cuts the 8080
-// forward kept across a reset, exactly as it would without the reset.
+// Withdrawing one exported port (8080) while the machine keeps another (9090) cuts the 8080 forward kept across a
+// reset, exactly as it would without the reset.
 func TestCoordinatorWithdrawingOnePortCutsItsDrainingForward(t *testing.T) {
 	f := newResetForwardFixture(t)
 	defer f.c.Stop()
@@ -196,8 +196,8 @@ func TestCoordinatorWithdrawingOnePortCutsItsDrainingForward(t *testing.T) {
 	}
 }
 
-// Review #2: the guard shuts the shared listening sockets down when its client closes, so the accept loop can
-// fail before the route stops accepting; the route must already be draining, or the forward is cut.
+// The guard shuts the shared listening sockets down when its client closes, so the accept loop can fail before the route
+// stops accepting; the route must already be draining, or the forward is cut.
 func TestCoordinatorResetKeepsForwardsWhenTheGuardShutsTheListenerFirst(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		f := newResetForwardFixture(t)

@@ -11,9 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Review of b1e57bd05: "credentials were retained" is true only when the reset failed before user state was removed
-// (paperboatd answers state_kept); a reset that fails at a later step must not tell the user their credentials were
-// kept. Either way the message names the step paperboatd reported, never only "incomplete".
+// "Credentials were retained" is true only when the reset failed before user state was removed (paperboatd answers
+// state_kept). Either way the message names the step paperboatd reported, never only "incomplete".
 func TestFailedResetSaysCredentialsWereRetainedOnlyWhenServiceTerminationFailed(t *testing.T) {
 	original := resetAdminDo
 	t.Cleanup(func() { resetAdminDo = original })

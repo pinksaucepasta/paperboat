@@ -4,11 +4,9 @@ import { useSyncExternalStore } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 
 /*
- * The browser vault's cryptography is the CLI's own Go code (cli/cmd/environmentvault-wasm) in a worker, and the vault
- * keys exist only there. Once opened, the vault stays open in this browser until it is locked or the person signs out:
- * the worker seals the keys with a key no script can read out, this module keeps the sealed text, and the first use
- * after a page load opens the vault again. Removing that text and ending the worker is the lock, in every tab.
- * Nothing here returns a variable's value: the module can seal one, never show one.
+ * The browser vault uses the CLI's own Go cryptography (cli/cmd/environmentvault-wasm) in a worker, and the keys exist
+ * only there. The vault stays open until locked or signed out: the worker seals the keys with a non-extractable key and
+ * this module keeps the sealed text; removing it and ending the worker is the lock. No value is ever returned here.
  */
 
 /** `refused`: a wrong password or recovery code, which the person can solve. */

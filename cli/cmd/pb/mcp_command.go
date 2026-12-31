@@ -42,8 +42,7 @@ type mcpOptions struct {
 	http   string
 }
 
-// mcpCommand declares `pb mcp`: an MCP server inside the CLI, on the CLI's own sign-in. Prior art: Coder runs its MCP
-// server as a CLI subcommand over stdio (coder cli/exp_mcp.go); Fly does the same (flyctl internal/command/mcp/server.go).
+// mcpCommand declares `pb mcp`: an MCP server inside the CLI, on the CLI's own sign-in.
 func mcpCommand() *cobra.Command {
 	var options mcpOptions
 	command := &cobra.Command{

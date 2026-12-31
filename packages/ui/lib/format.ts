@@ -34,7 +34,7 @@ export function formatRelative(iso: string, now: number): string {
 
 /*
  * Timestamps arrive from the server in UTC. They are shown in the viewer's own time zone with
- * the zone named (as Tailscale and NetBird do), and the exact UTC instant is one hover away.
+ * the zone named, and the exact UTC instant is one hover away.
  */
 const dateTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",

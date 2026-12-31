@@ -144,8 +144,7 @@ func (w *failingActivationWorker) Activate(context.Context) (hostdproto.Status, 
 	return hostdproto.Status{}, errors.New("EOF")
 }
 
-// Device finding (fresh Mac, 2026-12-14): the service log said only "runtime worker activation failed"; the worker's
-// own last output, which names the step that failed, must be in that message.
+// The worker's last output, which names the step that failed, must be in the activation failure.
 func TestOwnedWorkersActivationFailureNamesTheWorkersOwnFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(path, []byte("fixture"), 0700); err != nil {

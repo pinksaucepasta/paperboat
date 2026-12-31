@@ -49,9 +49,9 @@ make test     # vet and unit tests
 
 ## Developing
 
-`make dev` starts everything on this computer: PostgreSQL, the server (the self-hosted one), console, admin panel and a node
-(edge and relay), and builds a `pb` for it. It needs Go, [Bun](https://bun.sh) and Docker, on Linux, macOS or in WSL2, and
-does not touch a `pb` that is installed.
+`make dev` runs on this computer what a self-hosted Paperboat on one machine has: PostgreSQL, the server, console, admin panel, a
+node (edge and relay), file storage (Garage), error tracker (GlitchTip) and the watcher, and builds a `pb` for it. Only backups are
+left out. It needs Go, [Bun](https://bun.sh) and Docker, on Linux, macOS or in WSL2, and does not touch a `pb` that is installed.
 
 ```sh
 make dev          # Ctrl+C stops it and keeps the data
@@ -59,13 +59,18 @@ make dev-code     # the admin's authenticator code now
 make dev-reset    # delete the data and start over
 ```
 
-It prints the addresses, the passwords of an admin and a team member (made for this checkout), and the command that joins a
-container. A change to console or admin panel shows in the open page; a change to a Go part rebuilds and restarts that part, and an
-error leaves the running one alone. Everything is in `.dev/`, except what `next dev` and `bun install` write.
+It prints the addresses, the passwords of an admin and a team member and of the error tracker (made for this checkout), and the
+command that joins a container. A change to console or admin panel shows in the open page; a change to a Go part
+rebuilds and restarts that part, and an error leaves the running one alone. Everything is in `.dev/`, except what `next dev` and
+`bun install` write.
 
 - **Browser**: tunnels and browser terminals are https with certificates of `.dev/certificates/ca.pem`. Trust it in your browser,
   or go past the warning. It is only good for the development domain.
-- **Own PostgreSQL**: `PAPERBOAT_DEV_DATABASE=postgres://… make dev`, with an empty database.
+- **Errors** of all parts arrive in the error tracker; those of a page in your browser do once it trusts that certificate.
+- **Docker Desktop** (macOS): turn on "Enable host networking" under Settings, Resources, Network.
+- **Own PostgreSQL**: `PAPERBOAT_DEV_DATABASE=postgres://… make dev`, with an empty database. Its user must be allowed to make users
+  and databases: the error tracker gets its own beside it. On a Mac this also works without Docker, then without file storage and
+  error tracker.
 - **Other computers and phones** cannot reach `.localhost` names. Make the DNS record `*.dev.example.com` lead to this computer's
   address in your network and run `PAPERBOAT_DEV_DOMAIN=dev.example.com make dev`. With the key of your DNS company Let's Encrypt
   makes the certificates and nothing has to be trusted by hand:

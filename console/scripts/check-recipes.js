@@ -1,10 +1,5 @@
-// Browser check for F26 (Settings → Recipes). Paste into the console of a signed-in tab on
-// /recipes, in the workspace under test (personal or a team you own or admin).
-//
-// Sends a file with a mistake (the line:column error and its suggestion show), creates the recipe from
-// the corrected file, checks the token is shown once (67 characters, pbr_ prefix) with the install lines,
-// opens the recipe, rotates it (type the code, a different token), and revokes it (type the code; it
-// leaves the list and the server's). The token is never printed or kept in the steps. Prints the steps.
+// Browser check of Settings > Recipes: a mistake's error, create, rotate, revoke. Paste into a signed-in tab on /recipes
+// in a workspace you own or admin. The token is never printed. Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

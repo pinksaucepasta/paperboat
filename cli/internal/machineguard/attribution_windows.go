@@ -13,11 +13,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows attribution (F23-01, F23-02). The kernel's TCP table names the process that bound each connection and
-// when (GetExtendedTcpTable, read as tailscale net/netstat/netstat_windows.go does); the OS user is that
-// process's token user. A pid alone is not an identity: Windows gives it to a new process once the old one is
-// gone, while a socket another process inherited keeps naming it. So a process created after the bind is refused
-// (the creation-time check of tailscale util/winutil/restartmgr_windows.go).
+// Windows attribution. The kernel's TCP table names the process that bound each connection and when
+// (GetExtendedTcpTable); the OS user is that process's token user. A pid alone is not an identity: Windows gives it to
+// a new process once the old one is gone, while a socket another process inherited keeps naming it. So a process
+// created after the bind is refused.
 
 const (
 	tcpTableOwnerModuleConnections = 7        // TCP_TABLE_OWNER_MODULE_CONNECTIONS

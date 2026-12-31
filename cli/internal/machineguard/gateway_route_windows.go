@@ -12,10 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// One host gateway routed by the caller's OS user (PLAN 3b multi-account hosts, F23-01), as on Linux and macOS.
-// The guard owns one listener per gateway port. Each user's daemon registers a route for the port; every accepted
-// connection is attributed to the connecting process's user (connectionOwnerSID, fail closed) and queued on that
-// user's route, which its accept broker (transport_windows.go) serves like any protected listener.
+// One host gateway routed by the caller's OS user, as on Linux and macOS. The guard owns one listener per gateway port.
+// Each user's daemon registers a route for the port; every accepted connection is attributed to the connecting
+// process's user (connectionOwnerSID, fail closed) and queued on that user's route, which its accept broker
+// (transport_windows.go) serves like any protected listener.
 const gatewayRouting = true
 
 type sharedGateway struct {
