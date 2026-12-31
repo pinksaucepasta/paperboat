@@ -80,12 +80,13 @@ export function SecondFactorSetup<T extends { recovery_codes: string[] }>({
   const [code, setCode] = useState("")
   const send = useMutation({ mutationFn: () => confirm(code) })
 
-  if (send.data)
+  const confirmed = send.data
+  if (confirmed)
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">Save these recovery codes. They are not shown again.</p>
-        <RecoveryCodes codes={send.data.recovery_codes} />
-        <Button size="lg" onClick={() => onDone(send.data)}>
+        <RecoveryCodes codes={confirmed.recovery_codes} />
+        <Button size="lg" onClick={() => onDone(confirmed)}>
           I saved them
         </Button>
       </div>

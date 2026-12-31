@@ -109,6 +109,15 @@ await section("a new password through a link", async () => {
     const it = await start({})
     const headers = { "set-cookie": "pb-dev-session=rows; Path=/" }
     const passkeys = afterSignIn(server, false)
+    // Answered here, like every write of this check: the console takes writes only at its own address, not at this name.
+    const link = { kind: "reset", email: "lisa@example.test", needs_name: false, needs_password: true }
+    await it.context.route(/\/api\/v1\/auth\/links\/inspect/, (route) =>
+      route.fulfill({ json: { data: { ...link, expires_at: new Date(Date.now() + 3_600_000).toISOString() } } }),
+    )
+    const setup = { secret: "JBSWY3DPEHPK3PXP", otpauth_url: "otpauth://totp/Paperboat:lisa?secret=JBSWY3DPEHPK3PXP" }
+    await it.context.route(/\/api\/v1\/auth\/second-factor\/setup$/, (route) =>
+      route.fulfill({ json: { data: setup } }),
+    )
     await it.context.route(/\/api\/v1\/auth\/links\/use/, (route) =>
       route.fulfill({ json: { data: { state, ...(state === "signed_in" && { passkeys }) } }, headers }),
     )
