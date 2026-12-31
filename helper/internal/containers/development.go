@@ -14,7 +14,7 @@ import (
 
 // What make dev (helper/cmd/paperboat-dev-services) needs beside what the service of pbh does.
 
-// ErrHostNetwork: the containers run, and this computer does not reach them.
+// ErrHostNetwork is for containers that run and that this computer does not reach.
 var ErrHostNetwork = errors.New("the file storage runs, but nothing answers at " + storageS3 + ": this Docker does not share this computer's network")
 
 // StorageAnswers waits until programs of this computer reach the file storage.
