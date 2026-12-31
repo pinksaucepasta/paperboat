@@ -349,6 +349,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						}
 					case "access_denied", "expired_token", "invalid_grant", "invalid_client":
 						return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "login was denied or expired; run `pb login` again", cause: err})
+					case api.WaitingForApprovalCode:
+						return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: aerr.Message, cause: err})
 					case api.ConfirmEmailFirstCode:
 						return abortBrowserLogin(c.Context, issuer, state, save, friendlyCommandError(err))
 					default:

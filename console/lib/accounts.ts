@@ -7,7 +7,7 @@ import type { PasskeyServer } from "@/components/passkey-list"
 import type { ProofValue } from "@/components/proof-fields"
 import type { PasskeyList } from "@/lib/passkeys"
 import { readAnswer, refusal } from "@/lib/request"
-import { safeReturnPath } from "@/lib/return-path"
+import { safeReturnPath, userCodeOf } from "@/lib/return-path"
 
 // Accounts of a server that has its own (features: own_accounts): passwords, one-time links, a second factor,
 // sign-in providers and where you are signed in.
@@ -55,8 +55,15 @@ const refusals: Record<string, string> = {
   second_factor_on: "A second factor is already set up.",
 }
 
+/** Where this sign-in is headed: the page's own address says it, or what was kept while the provider's page was open. */
+const headedFor = () =>
+  window.location.pathname.startsWith("/login/provider/")
+    ? afterProvider()
+    : safeReturnPath(new URLSearchParams(window.location.search).get("return_to"))
+
 /**
- * A sign-in request. Unlike `api()`, a 401 here is an answer (a wrong password), not an ended session that sends the
+ * A sign-in request. It names the `pb` or phone sign-in that opened the page, so that this one hears when the account still
+ * waits for an admin. Unlike `api()`, a 401 here is an answer (a wrong password), not an ended session that sends the
  * page away.
  */
 export async function accountCall<T>(
@@ -64,9 +71,14 @@ export async function accountCall<T>(
   path: string,
   body?: object,
 ): Promise<T> {
+  const code = userCodeOf(headedFor())
   const response = await send(`/api/v1/auth/${path}`, {
     method,
-    headers: { accept: "application/json", ...(body && { "content-type": "application/json" }) },
+    headers: {
+      accept: "application/json",
+      ...(body && { "content-type": "application/json" }),
+      ...(code && { "paperboat-user-code": code }),
+    },
     body: body && JSON.stringify(body),
   })
   if (response.status === 204) return undefined as T

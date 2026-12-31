@@ -140,8 +140,17 @@ func teamInvitationRefused(w http.ResponseWriter, r *http.Request, err error) bo
 	return true
 }
 
+// userCodeHeader names the request of pb or the phone app that the sign-in page was opened for.
+const userCodeHeader = "Paperboat-User-Code"
+
 // signInStep answers how far a sign-in is, with the cookies that hold it.
-func signInStep(w http.ResponseWriter, opts Options, out signin.Outcome) {
+func signInStep(w http.ResponseWriter, r *http.Request, opts Options, out signin.Outcome) {
+	if code := r.Header.Get(userCodeHeader); out.Waiting != "" && code != "" && len(code) <= 32 {
+		// The person has their answer either way; without this pb only waits until its code runs out.
+		if err := opts.DeviceAuth.RefuseWaiting(r.Context(), code, out.Waiting); err != nil {
+			logHTTPRejection(r, http.StatusInternalServerError, "internal_error", err)
+		}
+	}
 	noStore(w)
 	data := map[string]any{"state": out.State}
 	if out.JoinedTeam != nil {
@@ -260,7 +269,7 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 	open("POST /v1/auth/password/sign-up", func(w http.ResponseWriter, r *http.Request) error {
@@ -279,7 +288,7 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 		if browser != "" {
 			opts.Auth.SetSignUpCookie(w, browser)
 		}
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 	open("POST /v1/auth/password/forgot", func(w http.ResponseWriter, r *http.Request) error {
@@ -321,7 +330,7 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 			return err
 		}
 		opts.Auth.ClearOAuthStateCookie(w)
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 }
@@ -348,7 +357,7 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 	// person is who sets the factor up: signed in, or on the way and required to. Either way with the CSRF token.
@@ -487,7 +496,7 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		if out.Operator != nil && r.Header.Get("Origin") != s.AdminOrigin {
 			return signin.ErrForbidden
 		}
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 }

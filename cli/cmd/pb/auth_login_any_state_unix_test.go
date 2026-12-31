@@ -134,3 +134,31 @@ func TestSetupSignedOutStartsSignIn(t *testing.T) {
 		t.Fatalf("setup did not start a sign-in:\n%s", out)
 	}
 }
+
+// Somebody who has to wait for an admin is told at once, not when the code runs out.
+func TestLoginSaysThatAnAdminHasToApprove(t *testing.T) {
+	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32))
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/device/authorize":
+			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "WAIT-P123", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=WAIT-P123", "expires_in": 600, "interval": 1})
+		case "/v1/auth/device/token":
+			w.WriteHeader(403)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "approval_pending"}})
+		case "/v1/auth/device/cancel":
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	path, _ := browserLoginFixture(t, srv.URL)
+	_, err := runBrowserLogin(t, loginDeviceContext(t, srv, nil), path, "login", "--no-browser")
+	if err == nil || !strings.Contains(err.Error(), "Waiting for approval. An admin of this server has to let you in.") {
+		t.Fatalf("login: %v", err)
+	}
+	if _, refused := boundedBrowserLoginFailure(err); !refused {
+		t.Fatalf("not the failure of a refused sign-in: %#v", err)
+	}
+}
