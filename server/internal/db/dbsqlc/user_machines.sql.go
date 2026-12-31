@@ -70,7 +70,7 @@ WHERE id = $3
   AND state IN ('consumed', 'expired')
   AND installation_config_consumed_at IS NOT NULL
   AND installation_config_consumed_at > $6
-RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type BeginUserMachineInstallationRecoveryParams struct {
@@ -135,7 +135,9 @@ func (q *Queries) BeginUserMachineInstallationRecovery(ctx context.Context, arg 
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -362,7 +364,7 @@ SET state='pending',installation_state='awaiting_approval',
     ssh_user=$9,ssh_port=$10,
     can_reuse_runtime_identity=$11,keep_awake=$12,replaces_machine_id=$13,alias_explicit=$14,device_type_detected=$15,updated_at=now()
 WHERE id=$16 AND state='awaiting_bootstrap' AND installation_state='awaiting_bootstrap' AND expires_at>now()
-RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type ClaimBootstrapPairingParams struct {
@@ -447,7 +449,9 @@ func (q *Queries) ClaimBootstrapPairing(ctx context.Context, arg ClaimBootstrapP
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -726,19 +730,19 @@ INSERT INTO user_machine_pairings (
   can_reuse_runtime_identity, keep_awake, state, installation_state, generation, approved_by_user_id, user_machine_id,
   authenticated_setup_cli_session_id, authenticated_setup_operation_id,
   authenticated_setup_generation,
-  approved_at, expires_at
+  approved_at, expires_at, origin, api_token_id, recipe_id
 ) VALUES (
   $1, $2, $3, $4,
   $5, $6, $7, $8,
   $9, $10, $11,
   $12, $13, 'approved', 'approved', 1, $14, $15,
   $16, $17, $18,
-  now(), $19
+  now(), $19, $20::text, $21, $22
 )
 ON CONFLICT (authenticated_setup_cli_session_id, authenticated_setup_operation_id)
   WHERE authenticated_setup_cli_session_id IS NOT NULL
 DO UPDATE SET authenticated_setup_operation_id = excluded.authenticated_setup_operation_id
-RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type CreateAuthenticatedMachineInstallationPairingParams struct {
@@ -761,6 +765,9 @@ type CreateAuthenticatedMachineInstallationPairingParams struct {
 	OperationID             sql.NullString
 	InstallationGeneration  sql.NullInt64
 	ExpiresAt               time.Time
+	Origin                  string
+	ApiTokenID              sql.NullString
+	RecipeID                sql.NullString
 }
 
 func (q *Queries) CreateAuthenticatedMachineInstallationPairing(ctx context.Context, arg CreateAuthenticatedMachineInstallationPairingParams) (UserMachinePairing, error) {
@@ -784,6 +791,9 @@ func (q *Queries) CreateAuthenticatedMachineInstallationPairing(ctx context.Cont
 		arg.OperationID,
 		arg.InstallationGeneration,
 		arg.ExpiresAt,
+		arg.Origin,
+		arg.ApiTokenID,
+		arg.RecipeID,
 	)
 	var i UserMachinePairing
 	err := row.Scan(
@@ -829,17 +839,19 @@ func (q *Queries) CreateAuthenticatedMachineInstallationPairing(ctx context.Cont
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
 
 const createBootstrapPairing = `-- name: CreateBootstrapPairing :one
 INSERT INTO user_machine_pairings
-(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id,by_team_token)
-VALUES ($1,$2,$3,$4,$5,$6,'awaiting_bootstrap','awaiting_bootstrap',1,$7,$8,$9)
-ON CONFLICT (bootstrap_owner_account,idempotency_key) DO UPDATE SET idempotency_key=excluded.idempotency_key,by_team_token=user_machine_pairings.by_team_token OR excluded.by_team_token
-RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id,origin,api_token_id,recipe_id)
+VALUES ($1,$2,$3,$4,$5,$6,'awaiting_bootstrap','awaiting_bootstrap',1,$7,$8,$9::text,$10,$11)
+ON CONFLICT (bootstrap_owner_account,idempotency_key) DO UPDATE SET idempotency_key=excluded.idempotency_key
+RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type CreateBootstrapPairingParams struct {
@@ -851,7 +863,9 @@ type CreateBootstrapPairingParams struct {
 	BootstrapTokenCiphertext []byte
 	ExpiresAt                time.Time
 	WorkspaceTeamID          sql.NullString
-	ByTeamToken              bool
+	Origin                   string
+	ApiTokenID               sql.NullString
+	RecipeID                 sql.NullString
 }
 
 func (q *Queries) CreateBootstrapPairing(ctx context.Context, arg CreateBootstrapPairingParams) (UserMachinePairing, error) {
@@ -864,7 +878,9 @@ func (q *Queries) CreateBootstrapPairing(ctx context.Context, arg CreateBootstra
 		arg.BootstrapTokenCiphertext,
 		arg.ExpiresAt,
 		arg.WorkspaceTeamID,
-		arg.ByTeamToken,
+		arg.Origin,
+		arg.ApiTokenID,
+		arg.RecipeID,
 	)
 	var i UserMachinePairing
 	err := row.Scan(
@@ -910,7 +926,9 @@ func (q *Queries) CreateBootstrapPairing(ctx context.Context, arg CreateBootstra
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -1254,7 +1272,7 @@ INSERT INTO user_machine_pairings (
   $5, $6, $7, $8, $9,
   $10, $11, $12, $13,
   'awaiting_approval', 1, $14, $15, $16, $17
-) RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+) RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type CreateUserMachinePairingParams struct {
@@ -1341,7 +1359,9 @@ func (q *Queries) CreateUserMachinePairing(ctx context.Context, arg CreateUserMa
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -1815,7 +1835,7 @@ func (q *Queries) GetActiveUserMachineForControl(ctx context.Context, id string)
 }
 
 const getBootstrapPairingForTokenUpdate = `-- name: GetBootstrapPairingForTokenUpdate :one
-SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token FROM user_machine_pairings WHERE bootstrap_token_hash=$1 FOR UPDATE
+SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id FROM user_machine_pairings WHERE bootstrap_token_hash=$1 FOR UPDATE
 `
 
 func (q *Queries) GetBootstrapPairingForTokenUpdate(ctx context.Context, bootstrapTokenHash []byte) (UserMachinePairing, error) {
@@ -1864,13 +1884,15 @@ func (q *Queries) GetBootstrapPairingForTokenUpdate(ctx context.Context, bootstr
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
 
 const getBootstrapPairingForUser = `-- name: GetBootstrapPairingForUser :one
-SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token FROM user_machine_pairings
+SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id FROM user_machine_pairings
 WHERE id=$1 AND bootstrap_owner_account=$2
 `
 
@@ -1925,7 +1947,9 @@ func (q *Queries) GetBootstrapPairingForUser(ctx context.Context, arg GetBootstr
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -3381,7 +3405,7 @@ func (q *Queries) GetUserMachineInstallationConfigForReplay(ctx context.Context,
 }
 
 const getUserMachinePairingByID = `-- name: GetUserMachinePairingByID :one
-SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token FROM user_machine_pairings WHERE id = $1
+SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id FROM user_machine_pairings WHERE id = $1
 `
 
 func (q *Queries) GetUserMachinePairingByID(ctx context.Context, id string) (UserMachinePairing, error) {
@@ -3430,13 +3454,15 @@ func (q *Queries) GetUserMachinePairingByID(ctx context.Context, id string) (Use
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
 
 const getUserMachinePairingForCode = `-- name: GetUserMachinePairingForCode :one
-SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token FROM user_machine_pairings
+SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id FROM user_machine_pairings
 WHERE user_code = $1 FOR UPDATE
 `
 
@@ -3486,13 +3512,15 @@ func (q *Queries) GetUserMachinePairingForCode(ctx context.Context, userCode sql
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
 
 const getUserMachinePairingForVerifier = `-- name: GetUserMachinePairingForVerifier :one
-SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token FROM user_machine_pairings
+SELECT id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id FROM user_machine_pairings
 WHERE verifier_hash = $1 FOR UPDATE
 `
 
@@ -3542,7 +3570,9 @@ func (q *Queries) GetUserMachinePairingForVerifier(ctx context.Context, verifier
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }
@@ -5763,18 +5793,20 @@ SET state='awaiting_bootstrap',installation_state='awaiting_bootstrap',generatio
     approved_by_user_id=NULL,approved_at=NULL,denied_at=NULL,
     installation_config_ciphertext=NULL,installation_config_nonce=NULL,installation_config_consumed_at=NULL,
     installation_recovery_operation_key=NULL,expires_at=$3,cancelled_at=NULL,updated_at=now(),
-    by_team_token=by_team_token OR $4::boolean
-WHERE id=$5 AND bootstrap_owner_account=$6
+    origin=$4::text,api_token_id=$5,recipe_id=$6
+WHERE id=$7 AND bootstrap_owner_account=$8
   AND authenticated_setup_cli_session_id IS NULL
   AND installation_state IN ('cancelled','expired','denied','failed_retryable')
-RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, by_team_token
+RETURNING id, verifier_hash, user_code, requested_alias, platform, architecture, workspace_root, runtime_versions, state, approved_by_user_id, user_machine_id, installation_config_ciphertext, installation_config_nonce, installation_config_consumed_at, expires_at, approved_at, denied_at, created_at, updated_at, public_identity_key, ssh_user, ssh_port, can_reuse_runtime_identity, installation_recovery_operation_key, authenticated_setup_cli_session_id, authenticated_setup_operation_id, authenticated_setup_generation, authenticated_setup_helper_enrollment_id, keep_awake, bootstrap_owner_account, operation_id, idempotency_key, bootstrap_token_hash, bootstrap_token_ciphertext, installation_state, generation, cancelled_at, workspace_team_id, replaces_machine_id, failure_code, alias_explicit, device_type_detected, origin, api_token_id, recipe_id
 `
 
 type RetryBootstrapPairingParams struct {
 	BootstrapTokenHash       []byte
 	BootstrapTokenCiphertext []byte
 	ExpiresAt                time.Time
-	ByTeamToken              bool
+	Origin                   string
+	ApiTokenID               sql.NullString
+	RecipeID                 sql.NullString
 	ID                       string
 	UserID                   sql.NullString
 }
@@ -5784,7 +5816,9 @@ func (q *Queries) RetryBootstrapPairing(ctx context.Context, arg RetryBootstrapP
 		arg.BootstrapTokenHash,
 		arg.BootstrapTokenCiphertext,
 		arg.ExpiresAt,
-		arg.ByTeamToken,
+		arg.Origin,
+		arg.ApiTokenID,
+		arg.RecipeID,
 		arg.ID,
 		arg.UserID,
 	)
@@ -5832,7 +5866,9 @@ func (q *Queries) RetryBootstrapPairing(ctx context.Context, arg RetryBootstrapP
 		&i.FailureCode,
 		&i.AliasExplicit,
 		&i.DeviceTypeDetected,
-		&i.ByTeamToken,
+		&i.Origin,
+		&i.ApiTokenID,
+		&i.RecipeID,
 	)
 	return i, err
 }

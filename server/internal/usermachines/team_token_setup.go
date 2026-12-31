@@ -20,12 +20,33 @@ func teamTokenTeam(ctx context.Context) string {
 	return pin.TeamID
 }
 
-// pairingTokenTeam is the team whose API token made the install command, else "".
-func pairingTokenTeam(pairing dbsqlc.UserMachinePairing) string {
-	if !pairing.ByTeamToken {
-		return ""
+func pairingOrigin(pairing dbsqlc.UserMachinePairing) auth.Origin {
+	return auth.StoredOrigin(pairing.Origin, pairing.ApiTokenID, pairing.RecipeID)
+}
+
+// pairingTokenTeamTx is the team whose API token made the install command, else "". A command ends with its token.
+func pairingTokenTeamTx(ctx context.Context, tx *db.Tx, pairing dbsqlc.UserMachinePairing) (team string, err error) {
+	if !pairing.ApiTokenID.Valid {
+		return "", nil
 	}
-	return pairing.WorkspaceTeamID.String
+	err = tx.QueryRow(ctx, `SELECT coalesce(team_id,'') FROM api_tokens WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()`, pairing.ApiTokenID.String).Scan(&team)
+	if exactNoRows(err) {
+		return "", ErrEnrollmentTokenExpired
+	}
+	return team, err
+}
+
+// refuseEndedOriginTx refuses the installation of verifier when its origin is unknown or has ended since, or the person
+// whose API token it is may no longer install on the machine.
+func refuseEndedOriginTx(ctx context.Context, tx *db.Tx, verifierHash []byte) error {
+	var ended bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_pairings p LEFT JOIN api_tokens t ON t.id=p.api_token_id LEFT JOIN recipes r ON r.id=p.recipe_id
+ WHERE p.verifier_hash=$1 AND (p.origin IS NULL AND p.state IN ('approved','consumed') OR r.revoked_at IS NOT NULL OR t.revoked_at IS NOT NULL OR t.expires_at<=now()
+  OR t.id IS NOT NULL AND p.user_machine_id IS NOT NULL AND NOT machine_management_allowed(t.account_id,p.user_machine_id)))`, verifierHash).Scan(&ended)
+	if err == nil && ended {
+		return ErrInstallationExpired
+	}
+	return err
 }
 
 // refuseOutsideTokenTeamTx refuses team's token ("" is none) the setup of a machine outside the team.
