@@ -299,6 +299,28 @@ func setUpTracker(ctx context.Context, name, email string, keys TrackerKeys) err
 	return nil
 }
 
+const trackerLinkScript = `from allauth.account.utils import user_pk_to_url_str
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from apps.users.models import User
+user = User.objects.filter(is_superuser=True, is_active=True).order_by("pk").first()
+key = user_pk_to_url_str(user) + "-" + default_token_generator.make_token(user)
+print("link " + settings.HEADLESS_FRONTEND_URLS["account_reset_password_from_key"].format(key=key))
+`
+
+// TrackerLink is a link with which the error tracker's owner chooses a password. It ends with the password, or after three days.
+func TrackerLink(ctx context.Context, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	said, err := trackerShell(ctx, TrackerContainer(dir), trackerLinkScript, func(io.Writer) error { return nil })
+	_, link, found := strings.Cut(said, "link https://")
+	link, _, _ = strings.Cut(link, "\n")
+	if err != nil || !found {
+		return "", errors.New("the error tracker does not run yet; try again in a minute, or see pbh logs tracker")
+	}
+	return "https://" + strings.TrimSpace(link), nil
+}
+
 // trackerShell runs a script inside the tracker's container, which reads what input writes, and returns what it said.
 func trackerShell(ctx context.Context, name, script string, input func(io.Writer) error) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, "python", "manage.py", "shell", "-c", script)

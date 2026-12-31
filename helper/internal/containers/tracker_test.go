@@ -140,6 +140,23 @@ func TestTrackerIntegration(t *testing.T) {
 		}
 	}
 	trackerReadsMaps(t, dir, keys)
+	link, err := TrackerLink(t.Context(), dir)
+	key, ours := strings.CutPrefix(link, "https://errors.example.test/reset-password/set-new-password/")
+	if err != nil || !ours {
+		t.Fatal("no link to sign in", err)
+	}
+	for given, want := range map[string]int{key: http.StatusOK, key[:len(key)-1] + "x-": http.StatusBadRequest} {
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+TrackerAddress+"/_allauth/browser/v1/auth/password/reset", nil)
+		request.Header.Set("X-Password-Reset-Key", given)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("the link's key is answered with %d, want %d", response.StatusCode, want)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, "limits.sql"), []byte(TrackerLimits()), 0o644); err != nil {
 		t.Fatal(err)
 	}

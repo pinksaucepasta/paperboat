@@ -28,7 +28,8 @@ work once and expire after an hour, and both need root on the server's machine.`
 		Use:   "link",
 		Short: "Print a one-time link into the admin panel, for the first or a locked-out admin",
 		Long: `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
-locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
+locked out. It works once, for one hour. With the error tracker on this machine it also prints the link to choose a password there,
+which works once, for three days. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
 		Args: noArgsUsage("unexpected arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			email, _ := cmd.Flags().GetString("email")
@@ -88,6 +89,13 @@ func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 	}
 	if err := containers.AdminLink(ctx, o.dir, o.email, o.resetSecondFactor, out, os.Stderr); err != nil {
 		return withMessage("the server gave no link; see its reason above, or run pbh status", err)
+	}
+	if c, err := containers.LoadServerConfig(o.dir); err == nil && c.Tracker != "" {
+		tracker, err := containers.TrackerLink(ctx, o.dir)
+		if err != nil {
+			tracker = "No link: " + err.Error() + "."
+		}
+		fmt.Fprintf(out, "\nThe error tracker is separate. Sign in there with %s, after you chose a password here:\n%s\n", c.Email, tracker)
 	}
 	return nil
 }
