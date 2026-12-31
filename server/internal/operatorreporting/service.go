@@ -130,7 +130,7 @@ func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
 func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
 	page := paging.New[Issue](nil)
 	var issues []trackerIssue
-	ours, next, err := s.ofProjects(ctx, "issues", query, cursor, limit, &issues)
+	ours, next, err := s.ofProjects(ctx, s.Projects, "issues", query, cursor, limit, &issues)
 	if err != nil {
 		return page, err
 	}
@@ -148,7 +148,7 @@ func (s *Service) list(ctx context.Context, query url.Values, cursor string, lim
 
 // ofProjects reads one page of the organization's list into into, asked for the configured projects only: their slugs by id,
 // and the next page's cursor.
-func (s *Service) ofProjects(ctx context.Context, list string, query url.Values, cursor string, limit int, into any) (ours map[string]string, next string, err error) {
+func (s *Service) ofProjects(ctx context.Context, projects []string, list string, query url.Values, cursor string, limit int, into any) (ours map[string]string, next string, err error) {
 	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
 		return nil, "", ErrInvalid
 	}
@@ -156,7 +156,7 @@ func (s *Service) ofProjects(ctx context.Context, list string, query url.Values,
 	defer cancel()
 	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
 	ours = map[string]string{}
-	for _, slug := range s.Projects {
+	for _, slug := range projects {
 		p, err := s.project(ctx, slug)
 		if err != nil {
 			return nil, "", err

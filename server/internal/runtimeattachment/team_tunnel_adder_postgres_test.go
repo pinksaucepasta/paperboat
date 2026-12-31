@@ -47,7 +47,8 @@ func TestTheEdgeServesATeamsTunnelAfterTheAddersAccountEndedOnPostgres(t *testin
 	f.exec(t, `INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:x') ON CONFLICT DO NOTHING`, team)
 	f.exec(t, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,1,false,'all','','all_machines','','tunnel_manage',int4range(1,65535,'[]') FROM workspace_policies WHERE team_id=$1`, team)
-	// A tunnel never changes hands; this one is made the team's as if it had been from the start.
+	// A tunnel never changes hands; this one is made the team's as if it had been from the start,
+	// so what the edge recorded for its Personal payer above goes too (an authority never changes its payer).
 	tx, err := f.database.SQL().BeginTx(f.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +56,8 @@ func TestTheEdgeServesATeamsTunnelAfterTheAddersAccountEndedOnPostgres(t *testin
 	defer func() { _ = tx.Rollback() }()
 	for _, q := range []string{`SET LOCAL session_replication_role=replica`,
 		`UPDATE tunnels SET owner_team_id='` + team + `' WHERE id='` + tunnel + `'`,
-		`UPDATE endpoints SET owner_team_id='` + team + `' WHERE tunnel_id='` + tunnel + `'`} {
+		`UPDATE endpoints SET owner_team_id='` + team + `' WHERE tunnel_id='` + tunnel + `'`,
+		`DELETE FROM usage_accounting_authorities WHERE route_id='route_` + f.prefix + `'`} {
 		if _, err := tx.ExecContext(f.ctx, q); err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +65,7 @@ func TestTheEdgeServesATeamsTunnelAfterTheAddersAccountEndedOnPostgres(t *testin
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	expect("the team's", true)
+	expect("the team's, the adder no longer in the team", true) // they are no member above
 	for _, status := range []string{"suspended", "deleted"} {
 		ended(status)
 		expect("the team's, the adder "+status, true)

@@ -11,6 +11,7 @@ import {
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useFeatures } from "@/lib/features"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import {
   useApiQuery,
   machineSummaryQuery,
@@ -39,7 +40,8 @@ import { AppKindIcon } from "@/components/app-kind-icon"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
-import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
+import { bucketsOf, PathName, TrafficChart, useNamedPaths, useTraffic } from "@/components/usage/traffic"
+import { KeptWidth } from "@/components/kept"
 import { LoadError } from "@/components/load-error"
 import { Way } from "@/components/way"
 import { loadState } from "@/lib/load-state"
@@ -54,7 +56,6 @@ export function UsageLimits() {
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const billing = useBilling(workspace)
   const features = useFeatures()
-  const sells = features?.includes("billing") ?? false
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
 
@@ -63,7 +64,8 @@ export function UsageLimits() {
       <Card label="Machines" what="machines" query={summary} ready={Boolean(workspace)} skeleton={<Machines />}>
         {summary.data && <Machines summary={summary.data} />}
       </Card>
-      {sells ? (
+      {/* A server without billing has no included traffic. */}
+      <ListOrEmpty name="no-billing" isEmpty={features && !features.includes("billing")} empty={<PaperboatCard />}>
         <Card
           label="Included traffic"
           href="/usage"
@@ -76,12 +78,7 @@ export function UsageLimits() {
         >
           {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
         </Card>
-      ) : // A server without billing has no included traffic. Until its list is read, the card is only its place.
-      features ? (
-        <PaperboatCard />
-      ) : (
-        <StripedPanel className="min-h-37.5" />
-      )}
+      </ListOrEmpty>
       <Card
         label="Bandwidth"
         href={period === "billing" ? "/usage" : `/usage?period=${period}`}
@@ -172,16 +169,18 @@ function Machines({ summary }: { summary?: MachineSummary }) {
               <span className="flex items-center gap-1">
                 <SystemIcon weight="fill" className="size-4" />
                 {summary ? (
-                  <span
-                    className={cn(
-                      "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
-                      filters.os === key && "underline",
-                    )}
-                  >
-                    {formatCount(counts[key] ?? 0)}
-                  </span>
+                  <KeptWidth name={`os-${key}`}>
+                    <span
+                      className={cn(
+                        "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
+                        filters.os === key && "underline",
+                      )}
+                    >
+                      {formatCount(counts[key] ?? 0)}
+                    </span>
+                  </KeptWidth>
                 ) : (
-                  <Placeholder className="h-2.5 w-2" />
+                  <KeptWidth name={`os-${key}`} className="h-2.5 w-2 bg-foreground/10" />
                 )}
               </span>
             </button>
@@ -247,7 +246,11 @@ function Included({ billing, workspace }: { billing: BillingWorkspace; workspace
     )
   return (
     <Traffic
-      figure={<Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>}
+      figure={
+        <KeptWidth name="left">
+          <Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>
+        </KeptWidth>
+      }
       note={
         fair.throttled ? (
           <>
@@ -274,7 +277,7 @@ function Included({ billing, workspace }: { billing: BillingWorkspace; workspace
 
 function IncludedSkeleton() {
   return (
-    <Traffic figure={<Placeholder className="h-6 w-24" />} note="left">
+    <Traffic figure={<KeptWidth name="left" className="h-6 w-24 bg-foreground/10" />} note="left">
       <div className="h-1.5 rounded-full bg-foreground/10" />
       <span className={facts}>
         <Placeholder className="my-[3px] h-2.5 w-16" />
@@ -289,12 +292,11 @@ function IncludedSkeleton() {
   )
 }
 
-const amount = (bytes: number | undefined) =>
-  bytes === undefined ? (
-    <Placeholder className="h-2.5 w-11" />
-  ) : (
-    <span className="text-foreground">{formatBytes(bytes)}</span>
-  )
+const amount = (name: string, bytes: number | undefined) => (
+  <KeptWidth name={`amount-${name}`} className="h-2.5 w-11 bg-foreground/10">
+    {bytes === undefined ? undefined : <span className="text-foreground">{formatBytes(bytes)}</span>}
+  </KeptWidth>
+)
 
 /** What the machines sent and received, beside the period: download is what others get from them, so it is what they sent. */
 function Ways({ usage }: { usage?: Usage }) {
@@ -302,10 +304,10 @@ function Ways({ usage }: { usage?: Usage }) {
   return (
     <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-xl:hidden">
       <span className="flex items-center gap-1">
-        <Way up label="Sent" /> {amount(traffic?.download)}
+        <Way up label="Sent" /> {amount("sent", traffic?.download)}
       </span>
       <span className="flex items-center gap-1">
-        <Way label="Received" /> {amount(traffic?.upload)}
+        <Way label="Received" /> {amount("received", traffic?.upload)}
       </span>
     </span>
   )
@@ -314,6 +316,7 @@ function Ways({ usage }: { usage?: Usage }) {
 /** The period's total by path, and when it flowed. Without `usage`, the same card before it arrives. */
 function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
+  const named = useNamedPaths(traffic?.byPath)
   return (
     <div className={cn("flex flex-1 gap-5 transition-opacity sm:gap-8", stale && "opacity-60")}>
       <div className="flex w-36 shrink-0 flex-col justify-between gap-1.5">
@@ -325,9 +328,9 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
           )}
         </span>
         <div className="flex flex-col gap-1 text-xs whitespace-nowrap">
-          {namedPaths(traffic?.byPath).map((path) => (
+          {named.map((path) => (
             <span key={path.mode} className="flex h-4.5 items-center justify-between">
-              <PathName path={path} /> {amount(traffic?.byPath[path.mode])}
+              <PathName path={path} /> {amount(path.mode, traffic?.byPath[path.mode])}
             </span>
           ))}
         </div>

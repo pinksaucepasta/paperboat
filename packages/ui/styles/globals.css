@@ -364,6 +364,11 @@ html.dark:not([data-self-hosted]) .sign-in-card {
   }
 }
 
+/* A list that grows past the window must not push the page aside for its scrollbar, where that takes room. */
+html:has([data-slot="sidebar-wrapper"]) {
+  scrollbar-gutter: stable;
+}
+
 /*
  * The prerendered shell a page shows until its per-request render streams in (WithSession) stays
  * invisible for 300 ms: when the server answers sooner, which is the usual case, the first thing
@@ -371,6 +376,10 @@ html.dark:not([data-self-hosted]) .sign-in-card {
  */
 .shell-delay:not([data-known]) {
   animation: shell-reveal 0s linear 300ms both;
+}
+
+.shell-delay[data-html]:not([data-known]) {
+  animation-delay: 2s;
 }
 
 @keyframes shell-reveal {

@@ -21,8 +21,8 @@ import {
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
-import { CaptureDetail, exportEntries, type DetailTab, type Replay } from "@/components/tunnels/inspector-detail"
-import { CaptureList } from "@/components/tunnels/inspector-list"
+import { CaptureDetail, exportEntries, type DetailTab } from "@/components/tunnels/inspector-detail"
+import { CaptureList, LoadingCaptures } from "@/components/tunnels/inspector-list"
 import { durationMs } from "@/components/tunnels/inspector-result"
 import { InspectorSearch } from "@/components/tunnels/inspector-search"
 import type { Secrets } from "@/components/tunnels/inspector-signature"
@@ -31,7 +31,8 @@ import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
+import { KeptPart, KeptWidth } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { isOver } from "@/components/tunnels/tunnel-status"
 import { useNow } from "@/lib/use-now"
@@ -44,7 +45,13 @@ const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
 /** Requests: what reached a tunnel, live (PLAN F17). */
-export function InspectorPage({ id }: { id: string }) {
+export function InspectorPage({ id }: { /** Undefined in the static shell. */ id?: string }) {
+  if (!id)
+    return (
+      <Frame id="">
+        <Connecting {...connecting} />
+      </Frame>
+    )
   return (
     <UrlScope>
       <TunnelInspector id={id} />
@@ -58,9 +65,11 @@ function Frame({ id, name, children }: { id: string; name?: string; children: Re
       <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
         {name ? (
-          <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>{name}</CrumbLink>
+          <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>
+            <KeptWidth name="crumb">{name}</KeptWidth>
+          </CrumbLink>
         ) : (
-          <Skeleton className="my-0.5 h-4 w-24" />
+          <KeptWidth name="crumb" className="h-3 w-24" />
         )}
         <Crumb>Requests</Crumb>
       </PageHeader>
@@ -107,7 +116,7 @@ function TunnelInspector({ id }: { id: string }) {
           stillRouting={stillRouting}
         />
       ) : !tunnel || !web ? (
-        <State {...connecting} />
+        <Connecting {...connecting} />
       ) : tunnel.desired_state !== "active" ? (
         <State title="Tunnel paused" detail="Resume the tunnel to see its requests." />
       ) : !route ? (
@@ -154,6 +163,46 @@ function State({ title, detail, children }: { title: string; detail: React.React
         </Button>
       )}
     </Empty>
+  )
+}
+
+const filterLabels = { duration: "Duration", response: "Response size", request: "Request size" }
+
+/** The connection being opened: the list as it was the last time, or a line that says so. */
+function Connecting({ title, detail }: { title: string; detail: string }) {
+  const rows = useCount("requests", undefined)
+  // As long as the address that was picked, where there are several.
+  const address = useCount("address", undefined)
+  if (!rows) return <State title={title} detail={detail} />
+  return (
+    <section className="flex flex-col gap-3" data-inspector-state={title}>
+      <p role="status" className="sr-only">
+        {detail}
+      </p>
+      <div inert className="contents">
+        <ListToolbar
+          searchField={<InspectorSearch value="" onChange={() => {}} records={[]} />}
+          filters={[
+            ...(address ? [{ key: "route", label: "Address", value: "any", required: true }] : []),
+            ...Object.entries(filterLabels).map(([key, label]) => ({ key, label, value: undefined })),
+          ].map((filter) => ({ ...filter, options: { any: "\u2007".repeat(address) }, onChange: () => {} }))}
+        >
+          <Button variant="outline" size="lg" aria-label="Pause">
+            <PauseIcon />
+            <span className="max-sm:hidden">Pause</span>
+          </Button>
+          <RowMenuButton label="More for all requests" entries={[]} />
+        </ListToolbar>
+        <div className={panes}>
+          <div className={listPane}>
+            <LoadingCaptures rows={rows} />
+          </div>
+          <div className="min-w-0 max-lg:hidden lg:pl-5">
+            <KeptPart name="detail" />
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -220,6 +269,8 @@ function Inspector({
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
   const now = useNow(10_000)
   const { records, load } = feed
+  useCount("address", routeFilter ? address.length : 0)
+  useCount("requests", channel.phase === "ready" ? Math.min(records.length, 20) : undefined)
   // Only a filter by time has to look at every request again as time passes.
   const clock = /(^|\s)(after|before):/i.test(text) ? now : 0
   const shown = useMemo(() => {
@@ -254,6 +305,7 @@ function Inspector({
     (feed.records.length === 0 || ["denied", "update", "gone"].includes(channel.phase))
   ) {
     const [title, detail] = phases[channel.phase]
+    if (channel.phase === "connecting") return <Connecting title={title} detail={detail} />
     return <State title={title} detail={channel.phase === "denied" && channel.message ? channel.message : detail} />
   }
 
@@ -358,9 +410,27 @@ function Inspector({
           searchField={<InspectorSearch value={search} onChange={narrow(setSearch)} records={records} />}
           filters={[
             ...(routeFilter ? [routeFilter] : []),
-            { key: "duration", label: "Duration", value: slower, options: DURATIONS, onChange: narrow(setSlower) },
-            { key: "response", label: "Response size", value: response, options: SIZES, onChange: narrow(setResponse) },
-            { key: "request", label: "Request size", value: request, options: SIZES, onChange: narrow(setRequest) },
+            {
+              key: "duration",
+              label: filterLabels.duration,
+              value: slower,
+              options: DURATIONS,
+              onChange: narrow(setSlower),
+            },
+            {
+              key: "response",
+              label: filterLabels.response,
+              value: response,
+              options: SIZES,
+              onChange: narrow(setResponse),
+            },
+            {
+              key: "request",
+              label: filterLabels.request,
+              value: request,
+              options: SIZES,
+              onChange: narrow(setRequest),
+            },
           ]}
           summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
         >
@@ -376,6 +446,16 @@ function Inspector({
           <RowMenuButton label="More for all requests" entries={menu} />
         </ListToolbar>
       </div>
+      {channel.phase === "ready" && feed.refusal && (
+        <p
+          className="text-sm text-muted-foreground sm:truncate"
+          role="status"
+          title={feed.refusal}
+          data-inspector-refusal
+        >
+          {feed.refusal}
+        </p>
+      )}
       {feed.missed > 0 && (
         <p className="text-xs text-muted-foreground" data-inspector-missed>
           {feed.missed} {feed.missed === 1 ? "request wasn’t" : "requests weren’t"} recorded: too many ran at once. All
@@ -394,20 +474,28 @@ function Inspector({
           {channel.canReplay && <Button onClick={() => void policy(true, true)}>Turn on capture</Button>}
         </State>
       ) : feed.records.length === 0 && feed.open.length === 0 ? (
-        <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
-          No requests yet.{" "}
-          {!address ? (
-            "They appear here as they arrive."
-          ) : (
-            <>
-              Open{" "}
-              <a href={address} target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">
-                {hostOf(address)}
-              </a>{" "}
-              to see them here.
-            </>
-          )}
-        </p>
+        // While reads are refused nobody knows whether there are any.
+        !feed.refusal && (
+          <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
+            No requests yet.{" "}
+            {!address ? (
+              "They appear here as they arrive."
+            ) : (
+              <>
+                Open{" "}
+                <a
+                  href={address}
+                  target="_blank"
+                  rel="noopener"
+                  className="text-foreground underline underline-offset-4"
+                >
+                  {hostOf(address)}
+                </a>{" "}
+                to see them here.
+              </>
+            )}
+          </p>
+        )
       ) : (
         <Panes open={filtered ? [] : feed.open} shown={shown} picked={pickedRecord} current={current} onSelect={select}>
           {current && (
@@ -456,6 +544,9 @@ function pairOf(record: Capture, records: Capture[]) {
   return original && replay && { original, replay }
 }
 
+const panes = "grid items-start lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]"
+const listPane = "max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 lg:min-h-80 lg:border-r lg:border-divider"
+
 /** The list with the picked request beside it; on a small screen the picked request takes the list's place. */
 function Panes({
   open,
@@ -474,13 +565,13 @@ function Panes({
 }) {
   const rows = useMemo(() => withReplays(shown), [shown])
   return (
-    <div className="grid items-start lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]">
-      <div
-        className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 lg:min-h-80 lg:border-r lg:border-divider ${picked ? "max-lg:hidden" : ""}`}
-      >
+    <div className={panes}>
+      <div className={`${listPane} ${picked ? "max-lg:hidden" : ""}`}>
         <CaptureList open={open} rows={rows} selected={current?.id} onSelect={onSelect} />
       </div>
-      <div className={`min-w-0 lg:pl-5 ${picked ? "" : "max-lg:hidden"}`}>{children}</div>
+      <div className={`min-w-0 lg:pl-5 ${picked ? "" : "max-lg:hidden"}`}>
+        <KeptPart name="detail">{children ?? null}</KeptPart>
+      </div>
     </div>
   )
 }

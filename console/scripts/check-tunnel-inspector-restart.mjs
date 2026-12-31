@@ -53,7 +53,7 @@ await hit(`/${tag}/before`)
 pass(
   "request before restart is listed",
   !!(await until(
-    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.innerText.includes("/before")),
+    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.textContent.includes("/before")),
     20000,
   )),
 )
@@ -84,7 +84,7 @@ let got = null
 for (let i = 0; i < 20 && !got; i++) {
   await hit(`/${tag}/after${i}`)
   got = await until(
-    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.innerText.includes("/after")),
+    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.textContent.includes("/after")),
     3000,
   )
 }

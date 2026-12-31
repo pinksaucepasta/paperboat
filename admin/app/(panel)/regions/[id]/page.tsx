@@ -82,23 +82,22 @@ export default function RegionPage() {
                 : []
             }
           >
-            {admin && region?.enabled && (
-              <Button size="lg" onClick={() => setAdding(true)}>
+            {admin && (!region || region.enabled) && (
+              <Button size="lg" disabled={!region} onClick={() => setAdding(true)}>
                 <PlusIcon data-icon="inline-start" />
                 Add node
               </Button>
             )}
-            {region && (
-              <ActionMenu
-                label="More"
-                actions={[
-                  copyAction("region ID", id),
-                  ...(admin ? regionActions(region, onlyRegion, () => router.replace("/regions")) : []),
-                ]}
-              />
-            )}
+            <ActionMenu
+              label="More"
+              actions={[
+                copyAction("region ID", id),
+                ...(admin && region ? regionActions(region, onlyRegion, () => router.replace("/regions")) : []),
+              ]}
+            />
           </RecordHeader>
           <NeedsAttention
+            ready={region !== undefined}
             items={[
               region?.enabled === false && {
                 key: "off",

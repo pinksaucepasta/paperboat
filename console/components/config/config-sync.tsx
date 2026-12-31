@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -30,7 +31,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { ApplyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { ApplyCommand, LoadingStartSync, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
@@ -46,9 +47,9 @@ import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
-import { EmptySkeleton } from "@/components/skeletons"
+import { KeptPart } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
@@ -123,23 +124,31 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     status.data ? environments.length : undefined,
   )
 
-  // Remembered, so the notice above the list and the line below it are there before the answer is.
-  const lastConflicts = useLastCount(`config-conflicts:${workspaceId}`, conflicts.data?.total)
+  // Remembered, so the line below the list is there before the answer is.
   const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? plainIdleTotal : undefined)
 
-  if (status.isPending && scope) return lastRows ? <MachineSyncSkeleton /> : <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
-    return environments[0] ? (
-      <MachineSync environment={environments[0]} machine={machine} />
-    ) : (
-      <NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />
+    return (
+      <ListOrEmpty
+        isEmpty={status.data && !environments[0]}
+        empty={<NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />}
+      >
+        {environments[0] ? (
+          <MachineSync environment={environments[0]} machine={machine} />
+        ) : (
+          <MachineSyncSkeleton machine={machine} />
+        )}
+      </ListOrEmpty>
     )
   }
   return (
     <div className="flex flex-col gap-10">
-      {status.isPending || status.data.total || q || idle.data?.total ? (
+      <ListOrEmpty
+        isEmpty={q ? false : status.data && (status.data.total ? false : idle.data && !idle.data.total)}
+        empty={<NotSetUp />}
+      >
         <AllMachines
           loading={status.isPending}
           lastRows={lastRows}
@@ -147,7 +156,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           total={shownTotal}
           page={pages.page}
           go={pages.go}
-          conflicted={conflicts.data?.total ?? lastConflicts ?? 0}
+          conflicted={conflicts.data?.total}
           search={search}
           setSearch={setSearch}
           idle={{
@@ -157,9 +166,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
             go: (page) => setIdleAt({ q, page }),
           }}
         />
-      ) : (
-        <NotSetUp />
-      )}
+      </ListOrEmpty>
       {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
       {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
@@ -196,7 +203,8 @@ function AllMachines(props: {
   total: number
   page: number
   go: (page: number) => void
-  conflicted: number
+  /** Undefined while loading. */
+  conflicted: number | undefined
   search: string
   setSearch: (value: string) => void
   /** Machines that don't sync config, folded below the rest. */
@@ -206,21 +214,28 @@ function AllMachines(props: {
   const [showIdle, setShowIdle] = useShellState("config/config-sync.tsx:showIdle", false)
   return (
     <section className="flex flex-col gap-4">
-      {conflicted > 0 && (
-        <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
-          <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="font-medium">
-              {conflicted === 1
-                ? "Files on a machine changed in two places"
-                : `Files on ${conflicted} machines changed in two places`}
-            </p>
-            <p className="text-muted-foreground">
-              These files changed on the machine and in the repository. Open the machine to choose which to keep.
-            </p>
+      {/* The notice, at once where there was one the last time. */}
+      <ListOrEmpty
+        name="config-conflicts:{workspace}"
+        isEmpty={conflicted === undefined ? undefined : conflicted > 0}
+        empty={
+          <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
+            <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="font-medium">
+                {conflicted === undefined || conflicted === 1
+                  ? "Files on a machine changed in two places"
+                  : `Files on ${conflicted} machines changed in two places`}
+              </p>
+              <p className="text-muted-foreground">
+                These files changed on the machine and in the repository. Open the machine to choose which to keep.
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        }
+      >
+        {null}
+      </ListOrEmpty>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
         <SchemaHelp file="config-sync" />
       </ListToolbar>
@@ -284,7 +299,6 @@ function MachineTable(props: {
             header: "Machine",
             className: "md:w-[16%] xl:w-[20%]",
             bar: "w-28",
-            second: "w-20 md:hidden",
             cell: (environment) => {
               const state = syncState(environment)
               return (
@@ -379,6 +393,9 @@ function MachineTable(props: {
   )
 }
 
+/** Whether a machine that was set up synced nothing. */
+const offKey = "config-off:{machine}"
+
 function TeamSyncRequestSection({ request }: { request: ConfigTeamSyncRequest }) {
   const queryClient = useQueryClient()
   // Also refreshes the bell's waitingConfigSyncQuery (keyed under ["config-sync", "team-requests"]).
@@ -453,6 +470,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const mine = useOwnMachine(machine)
   // Nothing syncs on this machine ("Off"): the Start syncing form below needs no gray dot telling it so.
   const nothingSyncs = state.label === "Off"
+  useLastCount(offKey, Number(nothingSyncs))
   return (
     <div className="flex flex-col gap-10">
       {environment.team_request && <TeamSyncRequestSection request={environment.team_request} />}
@@ -516,70 +534,80 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         </section>
       )}
 
-      <PolicyRule
-        machineId={environment.machine_id}
-        workspace={workspace}
-        source={source}
-        mine={mine}
-        // Without a repository yet, Start syncing above already has the command.
-        apply={environment.repository_name ? environment.alias : undefined}
-      />
+      <KeptPart name="below" className="gap-10">
+        <PolicyRule
+          machineId={environment.machine_id}
+          workspace={workspace}
+          source={source}
+          mine={mine}
+          // Without a repository yet, Start syncing above already has the command.
+          apply={environment.repository_name ? environment.alias : undefined}
+        />
 
-      <SyncActions
-        environment={environment}
-        machine={machine}
-        policyStarted={policyStarted}
-        rulePending={ruleQuery.isPending}
-      />
+        <SyncActions
+          environment={environment}
+          machine={machine}
+          policyStarted={policyStarted}
+          rulePending={ruleQuery.isPending}
+        />
 
-      {conflicts.length > 0 && (
-        <PathList
-          title="Conflicts"
-          paths={conflicts}
-          note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
-            canForce(environment) ? " Pull or Push above replaces every file instead." : ""
-          }`}
-          command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
-        />
-      )}
-      {review.length > 0 && (
-        <PathList
-          title="Waiting for approval"
-          paths={review}
-          note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
-          command={canApprove(environment) ? undefined : "pb config approve"}
-        />
-      )}
-      {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
-      {replaced.length > 0 && (
-        <PathList
-          title="Replaced"
-          paths={replaced}
-          note="The repository's version won. The machine keeps its own version of each file here:"
-          showDetail
-        />
-      )}
+        {conflicts.length > 0 && (
+          <PathList
+            title="Conflicts"
+            paths={conflicts}
+            note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
+              canForce(environment) ? " Pull or Push above replaces every file instead." : ""
+            }`}
+            command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
+          />
+        )}
+        {review.length > 0 && (
+          <PathList
+            title="Waiting for approval"
+            paths={review}
+            note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
+            command={canApprove(environment) ? undefined : "pb config approve"}
+          />
+        )}
+        {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+        {replaced.length > 0 && (
+          <PathList
+            title="Replaced"
+            paths={replaced}
+            note="The repository's version won. The machine keeps its own version of each file here:"
+            showDetail
+          />
+        )}
+      </KeptPart>
     </div>
   )
 }
 
-/** The loaded page's status line and details, for a machine that synced when it was last opened. */
-function MachineSyncSkeleton() {
+/** The page of a machine that syncs, or of one that was set up and syncs nothing yet, as it was the last time. */
+function MachineSyncSkeleton({ machine }: { machine?: Machine }) {
+  const off = useLastCount(offKey, undefined) === 1
   return (
     <div className="flex flex-col gap-10">
-      <Skeleton className="my-0.5 h-4 w-48" />
+      {!off && <TextSkeleton className="w-48" />}
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {["Repository", "Chosen by", "Direction", "Files synced", "Updates", "Last synced", "Last attempt"].map(
             (label) => (
               <Detail key={label} label={label}>
-                <Skeleton className="h-4 w-24" />
+                <TextSkeleton className="w-24" />
               </Detail>
             ),
           )}
         </dl>
       </section>
+      {off && machine && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Start syncing" />
+          <LoadingStartSync />
+        </section>
+      )}
+      <KeptPart name="below" />
     </div>
   )
 }
@@ -595,56 +623,61 @@ function PolicyRule(props: {
 }) {
   const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
-  const rule = useQuery(configRuleQuery(machineId, workspace)).data
-  if (!rule?.matched) return null
+  const { data: rule, isPending } = useQuery(configRuleQuery(machineId, workspace))
+  if (isPending) return <KeptPart name="rule" />
+  if (!rule?.matched) return <KeptPart name="rule">{null}</KeptPart>
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading title="Policy rule" />
-      <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-        <Detail label="Applies to">{rule.target}</Detail>
-        <Detail label="Repository">{rule.repository}</Detail>
-        <Detail label="Branch">{rule.branch || "main"}</Detail>
-        <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
-      </dl>
-      {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
-      {!rule.allow_other_repository && (
-        <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
-      )}
-      {source === "machine" && (
-        <p className="text-sm text-muted-foreground">This machine uses its own choice, which comes before the rule.</p>
-      )}
-      {source === "recipe" && (
-        <p className="text-sm text-muted-foreground">
-          This machine uses its recipe’s repository, which comes before the rule.
-        </p>
-      )}
-      {rule.state === "not_connected" && (
-        <p className="text-sm text-muted-foreground">
-          {rule.team_id
-            ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
-            : "This repository isn’t connected with this branch. Connect it, or change your policy."}
-        </p>
-      )}
-      {rule.state === "connect_on_apply" && !mine && (
-        <p className="text-sm text-muted-foreground">
-          The repository isn’t connected yet. Its owner’s apply connects it.
-        </p>
-      )}
-      {rule.state === "connect_on_apply" && mine && (
-        <>
+    <KeptPart name="rule">
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Policy rule" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <Detail label="Applies to">{rule.target}</Detail>
+          <Detail label="Repository">{rule.repository}</Detail>
+          <Detail label="Branch">{rule.branch || "main"}</Detail>
+          <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
+        </dl>
+        {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
+        {!rule.allow_other_repository && (
+          <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
+        )}
+        {source === "machine" && (
           <p className="text-sm text-muted-foreground">
-            The repository isn’t connected yet. Applying connects it, or connect it first.
+            This machine uses its own choice, which comes before the rule.
           </p>
-          <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
-            Connect a repository
-          </Button>
-          {connecting && (
-            <ConnectDialog url={rule.repository_url} branch={rule.branch} onClose={() => setConnecting(false)} />
-          )}
-          {apply && <ApplyCommand machine={apply} />}
-        </>
-      )}
-    </section>
+        )}
+        {source === "recipe" && (
+          <p className="text-sm text-muted-foreground">
+            This machine uses its recipe’s repository, which comes before the rule.
+          </p>
+        )}
+        {rule.state === "not_connected" && (
+          <p className="text-sm text-muted-foreground">
+            {rule.team_id
+              ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
+              : "This repository isn’t connected with this branch. Connect it, or change your policy."}
+          </p>
+        )}
+        {rule.state === "connect_on_apply" && !mine && (
+          <p className="text-sm text-muted-foreground">
+            The repository isn’t connected yet. Its owner’s apply connects it.
+          </p>
+        )}
+        {rule.state === "connect_on_apply" && mine && (
+          <>
+            <p className="text-sm text-muted-foreground">
+              This machine uses its own choice, which comes before the rule.
+            </p>
+            <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
+              Connect a repository
+            </Button>
+            {connecting && (
+              <ConnectDialog url={rule.repository_url} branch={rule.branch} onClose={() => setConnecting(false)} />
+            )}
+            {apply && <ApplyCommand machine={apply} />}
+          </>
+        )}
+      </section>
+    </KeptPart>
   )
 }
 

@@ -13,7 +13,7 @@ export const instant = false
 /** A machine-scoped view of a section. Sections not built yet render nothing here. */
 export default function MachineTabPage({ params }: PageProps<"/machines/[machineId]/[tab]">) {
   return (
-    <Suspense>
+    <Suspense fallback={<MachineTabView />}>
       <Tab params={params} />
     </Suspense>
   )

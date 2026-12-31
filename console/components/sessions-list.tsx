@@ -11,6 +11,7 @@ import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** Shared "Where you're signed in" list for both own-accounts servers and the cloud. */
 export function SessionsList({
@@ -48,8 +49,8 @@ export function SessionsList({
   const loading = Array.from({ length: 2 }, (_, index) => (
     <div key={index} className="flex min-h-14 items-center justify-between gap-3 border-b border-divider">
       <div className="flex flex-col gap-1">
-        <Skeleton className="my-0.5 h-4 w-32" />
-        <Skeleton className="my-0.5 h-4 w-48" />
+        <TextSkeleton className="w-32" />
+        <TextSkeleton className="w-48" />
       </div>
       <Skeleton className="h-8 w-16" />
     </div>

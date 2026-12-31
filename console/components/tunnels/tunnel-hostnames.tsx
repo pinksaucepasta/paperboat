@@ -1,5 +1,7 @@
 "use client"
 
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { HoverTip } from "@/components/hover-tip"
@@ -71,7 +73,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { RouteRulesDialog } from "@/components/tunnels/tunnel-route-rules"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -160,30 +161,32 @@ export function RenewalFailed({ domain }: { domain: TunnelDomain }) {
   )
 }
 
+export const addHostname = (onClick?: () => void) => (
+  <Button variant="outline" size="lg" onClick={onClick}>
+    <PlusIcon data-icon="inline-start" />
+    Add
+  </Button>
+)
+
 export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const routes = useApiQuery(routesQuery(tunnel.id))
   const domains = useApiQuery(domainsQuery(tunnel.id))
   const [adding, setAdding] = useShellState("tunnels/tunnel-hostnames.tsx:adding", false)
   const rows = addressRows(routes.data ?? [], domains.data)
+  const last = useCount("hostnames", routes.data && domains.data && rows.length, 1)
   // The address Paperboat gave the website, never a port's.
   const managed = isWebAddress(tunnel.stable_endpoint)
     ? hostOf(tunnel.stable_endpoint)
     : (rows.find(({ route }) => route.host_match.type === "managed_exact")?.route.host_match.hostname ?? "")
 
   return (
-    <Section
-      title="Public hostnames"
-      action={
-        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
-          <PlusIcon data-icon="inline-start" />
-          Add
-        </Button>
-      }
-    >
+    <Section title="Public hostnames" action={addHostname(() => setAdding(true))}>
       {routes.isPending ? (
-        <div className="flex h-12 items-center border-b border-divider">
-          <Skeleton className="h-4 w-1/3" />
-        </div>
+        Array.from({ length: Math.max(1, last) }, (_, index) => (
+          <div key={index} className="flex h-12 items-center border-b border-divider">
+            <TextSkeleton className="w-1/3" />
+          </div>
+        ))
       ) : routes.isError ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
           Couldn’t load hostnames. <ErrorMessage error={routes.error} />

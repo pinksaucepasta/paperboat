@@ -1783,7 +1783,8 @@
               "sharing",
               "can_type",
               "everyone",
-              "people"
+              "people",
+              "undecided"
             ],
             "description": "What the workspace's access policy decides of this terminal's sharing.",
             "properties": {
@@ -1822,6 +1823,13 @@
                   ]
                 },
                 "description": "The allowed addresses that deny rules leave less than everyone, each with what is left."
+              },
+              "undecided": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The allowed domains and addresses of nobody in the opener's teams, while deny rules for some people hold here: what they leave is decided when somebody joins."
               }
             }
           }
@@ -14537,6 +14545,11 @@
           "sso_signed_in": {
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
+          },
+          "sso_signed_in_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With sso_signed_in: when the viewer's SSO sign-in runs out. Absent for whoever needs none: the owner, an exempt member, an approved token or agent."
           },
           "machine_domains": {
             "type": "array",

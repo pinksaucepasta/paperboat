@@ -308,7 +308,8 @@ func accountName(name string) string {
 
 func domainOf(email string) string { return email[strings.LastIndexByte(email, '@')+1:] }
 
-// vouched checks what the provider says about the address, and reads the DNS record when the person is new here.
+// vouched checks what the provider says about the address, and reads the DNS record when the person is new here, or may be
+// after a test: another app at the provider that is in use connects everybody again.
 func (in *companySignIn) vouched(ctx context.Context) error {
 	p := in.person
 	if at := strings.LastIndexByte(p.Email, '@'); at < 1 || at == len(p.Email)-1 {
@@ -333,7 +334,7 @@ func (in *companySignIn) vouched(ctx context.Context) error {
 		return ErrNotCompanyAddress
 	}
 	var known bool
-	if err = in.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND issuer=$2 AND subject=$3)`, in.team, in.provider.Issuer, p.Subject).Scan(&known); err != nil || known {
+	if err = in.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND issuer=$2 AND subject=$3)`, in.team, in.provider.Issuer, p.Subject).Scan(&known); err != nil || known && !in.test {
 		return err
 	}
 	domain := domainOf(p.Email)
