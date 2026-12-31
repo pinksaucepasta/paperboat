@@ -77,8 +77,8 @@ func Tracker(ctx context.Context, connection string) (string, error) {
 	return trackerDSN(*u, password), nil
 }
 
-// trackerLimit leaves the rest of the connections to Paperboat: five for the tracker, as many for a script pbh runs in it.
-const trackerLimit = " CONNECTION LIMIT 10"
+// trackerLimit leaves the rest of the connections to Paperboat: 20 for the tracker, five for a script pbh runs in it.
+const trackerLimit = " CONNECTION LIMIT 25"
 
 func trackerDSN(u url.URL, password string) string {
 	u.User, u.Path = url.UserPassword(trackerDB, password), "/"+trackerDB
@@ -355,9 +355,9 @@ func pgHBA(from []netip.Addr, databases ...string) string {
 // also without a tracker: it takes a restart, and adding the tracker later must not cost one.
 const trackerLocks = "max_locks_per_transaction = 512\n"
 
-// databaseConnections: four servers during an update take up to 116 (server/internal/db RolloutInstances), the tracker 10, and the
+// databaseConnections: four servers during an update take up to 116 (server/internal/db RolloutInstances), the tracker 25, and the
 // backups, pbh and PostgreSQL's own reserve a few.
-const databaseConnections = "max_connections = 140\n"
+const databaseConnections = "max_connections = 155\n"
 
 // configureCluster writes what belongs to this machine into /etc, never with ALTER SYSTEM: that would be in the data
 // folder, travel with a backup and stop PostgreSQL on a smaller machine.

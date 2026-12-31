@@ -276,7 +276,7 @@ glitchtip() { # [NAME=value]
 }
 glitchtip
 sed -n 's/^IT:NAME=//p' "$work/tracker" >"$work/tracker-name"
-[ "$(q 'show max_connections') $(q "select rolconnlimit from pg_roles where rolname = 'glitchtip'")" = "140 10" ] || fail "the tracker can take Paperboat's connections"
+[ "$(q 'show max_connections') $(q "select rolconnlimit from pg_roles where rolname = 'glitchtip'")" = "155 25" ] || fail "the tracker can take Paperboat's connections"
 [ "$(q 'show max_locks_per_transaction')" = 512 ] || fail "not enough locks for the tracker"
 docker stats --no-stream --format 'measured: GlitchTip uses {{.MemUsage}}' "$(cat "$work/tracker-name")"
 echo "measured: database $(db=glitchtip q 'select pg_size_pretty(pg_database_size(current_database()))'), connections $(q "select count(*) from pg_stat_activity where usename = 'glitchtip'"), Paperboat's shared memory $(q 'show shared_memory_size')"
