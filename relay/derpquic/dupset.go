@@ -60,7 +60,7 @@ func (s *Server) registerLocked(route key.NodePublic, p *peerConn) (dropped *pee
 		return nil
 	}
 	p.usedAt = time.Now()
-	if s.processLocked(route, p.process) == nil {
+	if p.process != NewestProcess || s.processLocked(route, p.process) == nil { // a process that is back is here now, whatever it left behind
 		s.mesh.announce(meshPresent, route, p.process)
 	}
 	if len(members) == 0 {
@@ -192,6 +192,16 @@ func (s *Server) memberLocked(route key.NodePublic, process Process, allowed fun
 		}
 	}
 	return s.peers[route]
+}
+
+// hereLocked is memberLocked, but nil for a process that connected to another relay after it last sent anything here: it left this one,
+// which may take its idle timeout to notice. If it only has both, the other relay has it too, until it sends here again.
+func (s *Server) hereLocked(route key.NodePublic, process Process, allowed func(*peerConn) bool) *peerConn {
+	q := s.memberLocked(route, process, allowed)
+	if q != nil && process != NewestProcess && s.mesh.heldSince(route, process).After(q.usedAt) {
+		return nil
+	}
+	return q
 }
 
 // goneEvery spaces how often a connection is told of the same process that is gone.

@@ -110,6 +110,7 @@ type Mesh struct {
 type meshHolder struct {
 	link    *meshLink
 	process Process
+	at      time.Time // when it connected there; zero if that was before the link
 }
 
 type meshDialer struct {
@@ -463,13 +464,12 @@ func (m *Mesh) forgetLocked(l *meshLink) {
 	m.remote.removeVia(l)
 }
 
-// addHolderLocked records that l holds process of k; false when k is new and the distinct-key bound is reached, or has too many.
-func (m *Mesh) addHolderLocked(k key.NodePublic, process Process, l *meshLink) bool {
+// addHolderLocked records that l holds process of k, connected there at this time; false when k is new and the distinct-key bound is
+// reached, or has too many. The holders are in the order they connected: a process that lost its relay is on two of them until the
+// first one notices, and the last one has it.
+func (m *Mesh) addHolderLocked(k key.NodePublic, process Process, l *meshLink, at time.Time) bool {
 	holders, held := m.holders[k]
-	h := meshHolder{l, process}
-	if slices.Contains(holders, h) {
-		return true
-	}
+	holders = slices.DeleteFunc(slices.Clone(holders), func(h meshHolder) bool { return h.link == l && h.process == process })
 	own := 0
 	for _, o := range holders {
 		if o.link == l {
@@ -479,7 +479,12 @@ func (m *Mesh) addHolderLocked(k key.NodePublic, process Process, l *meshLink) b
 	if !held && len(m.holders) >= m.holderLimit || own >= maxRouteConnections+1 { // a relay registers one more before it drops one
 		return false
 	}
-	m.holders[k] = append(holders, h)
+	if at.IsZero() {
+		holders = slices.Insert(holders, 0, meshHolder{l, process, at})
+	} else {
+		holders = append(holders, meshHolder{l, process, at})
+	}
+	m.holders[k] = holders
 	return true
 }
 
@@ -569,9 +574,13 @@ func (m *Mesh) handle(l *meshLink, f meshFrame) error {
 		if err != nil {
 			return err
 		}
+		var at time.Time
+		if f.Kind == meshPresent {
+			at = time.Now()
+		}
 		m.mu.Lock()
 		for _, n := range names {
-			if !m.addHolderLocked(n.route, n.process, l) {
+			if !m.addHolderLocked(n.route, n.process, l, at) {
 				m.drop(dropHolderFull)
 			}
 		}
@@ -583,7 +592,7 @@ func (m *Mesh) handle(l *meshLink, f meshFrame) error {
 		}
 		m.mu.Lock()
 		for _, n := range names {
-			m.removeHoldersLocked(n.route, func(h meshHolder) bool { return h == meshHolder{l, n.process} })
+			m.removeHoldersLocked(n.route, func(h meshHolder) bool { return h.link == l && h.process == n.process })
 			if !slices.ContainsFunc(m.holders[n.route], func(h meshHolder) bool { return h.link == l }) {
 				m.remote.remove(remoteKey{n.route, l})
 			}
@@ -763,8 +772,8 @@ func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool
 			if len(links) == 0 || h.process.number() > newest.number() {
 				links, newest = append(links[:0], h.link), h.process
 			}
-		case msg.process == h.process && len(links) == 0:
-			links = append(links, h.link)
+		case msg.process == h.process:
+			links = append(links[:0], h.link) // the last one it connected to
 		}
 	}
 	m.mu.RUnlock()
@@ -792,6 +801,21 @@ func (m *Mesh) holds(k key.NodePublic, process Process) bool {
 	return slices.ContainsFunc(m.holders[k], func(h meshHolder) bool {
 		return process == NewestProcess || process == AllProcesses || h.process == process
 	})
+}
+
+// heldSince is when this process of the route key last connected to a relay of the mesh; zero if to none, or before the link to it.
+func (m *Mesh) heldSince(k key.NodePublic, process Process) (at time.Time) {
+	if m == nil {
+		return at
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, h := range m.holders[k] {
+		if h.process == process && h.at.After(at) {
+			at = h.at
+		}
+	}
+	return at
 }
 
 // holdsNewer reports whether a relay of the mesh holds a process of the route key with a higher number than process.

@@ -240,10 +240,10 @@ func TestMeshNeverReforwards(t *testing.T) {
 	_, _, ca, _ := pairedClients(t, a, b)
 	x := key.NewNode().Public() // connected nowhere; each relay believes the other holds it
 	a.mesh.mu.Lock()
-	a.mesh.addHolderLocked(x, NewestProcess, a.mesh.links["relay-b"])
+	a.mesh.addHolderLocked(x, NewestProcess, a.mesh.links["relay-b"], time.Now())
 	a.mesh.mu.Unlock()
 	b.mesh.mu.Lock()
-	b.mesh.addHolderLocked(x, NewestProcess, b.mesh.links["relay"])
+	b.mesh.addHolderLocked(x, NewestProcess, b.mesh.links["relay"], time.Now())
 	b.mesh.mu.Unlock()
 	eventually(t, func() bool { ca.Send(x, payloadOf(100)); return b.mesh.loopRefused.Load() > 0 })
 	time.Sleep(200 * time.Millisecond)
@@ -664,4 +664,80 @@ func TestAPacketSaysWhichProcessSentIt(t *testing.T) {
 		}
 	}()
 	eventually(t, func() bool { return turnedAway.Load() == 4 })
+}
+
+// Of three linked relays one loses a machine's process without noticing, and the process connects to the next: packets follow it at
+// once, and back again. Before, they went to the lost relay until its idle timeout, 45 s. A relay linked anew tells what it holds, not
+// since when, so that never counts for later.
+func TestPacketsFollowAProcessToItsLastRelay(t *testing.T) {
+	m, err := NewMesh(MeshConfig{Cert: certificate(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	s, err := NewServer(f.verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMesh(m); err != nil {
+		t.Fatal(err)
+	}
+	k, p, sender := randomPublic(), process(1, 1), &peerConn{key: randomPublic()}
+	s.peers[sender.key] = sender
+	links := map[string]*meshLink{}
+	for _, name := range []string{"b", "c", "d"} {
+		links[name] = &meshLink{m: m, out: newSendQueue()}
+	}
+	says := func(name, kind string) {
+		t.Helper()
+		if err := m.handle(links[name], meshFrame{Kind: kind, Keys: []string{presenceName(k, p)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goes := func(what, want string) {
+		t.Helper()
+		if !s.forwardLocked(sender, k, packet{peer: k, process: p, data: []byte("x")}) {
+			t.Fatalf("%s: not forwarded", what)
+		}
+		for name, l := range links {
+			if _, ok := l.out.pop(); ok != (name == want) {
+				t.Fatalf("%s: relay %s got the packet: %v, want it on %s", what, name, ok, want)
+			}
+		}
+	}
+	says("b", meshPresent)
+	goes("one relay", "b")
+	says("c", meshPresent)
+	goes("b lost it", "c")
+	says("b", meshPresent)
+	goes("back on b", "b")
+	says("d", meshSnapshot)
+	goes("d was linked anew", "b")
+	says("b", meshGone)
+	goes("b noticed", "c")
+}
+
+// The same when the relay that lost the process is the sender's own; once the process sends there again, it is there.
+func TestPacketsFollowAProcessThatLeftThisRelay(t *testing.T) {
+	a, b := meshPair(t, true)
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	certA, certB := certificate(t), certificate(t)
+	ga, gbA, gbB := a.f.grant(ka, certA, "a"), a.f.grant(kb, certB, "b"), b.f.grant(kb, certB, "b")
+	pairScopes(&ga, &gbA)
+	gbB.Memberships = gbA.Memberships
+	to := process(1, 1)
+	ca := sender(a.f.client(a.addr, certA, ga), &to, make(chan Process, 1024))
+	connect(t, ca)
+	here := is(a.f.client(a.addr, certB, gbA), to)
+	connect(t, here)
+	deliverEventually(t, ca, kb, here, ka, payloadOf(200))
+	there := is(b.f.client(b.addr, certB, gbB), to) // the connection here is not ended, as when its network is gone
+	connect(t, there)
+	eventually(t, func() bool { return a.mesh.holds(kb, to) })
+	deliverEventually(t, ca, kb, there, ka, payloadOf(201))
+	if err := here.Send(ka, payloadOf(202)); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ca, kb, payloadOf(202))
+	deliverEventually(t, ca, kb, here, ka, payloadOf(203))
 }
