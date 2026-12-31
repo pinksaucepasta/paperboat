@@ -49,7 +49,7 @@ func assertBootstrapRead(t *testing.T, url, kind, credentials string) {
 	if err != nil || !plumbing.IsHash(revision) {
 		t.Fatalf("read revision=%q error=%v", revision, err)
 	}
-	if source.Version != nil && *source.Version != 1 {
+	if source.Mode != nil && *source.Mode != ModePullOnly {
 		t.Fatal("incorrect source")
 	}
 	entries, _ := os.ReadDir(root)

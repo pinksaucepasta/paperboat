@@ -228,7 +228,7 @@ type ConfigSyncRule struct {
 	// AllowOtherRepository nil is the default, true.
 	AllowOtherRepository *bool `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
 	// Start empty: a machine's owner starts config sync.
-	Start string `json:"start,omitempty" pattern:"^automatic$" doc:"automatic starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts; left out, the machine's owner starts it. It takes files from a GitHub repository the team connected and writes nothing back; a team setting." examples:"[\"automatic\"]"`
+	Start string `json:"start,omitempty" pattern:"^automatic$" doc:"With automatic, config sync starts by itself: on machines the team owns at once, on a member's own machine after that member accepts; left out, the machine's owner starts it; a team setting for a GitHub repository the team connected, from which machines only take files." examples:"[\"automatic\"]"`
 	Note  string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
 

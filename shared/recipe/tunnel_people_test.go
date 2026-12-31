@@ -8,12 +8,12 @@ import (
 
 // A list of people makes the tunnel private; it and a chosen address name are for web tunnels only.
 func TestTunnelPeopleAndSubdomain(t *testing.T) {
-	r, err := Parse("ci.jsonc", []byte(`{"tunnels": [{"target": "3000", "allow": ["Ana@Example.test", "*@example.test"], "subdomain": "my-shop"}]}`))
+	r, err := Parse("ci.jsonc", []byte(`{"tunnels": [{"target": "3000", "allow": ["Ana@Example.test", "*@example.test"], "subdomain": "my-shop", "domain": "App.Example.test. "}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tunnel := r.Tunnels[0]
-	if tunnel.Access != "private" || !slices.Equal(tunnel.Allow, []string{"ana@example.test", "*@example.test"}) || tunnel.Subdomain != "my-shop" {
+	if tunnel.Access != "private" || !slices.Equal(tunnel.Allow, []string{"ana@example.test", "*@example.test"}) || tunnel.Subdomain != "my-shop" || tunnel.Domain != "app.example.test" {
 		t.Fatalf("tunnel %+v", tunnel)
 	}
 	for doc, want := range map[string]string{

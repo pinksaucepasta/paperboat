@@ -83,7 +83,7 @@ func SchemaOptions() schemagen.Options {
 		},
 		Defs: map[string]any{
 			"mode":       map[string]any{"type": "string", "enum": []string{"pull_only", "push_only", "bidirectional"}, "description": "How files move: pull_only when this machine only receives changes, push_only when it only publishes them, bidirectional for both.", "examples": []string{"pull_only"}},
-			"onConflict": map[string]any{"type": "string", "enum": []string{"ask", "repository_wins"}, "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy. Changes that come later wait for approval unless automatic_updates is true.", "examples": []string{"repository_wins"}},
+			"onConflict": map[string]any{"type": "string", "enum": []string{"ask", "repository_wins"}, "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy, while later changes still wait for approval unless automatic_updates is true.", "examples": []string{"repository_wins"}},
 			"kind":       map[string]any{"type": "string", "enum": []string{"file", "directory"}, "description": "Whether a path is a single file or a directory tree.", "examples": []string{"file", "directory"}},
 		},
 		Extra: map[reflect.Type]map[string]any{

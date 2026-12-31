@@ -19,9 +19,9 @@ type serviceInput struct {
 
 type servicePublishInput struct {
 	machineInput
-	Target string   `json:"target" jsonschema:"a port of the machine (8080), or a host on its local network (192.168.1.10 or nas.lan) or a range (192.168.1.0/24)"`
-	Name   string   `json:"name" jsonschema:"short name: lowercase letters, digits and dashes"`
-	Ports  []string `json:"ports,omitempty" jsonschema:"for a host or range: ports people can reach, such as 22, 8000-8100 or 53/udp"`
+	Target string `json:"target" jsonschema:"a port of the machine (8080), or a host on its local network (192.168.1.10 or nas.lan) or a range (192.168.1.0/24)"`
+	Name   string `json:"name" jsonschema:"short name: lowercase letters, digits and dashes"`
+	Ports  []any  `json:"ports,omitempty" jsonschema:"for a host or range: ports people can reach, such as 22, 8000-8100 or 53/udp"`
 }
 
 func networkTools() []Tool {
@@ -60,7 +60,7 @@ func networkTools() []Tool {
 					body["target"] = target
 				}
 				if len(in.Ports) > 0 {
-					body["ports"] = machineservices.PortList(strings.Join(in.Ports, ","))
+					body["ports"] = in.Ports
 				}
 				var service row
 				if err := c.send(ctx, Request{Method: http.MethodPost, Path: Path("services"), Body: body}, &service); err != nil {

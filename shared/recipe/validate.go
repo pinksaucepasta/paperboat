@@ -235,12 +235,14 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	}
 	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
 	if x.Domain != "" {
-		if _, _, err := tlscertwire.NormalizeHostname(x.Domain); err != nil {
+		host, _, err := tlscertwire.NormalizeHostname(x.Domain)
+		if err != nil {
 			c.at(append(path, "domain"), true, "domain is a full host name, such as app.example.com.")
 		}
+		x.Domain = host
 	}
 	if validTunnelTarget(x.Target) {
-		choice, why := tunnelrouterules.NewTunnel{Scheme: x.scheme(), Access: access, People: len(x.Allow) > 0, Subdomain: x.Subdomain != "", Domain: x.Domain != "", HostHeader: x.HostHeader}.Problem()
+		choice, why := tunnelrouterules.NewTunnel{Scheme: x.scheme(), Access: access, People: len(x.Allow) > 0, Subdomain: x.Subdomain != "", Domain: t["domain"] != nil, HostHeader: x.HostHeader}.Problem()
 		if choice != "" {
 			c.at(append(path, choice), false, "%s.", why)
 		}
