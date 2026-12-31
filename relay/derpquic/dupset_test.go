@@ -763,3 +763,37 @@ func TestAnOlderWorkersNewConnectionDoesNotTakeBackAPeerThatMoved(t *testing.T) 
 		t.Fatal("the newer worker's handshake did not take the peer")
 	}
 }
+
+// A new command in the moment before the older worker is back on the relay: its question waits a little for that worker, for
+// the newer one's answer would take the computer's session, and every stream open on it. Then whoever is there answers.
+func TestAQuestionWaitsForAWorkerThatLostItsConnection(t *testing.T) {
+	k, peer, now := key.NewNode().Public(), key.NewNode().Public(), time.Now()
+	lose := func() *Server {
+		s := bareServer()
+		p := conns(s, k, 2)
+		s.knowProcessLocked(p[0], control("meow\x02"+strings.Repeat("\x00", 8)+strings.Repeat("1", 8)))
+		s.takeLocked(p[0], peer, peerSession{peerStart: [8]byte(slices.Repeat([]byte{1}, 8))})
+		p[0].ended.failure.Store(&quicend.Failure{Reason: "broken"})
+		s.unregisterLocked(p[0])
+		return s
+	}
+	s := lose()
+	if !s.awaitsLocked(k, peer, question(1), now) || !s.awaitsLocked(k, peer, question(1), now.Add(time.Second)) {
+		t.Fatal("the newer worker was asked while the older one was connecting again")
+	}
+	again := &peerConn{key: k}
+	s.registerLocked(k, again)
+	s.knowProcessLocked(again, control("meow\x02"+strings.Repeat("\x00", 8)+strings.Repeat("1", 8)))
+	if s.awaitsLocked(k, peer, question(1), now.Add(time.Second)) || s.memberForLocked(s.dups[k], k, peer, question(1), now, func(*peerConn) bool { return true }) != again {
+		t.Fatal("the worker that is back is not asked")
+	}
+	s = lose()
+	if s.awaitsLocked(k, peer, question(2), now) {
+		t.Fatal("a peer that restarted waits for a session it no longer has")
+	}
+	s = lose()
+	initiation := packet{data: append([]byte{1, 0, 0, 0}, make([]byte, 144)...)}
+	if s.awaitsLocked(k, peer, question(1), now.Add(questionWait+time.Second)) || s.awaitsLocked(k, peer, initiation, now.Add(questionWait+time.Second)) {
+		t.Fatal("a worker that does not come back is waited for")
+	}
+}

@@ -204,3 +204,24 @@ func TestAnotherWorkersQuestionDoesNotTakeASessionInUse(t *testing.T) {
 	ask()
 	knows(next.startID, nextAt)
 }
+
+// The relay restarted, or this computer's network was gone: for longer than SessionHeld nothing was heard, and the newer worker
+// is back on the relay first. The older one, with the open flow, gets its time from this computer's own new connection on.
+func TestAnOpenFlowIsWaitedForAfterTheRelayConnectionIsMadeAnew(t *testing.T) {
+	peer, silent := key.NewNode().Public(), time.Now().Add(-2*SessionHeld)
+	s := &Server{flows: map[key.NodePublic]*peerFlows{peer: {open: 1, heard: silent}}}
+	if s.inUse(peer) {
+		t.Fatal("a silent flow holds the session")
+	}
+	s.relayConnected = time.Now()
+	if !s.inUse(peer) {
+		t.Fatal("the flow got no time on the new connection")
+	}
+	if s.forgetHeard(peer); s.inUse(peer) {
+		t.Fatal("a peer that said it is leaving is waited for")
+	}
+	s.flows[peer].heard, s.relayConnected = silent, silent
+	if s.inUse(peer) {
+		t.Fatal("the flow holds the session for good")
+	}
+}

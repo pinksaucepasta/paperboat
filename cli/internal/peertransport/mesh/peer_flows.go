@@ -23,12 +23,14 @@ type peerFlows struct {
 }
 
 // inUse reports whether an open flow to peer received something within SessionHeld: the process that has the peer's
-// session lives, and nothing may move the session or its addresses to another one.
+// session lives, and nothing may move the session or its addresses to another one. After this engine's own relay connection was
+// made anew it has as long to be heard again: a relay that restarted, or a network that was gone, took its connection too, and
+// the other process may only have been back first.
 func (s *Server) inUse(peer key.NodePublic) bool {
 	s.flowsMu.Lock()
 	defer s.flowsMu.Unlock()
 	flows := s.flows[peer]
-	return flows != nil && time.Since(flows.heard) < SessionHeld
+	return flows != nil && !flows.heard.IsZero() && min(time.Since(flows.heard), time.Since(s.relayConnected)) < SessionHeld
 }
 
 // connected reports whether an open flow to peer has ever received something and the peer did not say it is leaving, however

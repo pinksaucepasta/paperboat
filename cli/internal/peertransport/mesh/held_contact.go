@@ -104,6 +104,9 @@ func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
 		return
 	}
 	defer s.background.Done()
+	s.flowsMu.Lock()
+	s.relayConnected = time.Now()
+	s.flowsMu.Unlock()
 	mc, claim := s.lb.sys.MagicSock.Get(), EncodeMeowed([meowNonceLen]byte{}, s.startID)
 	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
 		select {

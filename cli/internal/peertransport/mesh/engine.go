@@ -94,10 +94,11 @@ type Server struct {
 	relayConnects  relayConnects
 	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
-	startID    [meowNonceLen]byte
-	peerStarts map[key.NodePublic][meowNonceLen]byte
-	flowsMu    sync.Mutex // guards flows; taken last
-	flows      map[key.NodePublic]*peerFlows
+	startID        [meowNonceLen]byte
+	peerStarts     map[key.NodePublic][meowNonceLen]byte
+	flowsMu        sync.Mutex // guards flows and relayConnected; taken last
+	relayConnected time.Time  // when a relay connection of this engine was last made (ClaimSessions)
+	flows          map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
 	closingOnce  sync.Once

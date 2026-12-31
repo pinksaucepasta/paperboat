@@ -154,23 +154,36 @@ func (s *Server) rememberLocked(route key.NodePublic, p *peerConn) {
 	s.lost[route] = append(recent[max(0, len(recent)+1-maxRouteConnections):], lostHolder{p.start, now, maps.Clone(p.sessions)})
 }
 
-// awaitsLocked reports whether msg, from the peer of route src, is a WireGuard initiation to wait with: the worker that has
-// the peer's session lost its connection a moment ago. Given to another one, the handshake would replace the session, and
-// everything open on it would hang. WireGuard repeats it every 5 s. A question is a new dial and is answered by who is there.
+// awaitsLocked reports whether msg, from the peer of route src, is a WireGuard initiation or a question to wait with: the
+// worker that has the peer's session lost its connection a moment ago. Given to another one, the handshake would replace the
+// session, and everything open on it would hang; so would the answer of another one. WireGuard repeats its initiation every 5 s.
+// A question is a new dial, which repeats it within a second: it waits questionWait, then whoever is there answers.
 func (s *Server) awaitsLocked(route, src key.NodePublic, msg packet, now time.Time) bool {
 	lost, p := s.lost[route], s.peers[route]
 	if len(lost) == 0 || p == nil {
 		return false
 	}
-	if startQuestion(msg) {
+	question := startQuestion(msg)
+	if !question && !wireGuardInitiation(msg) || s.holderLocked(p, src) != nil {
+		return false
+	}
+	wait := answerWait
+	if question {
+		wait = questionWait
+	}
+	awaited := slices.ContainsFunc(lost, func(l lostHolder) bool {
+		session, had := l.sessions[src]
+		if question && session.peerStart != [8]byte{} && session.peerStart != [8]byte(msg.data[len(msg.data)-8:]) {
+			return false // a new process of the peer has no session with anyone
+		}
+		return had && now.Sub(l.at) < wait
+	})
+	if question && !awaited {
 		for _, l := range lost {
 			delete(l.sessions, src)
 		}
 	}
-	return wireGuardInitiation(msg) && s.holderLocked(p, src) == nil && slices.ContainsFunc(lost, func(l lostHolder) bool {
-		_, had := l.sessions[src]
-		return had && now.Sub(l.at) < answerWait
-	})
+	return awaited
 }
 
 // registeredLocked reports whether p is one of its route's connections, active or not.
