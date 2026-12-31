@@ -285,6 +285,11 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 		if store.Config().Prefix != prefix {
 			return ErrConflict
 		}
+		if in.First > 0 {
+			if err := uploadGoesOnTx(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		for _, p := range m.Parts[in.First : in.First+in.Count] {
 			key, err := wire.PartKey(prefix, id, p.Index)
 			if err != nil {
@@ -296,10 +301,21 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 			}
 			out.URLs = append(out.URLs, authority)
 		}
-		_, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_upload_until=$2 WHERE request_id=$1`, id, s.now().Add(bucket.URLLifetime))
+		_, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_upload_until=$2,stored_restart=false WHERE request_id=$1`, id, s.now().Add(bucket.URLLifetime))
 		return err
 	})
 	return out, err
+}
+
+// uploadGoesOnTx is ErrRestart when the server's storage changed since the upload began, so that no send is half in one place and
+// half in another.
+func uploadGoesOnTx(ctx context.Context, tx *db.Tx, id string) error {
+	var restart bool
+	err := tx.QueryRow(ctx, `SELECT stored_restart FROM team_inbox_requests WHERE request_id=$1`, id).Scan(&restart)
+	if err == nil && restart {
+		return ErrRestart
+	}
+	return err
 }
 
 func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
@@ -309,6 +325,9 @@ func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
 			return err
 		}
 		if err := partyTx(ctx, tx, r, sender, teams.SSOGuardTx); err != nil {
+			return err
+		}
+		if err := uploadGoesOnTx(ctx, tx, id); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_uploaded=true,updated_at=$3

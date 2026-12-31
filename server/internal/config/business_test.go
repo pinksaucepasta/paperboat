@@ -16,6 +16,19 @@ func TestBusinessDefaultsMatchTheUserDecisions(t *testing.T) {
 	}
 }
 
+func TestAServerWithoutPlansKeepsEveryLogTheSame(t *testing.T) {
+	b := Default().WithoutPlans().Business
+	if !b.OwnTimes || b.AuditRetentionFree != 365*day || b.AuditRetentionPro != 365*day || b.FlowRetentionFree != 90*day || b.FlowRetentionPro != 90*day {
+		t.Fatalf("business without plans = %+v", b)
+	}
+	if err := b.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if Default().Business.OwnTimes {
+		t.Fatal("a server with plans takes its admin's times")
+	}
+}
+
 // 0 is the switch that turns flow logs off for a plan.
 func TestBusinessFlowRetentionZeroIsOff(t *testing.T) {
 	b := defaultBusiness()

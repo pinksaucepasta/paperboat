@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
@@ -21,11 +20,6 @@ type TransactionalMail struct {
 	// InvitationMailDedupSeconds: a new invitation to an address that already got one for the same
 	// team within this window sends no mail (pending or cancelled and re-created). Resend always mails.
 	InvitationMailDedupSeconds int64 `json:"invitation_mail_dedup_seconds"`
-	// SupportEmail is the one address people write to (support, abuse, appeals, privacy): named in mail and
-	// served to clients in /v1/client-configuration. Empty means none is published.
-	SupportEmail string `json:"support_email"`
-	// PrivacyURL is the privacy policy page served to clients in /v1/client-configuration. Empty means none is published.
-	PrivacyURL string `json:"privacy_url"`
 }
 
 // smtpHeaderName is a header of the mail service's own: never one a mail already has.
@@ -43,16 +37,6 @@ func (m TransactionalMail) Validate() error {
 	}
 	if m.InvitationMailDedupSeconds < 0 || m.InvitationMailDedupSeconds > int64(30*24*time.Hour/time.Second) {
 		return errors.New("mail invitation_mail_dedup_seconds must be between 0 and 2592000")
-	}
-	if m.SupportEmail != "" {
-		if address, err := mail.ParseAddress(m.SupportEmail); err != nil || address.Address != m.SupportEmail {
-			return errors.New("mail.support_email must be one bare email address")
-		}
-	}
-	if m.PrivacyURL != "" {
-		if u, err := url.Parse(m.PrivacyURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return errors.New("PAPERBOAT_PRIVACY_URL must be an HTTPS URL without credentials")
-		}
 	}
 	if m.SiteURL != "" {
 		if !IsHTTPSOrigin(m.SiteURL) {

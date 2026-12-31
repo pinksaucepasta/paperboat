@@ -101,11 +101,11 @@ sftp_place() { # STEP MACHINE [NAME=value ...]
   s=$1 m=$2
   shift 2
   it "$m" "$s" ${P}TYPE=sftp "${P}HOST=$sftp" ${P}USER=repo ${P}PRIVATE_KEY_FILE=/root/id "${P}HOST_KEY=$hostkey" \
-    ${P}PATH=/home/repo/boat PAPERBOAT_BACKUP_SCHEDULE=daily PAPERBOAT_BACKUP_ANY_SECOND=true "$@"
+    ${P}PATH=/home/repo/boat "$@"
 }
 [ "$(sftp_place test-place a)" = ok ] || fail "SFTP test"
-sftp_place set-backups a >/dev/null
-on a grep -q 'root pbh database backup auto' /etc/cron.d/paperboat-backup || fail "cron does not call pbh"
+sftp_place set-backups a >/dev/null # the server has not made its tables yet: the times everybody starts with
+on a grep -q '^0 1 \* \* \* root pbh database backup auto' /etc/cron.d/paperboat-backup || fail "cron does not call pbh"
 on a grep -q 'repo1-cipher-type=aes-256-cbc' /etc/pgbackrest/pgbackrest.conf || fail "not encrypted"
 [ "$(backups)" = 1 ] || fail "no first full backup"
 before=$(started)
@@ -113,6 +113,27 @@ sftp_place set-backups a >/dev/null
 [ "$(started)$(backups)" = "${before}1" ] || fail "nothing changed, yet something was done"
 [ "$(sftp_place test-place a)" = ok ] || fail "our own backups were called foreign"
 [ "$(sftp_place test-place c)" = foreign ] || fail "another Paperboat's backups were not refused"
+
+step "the times of the admin panel"
+[ "$(q 'show archive_timeout')" = 0 ] || fail "every change is saved, but nobody asked"
+q "create table paperboat.installation_settings (name text primary key, value jsonb)"
+plan() { # JSON: what an admin sets, and the check that cron runs every five minutes
+  q "insert into paperboat.installation_settings values ('backups', '$1') on conflict (name) do update set value = excluded.value"
+  on a pbh database check >"$work/out" 2>&1 || { cat "$work/out" >&2; fail "pbh database check"; }
+}
+runs() { on a grep -qF "$1 root pbh database backup auto" /etc/cron.d/paperboat-backup; }
+plan '{"schedule":"0 1 * * *","any_second":true,"keep_days":28}'
+if [ "$(q 'show archive_timeout')" != 1min ] || ! on a grep -q 'retention-full=28' /etc/pgbackrest/pgbackrest.conf; then fail "the times of the panel are not in use"; fi
+plan '{"schedule":"0 */6 * * *","any_second":true,"keep_days":28}'
+runs '0 */6 * * *' || fail "a changed schedule is not in use"
+plan '{"schedule":"* * * * * root x","any_second":true,"keep_days":28}' # nobody can set it, and it would be a command
+if ! runs '0 */6 * * *' || on a grep -q 'root x' /etc/cron.d/paperboat-backup; then fail "a wrong schedule changed something"; fi
+q "alter table paperboat.installation_settings rename to away" # nobody says anything: the last times stay
+on a pbh database check >/dev/null 2>&1 || true
+sftp_place set-backups a >/dev/null
+runs '0 */6 * * *' || fail "without an answer the last times are gone"
+q "alter table paperboat.away rename to installation_settings"
+plan '{"schedule":"0 1 * * *","any_second":true,"keep_days":28}'
 
 step "the scheduled steps"
 for s in "backup auto" verify restore-test check; do
@@ -179,7 +200,7 @@ s3_place() { # STEP [NAME=value ...]
   s=$1
   shift
   it a "$s" ${P}TYPE=s3 "${P}ENDPOINT=$gateway:3943" ${P}REGION=garage "${P}BUCKET=$(value BUCKET)" "${P}ACCESS_KEY=$(value ACCESS)" \
-    "${P}SECRET_KEY=$(value SECRET)" ${P}PATH_STYLE=true PAPERBOAT_BACKUP_SCHEDULE=daily PAPERBOAT_BACKUP_ANY_SECOND=true "$@"
+    "${P}SECRET_KEY=$(value SECRET)" ${P}PATH_STYLE=true "$@"
 }
 [ "$(s3_place test-place)" = ok ] || fail "S3 test"
 s3_place set-backups >/dev/null

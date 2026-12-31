@@ -62,21 +62,11 @@ type Reporting struct {
 	IssueURL           string        `json:"issue_url"`
 }
 
-// Analytics locates the PostHog project the operator panel reads, and where the server captures its own events:
-// the capture host (the ingestion origin) and the project's public capture key, both or neither.
-type Analytics struct {
-	PostHogHost        string `json:"posthog_host"`
-	PostHogProjectID   string `json:"posthog_project_id"`
-	PostHogCaptureHost string `json:"posthog_capture_host"`
-	PostHogCaptureKey  string `json:"posthog_capture_key"`
-}
-
 type Config struct {
 	// Extension is the settings of server/ee, nil in the core alone.
 	Extension Extension `json:"-"`
 
 	Mail                   TransactionalMail `json:"mail"`
-	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
@@ -557,25 +547,25 @@ type FileTransferPolicy struct {
 	AutomaticMaxBatchBytes int64 `json:"automatic_max_batch_bytes"`
 }
 
+// Diagnostics is the storage pbh runs beside the server; another S3 is set in the admin panel (ownstorage.Setting).
 type Diagnostics struct {
 	ObjectEndpoint string `json:"object_endpoint"`
 	ObjectRegion   string `json:"object_region"`
 	ObjectBucket   string `json:"object_bucket"`
 	ForcePathStyle bool   `json:"force_path_style"`
-	// ObjectInternalAddress (host:port) is where the server's own calls to this S3 connect, over plain HTTP, when the
-	// public endpoint is not reachable from inside. Presigned URLs always name the public endpoint.
+	// ObjectInternalAddress (host:port) is where the server's own calls to it connect, over plain HTTP. Presigned URLs
+	// always name the public endpoint.
 	ObjectInternalAddress string        `json:"object_internal_address"`
 	Retention             time.Duration `json:"retention"`
 }
 
 type Secrets struct {
-	SentryAPIToken     string   `json:"sentry_api_token"`
-	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
-	StatusNodesToken   string   `json:"status_nodes_token"`
-	TestFixturesToken  string   `json:"test_fixtures_token"`
-	SentryDSN          string   `json:"sentry_dsn"`
-	SessionKeys        []string `json:"session_keys"`
-	EncryptionKey      string   `json:"encryption_key"`
+	SentryAPIToken    string   `json:"sentry_api_token"`
+	StatusNodesToken  string   `json:"status_nodes_token"`
+	TestFixturesToken string   `json:"test_fixtures_token"`
+	SentryDSN         string   `json:"sentry_dsn"`
+	SessionKeys       []string `json:"session_keys"`
+	EncryptionKey     string   `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`
@@ -1046,15 +1036,11 @@ func (c Config) Validate() error {
 		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || c.Diagnostics.Retention < 24*time.Hour || c.Diagnostics.Retention > 30*24*time.Hour || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
 			errs = append(errs, fmt.Errorf("diagnostics object storage configuration is incomplete or invalid"))
 		}
-		if address := c.Diagnostics.ObjectInternalAddress; address != "" {
-			// Plain HTTP: the address must be this machine or its private network.
-			to, err := netip.ParseAddrPort(address)
-			if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
-				errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port"))
-			}
+		// Plain HTTP: the address must be this machine or its private network.
+		to, err := netip.ParseAddrPort(c.Diagnostics.ObjectInternalAddress)
+		if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
+			errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port; another S3 storage is set in the admin panel"))
 		}
-	} else if c.Environment == EnvironmentProduction {
-		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
 	}
 	if strings.TrimSpace(c.GitHub.OAuthAuthorizeURL) == "" || strings.TrimSpace(c.GitHub.OAuthTokenURL) == "" {
 		errs = append(errs, fmt.Errorf("github oauth urls are required"))

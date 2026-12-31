@@ -24,7 +24,7 @@ import (
 // The admin panel gets the settings without a secret in them.
 func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 	file, err := settings.Parse(strings.Join([]string{"PAPERBOAT_PARTS=server,node", "PAPERBOAT_DATABASE_DSN=postgres://u:hidden-1@db/x", "PAPERBOAT_WORKOS_API_KEY_FILE=/hidden-2",
-		"PAPERBOAT_DNS_PROVIDER=acme", "PAPERBOAT_DNS_API_TOKEN=hidden-3", "PAPERBOAT_BACKUP_TO_PASSWORD=hidden-4", "PAPERBOAT_REGISTRY_TOKEN=hidden-5",
+		"PAPERBOAT_DNS_PROVIDER=acme", "PAPERBOAT_DNS_API_TOKEN=hidden-3", "PAPERBOAT_BACKUP_TO_TYPE=sftp", "PAPERBOAT_BACKUP_TO_PASSWORD=hidden-4", "PAPERBOAT_REGISTRY_TOKEN=hidden-5",
 		"PAPERBOAT_HTTPS_PROXY=http://u:hidden-6@proxy.example.test", "PAPERBOAT_HTTP_PROXY=http://proxy.example.test", "PAPERBOAT_TYPO=hidden-7"}, "\n"))
 	if err != nil {
 		t.Fatal(err)

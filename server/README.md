@@ -158,7 +158,7 @@ Required in production:
   the new key first in a ring file (`new,old`), or another `kid:key` in `mint_signing_keys` plus
   `PAPERBOAT_MINT_ACTIVE_KEY_ID` (default `current`). Every instance sharing a database must share
   the directory or be given the keys; back it up with the secret files.
-- The managed-certificate settings and diagnostics object storage below.
+- The managed-certificate settings below.
 
 Overrides, only where a deployment differs from the derived names:
 
@@ -191,20 +191,17 @@ secrets above) and its extras (`PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_I
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), the GitHub App
 (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`; with `PAPERBOAT_GITHUB_APP_PRIVATE_KEY`
 teams can connect repositories of their own),
-GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
+GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, several server regions
 (`PAPERBOAT_REGIONAL_*`, `server/ee` only) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
 
-How long a server without plans keeps its logs: `PAPERBOAT_AUDIT_LOG_DAYS` (365 when unset, at least 30) and
-`PAPERBOAT_NETWORK_LOG_DAYS` (90 when unset, never more than the audit log).
+How long a server without plans keeps its logs is set in the admin panel (Settings, Server): 365 days of audit log (at
+least 30) and 90 of network log (never more than the audit log) until an admin changes it.
 
-Diagnostics object storage (required in production):
-
-- `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT`, `PAPERBOAT_DIAGNOSTICS_OBJECT_REGION`, `PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET`
-- `PAPERBOAT_DIAGNOSTICS_ACCESS_KEY` and `PAPERBOAT_DIAGNOSTICS_SECRET_KEY` (or `_FILE`)
-- `PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE`
+File storage, for support files and, without plans, recordings and files that wait: the storage pbh runs beside the server
+(`PAPERBOAT_DIAGNOSTICS_*`, set by pbh), or another S3 set in the admin panel (Settings, Server).
 
 Managed certificates (`PAPERBOAT_CERTIFICATES_*`, required in production): see
 `deploy/.env.example` and [the certificate runbook](docs/runbooks/tunnel-control-plane.md).

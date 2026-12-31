@@ -39,14 +39,14 @@ func TestHomeSaysWhatRunsAndOffersOnlyWhatFits(t *testing.T) {
 
 // The settings screen offers no install, names what stands only in the file without its value, and writes nothing that is discarded.
 func TestSettingsScreenAppliesOnlyAChange(t *testing.T) {
-	file, err := settings.Parse("PAPERBOAT_PARTS=server\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_SENTRY_DSN=hidden\n")
+	file, err := settings.Parse("PAPERBOAT_PARTS=server\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_OPERATOR_EMAIL=you@example.com\nPAPERBOAT_SENTRY_DSN=hidden\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if others := otherSettings(file); !slices.Equal(others, []string{"PAPERBOAT_SENTRY_DSN"}) {
 		t.Fatalf("others %q", others)
 	}
-	a := &answers{t: t, given: [][2]string{{"Settings", "support"}, {"Which email address should people", "help@example.com"},
+	a := &answers{t: t, given: [][2]string{{"Settings", "email"}, {"What is your email address", "other@example.com"},
 		{"Settings", homeApply}, {"Apply the changes?", "no"}, {"Settings", "ESC"}, {"What about your changes?", "drop"}}}
 	ask := a.asker()
 	choose, first := ask.choose, true

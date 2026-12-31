@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -45,10 +46,11 @@ type Service struct {
 	Tracker func(context.Context, string) ([]operatorreporting.Issue, error)
 	// ConsoleOrigin is looked at from outside when the console's machine goes silent.
 	ConsoleOrigin string
-	// StorageEndpoint is the file storage; empty when the server has none.
-	StorageEndpoint string
+	Files         *ownstorage.Storage
 	// DatabaseDSN is only read for the database's address, never shown.
 	DatabaseDSN string
+	// Plans: this server sells plans, so it must have a privacy policy.
+	Plans bool
 	// Version is the release this server runs, compared with pbh's latest available release when automatic updates are off.
 	Version string
 	HTTP    *http.Client

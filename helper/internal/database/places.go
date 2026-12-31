@@ -30,10 +30,8 @@ import (
 
 // Backups is where and when the database is backed up, as ParseBackups read it from the settings.
 type Backups struct {
-	Schedule  string // five cron fields; "" means backups are off
-	AnySecond bool
-	KeepDays  int
-	Places    []Place // one or two
+	installation.BackupPlan         // what the admin panel says (planned); no schedule means backups are off
+	Places                  []Place // one or two
 }
 
 // Place is one destination; Fields are its settings by name without the prefix (BUCKET, HOST_KEY, ...).
@@ -54,7 +52,10 @@ type PlaceField struct {
 	Hint      string // the line below it
 }
 
-// PlaceTypes are the values of TYPE.
+// NoPlace is the TYPE of somebody who wants no backups.
+const NoPlace = "none"
+
+// PlaceTypes are the other values of TYPE.
 var PlaceTypes = []string{"s3", "azure", "gcs", "sftp", "disk"}
 
 // PlaceFields are all settings of a place.
@@ -85,10 +86,6 @@ var placePrefixes = []string{installation.BackupToPrefix, installation.BackupAls
 
 // KnownBackupSetting reports whether name (with its prefix) is a setting ParseBackups reads, so that a typo is refused.
 func KnownBackupSetting(name string) bool {
-	switch name {
-	case installation.BackupSchedule, installation.BackupAnySecond, installation.BackupKeepDays:
-		return true
-	}
 	for _, prefix := range placePrefixes {
 		if field, ok := strings.CutPrefix(name, prefix); ok && slices.ContainsFunc(PlaceFields, func(f PlaceField) bool { return f.Name == field }) {
 			return true
@@ -97,35 +94,10 @@ func KnownBackupSetting(name string) bool {
 	return false
 }
 
-// ParseBackups reads the backup settings. get answers a setting's value, "" when it is not set, with NAME_FILE resolved.
+// ParseBackups reads where the backups go. With a place they are on, by the plan everybody starts with. get answers a setting's
+// value, "" when it is not set, with NAME_FILE resolved.
 func ParseBackups(get func(name string) (string, error)) (Backups, error) {
 	var b Backups
-	schedule, err := get(installation.BackupSchedule)
-	if err != nil {
-		return b, err
-	}
-	if b.Schedule, err = parseSchedule(schedule); err != nil {
-		return b, fmt.Errorf("%s: %w", installation.BackupSchedule, err)
-	}
-	if b.AnySecond, err = parseBool(get, installation.BackupAnySecond); err != nil {
-		return b, err
-	}
-	if b.AnySecond && b.Schedule == "" {
-		return b, fmt.Errorf("%s=true needs a schedule in %s", installation.BackupAnySecond, installation.BackupSchedule)
-	}
-	b.KeepDays = 14
-	if b.AnySecond {
-		b.KeepDays = 28
-	}
-	days, err := get(installation.BackupKeepDays)
-	if err != nil {
-		return b, err
-	}
-	if days != "" {
-		if b.KeepDays, err = strconv.Atoi(days); err != nil || b.KeepDays < 1 || b.KeepDays > 3650 {
-			return b, fmt.Errorf("%s must be a number of days from 1 to 3650", installation.BackupKeepDays)
-		}
-	}
 	for _, prefix := range placePrefixes {
 		place, ok, err := parsePlace(get, prefix)
 		if err != nil {
@@ -133,8 +105,6 @@ func ParseBackups(get func(name string) (string, error)) (Backups, error) {
 		}
 		if ok {
 			b.Places = append(b.Places, place)
-		} else if prefix == installation.BackupToPrefix && b.Schedule != "" {
-			return b, fmt.Errorf("backups are on, so %sTYPE must say where they go", prefix)
 		}
 	}
 	if len(b.Places) == 2 && b.Places[0].identity() == b.Places[1].identity() {
@@ -142,25 +112,14 @@ func ParseBackups(get func(name string) (string, error)) (Backups, error) {
 	}
 	// The second place alone would silently become the first.
 	if len(b.Places) == 1 {
-		if kind, err := get(installation.BackupToPrefix + "TYPE"); err != nil || kind == "" {
+		if kind, err := get(installation.BackupToPrefix + "TYPE"); err != nil || kind == "" || kind == NoPlace {
 			return b, fmt.Errorf("%sTYPE is set but %sTYPE is not", installation.BackupAlsoPrefix, installation.BackupToPrefix)
 		}
 	}
+	if len(b.Places) > 0 {
+		b.BackupPlan = installation.DefaultBackupPlan
+	}
 	return b, nil
-}
-
-func parseBool(get func(string) (string, error), name string) (bool, error) {
-	v, err := get(name)
-	if err != nil {
-		return false, err
-	}
-	switch v {
-	case "", "false":
-		return false, nil
-	case "true":
-		return true, nil
-	}
-	return false, fmt.Errorf("%s must be true or false", name)
 }
 
 // readValues reads the fields of one type under prefix and refuses the ones that belong to another type.
@@ -220,18 +179,21 @@ func parsePlace(get func(string) (string, error), prefix string) (Place, bool, e
 	if err != nil {
 		return Place{}, false, err
 	}
-	if kind == "" {
+	if kind == "" || kind == NoPlace {
 		for _, f := range PlaceFields {
+			if f.Name == "TYPE" {
+				continue
+			}
 			if v, err := get(prefix + f.Name); err != nil {
 				return Place{}, false, err
 			} else if v != "" {
-				return Place{}, false, fmt.Errorf("%s%s is set but %sTYPE is not", prefix, f.Name, prefix)
+				return Place{}, false, fmt.Errorf("%s%s is set but %sTYPE names no place", prefix, f.Name, prefix)
 			}
 		}
 		return Place{}, false, nil
 	}
 	if !slices.Contains(PlaceTypes, kind) {
-		return Place{}, false, fmt.Errorf("%sTYPE must be one of %s", prefix, strings.Join(PlaceTypes, ", "))
+		return Place{}, false, fmt.Errorf("%sTYPE must be %s or one of %s", prefix, NoPlace, strings.Join(PlaceTypes, ", "))
 	}
 	values, err := readValues(get, prefix, kind, PlaceFields)
 	if err != nil {
@@ -681,122 +643,4 @@ func makeOwned(path string, uid, gid int) error {
 		return err
 	}
 	return os.Chown(path, uid, gid)
-}
-
-// parseSchedule turns the setting into five cron fields, "" for none.
-func parseSchedule(v string) (string, error) {
-	switch v {
-	case "", "none":
-		return "", nil
-	case "hourly":
-		return "0 * * * *", nil
-	case "daily":
-		return "0 1 * * *", nil
-	case "weekly":
-		return "0 1 * * 0", nil
-	}
-	// The line goes into /etc/cron.d, where a line break or a sixth word would be another command.
-	if strings.ContainsFunc(v, func(r rune) bool { return r != ' ' && (r < '!' || r > '~') }) {
-		return "", errors.New("must be none, hourly, daily, weekly or five cron fields")
-	}
-	c, err := parseCron(v)
-	if err != nil {
-		return "", err
-	}
-	if c.interval() == 0 {
-		return "", errors.New("this schedule never runs")
-	}
-	return strings.Join(strings.Fields(v), " "), nil
-}
-
-type cron struct {
-	minute, hour, day, month, weekday uint64 // one bit per allowed value
-	anyDay, anyWeekday                bool
-}
-
-func parseCron(v string) (cron, error) {
-	var c cron
-	fields := strings.Fields(v)
-	if len(fields) != 5 {
-		return c, errors.New("must be none, hourly, daily, weekly or five cron fields")
-	}
-	for i, f := range []struct {
-		set      *uint64
-		min, max int
-		name     string
-	}{{&c.minute, 0, 59, "minute"}, {&c.hour, 0, 23, "hour"}, {&c.day, 1, 31, "day"}, {&c.month, 1, 12, "month"}, {&c.weekday, 0, 7, "weekday"}} {
-		bits, err := cronField(fields[i], f.min, f.max)
-		if err != nil {
-			return c, fmt.Errorf("the %s field %q is not valid", f.name, fields[i])
-		}
-		*f.set = bits
-	}
-	c.weekday |= c.weekday >> 7 // 7 is Sunday too
-	c.anyDay, c.anyWeekday = strings.HasPrefix(fields[2], "*"), strings.HasPrefix(fields[4], "*")
-	return c, nil
-}
-
-var cronPart = regexp.MustCompile(`^(\*|([0-9]{1,2})(-([0-9]{1,2}))?)(/([0-9]{1,2}))?$`)
-
-func cronField(field string, low, high int) (uint64, error) {
-	var bits uint64
-	for _, part := range strings.Split(field, ",") {
-		m := cronPart.FindStringSubmatch(part)
-		if m == nil {
-			return 0, errors.New("syntax")
-		}
-		from, to, step := low, high, 1
-		if m[1] != "*" {
-			from, _ = strconv.Atoi(m[2])
-			to = from
-			if m[4] != "" {
-				to, _ = strconv.Atoi(m[4])
-			} else if m[5] != "" {
-				return 0, errors.New("a step needs a range")
-			}
-		}
-		if m[6] != "" {
-			step, _ = strconv.Atoi(m[6])
-		}
-		if from < low || to > high || from > to || step < 1 {
-			return 0, errors.New("range")
-		}
-		for n := from; n <= to; n += step {
-			bits |= 1 << n
-		}
-	}
-	return bits, nil
-}
-
-// interval is the longest wait between two runs, 0 when there are none. Looked at over eight years, which holds every
-// calendar case including 29 February.
-func (c cron) interval() time.Duration {
-	var longest, previous time.Duration
-	seen := false
-	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	for day := 0; day < 8*365+2; day++ {
-		date := start.AddDate(0, 0, day)
-		onDay, onWeekday := c.day&(1<<date.Day()) != 0, c.weekday&(1<<int(date.Weekday())) != 0
-		match := onDay && onWeekday
-		// cron runs on either when both fields are restricted.
-		if !c.anyDay && !c.anyWeekday {
-			match = onDay || onWeekday
-		}
-		if !match || c.month&(1<<int(date.Month())) == 0 {
-			continue
-		}
-		for hour := 0; hour < 24; hour++ {
-			for minute := 0; c.hour&(1<<hour) != 0 && minute < 60; minute++ {
-				if c.minute&(1<<minute) == 0 {
-					continue
-				}
-				at := time.Duration(day)*24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute
-				if seen {
-					longest = max(longest, at-previous)
-				}
-				previous, seen = at, true
-			}
-		}
-	}
-	return longest
 }

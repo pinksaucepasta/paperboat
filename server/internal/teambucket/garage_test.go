@@ -19,7 +19,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
@@ -46,20 +45,19 @@ func TestGarageSignedUploads(t *testing.T) {
 func garageUploads(t *testing.T, endpoint, internal string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	cfg := config.Diagnostics{ObjectEndpoint: endpoint, ObjectRegion: "garage", ObjectBucket: os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), ForcePathStyle: true, ObjectInternalAddress: internal}
-	access, secret := os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")
+	place := garagePlace(t)
+	place.Endpoint, place.InternalAddress = endpoint, internal
 	// Only this client rewrites the public name to the address: it stands in for the server, and for a machine whose
 	// DNS answers the name.
 	client := ownstorage.Client(endpoint, internal, 30*time.Second)
-	own := &ServerStorage{Config: cfg, AccessKey: access, SecretKey: secret, Client: client}
-	store, err := own.store(ctx, "garage-"+uuid.NewString())
+	store, err := OpenServer(ctx, place, client, "garage-"+uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Probe(ctx); err != nil {
 		t.Fatal(err)
 	}
-	support, err := diagnosticuploads.NewS3ObjectStore(ctx, cfg, access, secret, client)
+	support, err := diagnosticuploads.NewS3ObjectStore(ctx, place, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +83,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 
 	// A second object to try to copy over the first through its upload link.
 	otherKey := "copy-source-" + uuid.NewString()
-	if _, err := store.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(cfg.ObjectBucket), Key: &otherKey, Body: bytes.NewReader(other), ContentLength: aws.Int64(int64(len(other)))}); err != nil {
+	if _, err := store.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(place.Bucket), Key: &otherKey, Body: bytes.NewReader(other), ContentLength: aws.Int64(int64(len(other)))}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Delete(context.Background(), otherKey) })
@@ -137,7 +135,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 		}
 		unchanged := func(after string) {
 			t.Helper()
-			got, err := store.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(cfg.ObjectBucket), Key: &link.key})
+			got, err := store.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(place.Bucket), Key: &link.key})
 			if err != nil {
 				t.Fatalf("%s after %s: %v", kind, after, err)
 			}
@@ -150,7 +148,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 		if status, answer := put(original, nil); status/100 != 2 {
 			t.Fatalf("%s: the upload = %d %s", kind, status, answer)
 		}
-		head, err := store.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(cfg.ObjectBucket), Key: &link.key, ChecksumMode: types.ChecksumModeEnabled})
+		head, err := store.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(place.Bucket), Key: &link.key, ChecksumMode: types.ChecksumModeEnabled})
 		if err != nil || aws.ToString(head.ChecksumSHA256) != base64.StdEncoding.EncodeToString(digest[:]) {
 			t.Fatalf("%s: HEAD checksum = %v, %v", kind, head, err)
 		}
@@ -158,7 +156,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 			"other bytes with the signed checksum": nil,
 			"other bytes with their own checksum":  func(h http.Header) { h.Set(checksumHeader, base64.StdEncoding.EncodeToString(otherDigest[:])) },
 			"other bytes without the checksum":     func(h http.Header) { h.Del(checksumHeader) },
-			"an unsigned copy-source header":       func(h http.Header) { h.Set("x-amz-copy-source", "/"+cfg.ObjectBucket+"/"+otherKey) },
+			"an unsigned copy-source header":       func(h http.Header) { h.Set("x-amz-copy-source", "/"+place.Bucket+"/"+otherKey) },
 		} {
 			status, answer := put(other, change)
 			t.Logf("%s, %s: %d %s", kind, attempt, status, answer)
@@ -182,7 +180,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 			request.Header.Set("Origin", origin)
 			request.Header.Set("Access-Control-Request-Method", http.MethodPut)
 			request.Header.Set("Access-Control-Request-Headers", strings.Join(names, ","))
-			if err := own.AllowBrowsers(ctx, []string{"https://console.example.test"}); err != nil {
+			if err := store.AllowBrowsers(ctx, []string{"https://console.example.test"}); err != nil {
 				t.Fatal(err)
 			}
 			response, err := client.Do(request)
@@ -219,7 +217,7 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 // addresses only, whatever it names.
 func TestOwnBucketNeverUsesTheInternalAddress(t *testing.T) {
 	service := New(nil, "test-bucket-custody-key")
-	service.WithoutPlans(&ServerStorage{Client: ownstorage.Client("https://files.example.test", "127.0.0.1:1", time.Second)})
+	service.WithoutPlans(&ownstorage.Storage{Here: &ownstorage.Place{Endpoint: "https://files.example.test", InternalAddress: "127.0.0.1:1"}, Timeout: time.Second})
 	for _, address := range []string{"https://127.0.0.1:1", "https://10.0.0.1:1"} {
 		response, err := service.client().Get(address)
 		if err == nil {

@@ -78,8 +78,6 @@ import {
 } from "@/components/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-import { helpLinks } from "@/lib/help-links"
-import { publicConfig } from "@/lib/runtime-config"
 import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
@@ -319,12 +317,12 @@ function TeamIdMenu({ id }: { id: string }) {
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
 function SuspendedNotice() {
-  const supportHref = helpLinks(undefined, publicConfig().supportEmail).supportHref
+  const email = useApiQuery(clientConfigQuery).data?.support_email
   return (
     <div className="rounded-lg bg-destructive/5 px-4 py-3 text-sm text-destructive dark:bg-destructive/10">
       This team is suspended. Contact{" "}
-      {supportHref ? (
-        <a className="underline underline-offset-4" href={supportHref}>
+      {email ? (
+        <a className="underline underline-offset-4" href={`mailto:${email}`}>
           support
         </a>
       ) : (

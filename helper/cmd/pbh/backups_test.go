@@ -122,7 +122,7 @@ func TestBackupsFollowTheFile(t *testing.T) {
 	f, dir := useFakeBackups(t), t.TempDir()
 	useSettings(t, "")
 	const text = "PAPERBOAT_PARTS=server,database\n"
-	const place = "PAPERBOAT_BACKUP_SCHEDULE=daily\nPAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/mnt/nas\n"
+	const place = "PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/mnt/nas\n"
 	if err := os.MkdirAll(filepath.Join(dir, "server", "data"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestBackupsFollowTheFile(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		text + place + "PAPERBOAT_BACKUP_TO_FOLDER=/x\n":                            "no setting PAPERBOAT_BACKUP_TO_FOLDER",
-		text + "PAPERBOAT_BACKUP_SCHEDULE=daily\n":                                  "PAPERBOAT_BACKUP_TO_TYPE",
+		text + "PAPERBOAT_BACKUP_SCHEDULE=daily\n":                                  "no setting PAPERBOAT_BACKUP_SCHEDULE",
 		"PAPERBOAT_PARTS=server\nPAPERBOAT_DATABASE_DSN=postgres://u@h/d\n" + place: "only a database it runs",
 	} {
 		if err := run(text, false); err == nil || !strings.Contains(err.Error(), want) {
@@ -223,8 +223,7 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 
 func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	key := writeInput(t, "id", "a key")
-	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When should", "0 */6 * * *"}, {"Also save", "no"}, {"How many days", "7"},
-		{"Where should backups", "disk"}, {"Which folder", "/mnt/gone"}, {"Which subfolder", ""}, // refused, so asked again
+	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"Where should backups", "disk"}, {"Which folder", "/mnt/gone"}, {"Which subfolder", ""}, // refused, so asked again
 		{"Where should backups", "sftp"}, {"What is the SFTP", "nas.example.com"}, {"What is the username", "boat"}, {"Where is the private", key}, {"Which port", ""}, {"Which subfolder", ""},
 		{"Is this the right key", "no"}, // somebody else answers there
 		{"Where should backups", "ENTER"}, {"What is the SFTP", "ENTER"}, {"What is the username", "ENTER"}, {"Where is the private", "ENTER"}, {"Which port", "ENTER"}, {"Which subfolder", "ENTER"},
@@ -242,18 +241,18 @@ func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	if file.Get("PAPERBOAT_BACKUP_TO_HOST_KEY") != testHostKey || file.Get("PAPERBOAT_BACKUP_TO_DIR") != "" {
 		t.Errorf("the file:\n%s", file.Text())
 	}
-	if shown := shownBackups(file); shown != "at 0 */6 * * *, 7 days, SFTP server nas.example.com" {
+	if shown := shownBackups(file); shown != "SFTP server nas.example.com" {
 		t.Error(shown)
 	}
-	// Never: everything about backups goes. Esc: nothing changes.
+	// Nowhere: everything about backups goes. Esc: nothing changes.
 	before := file.Text()
-	if err := (&answers{t: t, given: [][2]string{{"How often", "ENTER"}, {"When should", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
+	if err := (&answers{t: t, given: [][2]string{{"Where should backups", "ENTER"}, {"What is the SFTP", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
 		t.Errorf("Esc: %v", err)
 	}
-	if err := (&answers{t: t, given: [][2]string{{"How often", "none"}}}).asker().backups(t.Context(), file); err != nil {
+	if err := (&answers{t: t, given: [][2]string{{"Where should backups", "none"}}}).asker().backups(t.Context(), file); err != nil {
 		t.Fatal(err)
 	}
-	if got := file.Text(); got != "PAPERBOAT_PARTS=server,database\nPAPERBOAT_BACKUP_SCHEDULE=none\n" {
+	if got := file.Text(); got != "PAPERBOAT_PARTS=server,database\nPAPERBOAT_BACKUP_TO_TYPE=none\n" {
 		t.Errorf("the file:\n%s", got)
 	}
 }

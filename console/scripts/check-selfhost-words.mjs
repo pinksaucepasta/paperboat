@@ -1,8 +1,7 @@
 // A server without billing never speaks of plans: every page, the machine page, the usual dialogs and the command palette,
 // against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word, on
-// servers called Paperboat's, and on any request to our usage statistics. The console must run with
-//   PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test
-// (the run on the hosted feature list at the end proves they are set), then:
+// servers called Paperboat's, and on any usage statistics, as nobody set where they go (the run on the hosted feature list at
+// the end proves that they are sent when somebody did):
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
 import { longMachine } from "./pages-stub.mjs"
 

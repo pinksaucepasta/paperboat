@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 )
 
 // PruneBatch bounds one prune statement.
@@ -17,9 +18,13 @@ const paidPersonal = `(SELECT 'personal:'||w.user_id FROM billing_workspaces w W
 // its window is 0) and of hourly counters past the longest window, closes the server's refusal rows whose hour is over,
 // and reports the larger of the flows it deleted and closed: a full batch means there may be more.
 func (s *Service) Prune(ctx context.Context) (int64, error) {
-	free, pro, team := s.cfg.FlowRetentionFree.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionTeam.Seconds()
 	var deleted, closed int64
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		cfg, err := logdays.Current(ctx, tx, s.cfg)
+		if err != nil {
+			return err
+		}
+		free, pro, team := cfg.FlowRetentionFree.Seconds(), cfg.FlowRetentionPro.Seconds(), cfg.FlowRetentionTeam.Seconds()
 		for _, step := range []struct {
 			where  string
 			cutoff float64
