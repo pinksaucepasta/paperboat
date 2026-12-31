@@ -133,7 +133,8 @@ func List(ctx context.Context, database *sql.DB, machineID string, now time.Time
 FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id JOIN control_tunnel_nodes n ON n.id=l.node_id
 CROSS JOIN LATERAL (SELECT CASE WHEN l.role='edge' AND m.owner_team_id IS NOT NULL THEN 'team' ELSE 'account' END AS kind,
  CASE WHEN l.role='edge' THEN coalesce(m.owner_team_id,m.user_id) ELSE m.user_id END AS id) w -- edges are the workspace's, relays the account's
-CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(n.id,w.kind,w.id) AS region) x
+-- A team's machine measures the team's relays, which its enroller may not see any more.
+CROSS JOIN LATERAL (SELECT coalesce(paperboat.node_region_v1(n.id,w.kind,w.id),CASE WHEN m.owner_team_id IS NOT NULL THEN paperboat.node_region_v1(n.id,'team',m.owner_team_id) END) AS region) x
 LEFT JOIN operator_regions r ON r.id=x.region
 WHERE l.machine_id=$1 AND l.measured_at>$2::timestamptz-make_interval(secs=>$3::float8) AND x.region IS NOT NULL
 GROUP BY x.region,l.role,w.kind,w.id ORDER BY l.role,min(l.rtt_ms),x.region LIMIT $4`, machineID, now, Fresh.Seconds(), MaxItems)
@@ -163,6 +164,24 @@ func RelaysSilentSince(ctx context.Context, database *sql.DB, machineID string, 
 		return time.Time{}, nil
 	}
 	return since.UTC(), err
+}
+
+// Why a machine has no relay times (RelaysMissing).
+const (
+	RelaysOffline   = "offline"    // the machine is offline
+	RelaysNone      = "no_relay"   // its workspace has no relay that is ready
+	RelaysSignedOut = "signed_out" // nobody who manages it is signed in on it, and their daemon is what reports
+	RelaysPending   = "pending"    // it can report and has not in the last hour
+)
+
+// RelaysMissing is why a machine without fresh relay times has none.
+func RelaysMissing(ctx context.Context, database *sql.DB, machineID string) (reason string, err error) {
+	err = database.QueryRowContext(ctx, `SELECT CASE WHEN NOT m.online THEN $2
+ WHEN NOT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.roles @> ARRAY['relay']::text[] AND n.state='ready' AND n.ready
+  AND relay_workspace_eligible_v1(n.id,m.user_id,m.owner_team_id)) THEN $3
+ WHEN NOT EXISTS(SELECT 1 FROM cli_client_sessions s WHERE s.user_machine_id=m.id AND s.state='active' AND s.revoked_at IS NULL) THEN $4
+ ELSE $5 END FROM user_machines m WHERE m.id=$1`, machineID, RelaysOffline, RelaysNone, RelaysSignedOut, RelaysPending).Scan(&reason)
+	return reason, err
 }
 
 // Service is the HTTP-facing owner of machine latency.
@@ -225,4 +244,9 @@ ORDER BY l.node_id,l.rtt_ms,l.measured_at DESC`, accountID, nodeIDs, now, Fresh.
 // RelaysSilentSince returns since when no relay has answered the machine.
 func (s *Service) RelaysSilentSince(ctx context.Context, machineID string) (time.Time, error) {
 	return RelaysSilentSince(ctx, s.DB, machineID, s.now())
+}
+
+// RelaysMissing returns why the machine has no fresh relay times.
+func (s *Service) RelaysMissing(ctx context.Context, machineID string) (string, error) {
+	return RelaysMissing(ctx, s.DB, machineID)
 }

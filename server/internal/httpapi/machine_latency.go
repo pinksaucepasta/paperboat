@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -17,6 +18,7 @@ type machineLatencyService interface {
 	SaveRelays(context.Context, string, string, []machinelatency.RelaySample) error
 	List(context.Context, string) ([]machinelatency.Item, error)
 	RelaysSilentSince(context.Context, string) (time.Time, error)
+	RelaysMissing(context.Context, string) (string, error)
 }
 
 type machineLookup interface {
@@ -54,6 +56,11 @@ func machineLatencyList(machines machineLookup, latency machineLatencyService) h
 		data := map[string]any{"items": items}
 		if !since.IsZero() {
 			data["relays_silent_since"] = since
+		} else if !slices.ContainsFunc(items, func(item machinelatency.Item) bool { return item.Role == "relay" }) {
+			if data["relays_missing"], err = latency.RelaysMissing(r.Context(), machine.ID); err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}

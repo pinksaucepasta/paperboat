@@ -1881,7 +1881,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       routeDomains.filter((row) => row.tunnel_id === m[1]),
       url,
     )
-  if (/^machines\/[^/]+\/network-latency$/.test(path)) return { items: many ? latencies : [] }
+  if (/^machines\/[^/]+\/network-latency$/.test(path)) return many ? { items: latencies } : { items: [], relays_missing: "pending" }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/)))
     return named("TunnelHealth", {
       overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready",

@@ -17413,6 +17413,11 @@ export interface components {
              * @description No relay has answered the machine since then, as it reported; absent otherwise.
              */
             relays_silent_since?: string;
+            /**
+             * @description Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour.
+             * @enum {string}
+             */
+            relays_missing?: "offline" | "no_relay" | "signed_out" | "pending";
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
