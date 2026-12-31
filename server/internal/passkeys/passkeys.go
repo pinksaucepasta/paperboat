@@ -335,6 +335,17 @@ func (a *App) AddTx(ctx context.Context, tx *db.Tx, owner string, response []byt
 	return name, err
 }
 
+// verifiable refuses an RSA key so large that each sign-in with it would keep this server busy. Prior art: pocket-id
+// backend/internal/service/webauthn_service.go.
+func verifiable(key []byte) bool {
+	parsed, err := webauthncose.ParsePublicKey(key)
+	if err != nil {
+		return false
+	}
+	rsa, is := parsed.(webauthncose.RSAPublicKeyData)
+	return !is || len(rsa.Modulus) <= maxModulus
+}
+
 // AnswerOfferTx keeps that the owner added a passkey, or does not want to. No sign-in offers one again.
 func (a *App) AnswerOfferTx(ctx context.Context, tx *db.Tx, owner string) error {
 	table, where, _ := strings.Cut(a.offer, " WHERE ")
