@@ -509,6 +509,23 @@ CREATE OR REPLACE FUNCTION paperboat.machine_exit_authorities(actor text, machin
 $$;
 -- +goose StatementEnd
 
+-- 486's, of a team's machine whoever added it: its tunnels are stored under that account, also once it has left the team, and
+-- no edge was allowed to serve them then.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.node_workspace_edge_candidate(wanted_node text, wanted_account text, wanted_team text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE
+ SET plan_cache_mode TO 'force_generic_plan'
+AS $function$
+BEGIN
+ RETURN (SELECT (wanted_team IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_members member WHERE member.team_id=wanted_team AND member.account_id=wanted_account AND member.active)
+  OR EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.user_id=wanted_account AND m.owner_team_id=wanted_team AND m.deleted_at IS NULL AND m.revoked_at IS NULL))
+ AND paperboat.node_edge_eligible_core(wanted_node,wanted_account,wanted_team));
+END
+$function$;
+-- +goose StatementEnd
+
 -- 837's view; new: a team's machine whose adder's account ended.
 CREATE OR REPLACE VIEW paperboat.inspector_native_admissions AS
  SELECT i.credential_id,

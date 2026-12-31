@@ -148,10 +148,11 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatalf("an impossible address: %v", err)
 	}
 
+	// Not the morning list, which is due too when the test's three minutes pass its hour.
 	mails := func() int {
 		t.Helper()
 		var n int
-		if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'installation-problems:%' AND payload::text LIKE '%'||$1||'%'`, address).Scan(&n); err != nil {
+		if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'installation-problems:%' AND payload::text LIKE '%'||$1||'%' AND payload::text NOT LIKE '%Paperboat this morning%'`, address).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

@@ -17,6 +17,7 @@ type membershipStripeFake struct {
 	subs    map[string]billing.StripeSubscription
 	fail    map[string]bool
 	updates map[string]int
+	decline map[string]bool // the card is refused, for good
 	results map[string]billing.SeatPreview
 	// probe runs at the start of every provider call (outside f.mu); seat tests use it to prove the
 	// call is made without holding the team write lock.
@@ -24,6 +25,7 @@ type membershipStripeFake struct {
 	probed []error
 	// reductions records every ChangeSeats call.
 	reductions []billing.SeatChange
+	declines   int
 }
 
 func (f *membershipStripeFake) runProbe() {
@@ -83,6 +85,10 @@ func (f *membershipStripeFake) ChangeSeats(_ context.Context, in billing.SeatCha
 	}
 	if out, ok := f.results[key]; ok {
 		return out, nil
+	}
+	if f.decline[in.SubscriptionID] {
+		f.declines++
+		return billing.SeatPreview{}, billing.StripeAPIError{StatusCode: 402}
 	}
 	out := in.Preview
 	f.results[key] = out

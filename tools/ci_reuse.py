@@ -87,9 +87,11 @@ PACKAGE_KEYS = {
     # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                  Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")),
-                # console/lib/inspector/channel.test.ts reads the refusals out of these
+                # Go files console/lib/*.test.ts read: inspector/channel, services, mcp-agents, device-type, policy
                 ("cli/internal/hostruntime/inspectorapi/service.go", "cli/internal/inspector/capture.go", "cli/internal/inspector/replay.go",
-                 "cli/internal/inspector/replay_edit.go"), None),
+                 "cli/internal/inspector/replay_edit.go", "cli/cmd/pb/service_target.go", "shared/machineservices/services.go",
+                 "cli/internal/agentskill/agentskill.go", "shared/mcpcatalog/links.go", "shared/mcpcatalog/machines.go",
+                 "shared/mcpcatalog/network.go", "shared/mcpcatalog/workspace.go", "shared/devicetype/devicetype.go", "shared/policy/policy.go"), None),
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
@@ -120,7 +122,7 @@ GROUPS = {
     "helper": (("helper",), ["helper"]),
     "server": (("server",), ["server-lint", *shards("server", 4)]),
     "scim": ((), ["scim"]),  # ONLY
-    "console": (("console",), ["console"]),
+    "console": (("console",), shards("console", 4)),
     "admin": (("admin",), ["admin"]),
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
