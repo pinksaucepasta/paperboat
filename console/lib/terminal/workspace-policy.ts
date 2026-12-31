@@ -17,4 +17,4 @@ export const limitOf = (policy: AccessPolicy["workspace_policy"], email: string)
 
 /** Beside a domain or an address outside the team, while the policy has rules about some people; "" for the others. */
 export const undecidedText = (policy: AccessPolicy["workspace_policy"], entry: string, policyName: string) =>
-  policy.undecided.includes(entry) ? `${policyName} decides when they join` : ""
+  policy.undecided.includes(entry) ? `${policyName} may apply` : ""

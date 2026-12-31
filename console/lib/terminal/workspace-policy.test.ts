@@ -30,7 +30,7 @@ test("only a domain or an outside address is left to the policy when they join",
     people: {},
     undecided: ["*@example.test"],
   }
-  expect(undecidedText(policy, "*@example.test", "team policy")).toBe("team policy decides when they join")
+  expect(undecidedText(policy, "*@example.test", "team policy")).toBe("team policy may apply")
   expect(undecidedText(policy, "bo@example.test", "team policy")).toBe("")
   expect(undecidedText({ ...policy, undecided: [] }, "*@example.test", "team policy")).toBe("")
 })
