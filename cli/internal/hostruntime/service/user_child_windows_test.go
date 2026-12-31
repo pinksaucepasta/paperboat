@@ -175,8 +175,8 @@ func TestReleasedChildsProfileGoesWithTheChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := func() bool {
-		var flags uint32
-		return windows.GetHandleInformation(windows.Handle(token), &flags) == nil
+		_, err := token.GetTokenUser()
+		return err == nil
 	}
 	child := &UserChild{done: make(chan struct{}), profile: &loadedOwnerProfile{token: token}}
 	if err := child.Release(); err != nil {
