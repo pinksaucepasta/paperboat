@@ -2,7 +2,6 @@ package mesh
 
 import (
 	"context"
-	"net"
 	"net/netip"
 	"testing"
 	"time"

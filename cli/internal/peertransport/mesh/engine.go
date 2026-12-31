@@ -440,7 +440,8 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 	// derp.go derpRoute, issue 150).
 	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
 	_ = lb.setPeerRelayRegion(src, regionID)
-	if _, err := mc.SendDERPPacketTo(src, regionID, answer.encode()); err == nil {
+	// A question to every process has several answers and the peer takes one: another process's addresses would lead it away again.
+	if _, err := mc.SendDERPPacketTo(src, regionID, answer.encode()); err == nil && !question.all {
 		// The client's peer map is installed before it sends the meow.
 		// Advertise after the acknowledgment on the same DERP route so
 		// it can process our endpoints before probing directly.

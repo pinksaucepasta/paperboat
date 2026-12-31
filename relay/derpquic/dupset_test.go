@@ -226,11 +226,11 @@ func TestAPeerMaySendWhileOneWorkerAdmitsIt(t *testing.T) {
 	}
 	s.registerLocked(q.key, newer)
 	now := time.Now()
-	if s.authorizedLocked(p, newer, now) || !s.sendAuthorized(p, q.key, now) {
+	if s.authorizedLocked(p, newer, now) || !s.sendAuthorized(p, q.key, NewestProcess, now) {
 		t.Fatal("the older worker's peer was refused")
 	}
 	s.unregisterLocked(q)
-	if s.sendAuthorized(p, q.key, now) {
+	if s.sendAuthorized(p, q.key, NewestProcess, now) {
 		t.Fatal("a peer no worker admits may send")
 	}
 }

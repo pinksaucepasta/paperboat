@@ -240,10 +240,10 @@ func TestMeshNeverReforwards(t *testing.T) {
 	_, _, ca, _ := pairedClients(t, a, b)
 	x := key.NewNode().Public() // connected nowhere; each relay believes the other holds it
 	a.mesh.mu.Lock()
-	a.mesh.addHolderLocked(x, a.mesh.links["relay-b"])
+	a.mesh.addHolderLocked(x, NewestProcess, a.mesh.links["relay-b"])
 	a.mesh.mu.Unlock()
 	b.mesh.mu.Lock()
-	b.mesh.addHolderLocked(x, b.mesh.links["relay"])
+	b.mesh.addHolderLocked(x, NewestProcess, b.mesh.links["relay"])
 	b.mesh.mu.Unlock()
 	eventually(t, func() bool { ca.Send(x, payloadOf(100)); return b.mesh.loopRefused.Load() > 0 })
 	time.Sleep(200 * time.Millisecond)

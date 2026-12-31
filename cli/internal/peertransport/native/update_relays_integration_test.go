@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -182,6 +183,14 @@ func (m *updatedMachine) serve(number uint32, relays []tailnet.RegionalNode) (*t
 	return authority, owner
 }
 
+// command is a stream that ends with its session, as a pb command does.
+type command struct {
+	net.Conn
+	session *native.Session
+}
+
+func (c command) Close() error { return errors.Join(c.Conn.Close(), c.session.Close()) }
+
 // open is a new command of the computer.
 func (m *updatedMachine) open(within time.Duration) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(m.t.Context(), within)
@@ -194,12 +203,16 @@ func (m *updatedMachine) open(within time.Duration) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.t.Cleanup(func() { _ = session.Close() })
 	header, err := streamauth.New("loss-op", "terminal", fmt.Sprintf("loss-stream-%d", m.step.Add(1)), "credential_terminal", time.Now().Add(2*time.Minute), 1<<20)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, session.Close())
 	}
-	return session.OpenAuthorized(ctx, header, "grant_test", "terminal")
+	stream, err := session.OpenAuthorized(ctx, header, "grant_test", "terminal")
+	if err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	m.t.Cleanup(func() { _ = session.Close() })
+	return command{stream, session}, nil
 }
 
 // answers reports whether what goes in at stream comes back.
@@ -294,10 +307,11 @@ func TestNativeOpenStreamSurvivesAnUpdateWhileTheRelaysChange(t *testing.T) {
 				t.Fatal("the computer uses both processes at once")
 			}
 			_ = stream.Close()
-			for deadline := time.Now().Add(30 * time.Second); nextOwner.OpenSessions() == 0; time.Sleep(500 * time.Millisecond) {
+			for deadline := time.Now().Add(30 * time.Second); nextOwner.OpenSessions() == 0; {
 				if time.Now().After(deadline) {
 					t.Fatal("new commands still go to the old pb after the last stream there has ended")
 				}
+				time.Sleep(6 * time.Second) // a command within 5 s shares the connection of the one before
 				if opened, err := m.open(10 * time.Second); err == nil {
 					_ = opened.Close()
 				}
