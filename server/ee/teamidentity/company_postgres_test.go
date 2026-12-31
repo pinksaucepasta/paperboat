@@ -851,6 +851,18 @@ func TestPostgresCompanySignInOfSomebodyDeleted(t *testing.T) {
 	c.refused("deleted there and here", ErrAccessOff, err)
 	c.person("gone", email)
 
+	// However many are deleted after them, they stay out; a provider that deletes without end adds nobody new.
+	kept := maxRemoved
+	t.Cleanup(func() { maxRemoved = kept })
+	later := []string{f.user("later-a" + c.x + "@" + c.domain), f.user("later-b" + c.x + "@" + c.domain)}
+	maxRemoved = 1
+	for _, id := range later {
+		f.want(204, "DELETE", "/Users/"+id, "")
+	}
+	out("deleted before others")
+	next := "next" + c.x + "@" + c.domain
+	f.want(403, "POST", "/Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"`+next+`","emails":[{"primary":true,"type":"work","value":"`+next+`"}],"active":true}`)
+
 	if _, err = c.StopSCIM(c.ctx, c.owner, c.team); err != nil {
 		t.Fatal(err)
 	}

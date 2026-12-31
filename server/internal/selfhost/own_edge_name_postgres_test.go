@@ -118,6 +118,18 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,'[{"id":"r1"}]','verified',now(),now()) 
 		t.Fatalf("%d addresses %v, want %d with the only edge of its region", len(got), got, tunnelcert.MaxDesiredAddressRecords)
 	}
 
+	// With IPv6 too, which is an answer of its own: as many again, so two full regions are listed with both addresses.
+	set("b", "public_ingress_ipv6='2001:db8::b'")
+	for i := range tunnelcert.MaxDesiredAddressRecords + 2 {
+		set(fmt.Sprintf("m%02d", i), fmt.Sprintf("public_ingress_ipv6='2001:db8::1:%d'", i+1))
+	}
+	if err := n.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := names.reconciled[host]; len(got) != 2*tunnelcert.MaxDesiredAddressRecords || !slices.Contains(got, "192.0.2.2") || !slices.Contains(got, "2001:db8::b") {
+		t.Fatalf("%d addresses %v, want %d of each kind with both of the only edge of its region", len(got), got, tunnelcert.MaxDesiredAddressRecords)
+	}
+
 	// no tunnel can have the name, and a region's label is never one
 	var reserved bool
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT paperboat.tunnel_region_label_reserved_v1($1) AND paperboat.own_workspace_label_v1('team',$2)<>$1 AND paperboat.own_workspace_label_v1('account',$3)<>$1`, label(owner), owner, stranger).Scan(&reserved); err != nil || !reserved {

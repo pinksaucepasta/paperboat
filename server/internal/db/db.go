@@ -107,8 +107,10 @@ func Open(cfg config.Database) (*DB, error) {
 		_, err := conn.Exec(ctx, `SET statement_timeout = 0; SET lock_timeout = 0; SET idle_in_transaction_session_timeout = 0`)
 		return err
 	}
-	// shortcut: a failed lookup keeps the configured sizes (behind a proxy that hides the server's limit); upgrade to a hard error if prod ever sits behind one.
-	if usable, err := usableConnections(directConfig.ConnConfig); err == nil {
+	// A failed lookup keeps the configured sizes: a database that is down now must not keep the server from starting.
+	if usable, err := usableConnections(directConfig.ConnConfig); err != nil {
+		slog.Warn("database connection limit unknown; the configured pool sizes stay", "request_connections", poolConfig.MaxConns, "direct_connections", directConfig.MaxConns, "error", err)
+	} else {
 		poolConfig.MaxConns, directConfig.MaxConns = fitPoolSizes(poolConfig.MaxConns, directConfig.MaxConns, usable)
 	}
 	raw, err := pgxpool.NewWithConfig(context.Background(), poolConfig)

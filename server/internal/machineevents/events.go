@@ -618,8 +618,9 @@ func appKey(account string) string { return appPrefix + account }
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }
 
-// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t.
-const teamKeys = `SELECT 'team:'||t.team_id FROM paperboat.team_members t`
+// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t, and
+// that of everybody ("team:", migration 1366).
+const teamKeys = `SELECT 'team:' UNION ALL SELECT 'team:'||t.team_id FROM paperboat.team_members t`
 
 func (h *Hub) changed(ctx context.Context, current, known map[string]int64) (map[string]int64, error) {
 	changed := map[string]int64{}

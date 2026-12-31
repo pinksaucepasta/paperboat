@@ -3115,6 +3115,7 @@ type SelfhostUpdateRequest struct {
 	SupportReference string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	WayBackHours     int32
 }
 
 type ServiceAddressCounter struct {
@@ -3424,9 +3425,8 @@ type TeamDirectoryGroupRole struct {
 }
 
 type TeamDirectoryRemoved struct {
-	TeamID    string
-	Address   []byte
-	RemovedAt time.Time
+	TeamID  string
+	Address []byte
 }
 
 type TeamDomainProof struct {

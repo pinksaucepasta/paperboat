@@ -800,6 +800,7 @@ bright_white
 bright_yellow
 broadcast
 broadcaster
+broke
 broken
 broken_pipe
 broker
@@ -2023,6 +2024,7 @@ dimensions
 dir
 direct
 direct_bytes
+direct_connections
 direct_dsn
 direct_http
 direct_max_conns
@@ -2983,6 +2985,7 @@ goaway
 goes
 going
 gone
+gone_routes
 good
 google
 google_cloud_dns
@@ -3690,6 +3693,7 @@ ip_rules
 ip_rules_unavailable
 ipblocks
 ipc
+iptables
 ipv
 ipv4
 ipv6
@@ -4713,6 +4717,7 @@ network_unavailable
 network_unreachable
 network_waiting
 networkadaptation
+networking
 networkmonitor
 networkrecovery
 networks
@@ -5284,6 +5289,7 @@ panic_recovery
 panicked
 paperboat
 paperboat-dev
+paperboat-dev-services
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -6724,6 +6730,7 @@ request_body_too_large
 request_busy
 request_bytes
 request_ciphertext
+request_connections
 request_digest
 request_failed
 request_hash
@@ -7596,6 +7603,7 @@ sink
 site_url
 size
 size_bytes
+sizes
 skill
 skip
 skipped
@@ -8737,6 +8745,7 @@ unknown_user
 unknown_vault
 unless
 unlink
+unload
 unlock
 unlocked
 unmarshal
@@ -9088,6 +9097,8 @@ watch
 watchdog_failure
 watcher
 way
+way_back
+way_back_hours
 web
 webhook
 webhook_url

@@ -301,7 +301,7 @@ func TestExactLeafIssuanceBudgetFollowsVerifiedDomainOnPostgres(t *testing.T) {
 	}
 	domain.LeafHostname = "next.example.test"
 	domain.EdgeTargets = []EdgeTarget{{NodeID: "edge_new", ProcessEpoch: "epoch-new", Generation: 1}}
-	if _, err := coordinator.Ensure(ctx, domain); !errors.Is(err, ErrIssuerRateLimited) || len(issuer.seen) != 16 {
+	if _, err := coordinator.Ensure(ctx, domain); !errors.Is(err, ErrLeafBudget) || len(issuer.seen) != 16 {
 		t.Fatalf("changing edge bypassed the issuance budget: issuer calls=%d, err=%v", len(issuer.seen), err)
 	}
 	other := domain
