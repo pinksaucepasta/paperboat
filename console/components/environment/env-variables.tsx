@@ -47,7 +47,7 @@ export function Variables({ machine: tabMachine }: { machine?: Machine }) {
 const placesOf = (rows: Row[]) =>
   rows
     .flatMap((row) => [row.place, ...(row.replaces ?? [])])
-    .filter((place) => !inVault(place))
+    .filter((place): place is EnvScope => !inVault(place))
     .filter((place, index, all) => all.findIndex((other) => samePlace(other, place)) === index)
 
 function VariableList({

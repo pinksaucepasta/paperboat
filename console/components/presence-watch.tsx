@@ -1,6 +1,6 @@
 "use client"
 
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { skipToken, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { usePathname } from "next/navigation"
 import { useEffect, useSyncExternalStore } from "react"
 import { toast } from "sonner"
@@ -24,7 +24,7 @@ export function PresenceWatch() {
 /** While the variables are unlocked, new machines get theirs: once now, and after the changes the server tells of. */
 function useEnvDelivery(client: QueryClient) {
   const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
-  const { data: generation } = useQuery<string>({ queryKey: queryKeys.presence, enabled: false })
+  const { data: generation } = useQuery<string>({ queryKey: queryKeys.presence, queryFn: skipToken })
   useEffect(() => {
     if (!unlocked) return
     void (async () => {
