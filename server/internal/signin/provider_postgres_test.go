@@ -450,7 +450,7 @@ func TestEveryAdminNeedsAnAuthenticator(t *testing.T) {
 			t.Fatalf("%s with a wrong password: %v", wrong, err)
 		}
 	}
-	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
+	f.Claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeConnect, id)
 	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, id); err != nil {
 		t.Fatal(err)
