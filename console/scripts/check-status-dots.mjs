@@ -103,7 +103,13 @@ const places = [
   ],
   // What a terminal's program says about its work: every state, a name that is cut, and a machine that is away.
   ["terminal-states", "/terminals", undefined, undefined, 9],
-  ["terminal-tabs", "/terminals/term_1", undefined, undefined, 9],
+  [
+    "terminal-tabs",
+    "/terminals/term_5",
+    async (page) => page.getByRole("tab", { name: "Needs you" }).first().waitFor(),
+    undefined,
+    9,
+  ],
   [
     "palette",
     "/",

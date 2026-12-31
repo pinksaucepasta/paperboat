@@ -26,7 +26,7 @@ const wideTitles = [
   "tunnels-ended-menu-temporary",
 ];
 const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
-const tabletTitles = ["terminals", "terminal-tabs"];
+const tabletTitles = ["terminals", "terminal-tabs", "terminal-tabs-end"];
 const tabletLooks = ["light-768", "dark-768"];
 const takes = ["before", "again", "after"];
 
@@ -578,6 +578,7 @@ export const lists = [
   ["terminals", "/terminals"],
   ["terminals-many", "/terminals", undefined, false, "personal", "", "many"],
   ["terminal-tabs", "/terminals/term_1"],
+  ["terminal-tabs-end", "/terminals/term_9"],
   ["terminals-recordings", "/terminals", recordings],
   ["terminals-recordings-team", "/terminals", recordings, false, "acme"],
   ["tunnels", "/tunnels"],
