@@ -154,7 +154,9 @@ export function PasskeyOffer({
   const busy = make.isPending || leave.isPending
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">Next time, sign in with your fingerprint, face or PIN.</p>
+      <p className="text-sm text-balance text-muted-foreground">
+        Next time, sign in with your fingerprint, face or PIN.
+      </p>
       <Failed error={make.error} />
       <Button size="lg" disabled={busy} onClick={() => make.mutate()}>
         {make.isPending ? "Adding…" : "Add passkey"}
