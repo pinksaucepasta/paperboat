@@ -449,7 +449,15 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 			if err != nil {
 				return "", err
 			}
-			return companySignInPage(ctx, client, team)
+			page, err := companySignInPage(ctx, client, team)
+			if err != nil || page == "" {
+				return "", err
+			}
+			_, _, profile, err := e2eeWorkspaceIdentity(actionContext(command, nil))
+			if err != nil {
+				return "", err
+			}
+			return page, tokenNeedsApproval(profile)
 		},
 		teamSignedIn: func(ctx context.Context, team string) error {
 			client, err := backendForCommand(command)

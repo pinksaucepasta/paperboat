@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
@@ -66,6 +67,15 @@ func companySignIn(command *cobra.Command, client *api.Client, account string, t
 	err = wait(ctx)
 	end(err == nil)
 	return err
+}
+
+// tokenNeedsApproval is the refusal of an API token in a team that wants a company sign-in: the token's person approves it
+// in the console, and a sign-in here would change nothing.
+func tokenNeedsApproval(profile config.Profile) error {
+	if !profile.ServerAuthorized {
+		return nil
+	}
+	return &api.APIError{Status: http.StatusForbidden, Code: api.TeamApprovalRequiredCode}
 }
 
 // companySignInPage is where the account signs in to team, or "" when it needs no sign-in there (any more).

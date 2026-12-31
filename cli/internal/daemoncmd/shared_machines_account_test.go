@@ -163,8 +163,11 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 	if _, err := lookup.join(t.Context(), nil, scoped, true); err != nil {
 		t.Fatal(err)
 	}
-	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 {
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || account.Workspaces[0].NeedsSignIn {
 		t.Fatalf("account %+v: %v", account, err)
+	}
+	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
+		t.Fatalf("the mark is lost with the next pass: %+v: %v", account, err)
 	}
 }
 

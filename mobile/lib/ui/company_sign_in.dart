@@ -39,8 +39,8 @@ class _CompanySignIn extends StatefulWidget {
 }
 
 class _CompanySignInState extends State<_CompanySignIn> {
-  /// The server's own limit for one sign-in.
-  static const _limit = Duration(minutes: 10);
+  /// Time for the company's page and the codes that are mailed on the way.
+  static const _limit = Duration(minutes: 20);
 
   bool _waiting = false;
   bool _checking = false;

@@ -130,10 +130,15 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	}
 	wait.Wait()
 	for index, err := range failures {
+		if signInDue(err) { // it ran out since the lookup: this is the first to hear it
+			account.Workspaces[index].NeedsSignIn = true
+			c.signInRanOut(account.Workspaces[index].ID)
+			continue
+		}
 		var unavailable *api.WorkspaceAccessError
 		var refused *api.APIError
 		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
-		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) && !signInDue(err) {
+		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) {
 			c.mu.Lock()
 			c.inbox = nil // the next account reads them all
 			c.mu.Unlock()
@@ -150,6 +155,18 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	c.inbox = counts
 	c.mu.Unlock()
 	return account, nil
+}
+
+// signInRanOut marks team in the last lookup until the next one.
+func (c *teamSharedMachines) signInRanOut(team string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.workspaces = slices.Clone(c.workspaces)
+	for index := range c.workspaces {
+		if c.workspaces[index].ID == team {
+			c.workspaces[index].SSORequired, c.workspaces[index].SSOSignedIn = true, nil
+		}
+	}
 }
 
 // names says which machine each local name means: only the selected workspace's machines carry names, as on the
@@ -228,10 +245,10 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 	return machines
 }
 
-// signInDue is a refusal that only waits for the team's company sign-in.
+// signInDue is a refusal that only waits for the team's company sign-in, or an API token's approval after one.
 func signInDue(err error) bool {
 	var refused *api.APIError
-	return errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
+	return errors.As(err, &refused) && (refused.Code == api.TeamSSORequiredCode || refused.Code == api.TeamApprovalRequiredCode)
 }
 
 // teamLookup is one answer of listTeamSharedMachines.

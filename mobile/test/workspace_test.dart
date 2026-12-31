@@ -324,7 +324,7 @@ void main() {
     expect(models.workspace.current?.name, 'Globex');
   });
 
-  testWidgets('a company sign-in nobody finishes ends after ten minutes', (
+  testWidgets('a company sign-in nobody finishes ends after twenty minutes', (
     tester,
   ) async {
     final core = coreIn(personal);
@@ -333,7 +333,7 @@ void main() {
     await choose(tester, 'Globex');
     await tester.tap(find.text('Sign in'));
     await settle(tester);
-    await tester.pump(const Duration(minutes: 10));
+    await tester.pump(const Duration(minutes: 20));
     await tick(tester);
     expect(
       find.text('You did not finish the company sign-in in time.'),

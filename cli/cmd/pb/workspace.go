@@ -88,6 +88,9 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	}
 	use := func(id string) (bool, error) {
 		if index := slices.IndexFunc(workspaces, func(item clientapi.Workspace) bool { return item.ID == id }); index >= 0 && workspaces[index].NeedsSignIn() {
+			if err := tokenNeedsApproval(profile); err != nil {
+				return false, err
+			}
 			if err := companySignIn(command, client, profile.Account.Email, workspaces[index]); err != nil {
 				return false, err
 			}

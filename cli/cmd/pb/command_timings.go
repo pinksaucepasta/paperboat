@@ -90,7 +90,7 @@ func defaultCommandTimings() commandTimings {
 		discoverPollMaximum:     3 * time.Second,
 		portCheckWait:           10 * time.Second,
 		portCheckPoll:           500 * time.Millisecond,
-		companySignInWait:       10 * time.Minute,
+		companySignInWait:       20 * time.Minute,
 		companySignInPoll:       3 * time.Second,
 	}
 }

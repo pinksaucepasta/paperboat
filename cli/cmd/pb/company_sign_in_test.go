@@ -170,6 +170,29 @@ func TestScriptsNeverWaitForACompanySignIn(t *testing.T) {
 	}
 }
 
+// The person behind an API token approves it in the console; a sign-in here would change nothing.
+func TestAnAPITokenIsNotAskedToSignInAtTheCompany(t *testing.T) {
+	team := newCompanyTeam(t)
+	dir := filepath.Join(filepath.Dir(team.configPath), "credentials")
+	store := config.ProfileStore{Path: dir, Secrets: config.FileSecretStore{Dir: filepath.Join(dir, "secrets")}}
+	profile, err := store.Load(team.serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := store.CredentialFor(team.serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.ServerAuthorized = true
+	if err := store.Save(profile, credential); err != nil {
+		t.Fatal(err)
+	}
+	code, output := team.run(t.Context(), "switch", "team-a")
+	if code == 0 || team.saved(t) != "" || len(team.opened) != 0 || team.asked.Load() != 0 || !strings.Contains(output, api.PublicMessage(api.TeamApprovalRequiredCode)) {
+		t.Fatalf("exit %d, saved %q, opened %v, asked %d\n%s", code, team.saved(t), team.opened, team.asked.Load(), output)
+	}
+}
+
 func TestACompanySignInThatDoesNotHappenKeepsTheWorkspace(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*companyTeam, context.CancelFunc)
