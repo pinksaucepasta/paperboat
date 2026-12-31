@@ -392,7 +392,7 @@ func (s *Service) Delete(ctx context.Context, accountID, id string, expectedGene
 	if err == nil {
 		_, err = managedHost(ctx, tx, accountID, machine, ` FOR SHARE OF m`)
 	}
-	if err == sql.ErrNoRows || err == ErrDenied {
+	if err == sql.ErrNoRows {
 		return ErrConflict
 	}
 	if err != nil {
