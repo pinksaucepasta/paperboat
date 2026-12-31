@@ -3,6 +3,7 @@ package containers
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -39,7 +40,7 @@ func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	if info, statErr := os.Stat(pageCAFile(dir)); err != nil || statErr != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("the page's user cannot read the server's CA: %v %v %v", info, err, statErr)
 	}
-	if got, err := LoadProxyConfig(dir); err != nil || got != c || !PagesInstalled(dir) || ServerInstalled(dir) {
+	if got, err := LoadProxyConfig(dir); err != nil || !reflect.DeepEqual(got, c) || !PagesInstalled(dir) || ServerInstalled(dir) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if !slices.Equal(c.Hosts(), []string{"app.boat.example.test"}) {
