@@ -51,7 +51,7 @@ type SignedDistributionNodeIdentityResolver struct {
 	now    func() time.Time
 }
 
-// ProofNonceReserver records a proof nonce once across every server instance (db.DB.ReserveProofNonce, F21-53).
+// ProofNonceReserver records a proof nonce once across every server instance (db.DB.ReserveProofNonce).
 type ProofNonceReserver interface {
 	ReserveProofNonce(ctx context.Context, signer, nonce, method string, issued, expires time.Time) (bool, error)
 }

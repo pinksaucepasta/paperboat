@@ -9,11 +9,11 @@ import (
 
 // maximumOfflinePeers bounds the CLI endpoints a host's document names for offline session starts (the most recently
 // used sessions of every account that may start a session there), and the team hosts a member's CLI document names.
-// At 32 an account's busy endpoints crowded a member's out, and its pb ssh to a team machine was refused
-// (scope_rejected). 400 peers at five capabilities stay within half of peernetwork.MaxScopes; the document loops stop
-// adding at the bound rather than failing (Tailscale's netmap names every peer the policy allows). Within the bound the
-// host's endpoints are shared fairly between accounts (offlineAccessPeers ranks each account's own, newest first), so
-// one account with hundreds of endpoints cannot take every slot from the others. A var only so a test can lower it.
+// A low bound lets an account's busy endpoints crowd a member's out, whose pb ssh is then refused (scope_rejected).
+// 400 peers at five capabilities stay within half of peernetwork.MaxScopes; the document loops stop adding at the
+// bound rather than failing. Within the bound the host's endpoints are shared fairly between accounts
+// (offlineAccessPeers ranks each account's own, newest first), so one account cannot take every slot from the others.
+// A var only so a test can lower it.
 var maximumOfflinePeers = 400
 
 // offlineCapabilities maps the policy capability that decides a session (machine_capability_allowed, the same
@@ -39,13 +39,13 @@ type offlinePeer struct {
 	teams  []string // that let the member in, from teamHostPeers
 }
 
-// offlineAccessPeers compiles the session rights a host keeps while the control plane is unreachable (PLAN 3b
-// offline-capable authority, F21-11): for every active CLI endpoint of the host's active owner or of an active member
-// of a non-suspended team the host is shared with, the capabilities that account may start on the host now, decided
-// by the functions online descriptors use (machine_capability_allowed for the owner, team_machine_capability_allowed
-// per team); nothing for a host whose environment is not active. A capability that needs the control plane (none
-// today; per-operation approval or step-up would) is left out. The generation is the greatest of the deciding inputs'
-// versions (binding, workspace policy, membership), so the daemon sees any policy change as a new scope.
+// offlineAccessPeers compiles the session rights a host keeps while the control plane is unreachable: for every active
+// CLI endpoint of the host's active owner or of an active member of a non-suspended team the host is shared with, the
+// capabilities that account may start on the host now, decided by the functions online descriptors use
+// (machine_capability_allowed for the owner, team_machine_capability_allowed per team); nothing for a host whose
+// environment is not active. A capability that needs the control plane (none today; per-operation approval or step-up
+// would) is left out. The generation is the greatest of the deciding inputs' versions (binding, workspace policy,
+// membership), so the daemon sees any policy change as a new scope.
 func offlineAccessPeers(ctx context.Context, tx *sql.Tx, self networkBinding, now time.Time, mesh map[string]networkBinding, meshExpiry time.Time) ([]offlinePeer, error) {
 	rows, err := tx.QueryContext(ctx, `WITH host AS (
  SELECT m.id,m.user_id,m.owner_team_id FROM paperboat.user_machines m
@@ -121,13 +121,10 @@ func networkNames() []string {
 	return out
 }
 
-// teamHostPeers is offlineAccessPeers seen from the member's CLI: the active hosts of the teams the CLI's account is an
-// active member of, with the capabilities the member may start there (team_machine_capability_allowed, the decision the
-// host's own document applies). SSH to a team machine makes no control-plane request, so no access session puts the host
-// in the CLI's document; without these dial scopes the client refuses the peer ("peer network admission refused").
-// The generation is the greatest of the deciding inputs' versions, as for the host's side.
-// A team-owned machine enrolled by this very account (the usual owner who transferred it) belongs to no personal mesh
-// (personalNetworkPeers takes owner_team_id IS NULL), so it is named here too.
+// teamHostPeers is offlineAccessPeers seen from the member's CLI: the active hosts of the member's teams with the
+// capabilities the member may start there. SSH to a team machine makes no control-plane request, so without these dial
+// scopes the client refuses the peer. A team-owned machine this account itself enrolled is in no personal mesh, so it
+// is named here too.
 func teamHostPeers(ctx context.Context, tx *sql.Tx, account string, now time.Time) ([]offlinePeer, error) {
 	// The generation is taken over every team that shares the host with the member, allowed or not, as the host's own
 	// document does (offlineAccessPeers accounts): the relay pairs the two scopes only at one generation.

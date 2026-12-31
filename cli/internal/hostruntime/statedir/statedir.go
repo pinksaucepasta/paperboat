@@ -103,7 +103,7 @@ func RecipeBindingFile() string { return filepath.Join(RootDir(), "recipe-bindin
 func SystemEnvAppliedFile() string { return filepath.Join(RootDir(), "systemenv-applied.json") }
 
 // RouteFile is the rollout route (pb config set route) that root processes' own requests carry. They never read
-// user/ (AMENDMENT 1 B8), so the login user's config cannot be their source: `pb config set route` tells paperboatd
+// user/, so the login user's config cannot be their source: `pb config set route` tells paperboatd
 // (OpSetRoute), which writes this file.
 func RouteFile() string { return filepath.Join(RootDir(), "route") }
 

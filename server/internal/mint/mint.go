@@ -151,9 +151,8 @@ type Key struct {
 }
 
 // Provider signs and verifies infrastructure proofs with Ed25519 keys selected by kid.
-// Prior art: teleport lib/auth/rotate.go (a signing key leaves service through a phased
-// state change, never an in-place edit of the set verifiers read); this type keeps one
-// set of keys plus a withdrawn set that is published in the same trust document.
+// A signing key leaves service through a state change, never an in-place edit of the set verifiers
+// read: this type keeps one set of keys plus a withdrawn set that is published in the same trust document.
 type Provider struct {
 	admissionLifetime time.Duration
 	mu                sync.RWMutex
@@ -275,13 +274,16 @@ type CredentialInput struct {
 	RelayCarriers  []string
 	// Email and Name are the person a native_private credential connects; TokenName is the API token or recipe that
 	// connects instead. The machine tells its app (Paperboat-User-* and Paperboat-Token-Name headers).
-	Email, Name, TokenName string
+	// Name is also who sends with a file_transfer or browser_terminal_operation credential, and SourceMachineName from
+	// which machine: the receiving machine keeps both with the file.
+	Email, Name, TokenName, SourceMachineName string
 }
 
 type CredentialClaims struct {
 	Email                  string   `json:"email,omitempty"`
 	Name                   string   `json:"name,omitempty"`
 	TokenName              string   `json:"token_name,omitempty"`
+	SourceMachineName      string   `json:"source_machine_name,omitempty"`
 	Issuer                 string   `json:"iss"`
 	Audience               string   `json:"aud"`
 	Subject                string   `json:"sub"`
@@ -744,6 +746,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["machine_id"], claims["user_id"], claims["account_id"], claims["session_id"] = input.MachineID, input.UserID, input.AccountID, input.SessionID
 		claims["browser_attachment_id"], claims["expected_generation"], claims["policy_generation"] = input.BrowserAttachmentID, input.ExpectedGeneration, input.PolicyGeneration
 		claims["browser_public_key_sha256"] = input.BrowserPublicKeySHA256
+		if input.Name != "" {
+			claims["name"] = input.Name
+		}
 	case "browser_inspector_operation", machinechannel.CredentialClass:
 		// A console inspector or machine channel: no terminal session. Every request on an inspector
 		// channel still carries a per-action inspector grant the machine re-verifies.
@@ -849,6 +854,11 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		}
 		if input.MachineID == "" || input.UserID == "" || input.CLIClientSessionID == "" || !validFileSource(input.SourceMachineID, input.TransferDirection, input.TransferMode, input.OperationID, input.MaxBytes) {
 			return "", errors.New("machine transfer bindings are required")
+		}
+		for name, value := range map[string]string{"name": input.Name, "source_machine_name": input.SourceMachineName} {
+			if value != "" {
+				claims[name] = value
+			}
 		}
 		if input.TransferDirection == "receive" {
 			claims["transfer_direction"] = input.TransferDirection

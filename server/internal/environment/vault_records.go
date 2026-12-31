@@ -385,6 +385,12 @@ func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machin
 	if err != nil {
 		return out, err
 	}
+	// A personal machine reads a team's records only for a launch in that team, as VaultHostLayerContext admits it.
+	if workspace != "personal" && !launch.Recipient.TeamOwned {
+		if err := s.requireLaunchGrant(ctx, machine, actor, workspace); err != nil {
+			return out, err
+		}
+	}
 	var layer *VaultLayerDelivery
 	for i := range launch.Layers {
 		if launch.Layers[i].Source.VaultLayerCoordinate == c {
@@ -414,6 +420,8 @@ func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machin
 			if err := requireVaultTeamMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
 				return err
 			}
+		} else if err := requireVaultWorkspaceOnMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
+			return err
 		}
 		current, err := readVaultLayerTx(ctx, tx, machine, c)
 		if err != nil {

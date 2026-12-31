@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,37 +125,49 @@ ORDER BY s.rank,m.region_id,n.id`)
 	return nodes, nil
 }
 
-// errWildcardRegionsDoNotFit: more serving regions than the answer has room for (one address each); nothing is
+// errWildcardRegionsDoNotFit: more serving regions than the answer has room for (one address of a kind each); nothing is
 // published, so the old records stay rather than a region being dropped.
 var errWildcardRegionsDoNotFit = errors.New("edge wildcard DNS: more serving regions than the answer fits; raise node_capacity.edge_wildcard_max_nodes or disable a region")
 
-// fitWildcardAnswer keeps at most maxNodes nodes and maxAddresses addresses, never dropping a region: nodes come
-// ordered by rank, so each region's first node is met before any second node, and it keeps at least one address
-// (its IPv4) with one address held back for each region still to come. Later ranks take what is left, whole.
+// fitWildcardAnswer keeps at most maxNodes nodes and maxAddresses IPv4 and as many IPv6 addresses (two DNS answers), never dropping a
+// region: nodes come ordered by rank, so each region's first node is met before any second one, and the first address of each kind a
+// region has goes before every other address.
 func fitWildcardAnswer(nodes []wildcardNode, maxNodes, maxAddresses int) ([]wildcardNode, error) {
-	regions := map[string]bool{}
+	type kind struct {
+		region string
+		ipv6   bool
+	}
+	regions, first := map[string]bool{}, map[kind]string{}
 	for _, n := range nodes {
 		regions[n.region] = true
+		for _, address := range n.addresses {
+			if k := (kind{n.region, strings.Contains(address, ":")}); first[k] == "" {
+				first[k] = address
+			}
+		}
 	}
-	pending := len(regions)
-	if pending > maxNodes || pending > maxAddresses {
+	if len(regions) > min(maxNodes, maxAddresses) {
 		return nil, errWildcardRegionsDoNotFit
 	}
-	seen := map[string]bool{}
-	out, used := nodes[:0:0], 0
-	for _, n := range nodes {
-		if seen[n.region] {
-			if len(out) < maxNodes && used+len(n.addresses) <= maxAddresses {
-				out, used = append(out, n), used+len(n.addresses)
+	kept, taken, used := map[string]bool{}, map[string]bool{}, map[bool]int{}
+	for _, firsts := range []bool{true, false} {
+		for _, n := range nodes {
+			for _, address := range n.addresses {
+				ipv6 := strings.Contains(address, ":")
+				if firsts != (first[kind{n.region, ipv6}] == address) || used[ipv6] == maxAddresses || !taken[n.id] && len(taken) == maxNodes {
+					continue
+				}
+				kept[address], taken[n.id] = true, true
+				used[ipv6]++
 			}
-			continue
 		}
-		seen[n.region] = true
-		pending--
-		if room := maxAddresses - used - pending; len(n.addresses) > room {
-			n.addresses = n.addresses[:room]
+	}
+	out := nodes[:0:0]
+	for _, n := range nodes {
+		if taken[n.id] {
+			n.addresses = slices.DeleteFunc(slices.Clone(n.addresses), func(address string) bool { return !kept[address] })
+			out = append(out, n)
 		}
-		out, used = append(out, n), used+len(n.addresses)
 	}
 	return out, nil
 }

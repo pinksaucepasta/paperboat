@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -112,6 +113,46 @@ func TestSourceChanges(t *testing.T) {
 	}
 	if write("a.go", "longer") == before || write("a.sql", "x") == before {
 		t.Error("a changed file does not rebuild the server")
+	}
+}
+
+// What a page build writes itself does not make the next one necessary.
+func TestSourceWithoutBuilt(t *testing.T) {
+	s := &settings{root: t.TempDir()}
+	g := &group{modules: []string{"console", "bun.lock"}}
+	public := filepath.Join(s.root, "console", "public")
+	if err := errors.Join(os.MkdirAll(public, 0o700), os.WriteFile(filepath.Join(s.root, "bun.lock"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.source(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(public, "wasm_exec.js"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := s.source(g); err != nil || after != before {
+		t.Errorf("a built file changes the source: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(s.root, "bun.lock"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := s.source(g); err != nil || after == before {
+		t.Errorf("a changed package does not change the source: %v", err)
+	}
+}
+
+func TestOneRunsAtATime(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range [][2]string{{"dev", "start"}, {"start", "dev"}, {"start", "dev-reset"}, {"dev", "dev"}} {
+		lock, err := hold(t.Context(), dir, c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hold(t.Context(), dir, c[1]); err == nil || !strings.Contains(err.Error(), "make "+c[0]+" is running") {
+			t.Errorf("make %s beside make %s: %v", c[1], c[0], err)
+		}
+		_ = lock.Close()
 	}
 }
 

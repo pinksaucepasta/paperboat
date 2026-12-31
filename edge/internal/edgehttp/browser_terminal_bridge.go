@@ -338,6 +338,8 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 		case <-parent.Done():
 			return parent.Err()
 		case <-subscription.Done():
+			// The shared output of a shell that exited ends just before the host says so.
+			flushHostFrames(ctx, browser, outbound, hostDone)
 			return bridgeEnd{"shared_output", ErrBrowserTerminalHubEnded}
 		case <-stop:
 			flushHostFrames(ctx, browser, outbound, hostDone)

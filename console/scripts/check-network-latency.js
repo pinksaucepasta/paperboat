@@ -10,12 +10,13 @@
   if (!id) return console.table([{ step: "on a machine page", ok: false, detail: location.pathname }])
   const response = await fetch(`/api/v1/machines/${id}/network-latency?workspace=${encodeURIComponent(workspace)}`)
   check("latency endpoint answers", response.ok, `HTTP ${response.status}`)
-  const items = response.ok ? (await response.json()).data.items : []
+  const data = response.ok ? (await response.json()).data : { items: [] }
+  const items = data.items
   const heading = [...document.querySelectorAll("h2")].find((h) => h.innerText.trim() === "Network")
   const section = heading?.closest("section")
   check("Network section is on the page", Boolean(section), "")
   const shown = [...(section?.innerText.matchAll(/(\d+)\s*ms/g) ?? [])].map((m) => Number(m[1])).sort((a, b) => a - b)
-  const reported = items.map((item) => item.rtt_ms).sort((a, b) => a - b)
+  const reported = items.flatMap((item) => item.rtt_ms ?? []).sort((a, b) => a - b)
   check(
     "every reported time is shown",
     reported.every((ms) => shown.includes(ms)),
@@ -24,7 +25,9 @@
   check("no time is shown that was not reported", shown.length === reported.length, `API ${reported}, page ${shown}`)
   check(
     "relays say so when none reported",
-    items.some((i) => i.role === "relay") || /No relay times from/.test(section?.innerText ?? ""),
+    items.some((i) => i.role === "relay") ||
+      Boolean(data.relays_silent_since) ||
+      /No relay times|No relay is ready|measures relays once/.test(section?.innerText ?? ""),
     "",
   )
   check(

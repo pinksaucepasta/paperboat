@@ -62,7 +62,7 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 }
 
 // The ~/.ssh locks go with the login user's cleanup: a root `pb uninstall` never opens a home, so nothing else
-// removes them (it used to try as root on macOS, whose sudo keeps HOME, and failed on the owner check).
+// removes them (root on macOS, whose sudo keeps HOME, would fail on the owner check).
 func TestCleanUserHomeRemovesTheSSHLocksAndOurAuthorizedKeysLine(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)

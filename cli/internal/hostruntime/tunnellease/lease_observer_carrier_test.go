@@ -210,8 +210,7 @@ func (f *fakeLeaseChanges) readCount() int {
 	return f.reads
 }
 
-// A ready temporary tunnel used to re-read its lease every 250 ms for its whole life (~2 GET/s per temporary tunnel on
-// production). Once ready it now reads only when the owner machine's temporary tunnels topic moves.
+// Once ready, a temporary tunnel reads its lease only when the owner machine's temporary tunnels topic moves.
 func TestLeaseObserverCarrierReadsReadyLeaseOnlyOnChange(t *testing.T) {
 	now := time.Now().UTC()
 	ready := Lease{

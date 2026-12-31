@@ -528,3 +528,21 @@ func TestAddressesInScopes(t *testing.T) {
 		t.Errorf("%+v %v", rows, errs)
 	}
 }
+
+// A published port is reached through its name and through what is allowed on its machine, on that port alone.
+func TestWhoCanReachAPublishedPort(t *testing.T) {
+	inv := team()
+	inv.Services = slices.Clone(inv.Services)
+	inv.Services[slices.IndexFunc(inv.Services, func(s Service) bool { return s.ID == "sv-app" })].Port = 8080
+	c := mustCompile(t, `{"allow_private_access": true, "rules": [
+		{"src": ["user:ana@example.test"], "dst": ["service:runner/app"], "allow": ["private_access"]},
+		{"src": ["user:bo@example.test"], "dst": ["machine:runner"], "allow": ["private_access"], "ports": [8080]},
+		{"src": ["user:cy@example.test"], "dst": ["machine:runner"], "allow": ["private_access"], "ports": [5432]}]}`, inv)
+	var who []string
+	for _, a := range c.WhoCan(service("sv-app"), ActionPrivateAccess) {
+		who = append(who, a.Subject)
+	}
+	if slices.Sort(who); !slices.Equal(who, []string{"user:ana@example.test", "user:bo@example.test"}) {
+		t.Fatalf("who can reach the port: %v", who)
+	}
+}

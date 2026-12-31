@@ -121,8 +121,8 @@ func TestSupervisorPipeOnlySystemOpensByName(t *testing.T) {
 	}
 }
 
-// The host child reads its pipe end for EOF while it writes "ready" (daemoncmd runSupervisorPipe). Fresh Windows
-// installs 2026-12-14: on a synchronous child end that write waited behind the read, and paperboatd never saw ready.
+// The host child reads its pipe end for EOF while it writes "ready" (daemoncmd runSupervisorPipe). On a
+// synchronous child end that write waits behind the read, and paperboatd never sees ready.
 func TestSupervisorPipeCarriesReadyWhileTheChildReads(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

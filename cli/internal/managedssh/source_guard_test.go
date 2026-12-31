@@ -32,7 +32,7 @@ func (g *testSourceGuard) Socket(_ context.Context, source netip.Addr, port uint
 }
 
 // Every session's connection comes from the guard, with its account's address. A guard that answers but fails ends the
-// session with the reason and never connects from another address; without any guard sshd is reached as before, and the CA
+// session with the reason and never connects from another address; without any guard sshd is reached directly, and the CA
 // line follows (BridgeOnly).
 func TestHostTakesItsSSHConnectionsFromTheGuard(t *testing.T) {
 	listener := loopbackListener(t)

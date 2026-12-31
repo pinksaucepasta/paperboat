@@ -468,7 +468,7 @@ func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
 	d.enrollment = []byte(`{"enrollment_credential":"pbe_x"}`)
-	var confirmed atomic.Int32 // Windows removes root\enrollment.json here, not at the first start (win-diff-1 W3)
+	var confirmed atomic.Int32 // Windows removes root\enrollment.json here, not at the first start
 	d.enrollmentConfirmed = func() { confirmed.Add(1) }
 	stop := supervise(t, d)
 	defer stop()
@@ -672,7 +672,7 @@ func TestPaperboatdRolledBackStopsOnlyOnRollback(t *testing.T) {
 	}
 }
 
-// S10/P3 (e2e update matrix): a machine whose paperboatd service the owner disabled is not eligible for the automatic
+// A machine whose paperboatd service the owner disabled is not eligible for the automatic
 // updater, and the host is not even asked; `pb update --from` (Now, ApplySupplied) does not read Eligible.
 func TestPaperboatdUpdateEligibleLeavesADisabledService(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: true})
@@ -890,7 +890,7 @@ func TestKeepAwakePersistsAndAppliesAtStart(t *testing.T) {
 	}
 }
 
-// L15: pb install restarts paperboatd's unit over a running install. The installer's fresh root/restarting marker
+// pb install restarts paperboatd's unit over a running install. The installer's fresh root/restarting marker
 // makes the stopping paperboatd leave its host child running (it reads EOF when paperboatd exits and hands over to
 // the next host child); any other stop, or a stale marker, still stops the host child.
 func TestPaperboatdInstallRestartLeavesTheHostChildToHandOver(t *testing.T) {
@@ -951,7 +951,7 @@ func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	})
 }
 
-// L15: the updater's restart (exec in place, or exit for the service manager) tells the running host child to hand
+// The updater's restart (exec in place, or exit for the service manager) tells the running host child to hand
 // over first, so the next paperboatd's host child takes its listeners over instead of the machine going dark.
 func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
 	platform := &fakePlatform{root: true}
@@ -971,7 +971,7 @@ func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
 	}
 }
 
-// win-diff-1 W4: paperboatd's bounded stop of the host child must end before the Windows service manager's limit.
+// paperboatd's bounded stop of the host child must end before the Windows service manager's limit.
 func TestPaperboatdStopFitsTheServiceManagerLimit(t *testing.T) {
 	if own := hostStopLimit + 10*time.Second; own+5*time.Second > service.PaperboatdStopLimit {
 		t.Fatalf("paperboatd stops in up to %s, but the service ends after %s", own, service.PaperboatdStopLimit)

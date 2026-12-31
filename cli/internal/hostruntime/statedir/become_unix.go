@@ -159,7 +159,7 @@ var idGroups = func(uid int) ([]byte, error) {
 
 // CredentialGroups is the group list for a child's syscall.Credential: gid first, then the account's other groups,
 // at most maxCredentialGroups. macOS's setgroups(2) refuses more than 16 with EINVAL, which fails the whole
-// fork/exec; tailscale cuts the list the same way (ssh/tailssh/fwdchild.go fwdCredGroups). Returns a new slice.
+// fork/exec. Returns a new slice.
 func CredentialGroups(gid uint32, groups []uint32) []uint32 {
 	result := []uint32{gid}
 	for _, group := range groups {

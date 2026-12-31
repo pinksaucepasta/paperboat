@@ -123,7 +123,7 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	if items[0].SelfHosted || items[1].SelfHosted {
 		t.Fatalf("Paperboat's own (global) nodes were listed as self-hosted: %+v", items)
 	}
-	if items[0].Role != "edge" || items[0].RTTMillis != 20 || items[0].Region != "india" || items[0].Name != "india" || items[1].Role != "relay" || items[1].RTTMillis != 42 {
+	if items[0].Role != "edge" || *items[0].RTTMillis != 20 || items[0].Region != "india" || items[0].Name != "india" || items[1].Role != "relay" || *items[1].RTTMillis != 42 {
 		t.Fatalf("listing wrong or unordered: %+v", items)
 	}
 
@@ -131,7 +131,7 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	if err := service.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{{NodeID: relayNode, RTTMillis: 17}}); err != nil {
 		t.Fatal(err)
 	}
-	if items, _ = service.List(ctx, machine); items[1].RTTMillis != 17 {
+	if items, _ = service.List(ctx, machine); *items[1].RTTMillis != 17 {
 		t.Fatalf("report did not replace the earlier number: %+v", items)
 	}
 	later := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return now.Add(machinelatency.Fresh + time.Minute) }}
@@ -170,6 +170,22 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || !since.IsZero() {
 		t.Fatalf("still silent after an answer: %v %v", since, err)
 	}
+	// Why there is no time: no relay is ready, then nobody is signed in on the machine, then it is only late, or it is offline.
+	why := func(step, want string) {
+		t.Helper()
+		if got, err := service.RelaysMissing(ctx, machine); err != nil || got != want {
+			t.Fatalf("%s: %q %v, want %q", step, got, err, want)
+		}
+	}
+	exec(`UPDATE paperboat.control_tunnel_nodes SET ready=false WHERE roles @> ARRAY['relay']::text[]`)
+	why("no relay is ready", machinelatency.RelaysNone)
+	exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES('india','india',true) ON CONFLICT DO NOTHING`)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,tls_spki_sha256=decode(repeat('ab',32),'hex') WHERE id=ANY($1)`, []string{relayNode, privateRelay})
+	why("nobody is signed in", machinelatency.RelaysSignedOut)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'client','lat','desktop','test',ARRAY['machines:connect'],'active',now(),now(),$3)`, "lat-cli-"+suffix, owner, machine)
+	why("signed in", machinelatency.RelaysPending)
+	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
+	why("offline", machinelatency.RelaysOffline)
 	// Deleting the machine removes its measurements.
 	exec(`DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{machine, otherMachine})
 	var left int

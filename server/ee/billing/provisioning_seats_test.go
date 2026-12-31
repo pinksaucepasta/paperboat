@@ -81,7 +81,7 @@ func TestEnsureSeatsPaysOncePerSeat(t *testing.T) {
 	is("more after a lost answer", 7, 5)
 
 	// Down to three at the renewal, then up again: the old results for these numbers count for nothing.
-	if _, err := service.ChangeSeats(ctx, owner, team, 3, "down"+x); err != nil {
+	if _, err := service.ChangeSeats(ctx, owner, team, 3, "down"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.EnsureSeats(ctx, owner, team, 4); err != nil {

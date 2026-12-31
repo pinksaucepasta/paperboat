@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"math"
@@ -135,4 +136,41 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 		}
 	})))
 
+}
+
+const alreadyMemberMessage = "This person is already in the team."
+
+type invitationCheckView struct {
+	Email   string             `json:"email"`
+	Seat    bool               `json:"seat"`
+	Refused *invitationRefusal `json:"refused,omitempty"`
+}
+
+type invitationRefusal struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// invitationChecks names each refusal as the invitation itself would.
+func invitationChecks(checks []teams.InvitationCheck) map[string]any {
+	items := make([]invitationCheckView, 0, len(checks))
+	for _, check := range checks {
+		view := invitationCheckView{Email: check.Email, Seat: check.Seat}
+		var limit *teams.LimitError
+		switch {
+		case check.Refused == nil:
+		case errors.Is(check.Refused, emailpolicy.ErrInvalid):
+			view.Refused = &invitationRefusal{"invalid_email", emailpolicy.ErrInvalid.Error()}
+		case errors.Is(check.Refused, teams.ErrAlreadyMember):
+			view.Refused = &invitationRefusal{"already_member", alreadyMemberMessage}
+		case errors.Is(check.Refused, teams.ErrDomainNotVerified):
+			view.Refused = &invitationRefusal{"invitation_domain_not_verified", teams.ErrDomainNotVerified.Error()}
+		case errors.As(check.Refused, &limit):
+			view.Refused = &invitationRefusal{"team_limit", teamLimitMessage(limit)}
+		default:
+			view.Refused = &invitationRefusal{"forbidden", "Only the owner can send this person's invitation again."}
+		}
+		items = append(items, view)
+	}
+	return map[string]any{"items": items}
 }

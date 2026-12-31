@@ -268,8 +268,7 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 }
 
 // fresh reports whether the stored credential can be used without renewal: it is not near expiry and
-// was stored for the current installation generation (stg-m1: an install moved the generation and the
-// carrier was refused with 401 for 35 min, until the scheduled renewal).
+// was stored for the current installation generation.
 func (s *RenewingTokenSource) fresh(current RuntimeIdentity, now time.Time) bool {
 	if !current.ExpiresAt.After(now.Add(s.config.RenewBefore)) {
 		return false

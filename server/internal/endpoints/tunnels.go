@@ -100,12 +100,10 @@ FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.desired_state='active' AND 
 AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunnelID); err != nil {
 		return err
 	}
-	// The route's id is the tunnel route's id, so the edge, the agent and accounting name it the same
-	// way on both paths; its revision follows the route generation.
-	// A route whose revision or hostname changed is no longer observed ready by the edges holding it: each edge must
-	// fetch the change and observe the new revision (ObserveTx drops observations of an older one) before the route
-	// counts as ready; an address change waits for exactly that before it retires the old name. The assignment itself
-	// keeps its generation, so the edge keeps admitting and serving the route while it stages the change.
+	// The route's id is the tunnel route's id, so edge, agent and accounting name it the same way; its revision follows the
+	// route generation. A route whose revision or hostname changed is no longer observed ready until the edge observes the
+	// new revision (an address change waits for that before retiring the old name). The assignment keeps its generation,
+	// so the edge keeps serving the route while it stages the change.
 	if _, err := tx.Exec(ctx, `WITH changed AS (
 INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id)
 SELECT tr.id,e.id,lower(CASE WHEN tr.match_type='managed' THEN tr.match_hostname ELSE substring(t.stable_endpoint from 9) END),tr.protocol,tr.generation,tr.id

@@ -25,7 +25,7 @@ func TestHelperStaysRunningUntilStdinCloses(t *testing.T) {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
-// Windows test machine, pb update --from: replacing pb.exe had to free the name of an image still running (the
+// Replacing pb.exe had to free the name of an image still running (the
 // user's own pb, or the sessions child of an earlier version). It is moved aside, not deleted; the aside image stays
 // while it runs and the next cleanup after it exits removes it.
 func TestWindowsInstallFreesTheNameOfARunningImage(t *testing.T) {

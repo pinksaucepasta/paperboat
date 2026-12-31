@@ -22,7 +22,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CleanUserHome removes what pb created in the calling account's profile, as P5's Unix version does: the shell hook
+// CleanUserHome removes what pb created in the calling account's profile, as the Unix version does: the shell hook
 // (envhook), pb's unchanged skill for AI agents (agentskill), the SSH config include and pb's managed identity and certificates (managedssh), and the Inbox only when
 // it holds no user file. It refuses a profile folder that is a link or that another account owns.
 func CleanUserHome() error {

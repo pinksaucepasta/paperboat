@@ -19,7 +19,7 @@ type Paths struct {
 }
 
 // DNSFile is where pb and the daemon keep verified addresses; it creates nothing. A root process has none: it must
-// not leave a root-owned file in the login user's state (B8).
+// not leave a root-owned file in the login user's state.
 func DNSFile() string {
 	if statedir.Privileged() {
 		return ""

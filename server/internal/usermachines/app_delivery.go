@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -145,6 +146,8 @@ func (s *Service) requireApp(ctx context.Context, userID, appID string) error {
 type BrowserAppDelivery struct {
 	DeliveryID string `json:"delivery_id"`
 	MachineID  string `json:"machine_id"`
+	// Copying: the machine still copies the Inbox file; the browser asks again with the delivery's id.
+	Copying bool `json:"copying,omitempty"`
 }
 
 // maxBrowserDeliveryFiles is phone_deliveries.file_count's bound (migration 573).
@@ -187,15 +190,25 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 // bytes pass through the browser or the server. It checks the app (this account's) and the
 // machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
 // machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
-// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
-func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound. again names the send that is
+// asked about once more while the machine copies.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID, again string) (deliveryID string, maxBytes int64, err error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return "", 0, err
 	}
 	if _, err := s.appHoldMachine(ctx, userID, machineID); err != nil {
 		return "", 0, err
 	}
-	id := newID("delivery")
+	id := cmp.Or(again, newID("delivery"))
+	if again != "" {
+		var there bool
+		if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM phone_deliveries WHERE id=$1 AND batch_id=$1 AND user_id=$2 AND phone_id=$3 AND source_machine_id=$4)`, again, userID, appID, machineID).Scan(&there); err != nil {
+			return "", 0, err
+		}
+		if !there {
+			return "", 0, ErrNotFound
+		}
+	}
 	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
 	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
 }
@@ -315,6 +328,10 @@ func (s *Service) ConfigurePhoneWaker(wake func(ctx context.Context, phoneID, ad
 	s.wakePhone = wake
 }
 
+// appDeliveryReady is a delivery d the phone may collect. An Inbox send has no size until its machine copied the file: collected
+// before, the phone would hold the file to a size of 0 and refuse it, and a copy that then fails would count as received.
+const appDeliveryReady = `(d.kept_at IS NOT NULL OR d.total_bytes>0)`
+
 // AppDeliveries lists what waits for the phone session is signed in on, after dropping its expired deliveries and those
 // on a machine the person may no longer use files on. Those on an online machine come first: the app collects two at a time, and one it cannot reach must not hold up the rest.
 func (s *Service) AppDeliveries(ctx context.Context, userID, session string) ([]AppDelivery, error) {
@@ -328,7 +345,7 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, session string) ([]
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
  FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.phone_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+ WHERE d.phone_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryReady+` AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +381,7 @@ func (s *Service) allowedDeliveries(ctx context.Context, userID, appID string, w
 		}
 		if allowed {
 			out = append(out, d)
-		} else if err := s.FinishAppDelivery(ctx, userID, appID, d.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		} else if err := s.endAppDelivery(ctx, userID, appID, d.ID, true); err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 	}
@@ -383,7 +400,7 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 		return AppDeliveryGrant{}, err
 	}
 	var machineID string
-	err = s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET collected_at=$4 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at>$4 RETURNING source_machine_id`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
+	err = s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries d SET collected_at=$4 WHERE d.id=$1 AND d.user_id=$2 AND d.phone_id=$3 AND d.expires_at>$4 AND `+appDeliveryReady+` RETURNING d.source_machine_id`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AppDeliveryGrant{}, ErrNotFound
 	}

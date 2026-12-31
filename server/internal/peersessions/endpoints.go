@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// MaxReportedEndpoints is how many candidate endpoints an engine may report (PLAN 3b, N5).
+// MaxReportedEndpoints is how many candidate endpoints an engine may report.
 const MaxReportedEndpoints = peernetwork.MaxPeerEndpoints
 
 // normalizeEndpoints is the stored form of an engine's reported candidate endpoints: each a unicast ip:port
@@ -42,12 +42,9 @@ func normalizeEndpoints(reported []string) ([]string, error) {
 	return slices.Compact(out), nil
 }
 
-// endpointPublishInterval is how often an identity's delivered endpoints may change: a set reported inside it is
-// held back until the interval has passed since the last publication and then published by the server itself
-// (PublishDueEndpoints), so a flapping NAT publishes peer_network at most once per interval and the latest set wins.
-// An identity whose delivered set is empty has nothing to protect: its next set is published at once. A carrier
-// restarted by an update reports an empty set first (its engine has found no candidate yet) and its real set a moment
-// later; held back, that set left every peer without a direct path to it for the whole interval.
+// endpointPublishInterval is how often an identity's delivered endpoints may change: a set reported inside it is held
+// back and published by the server afterwards (PublishDueEndpoints), so a flapping NAT publishes at most once per
+// interval. An empty delivered set is replaced at once: a restarted carrier reports empty before it finds candidates.
 const endpointPublishInterval = time.Minute
 
 // endpointsUpdate is the identity row write of a configuration request (one statement, the generation bump unless $7
@@ -55,14 +52,13 @@ const endpointPublishInterval = time.Minute
 // stores the reported set ($4, NULL when none was sent) and a machine's home relay ($6): NULL (the machine is homed on
 // no relay) clears it at once, a relay that its workspace may not use keeps the old one, so a machine cannot
 // send peers to a relay that is not theirs. Only a machine's row holds one.
-// When
-// the latest set differs from the delivered one it is published now if the last publication is older than $5
+// When the latest set differs from the delivered one it is published now if the last publication is older than $5
 // seconds, else held back until then (endpoints_due_at); a set equal to the delivered one clears a held-back one.
-// NULL and an empty set are the same set. The delivered set's change publishes peer_network (migration 186).
+// NULL and an empty set are the same set. The delivered set's change publishes peer_network.
 //
-// Once a team its relay grants depend on is lost (relay_teams), the endpoint gets a new generation in any case, the first one
-// the relays accept, and starts without teams. The moved relay generation also makes every server build its documents anew
-// (meshSignal).
+// Once a team its relay grants depend on is lost (relay_teams), the endpoint gets a new generation in any case, the
+// first one the relays accept, and starts without teams. The moved relay generation also makes every server build its
+// documents anew (meshSignal).
 const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 WHEN $7::bool THEN config_generation+1 ELSE config_generation END,updated_at=$1,
  relay_revocation_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 ELSE relay_revocation_generation END,
  relay_teams=CASE WHEN ` + relayTeamLost + ` THEN '{}' ELSE relay_teams END,
@@ -126,7 +122,7 @@ func publishedEndpoints(raw []byte) ([]string, error) {
 
 // configurationClaims is the signed network configuration for one recipient. Each peer's delivered endpoints move
 // from its identity, where loading and the mesh log keep them, onto its entry, for every recipient from its very
-// first configuration: a dial right after an engine starts goes direct when no relay is usable yet (F20-02/04). A peer
+// first configuration: a dial right after an engine starts goes direct when no relay is usable yet. A peer
 // whose identity receivers would refuse (peernetwork.Binding.Valid, e.g. no disco key yet) is left out, so one such
 // peer never fails the whole configuration.
 func configurationClaims(issuer string, now, expiry time.Time, generation int64, self networkBinding, peers []networkPeer, capVersion int) peernetwork.Configuration {

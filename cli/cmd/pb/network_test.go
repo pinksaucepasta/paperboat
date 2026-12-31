@@ -57,7 +57,7 @@ func TestMain(m *testing.M) {
 	testPrivateRoot = private
 	// The test-only local root moves statedir (the work socket and its state, the machine config) and, on Windows,
 	// LocalAppData and both per-user pipe names; a test that needs its own sets PAPERBOAT_TEST_LOCAL_ROOT itself.
-	// Inline of the deleted localtestroot.Isolate: a private directory, pointed at by EnvName, removed at the end.
+	// A private directory, pointed at by EnvName, removed at the end.
 	localRoot, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)

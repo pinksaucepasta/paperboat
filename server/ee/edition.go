@@ -76,7 +76,7 @@ func parts(core app.Core) (app.Parts, error) {
 
 	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail)
 
-	// How a team's people come from its company (PLAN F19); without a WorkOS API key there is no SAML.
+	// How a team's people come from its company; without a WorkOS API key there is no SAML.
 	var workOSOrganizations teamidentity.WorkOS
 	if own.Secrets.WorkOSAPIKey != "" {
 		workOSOrganizations = teamidentity.HTTPWorkOS{BaseURL: own.Providers.WorkOS.BaseURL, APIKey: own.Secrets.WorkOSAPIKey}

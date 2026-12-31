@@ -56,7 +56,7 @@ type accessorDiscoveryClient struct {
 	auth     privateAccessMachineAuth
 	client   *http.Client
 	// One snapshot serves every caller for accessorSnapshotReuse: each active private TCP session checks
-	// its route every second, so N sessions on a machine asked the server N times a second (P3).
+	// its route every second, so N sessions on a machine would ask the server N times a second.
 	mu      sync.Mutex
 	fetched time.Time
 	last    []accessorAdmission

@@ -85,8 +85,7 @@ func rollbackAllowed(next, serving containers.ServerSchema) bool {
 
 // checkServerUpgrade runs before anything changes. The new server image checks its whole configuration with the new
 // settings, as it would when it starts (paperboat-server schema). Going back to an older server is refused when the
-// database holds a post-deployment migration it predates, unless a schema-skew check passed for the pair
-// (the rule of the Compose rollout this replaced, deploy/rollout-server.py).
+// database holds a post-deployment migration it predates, unless a schema-skew check passed for the pair.
 func checkServerUpgrade(in serverInstall, next containers.ServerSchema, serving func() (containers.ServerSchema, error)) error {
 	if !in.existing || next.Database <= next.Image {
 		return nil

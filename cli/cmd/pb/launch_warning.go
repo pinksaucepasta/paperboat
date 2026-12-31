@@ -13,7 +13,7 @@ type launchWarning struct {
 }
 
 const (
-	environmentPendingMessage       = "Paperboat ENV not applied: ENV needs Paperboat online or an unlocked vault; delivery to this machine is pending. The command ran without your managed values; run `pb env unlock` on any of your machines, or run it again once `pb status` shows Paperboat is reachable."
+	environmentPendingMessage       = "Paperboat ENV not applied: ENV needs Paperboat online or an unlocked vault; delivery to this machine is pending. The command ran without your managed values; unlock your variables in the console or with `pb env unlock` on any of your machines, or run it again once `pb status` shows Paperboat is reachable."
 	environmentOfflineMessage       = "Paperboat ENV not applied: ENV needs Paperboat online. The command ran without your managed values; run it again once `pb status` shows Paperboat is reachable."
 	environmentHeldMessage          = "Paperboat did not answer; using the last known ENV."
 	environmentUndeliverableMessage = "Paperboat ENV not applied: delivery to this machine failed. The command ran without your managed values; run `pb env host show` to see its delivery state."

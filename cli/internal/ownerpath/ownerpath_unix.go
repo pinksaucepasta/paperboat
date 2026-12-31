@@ -20,7 +20,6 @@ import (
 // account can write to (a root-owned sticky directory such as /tmp, group write by the owner's private group, or
 // group write on a root-owned directory whose group is root-only (RootOnlyGroup: macOS /private/var/run) is fine). A symlink owned by uid or root (macOS
 // /var and /tmp) is accepted when its resolved path passes the same check. dir itself is the caller's to check.
-// Prior art: daemonrpc's cleanup walk and machineguard protectedDirectoryPath.
 func CheckAncestors(dir string, uid int) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return errors.New("private directory path must be absolute and clean")

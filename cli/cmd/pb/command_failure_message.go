@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -97,6 +98,9 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(accessEndedError); ended = v; return ok }) {
 		return ended.Error()
 	}
+	if refusal, ok := err.(browserterminal.Refusal); ok {
+		return refusal.Error()
+	}
 	// Linux and macOS register the service again from any command that needs the daemon. Windows needs
 	// administrator rights for that, so its commands stop here and name the one that asks for them.
 	if boundedErrorWalk(err, func(e error) bool { return e == localdaemon.ErrServiceNotInstalled }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
@@ -132,7 +136,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if failure.kind == commandOperational && errors.As(err, &lost) {
 		return "The change was sent, but its answer was lost on the way back, so it may have been applied. " + responseLostRecovery
 	}
-	// A fixed sentence, no response content: the real cause must not vanish behind the generic text (L264).
+	// A fixed sentence, no response content: the real cause must not vanish behind the generic text.
 	if boundedErrorWalk(err, func(cause error) bool { return cause == api.ErrUnsafeTunnelResponse }) {
 		return "This `pb` rejected an unexpected tunnel answer from the server, so nothing changed. Run `pb update`; if it keeps failing, run `pb doctor`."
 	}

@@ -162,7 +162,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn_"+x, user, machine, "https://pltn-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
-	// A tunnel that is on counts (user rule): its machine plays no part.
+	// A tunnel that is on counts: its machine plays no part.
 	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
 	refused(t, check(t, store, personal, Publications), Free, 2)
 	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
@@ -231,7 +231,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	refused(t, check(t, store, personal, Publications), Free, 2)
 }
 
-// Tunnels with public TCP or UDP (user decisions 2026-11-28, 2026-12-23): Free 0, Pro 10 per account, a team 10 per paid seat
+// Tunnels with public TCP or UDP: Free 0, Pro 10 per account, a team 10 per paid seat
 // pooled, one count for both; only live ones count and a workspace on a self-hosted edge is not limited.
 func TestRawTunnelLimitsPostgres(t *testing.T) {
 	store := testStore(t)
@@ -284,7 +284,7 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 		return id
 	}
 	personal := Scope{Account: user}
-	// Free includes none (user decision 2026-11-28): the first one is refused with limit 0.
+	// Free includes none: the first one is refused with limit 0.
 	refused(t, check(t, store, personal, RawTunnels), Free, 0)
 	var refusal *LimitError
 	if !errors.As(check(t, store, personal, RawTunnels), &refusal) || refusal.Code() != "raw_tunnels_limit_reached" || refusal.BillingURL == "" {
@@ -319,7 +319,7 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 		t.Fatalf("a public HTTP tunnel on Free was refused: %v", err)
 	}
 	exec(`DELETE FROM paperboat.tunnel_routes WHERE id='rte_private_'||$1`, first)
-	// TCP and UDP on one tunnel count once, and so does UDP alone (user decision 2026-12-23).
+	// TCP and UDP on one tunnel count once, and so does UDP alone.
 	addUDP := func(id string) {
 		t.Helper()
 		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port,idle_timeout_ms)

@@ -98,7 +98,7 @@ func (t thisComputerTransfers) manifests() ([]filetransfer.Manifest, error) {
 		manifests = append(manifests, filetransfer.Manifest{
 			TransferID: selfTransferID(file.ID), SourceMachineID: t.machineID, DestinationMachineID: t.machineID, InitiatingUserID: t.userID,
 			Basename: file.Name, Size: file.Size, CommittedOffset: file.Size, State: "delivered",
-			ReceiptPath: filepath.Join(t.root, file.Name), CreatedAt: file.ReceivedAt,
+			ReceiptPath: filepath.Join(t.root, file.Name), CreatedAt: file.ReceivedAt, Sender: file.Sender.String(),
 		})
 	}
 	return manifests, nil

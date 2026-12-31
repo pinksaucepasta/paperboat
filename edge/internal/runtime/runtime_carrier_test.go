@@ -301,7 +301,7 @@ func TestRuntimeCarrierKeepsOmittedRoutesThroughReconnectGrace(t *testing.T) {
 	}
 }
 
-// Audit T10: when the host sends a goaway on its runtime carrier, its routes stay (the transport
+// When the host sends a goaway on its runtime carrier, its routes stay (the transport
 // prefers another live carrier of the route and uses this one only while it is the last, so a
 // worker handover loses no request) and the edge keeps the carrier until the host closes it.
 func TestRuntimeCarrierRoutesStayOnHostGoaway(t *testing.T) {

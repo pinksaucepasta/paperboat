@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
-// Workspace domains (PLAN F8-02): GET/POST /v1/domains, GET/DELETE /v1/domains/{domain_id},
+// Workspace domains: GET/POST /v1/domains, GET/DELETE /v1/domains/{domain_id},
 // POST /v1/domains/{domain_id}/check.
 func workspaceDomainHandler(service *workspacedomain.Service, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

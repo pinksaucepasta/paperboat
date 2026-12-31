@@ -10,7 +10,7 @@ import (
 )
 
 func TestRoutePatchPersistsNameAndCanonicalRootOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "route-patch")
 	tunnel := "tun_route_patch_" + f.suffix
@@ -53,7 +53,7 @@ func TestRoutePatchPersistsNameAndCanonicalRootOnPostgres(t *testing.T) {
 }
 
 func TestPublicHTTPCatchAllRouteIsRejectedOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "catch-all")
 	tunnel := "tun_catch_all_" + f.suffix
@@ -101,7 +101,7 @@ func TestPublicHTTPCatchAllRouteIsRejectedOnPostgres(t *testing.T) {
 // Removing a route frees its name: adding the same hostname and path again must not conflict with
 // the removed one, while two live routes still cannot share a name.
 func TestRouteNameIsReusableAfterRemovalOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "route-name-reuse")
 	tunnel := "tun_route_reuse_" + f.suffix

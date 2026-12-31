@@ -21,7 +21,7 @@ const syncTunnelPoolSQL = `UPDATE paperboat.selfhost_pool_policies p SET install
 WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind=$1 AND p.scope_id=$2`
 
 func syncTunnelPool(ctx context.Context, tx *db.Tx, ws edgeset.Scope) error {
-	_, err := tx.Exec(ctx, syncTunnelPoolSQL, ws.Kind, ws.ID, sharesPerScope)
+	_, err := tx.Exec(ctx, syncTunnelPoolSQL, ws.Kind, ws.ID, nodesPerScope)
 	return err
 }
 
@@ -30,8 +30,8 @@ type DomainRequiredError struct{ Message string }
 
 func (e *DomainRequiredError) Error() string { return e.Message }
 
-// portTaken turns the database's refusal of a pool change (migration 772, at the commit: a tunnel's public port is another tunnel's on
-// the servers it would move to; migration 1238: a TCP or UDP tunnel has no domain to be at there) into the sentence it carries for the
+// portTaken turns the database's refusal of a pool change (at the commit: a tunnel's public port is another tunnel's on
+// the servers it would move to, or a TCP or UDP tunnel has no domain to be at there) into the sentence it carries for the
 // user; any other error passes unchanged.
 func portTaken(err error) error {
 	var refused *pgconn.PgError

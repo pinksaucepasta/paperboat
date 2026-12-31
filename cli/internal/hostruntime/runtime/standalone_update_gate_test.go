@@ -152,7 +152,7 @@ func TestStandaloneUpdateGateRollsBackAnUndrainedUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The production deployment provider resolves CurrentTarget again before
+	// The production deployment provider resolves the current target again before
 	// replaying rollback; retaining a cached target would miss this boundary.
 	replayedTarget, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
 	if err != nil || replayedTarget.Target != target {

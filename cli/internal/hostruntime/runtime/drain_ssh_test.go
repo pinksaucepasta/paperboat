@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// L15: a retiring worker's drain waits for its managed SSH bridges to finish instead of exiting under them, and
+// A retiring worker's drain waits for its managed SSH bridges to finish instead of exiting under them, and
 // still ends when its bound does.
 func TestDrainWaitsForOpenSSHBridges(t *testing.T) {
 	var open atomic.Int32

@@ -12,7 +12,7 @@ import (
 	"github.com/getsentry/sentry-go"
 )
 
-// The tracker answering 429 error_usage_exceeded (2026-12 prod: every event refused, nothing visible locally) must
+// The tracker answering 429 error_usage_exceeded (every event refused, nothing visible locally) must
 // reach the reporter's record through the production constructor and transport.
 func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
 	var refuse atomic.Bool

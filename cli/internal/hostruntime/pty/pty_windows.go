@@ -182,7 +182,7 @@ func (a *Adapter) Start(command Command) (*Process, error) {
 	// The host runs in its own process group (service_entry_windows.go), which marks it as ignoring Ctrl+C, and the
 	// flag is inherited by every child: a shell started here would ignore the CTRL_C_EVENT conhost makes of a typed
 	// ETX, so only the cmd.exe fallback kill could stop a running command, and it took PowerShell down with it
-	// (measured: spark/ctrlc-flag-product.md). Clear it for the child; a failure keeps the old behaviour.
+	// Clear it for the child; a failure leaves the inherited flag.
 	_ = setIgnoreCtrlC(false)
 	// user-console: the user's ConPTY session child needs its console attached to the pseudoconsole.
 	if err := windows.CreateProcess(nil, &commandLine[0], nil, nil, false, flags, environment, workingDirectory, &startup.StartupInfo, &processInfo); err != nil {
@@ -254,8 +254,7 @@ func (p *Process) WriteContext(ctx context.Context, data []byte) (int, error) {
 }
 
 // consoleModeQueryTimeout bounds the whole console-mode query that precedes a Ctrl-C (starting the helper included): the helper
-// starts inside the session's pseudoconsole, and under an output flood that took 0.4-1.4 s (X-24: the cut and the screen came
-// that long after the key), where it takes 10-40 ms otherwise. A timeout is the unknown answer, which keeps the key an interrupt.
+// starts inside the session's pseudoconsole, and under an output flood that took 0.4-1.4 s, where it takes 10-40 ms otherwise. A timeout is the unknown answer, which keeps the key an interrupt.
 const consoleModeQueryTimeout = 200 * time.Millisecond
 
 // inputIsProcessedWithin is inputIsProcessed that never takes longer than bound to answer; known is false then (or on an
@@ -295,7 +294,7 @@ func (p *Process) Interrupt(key byte, accepted func()) (bool, error) {
 	}
 	// Like the unix twin (ISIG + VINTR): a program that put the console in raw mode (ENABLE_PROCESSED_INPUT clear: a
 	// vim-like editor, PSReadLine mid-edit) gets 0x03 as data, so nothing is cut or discarded and the caller writes it
-	// normally. Unknown (no console, helper failed or timed out) keeps the key an interrupt, as before.
+	// normally. Unknown (no console, helper failed or timed out) keeps the key an interrupt,.
 	if p.console != 0 {
 		if processed, known := p.inputIsProcessedWithin(consoleModeQueryTimeout); known && !processed {
 			return false, nil

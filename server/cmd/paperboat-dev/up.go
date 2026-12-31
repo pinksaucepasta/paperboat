@@ -56,9 +56,13 @@ func (s *stack) stop() {
 }
 
 // up runs everything until ctx ends.
-func up(ctx context.Context, root, dir string) error {
+func up(ctx context.Context, root, dir string, built bool) error {
 	began := time.Now()
-	lock, err := hold(dir)
+	name := "dev"
+	if built {
+		name = "start"
+	}
+	lock, err := hold(ctx, dir, name)
 	if err != nil {
 		return err
 	}
@@ -70,6 +74,7 @@ func up(ctx context.Context, root, dir string) error {
 	if err := os.MkdirAll(found.certificates(), 0o700); err != nil {
 		return err
 	}
+	found.built = built
 	s := &stack{settings: found}
 	defer s.stop()
 	groups := s.groups()
@@ -110,7 +115,11 @@ func up(ctx context.Context, root, dir string) error {
 		return stopped(ctx, err)
 	}
 	s.welcome(a, time.Since(began))
-	s.watch(ctx, groups)
+	if s.built {
+		<-ctx.Done()
+	} else {
+		s.watch(ctx, groups)
+	}
 	say("dev", "stopping")
 	return nil
 }
@@ -123,7 +132,7 @@ func stopped(ctx context.Context, err error) error {
 	return err
 }
 
-// prepare builds the programs and installs the web packages, all at once.
+// prepare builds the programs and installs the web packages, all at once, and for make start builds the pages.
 func (s *stack) prepare(ctx context.Context, groups []*group) error {
 	say("dev", "building (the first time takes some minutes)")
 	failed := make([]error, len(groups)+1)
@@ -143,6 +152,12 @@ func (s *stack) prepare(ctx context.Context, groups []*group) error {
 		install.Dir = s.root
 		if out, err := install.CombinedOutput(); err != nil {
 			failed[len(groups)] = fmt.Errorf("bun install: %w\n%s", err, out)
+			return
+		}
+		if s.built { // one after the other: each build takes a lot of memory
+			if failed[len(groups)] = s.buildPage(ctx, "console", "cli", "shared"); failed[len(groups)] == nil {
+				failed[len(groups)] = s.buildPage(ctx, "admin")
+			}
 		}
 	})
 	all.Wait()
@@ -152,7 +167,7 @@ func (s *stack) prepare(ctx context.Context, groups []*group) error {
 // environment is this process's without the settings of another Paperboat, and with values.
 func environment(values ...string) []string {
 	own := slices.DeleteFunc(os.Environ(), func(v string) bool {
-		for _, prefix := range []string{"PAPERBOAT_", "ADMIN_", "WORKOS_", "STRIPE_", "PORT="} {
+		for _, prefix := range []string{"PAPERBOAT_", "ADMIN_", "WORKOS_", "STRIPE_", "PORT=", "NODE_ENV="} {
 			if strings.HasPrefix(v, prefix) {
 				return true
 			}
@@ -264,7 +279,7 @@ func (s *stack) checkDatabase(ctx context.Context) error {
 		return errors.New("the database already holds a Paperboat that this checkout did not make: give PAPERBOAT_DEV_DATABASE an empty one")
 	}
 	if a.TOTPSecret == "" {
-		return errors.New("the first start did not finish: run make dev-reset, then make dev")
+		return errors.New("the first start did not finish: run make dev-reset, then start again")
 	}
 	rows, err := store.SQL().QueryContext(ctx, `SELECT port FROM paperboat.tunnel_public_ports WHERE released_at IS NULL`)
 	if err != nil {
@@ -284,7 +299,8 @@ func (s *stack) checkDatabase(ctx context.Context) error {
 	return errors.Join(rows.Err(), refuseTaken(ports))
 }
 
-// startPages starts the console and the admin panel, which reload by themselves (next dev).
+// startPages starts the console and the admin panel: for make dev they reload by themselves (next dev), for make start they are the
+// built ones, run as their images do.
 func (s *stack) startPages(ctx context.Context) error {
 	visitorKey, err := s.visitorKey()
 	if err != nil {
@@ -295,6 +311,9 @@ func (s *stack) startPages(ctx context.Context) error {
 		values = append(values, visitorKey, "NEXT_TELEMETRY_DISABLED=1")
 		s.start(ctx, name, syscall.SIGTERM, func() *exec.Cmd {
 			cmd := exec.Command("bun", "run", "dev", "--hostname", host, "--port", number)
+			if s.built {
+				cmd = exec.Command("bun", "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", number)
+			}
 			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(values...)
 			return cmd
 		})
@@ -408,7 +427,7 @@ func (s *stack) welcome(a accounts, took time.Duration) {
 		}
 	}
 	if s.behind.IsValid() {
-		text = append(text, "", fmt.Sprintf("  %s is not an address of this computer: make dev takes it as the public one in front of %s. If other computers", s.address, s.behind),
+		text = append(text, "", fmt.Sprintf("  %s is not an address of this computer: Paperboat takes it as the public one in front of %s. If other computers", s.address, s.behind),
 			"  do not get through, that is not so, or the cloud's firewall is closed (README.md names the ports).")
 	}
 	terminal.Lock()
@@ -431,7 +450,7 @@ func readAccounts(dir string) (accounts, error) {
 	var a accounts
 	raw, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return a, errors.New("there are no accounts yet: run make dev first")
+		return a, errors.New("there are no accounts yet: run make dev or make start first")
 	}
 	if err != nil {
 		return a, err

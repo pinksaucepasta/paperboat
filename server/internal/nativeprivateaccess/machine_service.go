@@ -24,11 +24,9 @@ import (
 )
 
 // resolveMachineService authorizes one machine service. READ COMMITTED plus a row lock on the CLI session, not
-// SERIALIZABLE: a reconnect storm of grants collided with the machine heartbeats on predicate locks (40001 and
-// 53200 after the retries, 503 native_private_unavailable; same cause as metering.RecordRuntimeObservation,
-// 263462f6e). Authority is re-checked at every use (machine_service_session_allowed compares the source
-// generation and team fence), so a grant that read authority just before a revocation is refused at use.
-// Deadlocks are still replayed.
+// SERIALIZABLE: a reconnect storm of grants collides with machine heartbeats on predicate locks (40001, 53200).
+// Authority is re-checked at every use (machine_service_session_allowed), so a grant that read it just before a
+// revocation is refused then. Deadlocks are still replayed.
 func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request, refused *refusal) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {

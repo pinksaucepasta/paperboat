@@ -19,8 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 )
 
-// edgeErrorCode reads the code of the first *edgeerrors.Error in err's chain
-// (the deleted edgeerrors.CodeOf's job, kept test-local).
+// edgeErrorCode reads the code of the first *edgeerrors.Error in err's chain.
 func edgeErrorCode(err error) (edgeerrors.Code, bool) {
 	var coded *edgeerrors.Error
 	if errors.As(err, &coded) {

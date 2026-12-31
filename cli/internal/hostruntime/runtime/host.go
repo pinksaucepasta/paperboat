@@ -101,7 +101,7 @@ type HostDependencies struct {
 	RuntimeAttachmentService  Service
 	// Retire is called once when the next worker took over, before this one finishes its accepted work.
 	Retire func(context.Context)
-	// EngineTunnels serves the machine's tunnels on its runtime carriers (PLAN 3a step 4).
+	// EngineTunnels serves the machine's tunnels on its runtime carriers.
 	EngineTunnels          Service
 	ManagedEnvironment     envinject.EnvironmentSource
 	ConfigApply            configapply.Handler
@@ -419,8 +419,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.Metrics != nil {
 		protocolMetrics = dependencies.Metrics
 	}
-	// EternalTerminal's 5 s keepalive (~/ref/EternalTerminal/src/base/Headers.hpp:225); mosh acks every 3 s
-	// (~/ref/mosh/src/network/transportsender.h:51). Peer-to-peer only; the clients' stall bound follows it.
+	// Peer-to-peer only; the clients' stall bound follows it.
 	const terminalHeartbeatInterval = 5 * time.Second
 	protocolServer, err := server.New(server.Config{
 		Negotiator: protocol.Negotiator{Available: available, ConfigApplyProof: dependencies.ConfigApplyProof},
@@ -502,7 +501,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			}
 			return header.Resume, nil
 		}
-		// An offline terminal or exec session was admitted by the carrier from its signed scopes (F21-11); the worker
+		// An offline terminal or exec session was admitted by the carrier from its signed scopes; the worker
 		// only checks that the capability is enabled here, and the native manager then authorizes the one session from
 		// the admitted peer (server.offlineAuthorizer).
 		dispatchConfig.AuthorizeOffline = func(_ context.Context, header streamauth.Header) (string, error) {
@@ -945,8 +944,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 		h.cleanupUnstarted = nil
 		return cleanup()
 	}
-	// New local connections go to the next generation, which shares the listener, before any slow drain
-	// (Tailscale ipnserver closes its listener first at shutdown).
+	// New local connections go to the next generation, which shares the listener, before any slow drain.
 	h.http.StopAccepting()
 	if h.hostd == nil || h.workers == nil {
 		return worker.Shutdown(ctx)
@@ -996,13 +994,13 @@ func (h *Host) DrainLocal(ctx context.Context) error {
 		}
 		terminals <- h.terminals.DrainBrowserTerminals(ctx)
 	}()
-	// Managed SSH bridges live in this worker: exiting would cut a user's SSH session (L15), and an update must never
+	// Managed SSH bridges live in this worker: exiting would cut a user's SSH session, and an update must never
 	// cancel one (managedssh.Host.Disable). Wait for them like for transfers, bounded by ctx.
 	ssh := make(chan error, 1)
 	go func() { ssh <- waitNoneOpen(ctx, h.OpenSSHStreams) }()
 	err := errors.Join(proxyErr, h.http.Shutdown(ctx), <-transfers, <-terminals, <-ssh)
 	// New streams reach this worker through its peer connection until it exits: refuse them only once none is open,
-	// and finish those admitted until then, so the exit cuts none (L15).
+	// and finish those admitted until then, so the exit cuts none.
 	if h.nativePeer != nil {
 		err = errors.Join(err, h.nativePeer.Quiesce(ctx))
 	}

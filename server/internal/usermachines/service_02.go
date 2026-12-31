@@ -131,6 +131,8 @@ type SetupInput struct {
 	AliasExplicit bool
 	// CLIClientSessionID is the session doing the setup; a recipe session is bound to the machine.
 	CLIClientSessionID string
+	// SignedInWithToken: an API token signed the machine in, not a person.
+	SignedInWithToken bool
 }
 
 func optInUserMachineKeepAwake(ctx context.Context, tx *db.Tx, userID string, row dbsqlc.UserMachine, keepAwake bool) (dbsqlc.UserMachine, error) {
@@ -275,6 +277,11 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
+		if _, recipe := auth.RecipeFromContext(ctx); s.Notice != nil && !recipe && !in.SignedInWithToken {
+			if err := s.Notice(ctx, tx, userID, "A new machine was added to your account", "Its name is "+row.Alias+". If you do not know it, remove it under Machines first."); err != nil {
+				return err
+			}
+		}
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
@@ -366,8 +373,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				return ErrEnrollmentTokenInvalid
 			}
 			// The same client retrying after a lost response (same token, verifier and key) resumes its own
-			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
-			// control/controlclient/auth.go replays a registration with the same node key the same way).
+			// claim instead of a 409: only the holder of the verifier can do this.
 			sameClient := bytes.Equal(enrollment.VerifierHash, verifierHash[:]) && enrollment.PublicIdentityKey == params.PublicIdentityKey
 			// An approval that failed without a named refusal (a lost serialization race) released the claim before
 			// any machine existed; the same client's retry reopens it for a fresh approval window.
@@ -476,8 +482,9 @@ type UserMachine struct {
 	Update    *UpdateObservation `json:"update"`
 	CanManage bool               `json:"can_manage"`
 	// CanMaintain: the viewer may look after the machine (policy action machine_manage); CanManage holds it too.
-	CanMaintain   bool   `json:"can_maintain"`
-	Shared        bool   `json:"shared"`
+	CanMaintain bool `json:"can_maintain"`
+	// InTeam: a team owns the machine or it is added to one. Whose it is: OwnerAccount and OwnerTeamID.
+	InTeam        bool   `json:"in_team"`
 	ID            string `json:"id"`
 	EnvironmentID string `json:"environment_id"`
 	Alias         string `json:"alias"`
@@ -535,7 +542,7 @@ type MachineReach struct {
 func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out := mapMachine(dbsqlc.UserMachine{})
 	out.ID, out.EnvironmentID, out.Alias, out.State, out.SeatState, out.Online = m.ID, m.EnvironmentID, m.Alias, m.State, m.SeatState, m.Online
-	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
+	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.InTeam, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
 	out.ExitWorkspaces = m.ExitWorkspaces
@@ -817,8 +824,6 @@ type ExecDescriptor = terminalprotocol.Operation
 
 // ExecDescriptor issues an exec operation credential. The client runs the operation over its native peer connection,
 // direct or relayed, so no edge route is needed (the descriptor names no address).
-// Prior art: Tailscale SSH authorizes per connection from the netmap, independent of DERP reachability
-// (ssh/tailssh/tailssh.go).
 func (s *Service) ExecDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (ExecDescriptor, error) {
 	return s.operationDescriptor(ctx, execOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID)
 }

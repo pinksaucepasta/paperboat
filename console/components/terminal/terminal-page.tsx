@@ -33,7 +33,14 @@ import {
   recordingWorkspaceFor,
   startRecording,
 } from "@/lib/recordings"
-import { closeTerminal, startingSession, terminalKeys, terminalQuery, type StartedShell } from "@/lib/terminal/queries"
+import {
+  browserSessionQuery,
+  closeTerminal,
+  startingSession,
+  terminalKeys,
+  terminalQuery,
+  type StartedShell,
+} from "@/lib/terminal/queries"
 import {
   terminalCanAttach,
   useTerminalConnection,
@@ -382,7 +389,7 @@ export function TerminalRoom({
   usePublishedDetails(session.id, connection.title, connection.details)
   const name = terminalLabel(session, useShown(session.id))
   const attached = connection.details?.participants
-  useNames(session, starting, attached)
+  useNames(session, starting, guest, attached)
   const people = attached && peopleIn(attached, session)
   // People opens by default once someone else is involved; a terminal of your own starts clean. On a phone it would
   // cover the terminal, so there it waits to be opened.
@@ -509,7 +516,7 @@ export function TerminalRoom({
                           <PersonAvatar
                             key={`${person.accountId}:${person.agent}`}
                             accountId={person.accountId}
-                            name={personName(person, session, me?.id)}
+                            name={personName(person, me?.id)}
                           />
                         ))}
                       </span>
@@ -834,21 +841,24 @@ function CloseTerminal({
   )
 }
 
-/** Someone in the owner's terminal the server has not named yet: one refresh of /sharing asks for the name. */
-function useNames(session: TerminalSession, starting: boolean, attached: HostParticipant[] | undefined) {
+/** Someone in the terminal the server has not named yet: one refresh of what it says about the terminal asks for the name. */
+function useNames(
+  session: TerminalSession,
+  starting: boolean,
+  guest: boolean,
+  attached: HostParticipant[] | undefined,
+) {
   const queryClient = useQueryClient()
   const asked = useRef(new Set<string>())
   useEffect(() => {
-    // The first /sharing is on its way and names them; only the owner is told names.
-    if (starting || session.role !== "owner") return
+    // The first /sharing is on its way and names them.
+    if (starting) return
     const fresh = attached?.filter(
-      ({ account_id: id }) =>
-        id !== session.owner_account &&
-        !asked.current.has(id) &&
-        !session.people?.some((person) => person.account_id === id),
+      ({ account_id: id }) => !asked.current.has(id) && !session.people?.some((person) => person.account_id === id),
     )
     if (!fresh?.length) return
     fresh.forEach((person) => asked.current.add(person.account_id))
-    void queryClient.invalidateQueries({ queryKey: terminalKeys.session(session.id) })
-  }, [attached, session, starting, queryClient])
+    const queryKey = guest ? browserSessionQuery(session.id).queryKey : terminalKeys.session(session.id)
+    void queryClient.invalidateQueries({ queryKey })
+  }, [attached, session, starting, guest, queryClient])
 }

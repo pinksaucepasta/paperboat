@@ -81,8 +81,8 @@ awake with the lid closed, so pb prints a one-line note when you choose it.
 
 
 The setting is saved first. The command then waits up to 5 seconds for the machine to report
-that it applied it and says either "applied" or "saved; application is pending" (for example
-while the machine is offline).`,
+that it applied it and says either "applied" or "saved" with the reason (for example while the
+machine is offline).`,
 		Example: `
   pb machine availability db --mode keep-awake
   pb machine availability db --mode allow-sleep`},

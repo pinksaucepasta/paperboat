@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 )
 
-// ProbePorts is the fixed short list a published host is checked on (CONTRACT v1.2): common services only, never a
+// ProbePorts is the fixed short list a published host is checked on: common services only, never a
 // sweep.
 var ProbePorts = []int{22, 80, 443, 445, 554, 631, 1883, 3000, 3306, 3389, 5000, 5001, 5432, 5900, 8000, 8080, 8123, 8443, 9000, 9100, 32400}
 

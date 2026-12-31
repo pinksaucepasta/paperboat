@@ -20,8 +20,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// 2026-11-11 03:37:46Z: 32 grants in 3 s from one CLI session exhausted the serializable retries of 4 of them
-// (503). Concurrent grants of one session and service must all succeed and share one access session.
+// A burst of grants from one CLI session can exhaust the serializable retries: concurrent grants of one
+// session and service must all succeed and share one access session.
 func TestNativePrivateGrantBurstSucceedsPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

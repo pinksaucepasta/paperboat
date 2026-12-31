@@ -1,7 +1,7 @@
 #!/bin/bash
 # Windows strict IPv6-only check: a Windows Sandbox on the Windows device reaches the world only through a WireGuard
-# tunnel to a NAT64/DNS64 bed on a Linux host (the Linux test host). Replaces the hand-built bed of R-X-38-O.
-# Needs: a logged-in interactive desktop on the Windows device (Windows Sandbox only starts there), SMOKE_WINDOWS_PASSWORD via vic.sh, ssh the Linux test host.
+# tunnel to a NAT64/DNS64 bed on a Linux host (the Linux test host).
+# Needs: a logged-in interactive desktop on the Windows device (Windows Sandbox only starts there), SMOKE_WINDOWS_PASSWORD via $VIC, ssh the Linux test host.
 # Bed on the Linux test host (tayga NAT64 64:ff9b::/96, unbound DNS64 on fd38:0:0:1::1, wg interface x38ow) must already exist.
 # The bed needs TCP MSS clamping on the WireGuard interface (both families, -i and -o x38ow, TCPMSS --clamp-mss-to-pmtu in
 # the mangle FORWARD chain): without it HTTPS through NAT64 times out on the first full-size segment (tayga's +20 byte
@@ -11,7 +11,7 @@
 # enrollment token; minted from the Linux peer when unset)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-VIC=${VIC:-$HERE/vic.sh}               # ssh wrapper to the Windows device: vic.sh '<cmd>' (supplies the password)
+VIC=${VIC:?set VIC to an ssh wrapper for the Windows device}               # ssh wrapper to the Windows device: $VIC '<cmd>' (supplies the password)
 BED=${BED:-$(python3 "$HERE/../dev_targets.py" update_test_host)}; WGIF=${WGIF:-x38ow}; EP4=${EP4:-$(python3 "$HERE/../dev_targets.py" sandbox_endpoint_ipv4)}; DNS6=${DNS6:-fd38:0:0:1::1}
 TARGETS=$HERE/../dev_targets.py
 WIN_HOME=$(python3 "$TARGETS" smoke SMOKE_WINDOWS_HOME)

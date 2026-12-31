@@ -42,6 +42,7 @@ import (
 type productionNativePeerConfig struct {
 	controlURL, issuer, stateRoot, machineID string
 	generation                               uint64
+	process                                  uint32 // this process's workerBootState.Generation
 	transport                                http.RoundTripper
 	identity                                 managedSSHIdentitySource
 	keys                                     tailnet.NetworkKeys
@@ -290,7 +291,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	if err != nil {
 		return nil, err
 	}
-	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true})
+	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true, Process: s.config.process})
 	if err != nil {
 		return nil, err
 	}

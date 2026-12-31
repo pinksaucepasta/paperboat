@@ -165,8 +165,10 @@ class AppModels {
   Future<void> loadFeatures() async {
     final starts = session.starts;
     try {
-      final names = await core.serverFeatures();
-      if (starts == session.starts) session.setFeatures(names);
+      final (:names, :notice) = await core.serverFeatures();
+      if (starts != session.starts) return;
+      session.setFeatures(names);
+      if (notice.isNotEmpty) workspace.addNotice(notice);
     } catch (_) {}
   }
 
@@ -189,6 +191,21 @@ class AppModels {
     } catch (_) {}
   }
 
+  /// Reads whether the account's email is hidden, which the console can change too.
+  Future<void> loadHideEmail() async {
+    final starts = session.starts;
+    try {
+      final on = await core.hideEmail();
+      if (starts == session.starts) settings.setHideEmail(on);
+    } catch (_) {}
+  }
+
+  /// Hides or shows the account's email, here and in the console.
+  Future<void> setHideEmail(bool on) async {
+    await core.setHideEmail(on);
+    settings.setHideEmail(on);
+  }
+
   /// Makes [id] the account's default terminal theme.
   Future<void> setAccountTheme(String id) async {
     await core.setTerminalTheme(id);
@@ -202,6 +219,7 @@ class AppModels {
     unawaited(files.loadShared());
     unawaited(files.loadTransferMode());
     unawaited(loadTerminalTheme());
+    unawaited(loadHideEmail());
     unawaited(cert.refresh());
   }
 
@@ -328,6 +346,7 @@ class AppModels {
         if (e.kinds.contains('files')) unawaited(files.loadShared());
         if (e.kinds.contains('preferences')) {
           unawaited(loadTerminalTheme());
+          unawaited(loadHideEmail());
           unawaited(files.loadTransferMode());
         }
         if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {

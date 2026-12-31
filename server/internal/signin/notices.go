@@ -28,7 +28,7 @@ func (s *Service) mailTx(ctx context.Context, tx *db.Tx, to string, m mail) erro
 	return err
 }
 
-// NoticeTx tells a person that how they sign in changed: by mail, or in the console when there is no mail server or the
+// NoticeTx tells a person that how they sign in changed, or that a machine was added: by mail, or in the console when there is no mail server or the
 // address is not confirmed.
 func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
 	var email string
@@ -49,7 +49,7 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 		when = strings.Join(append([]string{when + "."}, more...), " ")
 		const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
 		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
-			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because how you sign in to Paperboat changed."}})
+			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because something changed on your Paperboat account."}})
 	}
 	// The bell shows the time itself and has room for little: the address comes last, and a long text never stops the change.
 	says := append(slices.Clone(more), "Not you? Set a new password and sign out everywhere else, or ask your admin.")

@@ -302,7 +302,7 @@ func TestAnAgentOfASAMLDomainWaitsForItsPersonPostgres(t *testing.T) {
 		status, out := call(token)
 		refusal, _ := out["error"].(map[string]any)
 		details, _ := refusal["details"].(map[string]any)
-		if status != http.StatusForbidden || refusal["code"] != "agent_approval_required" || details["console_url"] != "https://console.example.test/settings/agents" {
+		if status != http.StatusForbidden || refusal["code"] != "agent_approval_required" || details["console_url"] != "https://console.example.test/access?tab=agents" {
 			t.Errorf("%s: %d %v", when, status, out)
 		}
 	}

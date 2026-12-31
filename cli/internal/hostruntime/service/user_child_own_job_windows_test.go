@@ -18,7 +18,7 @@ import (
 
 const ownJobHelperEnv = "PAPERBOAT_TEST_OWN_JOB_HELPER"
 
-// L15: the host child holds its own kill-on-close job. paperboatd closing its handle (it exits for an update or
+// The host child holds its own kill-on-close job. paperboatd closing its handle (it exits for an update or
 // reinstall) leaves the child and its children running, so it can hand over to the next host child; the child's own
 // exit still ends its children (the runtime worker), as paperboatd's job did. Before, the host child shared a job that
 // died with paperboatd.

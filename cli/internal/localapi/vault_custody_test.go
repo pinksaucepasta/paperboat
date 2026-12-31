@@ -24,7 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol/vaultprotocoltest"
 )
 
-// sealVaultForTest inlines the deleted env.SealPasswordVault: parse the payload keys, build the protection for
+// sealVaultForTest does what sealing a password vault takes: parse the payload keys, build the protection for
 // this head (the credential binds issuer/account/generation), and seal.
 func sealVaultForTest(t *testing.T, head env.VaultHead, previous env.DocumentID, password, payload []byte) ([]byte, env.VaultHead) {
 	t.Helper()

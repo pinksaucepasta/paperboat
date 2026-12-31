@@ -695,6 +695,7 @@ type BrowserTerminalTicket struct {
 	RecordingID            sql.NullString
 	MachineID              sql.NullString
 	RecordingShareID       sql.NullString
+	CLIClientSessionID     sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -3115,6 +3116,7 @@ type SelfhostUpdateRequest struct {
 	SupportReference string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	WayBackHours     int32
 }
 
 type ServiceAddressCounter struct {
@@ -3424,9 +3426,8 @@ type TeamDirectoryGroupRole struct {
 }
 
 type TeamDirectoryRemoved struct {
-	TeamID    string
-	Address   []byte
-	RemovedAt time.Time
+	TeamID  string
+	Address []byte
 }
 
 type TeamDomainProof struct {
@@ -3840,6 +3841,8 @@ type TerminalGuestSession struct {
 	DisplayName       string
 	CreatedAt         time.Time
 	ExpiresAt         time.Time
+	Role              sql.NullString
+	SignedIn          bool
 }
 
 type TrafficDaily struct {
@@ -4167,6 +4170,7 @@ type User struct {
 	PreferencesGeneration int64
 	MadeByCompany         sql.NullString
 	SamlReaches           bool
+	HideEmail             bool
 }
 
 type UserCredential struct {

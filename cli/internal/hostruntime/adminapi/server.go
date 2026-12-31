@@ -61,8 +61,8 @@ const maxConns = 32
 // recipe-bind and pb pair pbr_ wait longer than it.
 const RecipeEnrollLimit = 10 * time.Minute
 
-// opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (P7 bounds the
-// work at 15 minutes); uninstall, reset and set-user stop and start children.
+// opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (the work
+// is bounded); uninstall, reset and set-user stop and start children.
 func opTimeout(op Op) time.Duration {
 	switch op {
 	case OpStatus, OpUpdateState:

@@ -302,10 +302,8 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
             action="Remove hostname"
             pending="Removing…"
             mutation={{
-              mutationFn: async () => {
-                if (domain && !shared) await removeDomain(domain)
-                if (!alias) await deleteRoute(route)
-              },
+              mutationFn: () =>
+                alias && domain ? removeDomain(domain) : deleteRoute(route, Boolean(domain && !shared)),
               onSettled: refresh,
             }}
           />
@@ -423,7 +421,7 @@ const sameTarget = (a: TunnelRoute["origin"], b: Pick<RouteInput["origin"], "sch
     : machineAddress(a.address) === machineAddress(b.address))
 
 /**
- * Add or edit a route. A public hostname, Cloudflare-style: which hostname (the tunnel's own address, or your domain,
+ * Add or edit a route. A public hostname: which hostname (the tunnel's own address, or your domain,
  * wildcards included) and optional path go to which service: on the machine, or an app or device published on it. Or a TCP or UDP port, which is only a
  * service: its address is its region's, and a private one is opened with pb and has none.
  */

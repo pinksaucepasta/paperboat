@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// updateSilence is the longest an open terminal, pb ssh or pb exec may say nothing while its machine updates:
-// the pause of 5de27f71b6, which ended the old worker and had terminal and exec reconnect (0.43 to 0.62 s, measured with this
-// check on 2026-12-24). An old worker that keeps its streams has none over 0.15 s.
+// updateSilence is the longest an open terminal, pb ssh or pb exec may say nothing while its machine updates.
+// An old worker that keeps its streams stays well under it.
 const updateSilence = 600 * time.Millisecond
 
 // e2eHeldStreams holds a terminal, a pb ssh and a pb exec to the machine argv[1] until /tmp/streams.stop exists. A number
@@ -114,8 +113,7 @@ type heldStream struct {
 
 // TestE2EUpdateStreams updates one machine twice in a row while a terminal, a pb ssh and a pb exec to it stay open, through
 // the relay only. Every worker of the machine has the machine's one peer key and the older ones go on serving what is open
-// (Host.DrainLocal), so the second update has three of them (2026-12-24: it ended the terminal and the SSH session, and every
-// check updated only once or opened its streams afterwards).
+// (Host.DrainLocal), so the second update has three of them.
 func TestE2EUpdateStreams(t *testing.T) { updateStreams(t, false) }
 
 // TestE2EUpdateIdleStreams is the same with an idle terminal and an idle pb ssh, while another computer uses the updated

@@ -223,7 +223,7 @@ func (c *helperTerminalConn) resolveHold(etx, through uint64, discarded bool) {
 }
 
 // skipDropped applies a discarded Ctrl-C's cut to output already queued for Read when the answer came: a flood leaves
-// up to helperOutputQueueDecodedLimit there, which would take as long to paint as the flood took to print. It takes no
+// up to terminalOutputQueueChunks frames there, which would take as long to paint as the flood took to print. It takes no
 // lock: hold.order is held while waiting for Read to take from the same queue.
 func (c *helperTerminalConn) skipDropped(output helperOutput) (helperOutput, bool) {
 	limit := c.hold.readDrop.Load()

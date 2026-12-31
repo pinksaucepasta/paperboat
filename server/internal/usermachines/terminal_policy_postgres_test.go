@@ -50,7 +50,7 @@ SELECT x,$2,$3,$4,x,'open','running',1 FROM unnest($1::text[]) x`, []string{nati
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest, err := f.service.JoinTerminalWithCode(f.ctx, private, code.Code, "Guest")
+	guest, err := f.service.JoinTerminalWithCode(f.ctx, private, code.Code, "Guest", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 	save(f.teamOne, opens+`, {"src": ["*"], "dst": ["machine:*"], "deny": ["terminal_watch"]}`)
 	check("nobody may watch", "none none none none none none none")
 	ended("nobody may watch", "tp_b_"+f.suffix)
-	if _, err := f.service.JoinTerminalWithCode(f.ctx, private, code.Code, "Late"); !errors.Is(err, ErrTerminalCodeInvalid) {
+	if _, err := f.service.JoinTerminalWithCode(f.ctx, private, code.Code, "Late", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Errorf("the code still lets people in: %v", err)
 	}
 

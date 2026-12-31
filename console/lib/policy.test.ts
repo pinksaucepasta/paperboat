@@ -4,6 +4,8 @@ import {
   actionLabels,
   configSyncProblems,
   machineActions,
+  peopleLine,
+  newMachineUsers,
   personName,
   reachableMachines,
   reachableTargets,
@@ -19,6 +21,16 @@ const base = {
   can_edit: "all",
   names: { user_names: {} },
 }
+
+test("who reaches a service is said by name, yours first, at most three", () => {
+  const names = { user_names: { "ana@b.c": "Ana", "ben@b.c": "Ben", "cy@b.c": "Cy" } }
+  expect(peopleLine([], names)).toBe("Nobody")
+  expect(peopleLine(["user:ana@b.c"], names)).toBe("Ana")
+  expect(peopleLine(["user:ana@b.c", "user:ben@b.c"], names, "Ben@b.c")).toBe("You and Ana")
+  const five = ["ana", "ben", "cy", "di", "me"].map((name) => `user:${name}@b.c`)
+  expect(peopleLine(five, names, "me@b.c")).toBe("You, Ana, Ben and 2 more")
+  expect(peopleLine(five.slice(0, 4), names)).toBe("Ana, Ben, Cy and di@b.c")
+})
 
 test("what a member can reach is one row per target, and the machines among them name a token's scope", () => {
   const row = (target: string, action: string, ports?: string) => ({
@@ -75,4 +87,17 @@ test("every policy action in Go has a console label, and machineActions matches 
 test("config_sync policy error codes include start and team_only", () => {
   expect(configSyncProblems.invalid_start).toBe("Only automatic, and only for a GitHub repository the team connected.")
   expect(configSyncProblems.team_only).toBe("Only in a team's policy.")
+})
+
+test("who can use a new machine is said from the server's answer, and nobody only when it says so", () => {
+  const names = ["ana@example.test", "ben@example.test"]
+  const said = (access: Parameters<typeof newMachineUsers>[0]) => newMachineUsers(access, "Acme")
+  expect(said({ you: false, people: 0 })).toBeUndefined()
+  expect(said({ you: true, people: 4, everyone: true, names })).toBe("Everyone in Acme")
+  expect(said({ you: true, people: 1, names: names.slice(0, 1) })).toBe("ana@example.test")
+  expect(said({ you: true, people: 2, names })).toBe("ana@example.test and ben@example.test")
+  expect(said({ you: true, people: 5, names })).toBe("ana@example.test, ben@example.test and 3 more")
+  // A member who may not read the policy.
+  expect(said({ you: true })).toBe("You")
+  expect(said({ you: false })).toBeUndefined()
 })

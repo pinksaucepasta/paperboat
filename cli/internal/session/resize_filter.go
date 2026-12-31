@@ -71,7 +71,7 @@ func (f *resizeFilter) take() []byte {
 }
 
 // resizeRequestEnd returns the length of a complete ESC [ 8 ; digits ; digits t at the start of data (which starts with ESC), -1 if data is
-// a proper prefix of one, 0 if it is not a request. A request is at most 24 bytes.
+// a proper prefix of one, 0 if it is not a request. A request is at most 25 bytes.
 func resizeRequestEnd(data []byte) int {
 	const head = "\x1b[8;"
 	for i := 0; i < len(head); i++ {

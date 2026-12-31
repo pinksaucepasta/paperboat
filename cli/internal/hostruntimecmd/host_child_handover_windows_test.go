@@ -23,7 +23,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
-// L15: a Windows hostd generation records its random handover pipe and token for the next host child, which reads
+// A Windows hostd generation records its random handover pipe and token for the next host child, which reads
 // them back; a damaged record is refused (the next generation then starts fresh).
 func TestWindowsHandoverRecord(t *testing.T) {
 	dir := t.TempDir()

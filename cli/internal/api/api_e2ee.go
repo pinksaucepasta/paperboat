@@ -16,6 +16,8 @@ type Me struct {
 	DisplayName string `json:"display_name"`
 	Status      string `json:"status"`
 	Role        string `json:"role"`
+	// HideEmail: the console and the phone app show a stand-in for the address.
+	HideEmail bool `json:"hide_email"`
 }
 
 type EndpointCertificateDocument struct {

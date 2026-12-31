@@ -82,27 +82,40 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, input.Code, input.DisplayName)
-		if err != nil {
+		// An account gives its name here and nothing more: who joins with a code is a guest.
+		user, _, err := authentication.AuthenticateRequest(r.Context(), r)
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) && !errors.Is(err, auth.ErrSignInUnavailable) {
 			writeTerminalCodeError(w, r, err)
 			return
 		}
-		value, err := service.TerminalBrowserSession(r.Context(), "", guest.ID, sessionID)
-		if err != nil {
-			// No cookie has transferred this newly created grant to the browser.
-			// Cleanup must still run when the failed request was cancelled.
-			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
-			cleanupErr := service.DiscardTerminalGuest(cleanupCtx, sessionID, guest.ID)
-			if cleanupErr != nil {
-				supportreport.CaptureFromContext(cleanupCtx, "paperboat-server", "http_terminal", "cleanup", "terminal_cleanup_failed", cleanupErr)
-			}
-			cancel()
-			writeTerminalCodeError(w, r, err)
+		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, input.DisplayName, user.DisplayName)
+		if !ok {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: terminalGuestCookieName(sessionID), Value: guest.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: guest.ExpiresAt, MaxAge: int(time.Until(guest.ExpiresAt).Seconds())})
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"session": value, "access_method": "code"}})
 	}
+}
+
+// admitWithCode makes a guest of whoever has the code; on failure it has answered and left none behind.
+func admitWithCode(w http.ResponseWriter, r *http.Request, service *usermachines.Service, sessionID, code, name, accountName string) (usermachines.TerminalGuestSession, usermachines.SharedTerminalSession, bool) {
+	guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, code, name, accountName)
+	if err != nil {
+		writeTerminalCodeError(w, r, err)
+		return guest, usermachines.SharedTerminalSession{}, false
+	}
+	value, err := service.TerminalBrowserSession(r.Context(), "", guest.ID, sessionID)
+	if err != nil {
+		// The caller never got this newly created grant. Cleanup must still run when the failed request was cancelled.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer cancel()
+		if cleanupErr := service.DiscardTerminalGuest(cleanupCtx, sessionID, guest.ID); cleanupErr != nil {
+			supportreport.CaptureFromContext(cleanupCtx, "paperboat-server", "http_terminal", "cleanup", "terminal_cleanup_failed", cleanupErr)
+		}
+		writeTerminalCodeError(w, r, err)
+		return guest, value, false
+	}
+	return guest, value, true
 }
 func terminalBrowserSession(service *usermachines.Service, authentication *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

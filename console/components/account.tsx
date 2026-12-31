@@ -6,7 +6,8 @@ import { useState } from "react"
 import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
-import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
+import { setAnalyticsOff, useAnalyticsOff } from "@/lib/privacy"
+import { setPreferences } from "@/lib/transfer-mode"
 import { PasskeysSection, SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
 import { PersonalStorage } from "@/components/team/team-storage"
 import { CliSessions } from "@/components/cli-sessions"
@@ -27,7 +28,12 @@ export function Account() {
   const router = useRouter()
   const profile = useApiQuery(meQuery)
   const me = profile.data
-  const hideEmail = useHideEmail()
+  const queryClient = useQueryClient()
+  const hideEmail = useMutation({
+    mutationFn: (on: boolean) => setPreferences({ hide_email: on }),
+    onSuccess: ({ hide_email }) =>
+      queryClient.setQueryData(meQuery.queryKey, (before) => before && { ...before, hide_email }),
+  })
   const analyticsOff = useAnalyticsOff()
   const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
@@ -70,10 +76,20 @@ export function Account() {
         <SettingRow
           label="Hide my email"
           htmlFor="hide-email"
-          description="Blurs your email in this browser, for screen sharing and screenshots."
+          description="Blurs your email in every browser and in the phone app, for screen sharing and screenshots."
         >
-          <Switch id="hide-email" checked={hideEmail} onCheckedChange={setHideEmail} />
+          <Switch
+            id="hide-email"
+            checked={(hideEmail.isPending ? hideEmail.variables : me?.hide_email) ?? false}
+            disabled={!me || hideEmail.isPending}
+            onCheckedChange={(on) => hideEmail.mutate(on)}
+          />
         </SettingRow>
+        {hideEmail.isError && (
+          <p className="py-2 text-sm text-destructive">
+            <ErrorMessage error={hideEmail.error} />
+          </p>
+        )}
         <SettingRow
           label="Lock automatically"
           htmlFor="lock-after"

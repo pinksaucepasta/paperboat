@@ -80,6 +80,7 @@ const ME = {
   status: "active",
   role: "owner",
   workos_subject: "sub-flow",
+  hide_email: false,
 }
 const WS = [
   { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
@@ -103,7 +104,7 @@ const machine = (id, alias, platform) =>
     public_identity_key: "mock-key",
     can_manage: true,
     can_maintain: true,
-    shared: false,
+    in_team: false,
     online: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],

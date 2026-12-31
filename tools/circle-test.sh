@@ -11,7 +11,7 @@
 #   tools/circle-test.sh console admin -run loading [-p <page>]  # what pages show while they load (loading-report: every look, with pictures)
 #   tools/circle-test.sh visual -run <before>..<after> [-p <page>]  # what looks different in console and admin (artifact ci-output/visual)
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
-#   tools/circle-test.sh dev                   # make dev from the first start to the reset
+#   tools/circle-test.sh dev                   # make dev and make start from the first start to the reset
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, scim (the team directory against other programs), and release (tools/release-rehearsal.sh: the whole
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
 # prepush is the job tools/hooks/pre-push starts (build, vet and lint of a push, and its generated files). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a

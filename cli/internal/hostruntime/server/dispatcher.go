@@ -702,6 +702,12 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 	if authorization.ControlPlane && !slices.Contains(controlPlaneActions, request.Action) {
 		return failure("not_found_or_forbidden")
 	}
+	seen := func(snapshot session.Snapshot) session.Snapshot {
+		if !managesTerminal(authorization) {
+			snapshot.Participants = withoutAccounts(snapshot.ID, authorization.AccountID, snapshot.Participants)
+		}
+		return snapshot
+	}
 	switch request.Action {
 	case "list":
 		if authorization.SessionID != "" {
@@ -711,14 +717,14 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			}
 			return result(struct {
 				Sessions []session.Snapshot `json:"sessions"`
-			}{[]session.Snapshot{value}})
+			}{[]session.Snapshot{seen(value)}})
 		}
 		return result(struct {
 			Sessions []session.Snapshot `json:"sessions"`
 		}{d.config.Sessions.List()})
 	case "get", "snapshot":
 		value, err := d.config.Sessions.SnapshotAtGeneration(request.SessionID, authorization.TerminalGeneration)
-		return domainResult(value, err)
+		return domainResult(seen(value), err)
 	case "cursor":
 		value, err := d.config.Sessions.SnapshotAtGeneration(request.SessionID, authorization.TerminalGeneration)
 		if err != nil {
@@ -751,6 +757,7 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			return domainResult(nil, err)
 		}
 		attachResponse := newTerminalAttachResponse(attachmentID, value)
+		attachResponse.Session.Snapshot = seen(value.Snapshot)
 		d.attachedRecording(authorization, request.SessionID, request.Name, &attachResponse)
 		if attachResponse.InputSequence, err = d.config.Sessions.InputSequence(request.SessionID, authorization.ClientID, attachmentID, value.Snapshot.Generation); err != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "sessions", "input_sequence", "terminal_session_failed", err)
@@ -887,7 +894,12 @@ func (d *Dispatcher) terminalHistory(authorization Authorization, request termin
 }
 
 func isSharedTerminal(authorization Authorization) bool {
-	return !authorization.BrowserTerminal && (authorization.TerminalRole == TerminalRoleViewer || authorization.TerminalRole == TerminalRoleInteractive)
+	return !authorization.BrowserTerminal && !managesTerminal(authorization)
+}
+
+// managesTerminal is false for people the terminal is shared with, who type in it or watch.
+func managesTerminal(authorization Authorization) bool {
+	return authorization.TerminalRole != TerminalRoleViewer && authorization.TerminalRole != TerminalRoleInteractive
 }
 
 func isGenerationBoundTerminal(authorization Authorization) bool {

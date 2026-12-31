@@ -186,6 +186,20 @@ func machineRevokeCommand() *cobra.Command {
 	return revoke
 }
 
+// availabilityPending says why a saved setting is not in effect, and what to do about it.
+func availabilityPending(status string) string {
+	switch status {
+	case "offline":
+		return "The machine is offline and applies it when it is back."
+	case "unsupported":
+		return "The machine does not support it."
+	case "error":
+		return "The machine could not apply it. Run pb doctor on it."
+	default:
+		return "The machine has not applied it yet. If that lasts longer than two minutes, its service does not answer: run pb doctor on it."
+	}
+}
+
 func machineAvailabilityCommand() *cobra.Command {
 	availability := &cobra.Command{Use: "availability <machine>", Short: "Set machine sleep availability", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		modeFlag, _ := command.Flags().GetString("mode")
@@ -224,7 +238,7 @@ func machineAvailabilityCommand() *cobra.Command {
 		if outcome == "applied" {
 			fmt.Fprintf(command.OutOrStdout(), "Availability %s applied to %s.\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias)
 		} else {
-			fmt.Fprintf(command.OutOrStdout(), "Availability %s saved for %s; application is durably %s.\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias, policy.Status)
+			fmt.Fprintf(command.OutOrStdout(), "Availability %s saved for %s. %s\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias, availabilityPending(policy.Status))
 		}
 		return nil
 	}}

@@ -13,48 +13,50 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // IngressAuthority holds the edge's ingress decisions from the server. One fetch runs at a time
 // (single-flight); a stale set is served while Run refreshes it in the background, so accepts never
 // wait on the network except to admit a route the edge has not heard of yet. While the control
-// plane is unreachable the last good set stays (F21-17, "until revoked" for the edge): public
+// plane is unreachable the last good set stays: public
 // decisions are renewed locally, restricted ones lapse at their expiry because they stand for a
-// person's grant. A decision ends only with a newer snapshot. Prior art: Teleport's proxy serves
-// from its event-fed cache while auth is down (lib/cache); cloudflared keeps its last remote config.
+// person's grant. A decision ends only with a newer snapshot.
 type IngressAuthority struct {
 	Client       *HTTPClient
 	NodeID       string
 	ProcessEpoch string
 	// OnThrottled, when set, receives every applied snapshot's throttle list (the edge's byte limiter follows it).
-	OnThrottled   func([]connectorprotocol.IngressThrottle)
-	mu            sync.RWMutex // TunnelOffline, asked on every missed request, only reads
-	decisions     []connectorprotocol.IngressDecision
-	byHost        map[string][]int                             // indexes into decisions by hostname: a request finds its decisions without walking (or copying) all of them
-	throttled     map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
-	blocked       map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
-	ipRules       map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
-	listed        map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
-	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
-	offline       map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
-	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
-	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
-	entries       []string                                     // the regions this edge listens for, from the same fetch
-	fetched       time.Time
-	invalidated   bool
-	invalidations uint64 // a fetch started before the latest Invalidate does not clear it
-	version       string // of the held set; asked back so an unchanged set comes as fresh times only
-	failures      int
-	retryAt       time.Time
-	lastErr       error
-	outOfSync     time.Time // first failed refresh after a good one; zero while in sync
-	inflight      chan struct{}
-	warm          chan struct{} // closed by the first successful fetch (Warm)
-	wake          chan struct{}
-	stop          context.CancelFunc
-	done          chan struct{}
-	lastForced    time.Time // when the last forced fetch was sent, for the global rate limit
+	OnThrottled func([]connectorprotocol.IngressThrottle)
+	// ThrottleDemand, when set, is what each throttled workspace asks of this edge, sent with every fetch.
+	ThrottleDemand func(time.Time) map[string]relayshare.Demand
+	mu             sync.RWMutex // TunnelOffline, asked on every missed request, only reads
+	decisions      []connectorprotocol.IngressDecision
+	byHost         map[string][]int                             // indexes into decisions by hostname: a request finds its decisions without walking (or copying) all of them
+	throttled      map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
+	blocked        map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
+	ipRules        map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
+	listed         map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
+	navGated       map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
+	offline        map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
+	unavailable    map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
+	http01         map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
+	entries        []string                                     // the regions this edge listens for, from the same fetch
+	fetched        time.Time
+	invalidated    bool
+	invalidations  uint64 // a fetch started before the latest Invalidate does not clear it
+	version        string // of the held set; asked back so an unchanged set comes as fresh times only
+	failures       int
+	retryAt        time.Time
+	lastErr        error
+	outOfSync      time.Time // first failed refresh after a good one; zero while in sync
+	inflight       chan struct{}
+	warm           chan struct{} // closed by the first successful fetch (Warm)
+	wake           chan struct{}
+	stop           context.CancelFunc
+	done           chan struct{}
+	lastForced     time.Time // when the last forced fetch was sent, for the global rate limit
 }
 
 // forcedFetchGap is the least time between the starts of two forced fetches: one fetch answers every name.
@@ -264,8 +266,7 @@ func (a *IngressAuthority) snapshotFor(ctx context.Context, force bool, hostname
 // forced, or holds an expired decision, unless refreshes are backing off after a failure.
 func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connectorprotocol.IngressDecision, error) {
 	// A caller fenced only by Invalidate whose deadline passes while the fetch runs gets the held set: its routes
-	// stay valid, and a TLS handshake dropped instead was a failed request (edge handover 2026-11-12 22:28Z: the
-	// replacement activated a route generation, the server answered slowly, a temporary tunnel handshake closed after 2 s).
+	// stay valid, and a TLS handshake dropped instead was a failed request.
 	// A forced refresh (a route this edge has not heard of) still fails with the deadline.
 	fenced := !force
 	timedOut := func(err error) ([]connectorprotocol.IngressDecision, error) {
@@ -327,11 +328,14 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 		a.inflight = done
 		generation := a.invalidations
 		a.mu.Unlock()
-		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
-		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
+		// The fetch is shared, so it keeps its own bound, never the starting caller's.
 		go func() {
 			fetch, cancel := context.WithTimeout(context.WithoutCancel(ctx), connectorprotocol.IngressFetchTimeout)
-			snapshot, err := a.Client.IngressDecisions(fetch, a.NodeID, a.ProcessEpoch, a.heldVersion())
+			var demand map[string]relayshare.Demand
+			if a.ThrottleDemand != nil {
+				demand = a.ThrottleDemand(time.Now())
+			}
+			snapshot, err := a.Client.IngressDecisions(fetch, a.NodeID, a.ProcessEpoch, a.heldVersion(), demand)
 			cancel()
 			a.mu.Lock()
 			a.recordLocked(time.Now().UTC(), snapshot, err, generation == a.invalidations)
@@ -377,6 +381,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 				a.invalidated = false
 			}
 			a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
+			a.throttleLocked(snapshot.Throttled)
 		}
 		return
 	}
@@ -388,13 +393,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.invalidated = false
 	}
 	a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
-	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(snapshot.Throttled))
-	for _, t := range snapshot.Throttled {
-		a.throttled[t.Hostname] = t
-	}
-	if a.OnThrottled != nil {
-		a.OnThrottled(snapshot.Throttled)
-	}
+	a.throttleLocked(snapshot.Throttled)
 	a.blocked = make(map[string]bool, len(snapshot.Blocked))
 	for _, b := range snapshot.Blocked {
 		a.blocked[b.Hostname] = b.Legal
@@ -422,6 +421,17 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	a.http01 = make(map[string]connectorprotocol.HTTP01Response, len(snapshot.HTTP01))
 	for _, r := range snapshot.HTTP01 {
 		a.http01[r.Token] = r
+	}
+}
+
+// throttleLocked applies an answer's throttle list: every answer has it, as the speeds follow the traffic.
+func (a *IngressAuthority) throttleLocked(throttled []connectorprotocol.IngressThrottle) {
+	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(throttled))
+	for _, t := range throttled {
+		a.throttled[t.Hostname] = t
+	}
+	if a.OnThrottled != nil {
+		a.OnThrottled(throttled)
 	}
 }
 

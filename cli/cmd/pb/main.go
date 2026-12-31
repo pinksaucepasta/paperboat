@@ -131,7 +131,7 @@ func mainExit() (exitCode int) {
 				fmt.Fprintf(os.Stderr, "pb: Paperboat stopped unexpectedly. Retry; if this continues, contact support with reference %s.\n", supportref.FromContext(ctx))
 			}
 			// Root host-service steps keep diagnostics in memory only, so stderr (their caller's terminal and failure
-			// record) is the one place the panic site survives (a revoked machine's install inventory, 2026-11-26).
+			// record) is the one place the panic site survives.
 			writePanicDetail(os.Stderr, failure, debug.Stack())
 			exitCode = 1
 		}
@@ -384,12 +384,12 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	cause, causeShown := failureCause(failure.kind, operation, internalCommand(executed), err)
 	if jsonOutput {
-		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
+		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause, func(message string) string { return withOlderServer(executed, message, err) })
 		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
-		message = withGenericCause(message, setupFault)
+		message = withOlderServer(executed, withGenericCause(message, setupFault), err)
 		if !supportNeeded(failure, observed) {
 			diagnosticReference = ""
 		}
@@ -823,10 +823,7 @@ func addSendManagementCommands(root *cobra.Command) {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": page})
 		}
 		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "TRANSFER\tSTATE\tFILE\tDESTINATION")
-		for _, item := range page.Items {
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
-		}
+		writeTransfers(writer, page.Items)
 		if err := writer.Flush(); err != nil {
 			return err
 		}
@@ -857,6 +854,23 @@ func addSendManagementCommands(root *cobra.Command) {
 		command.Flags().Bool("json", false, "print JSON")
 	}
 	root.AddCommand(destination, list, status, cancelTransfer)
+}
+
+// writeTransfers names who sent the files only where that is known: in this computer's own Inbox.
+func writeTransfers(w io.Writer, items []filetransfer.Manifest) {
+	named := slices.ContainsFunc(items, func(item filetransfer.Manifest) bool { return item.Sender != "" })
+	header := "TRANSFER\tSTATE\tFILE\tDESTINATION"
+	if named {
+		header += "\tFROM"
+	}
+	fmt.Fprintln(w, header)
+	for _, item := range items {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
+		if named {
+			fmt.Fprint(w, "\t"+item.Sender)
+		}
+		fmt.Fprintln(w)
+	}
 }
 
 func transferClientForCommand(cobraCommand *cobra.Command, args []string) (transferHistory, api.UserMachine, io.Closer, error) {
@@ -990,7 +1004,7 @@ func openNativeFileTransfer(ctx context.Context, local *localapi.Client, machine
 	return client, lease, nil
 }
 
-// automaticTransferLimits bounds an Automatic send before any network call (PLAN 3b, File transfer modes): one
+// automaticTransferLimits bounds an Automatic send before any network call: one
 // send totals at most 2,000,000,000 bytes, every file of it included.
 var automaticTransferLimits = filetransfer.Limits{MaxFileBytes: api.AutomaticTransferLimit, MaxBatchFiles: filetransfer.DefaultMaxBatchFiles, MaxBatchBytes: api.AutomaticTransferLimit}
 
@@ -1019,13 +1033,13 @@ func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 
 // capturesSetupFailure reports whether a terminal failure of an install/sign-in/pairing command is sent as an
 // exception. These print a support reference the user is told to share; an observed-only failure left that reference
-// with no GlitchTip event (2026.12.01.1 macOS: support_66b79296, support_e53725b7), so support could not see why the
+// with no GlitchTip event, so support could not see why the
 // computer was not added. Admission and flood limits still bound the volume.
 func capturesSetupFailure(kind commandFailureKind, operation string, owner error) bool {
 	if kind != commandOperational && kind != commandDeadline && kind != commandRejected {
 		return false
 	}
-	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
+	// A command's own refusal already says what happened and what to do. A failed
 	// update verification is a failure worded as a refusal, so it is still sent.
 	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification {
 		return false
@@ -1033,17 +1047,17 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
-	// The service not running, or the command needing another account: the refusal says what to do (GO-46).
+	// The service not running, or the command needing another account: the refusal says what to do.
 	if refusal, ok := owner.(*adminclient.Refusal); ok && (errors.Is(refusal, adminapi.ErrUnavailable) || errors.Is(refusal, adminapi.ErrRoleRequired)) {
 		return false
 	}
 	return setupOperation(operation)
 }
 
-// failureCause is why a command failed, beside a public message that does not carry it. Only pb install (three
-// different failures read the same until it was shown, 2026-12-11) and the internal service children get it: a
+// failureCause is why a command failed, beside a public message that does not carry it. Only pb install and the
+// internal service children get it: a
 // child's stderr is its own protected log (host.log, sessions.log), so the cause survives a diagnostics store that
-// cannot be written (Windows 2026-12-14: host.log said only "hostd initialization failed"). Other commands keep
+// cannot be written. Other commands keep
 // their causes out of terminal and JSON output, which may hold private paths and payloads. shown: the privileged
 // step already printed it on this terminal.
 func failureCause(kind commandFailureKind, operation string, internal bool, err error) (cause string, shown bool) {
@@ -1071,8 +1085,7 @@ func internalCommand(command *cobra.Command) bool {
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
-// text) to the generic line of an install/sign-in/pairing failure. 2026.12.01.1's rerun said only "could not finish
-// the command", and neither the user nor support could tell which step had failed.
+// text) to the generic line of an install/sign-in/pairing failure.
 func withGenericCause(message string, fault errorreport.Fault) string {
 	if fault.Operation == "" || !strings.HasPrefix(message, "The command did not finish.") {
 		return message

@@ -229,7 +229,7 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 const ownRelaysSQL = `SELECT i.id FROM paperboat.selfhost_installations i WHERE i.capability='relay' AND i.state='active' AND i.claim_complete
   AND i.scope_kind<>'global' AND paperboat.selfhost_node_usable_v1(i.id,$1,$2) ORDER BY i.id`
 
-// poolMembers reads what scope calls the active servers of its pool (a pool holds at most 32), in pool order.
+// poolMembers reads what scope calls the active servers of its pool (a pool holds at most sharesPerScope), in pool order.
 func (s *Service) poolMembers(ctx context.Context, scope Scope, ids []string) ([]PoolMember, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -272,7 +272,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	validMode := p.Mode == "managed-only" || p.Mode == "self-hosted-only" || capability == "relay" && p.Mode == "mixed"
 	// A relay pool is not told its relays: it is every one the account may use, also one added later.
 	named := capability == "tunnel" && p.Mode == "self-hosted-only"
-	if !validMode || len(p.InstallationIDs) > sharesPerScope || named != (len(p.InstallationIDs) > 0) {
+	if !validMode || len(p.InstallationIDs) > nodesPerScope || named != (len(p.InstallationIDs) > 0) {
 		return p, ErrInvalid
 	}
 	if p.InstallationIDs == nil {
@@ -493,7 +493,7 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 		}
 	}
 	// A removed server leaves the pool of the workspace it served.
-	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, sharesPerScope); err != nil {
+	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, nodesPerScope); err != nil {
 		return err
 	}
 	return revokeIneligible(ctx, tx, scope)

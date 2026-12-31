@@ -167,6 +167,13 @@ const shows = (locator) =>
     page.url(),
   )
 
+  for (const typed of ["AI agents", "MCP", "Claude", "Codex"]) {
+    await openSearch(page)
+    await page.keyboard.type(typed)
+    pass(`“${typed}” finds AI agents`, await shows(option(page, /^AI agents/)))
+    await page.keyboard.press("Escape")
+  }
+
   await openSearch(page)
   await page.keyboard.type("tunnels")
   await shows(option(page, /^Tunnels$/))

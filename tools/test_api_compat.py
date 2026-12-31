@@ -22,7 +22,7 @@ BASE = {
                     "responses": {"204": {}}}},
         "/v1/admin/x": {"get": {"security": [{"operatorCookie": []}], "responses": {"204": {}}}},
         "/v1/agent": {"get": {"security": [{"bearerAccess": []}], "responses": {"204": {}}}},
-        "/v1/planned": {"get": {"x-planned": "lane 1", "responses": {"204": {}}}},
+        "/v1/planned": {"get": {"x-planned": "step 1", "responses": {"204": {}}}},
         "/v1/old": {"get": {"deprecated": True, "responses": {"204": {}}}},
     },
 }

@@ -23,10 +23,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
+	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 )
 
 // TestBrowserTerminalDrainAcrossUpdates runs a machine update's browser terminal drain across real
-// processes: this edge, wired as cmd/paperboat-edge wires it, and the machine (cli cmd/browserterminal-wasm
+// processes: this edge, wired as cmd/paperboat-edge wires it, and the machine (cli internal/browserterminal
 // TestBrowserTerminalDrainMachine: one PTY session, three worker generations, the console's terminal
 // client). The browser sees no close and no pause through two handovers, then exactly one 4301 reattach at
 // the drain cap with no output lost or repeated.
@@ -35,7 +36,7 @@ import (
 func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	binary := os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
 	if binary == "" {
-		t.Skip("needs the machine test binary: cd cli && go test -c -o drain-machine.test ./cmd/browserterminal-wasm")
+		t.Skip("needs the machine test binary: cd cli && go test -c -o drain-machine.test ./internal/browserterminal")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
@@ -56,6 +57,68 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 		t.Fatalf("the machine side did not run its check:\n%s", output.String())
 	}
 	t.Log(lastLines(output.String(), 12))
+}
+
+// TestPBJoinsASharedTerminalThroughTheEdge runs pb's client for a terminal shared by email or with a code against this
+// edge and a real machine (cli internal/browserterminal TestPBJoinsASharedTerminalMachine).
+func TestPBJoinsASharedTerminalThroughTheEdge(t *testing.T) {
+	binary := os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
+	if binary == "" {
+		t.Skip("needs the machine test binary: cd cli && go test -c -o drain-machine.test ./internal/browserterminal")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	describe, policy := startDrainEdge(t, ctx, dir, &endedTickets{drainTickets{path: filepath.Join(dir, "tickets.json")}}, nil)
+	browsers := httptest.NewTLSServer(policy)
+	defer browsers.Close()
+	describe["browser_url"] = "wss://" + describe["edge_host"] + "/v1/browser-terminal"
+	describe["address"] = browsers.Listener.Addr().String()
+	writeDrainEdge(t, dir, describe)
+	var output bytes.Buffer
+	machine := exec.CommandContext(ctx, binary, "-test.run=^TestPBJoinsASharedTerminalMachine$", "-test.count=1", "-test.v")
+	machine.Env = append(os.Environ(), "PAPERBOAT_DRAIN_DIR="+dir)
+	machine.Stdout, machine.Stderr = &output, &output
+	if err := machine.Run(); err != nil {
+		t.Fatalf("machine side failed: %v\n%s", err, output.String())
+	}
+	if !strings.Contains(output.String(), "--- PASS: TestPBJoinsASharedTerminalMachine") {
+		t.Fatalf("the machine side did not run its check:\n%s", output.String())
+	}
+}
+
+// endedTickets ends an admission as the control plane does, once the machine side writes <tickets>.revoked.
+type endedTickets struct{ drainTickets }
+
+func (e *endedTickets) Admit(ctx context.Context, ticket, origin, host string) (control.BrowserTerminalAdmission, error) {
+	admission, err := e.drainTickets.Admit(ctx, ticket, origin, host)
+	if err != nil {
+		return admission, err
+	}
+	closed, stop := make(chan struct{}), make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+				if _, err := os.Stat(e.path + ".revoked"); err == nil {
+					close(closed)
+					return
+				}
+			}
+		}
+	}()
+	admission.Closed, admission.Close = closed, sync.OnceFunc(func() { close(stop) })
+	admission.EndReason = func() terminalend.Reason {
+		select {
+		case <-closed:
+			return terminalend.Revoked
+		default:
+			return ""
+		}
+	}
+	return admission, nil
 }
 
 type drainAdmitter interface {

@@ -2,7 +2,7 @@
 
 package hostinstall
 
-// Home cleanup on uninstall (L9 decision 2): root never opens a path in a home directory, so Uninstall runs
+// Home cleanup on uninstall: root never opens a path in a home directory, so Uninstall runs
 // `pb daemon __userdir home-cleanup` as the login user (runAsLoginUser: uid, gid, every supplementary group, a fresh
 // environment, cwd = home), and that process calls CleanUserHome.
 

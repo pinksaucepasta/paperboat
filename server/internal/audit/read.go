@@ -26,10 +26,10 @@ type Read struct {
 	OldestFirst bool
 
 	workspace *string
-	request   string   // the request that wrote the events
 	where     []string // for the rows, with the args
 	args      []any
 	match     []func(*Head) bool // the same conditions for the unpacked events
+	whole     []func(*Row) bool  // conditions on what a chunk's head does not hold
 	terms     [][]int32          // a chunk holding a match has one of each group
 }
 
@@ -76,10 +76,22 @@ func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int3
 }
 
 // OfRequest limits r to the events one request wrote.
-// shortcut: the id is not in a chunk's head, so every chunk in range is opened; name it in terms if the search gets slow.
 func (r *Read) OfRequest(id string) {
-	r.request = id
+	r.whole = append(r.whole, func(e *Row) bool { return requestOf(e) == id })
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
+	r.terms = append(r.terms, []int32{Term(TermRequest, id)})
+}
+
+// OfAccessSession limits r to the events of one connection's access session.
+// shortcut: as OfRequest; a reader narrows the machine and the time too.
+func (r *Read) OfAccessSession(id string) {
+	r.whole = append(r.whole, func(e *Row) bool {
+		var meta struct {
+			ID string `json:"access_session_id"`
+		}
+		return json.Unmarshal([]byte(e.Metadata), &meta) == nil && meta.ID == id
+	})
+	r.where = append(r.where, `metadata->>'access_session_id'=`+r.arg(id))
 }
 
 // background are the connections and what runs by itself, and the second record of an action that has a row already.
@@ -106,7 +118,7 @@ func (r *Read) LeaveOutBackground(shown []string) {
 }
 
 // requestOf is the request that wrote the event, as the log shows it.
-func requestOf(r Row) string {
+func requestOf(r *Row) string {
 	var meta struct {
 		RequestID string `json:"request_id"`
 	}
@@ -169,7 +181,7 @@ type chunk struct {
 // chunks visits, in r's order, the chunks that can hold a selected event, until visit returns false. Chunks of one
 // workspace hardly overlap, those of different workspaces do.
 func (r Read) chunks(ctx context.Context, tx *db.Tx, counting bool, visit func(chunk) (bool, error)) error {
-	whole := []string{strconv.FormatBool(counting && len(r.match) == 0 && r.request == "")}
+	whole := []string{strconv.FormatBool(counting && len(r.match) == 0 && len(r.whole) == 0)}
 	r.where, r.args = nil, nil // of the rows; from here on of the chunks
 	if r.workspace != nil {
 		r.where = append(r.where, `workspace_id=`+r.arg(*r.workspace))
@@ -250,8 +262,8 @@ func (r *Read) unpack(c chunk) ([]Row, error) {
 	for i := range events {
 		forget(&events[i])
 	}
-	if r.request != "" {
-		events = slices.DeleteFunc(events, func(e Row) bool { return requestOf(e) != r.request })
+	for _, match := range r.whole {
+		events = slices.DeleteFunc(events, func(e Row) bool { return !match(&e) })
 	}
 	return events, nil
 }

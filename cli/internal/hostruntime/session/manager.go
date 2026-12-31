@@ -181,7 +181,9 @@ type Participant struct {
 	ClientID        string    `json:"client_id"`
 	Role            string    `json:"role"`
 	ConnectedAt     time.Time `json:"connected_at"`
-	Browser         bool      `json:"-"`
+	// Typing says that this person typed within typingFor, while somebody else is attached to see it.
+	Typing  bool `json:"typing,omitempty"`
+	Browser bool `json:"-"`
 	// Dimensions is the window's size when it attached; 0x0 until it reports one.
 	Dimensions pty.Dimensions `json:"-"`
 }

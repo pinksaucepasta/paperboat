@@ -119,7 +119,7 @@ func publicCallOptions(hc *http.Client) clientapi.CallOptions {
 				versionErr := &ErrIncompatibleVersion{Required: safeRequiredProtocol(required), Message: apiErrorMessage("incompatible_client_version", resp.StatusCode)}
 				return &clientapi.CallFailure{Message: versionErr.Error(), Err: errors.Join(versionErr, cause)}
 			}
-			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(resp.Request.URL.Path), cause: cause}
+			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause}
 		},
 	}
 	return options
@@ -138,7 +138,7 @@ func DeviceLoginDelay(interval, took time.Duration) time.Duration {
 	return max(0, interval-took)
 }
 
-// WaitingForApprovalCode: the account is there, and an admin of the server has to let the person in first.
+// WaitingForApprovalCode is the refusal of a sign-in to an account that an admin of the server has to let in first.
 const WaitingForApprovalCode = "approval_pending"
 
 func PollDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) (out clientapi.TokenSet, err error) {
@@ -152,7 +152,7 @@ func CancelDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http
 }
 
 // StartAPITokenSession exchanges an API token for a CLI session of its creator that carries the
-// token (PLAN F18-06): the token is the request's bearer and is not stored by the caller.
+// token: the token is the request's bearer and is not stored by the caller.
 func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceType, osName, machineID string, hc *http.Client) (clientapi.TokenSet, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartAPITokenSession(ctx, apiToken, label, deviceType, osName, machineID)
 }
@@ -167,7 +167,7 @@ func PairingOwner(ctx context.Context, baseURL, token string, enrolled bool, hc 
 	return out.Signed, err
 }
 
-// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine (F26).
+// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine.
 func StartRecipeSession(ctx context.Context, baseURL string, token recipe.Token, label, deviceType, osName string, hc *http.Client) (clientapi.RecipeSession, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartRecipeSession(ctx, token, label, deviceType, osName)
 }

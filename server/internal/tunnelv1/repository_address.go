@@ -112,13 +112,10 @@ type AddressPolicy struct {
 
 func (p AddressPolicy) valid() bool { return p.MoveTimeout > 0 && p.Cooldown > 0 }
 
-// startAddressMoveTx begins moving the tunnel (already updated to its new generation) to newHost, make before
-// break. The new name is claimed in tunnel_address_holds (primary key: unique across accounts; managed_hostnames
-// still names the old one) and, when edges serve the tunnel, its managed HTTP routes get a new revision: the edge
-// snapshot lists the claimed name as a second name of each route (ListTunnelEdgeRouteAssignmentsForNodeV1), so
-// the old and the new address serve together. SettleAddressMoves finishes the move once every live edge serves
-// both. With nothing serving there is nothing to keep up, and the move finishes here. An operator-blocked address
-// cannot move, or a rename would shed the block.
+// startAddressMoveTx begins moving the tunnel to newHost, make before break. The new name is claimed in
+// tunnel_address_holds (unique across accounts) and the routes get a new revision, so edges serve old and new names
+// together; SettleAddressMoves finishes once every live edge serves both. With nothing serving the move finishes here.
+// An operator-blocked address cannot move, or a rename would shed the block.
 func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, newHost, actorID, operationID string, policy AddressPolicy, now time.Time) (dbsqlc.Tunnel, bool, error) {
 	if !policy.valid() {
 		return tunnel, false, fmt.Errorf("%w: the address policy is not configured", ErrInvalidInput)
@@ -190,8 +187,8 @@ WHERE tunnel_id=$1 AND protocol='http' AND match_type='managed' AND match_hostna
 // finishAddressMoveTx points the tunnel (already at its new generation) at newHost: the hostname reservation, the
 // stable endpoint, and the routes' match hostname with a new route generation (so the engine mirror, the edges and
 // usage accounting see a new revision). managed_hostnames' primary key makes the claim atomic across all accounts.
-// The old name stays reserved to the tunnel for the cooldown (zrok, headscale and frp release at once; a visitor
-// with the old link must not land on another account's tunnel meanwhile).
+// The old name stays reserved to the tunnel for the cooldown: a visitor with the old link must not land on another
+// account's tunnel meanwhile.
 func finishAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, newHost, actorID string, policy AddressPolicy, now time.Time) (dbsqlc.Tunnel, error) {
 	oldHost := strings.TrimPrefix(tunnel.StableEndpoint, "https://")
 	var blocked bool
@@ -433,23 +430,9 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 	return insertAudit(ctx, queries, auditID, accountID, input.ActorID, input.ActorType, eventType, "update", outcome, tunnelID, "", input.RequestID, input.CorrelationID, "", input.Now, metadata)
 }
 
-// ViewFacts reads, in one statement, what the views of the account's tunnels need beyond the tunnel rows.
-//
-// AddressChanges is the address change in progress, or the one that failed last, of each tunnel that has one. The target
-// of a failed move is the operation's result reference. A failure counts until the tunnel's next patch operation: any
-// later change to the tunnel (or a new address change) replaces it.
-//
-// NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
-// (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
-//
-// AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin, with
-// what all its routes are.
-// AllowedViewers is how many people the list of each tunnel that has one lets in. AccessRules is the private tunnels that
-// have none and whose team's access rules let teammates in: a web route's, since a private TCP one only its owner's machines reach.
-//
-// EntryRegions is the region of each tunnel with public TCP or UDP ports.
-//
-// Leases is the lease of each temporary tunnel.
+// ViewFacts reads, in one statement, what tunnel views need beyond the tunnel rows: address changes in progress or
+// last failed (until the next patch), public HTTP tunnels gated to sign-in on Free, attached teams, route targets,
+// allowed viewers, private tunnels open through team access rules, entry regions of TCP/UDP ports, and leases.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error) {
 	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, AccessRules: map[string]bool{}, EntryRegions: map[string]EntryRegion{}, Leases: map[string]leaseFacts{}}
 	if len(tunnelIDs) == 0 {
@@ -501,7 +484,7 @@ WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) AND t.access_mode='p
  AND NOT EXISTS(SELECT 1 FROM paperboat.browser_viewer_policies p WHERE p.resource_kind='tunnel' AND p.resource_id=t.id AND p.owner_account_id=t.account_id)
 UNION ALL
 SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
-  'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,
+  'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'ended_at',t.deleted_at,'host_header',r.host_override,
   'domains',EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=t.id),
   -- A managed name resolves to every live managed edge and edges do not forward, so each must serve the route first. A
   -- customer's own edges are reached by their own domain.

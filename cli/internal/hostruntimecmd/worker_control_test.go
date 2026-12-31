@@ -95,8 +95,7 @@ func (w *dyingWorker) Stop(context.Context) error {
 	return nil
 }
 
-// Device finding: the Linux test machine runtime worker died around a server restart and hostd,
-// which never waited on it, did not notice or restart it.
+// hostd must notice and restart a runtime worker that dies, for example around a server restart.
 func TestOwnedWorkersReportAnActiveWorkerThatExitsUnstopped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(path, []byte("fixture"), 0700); err != nil {

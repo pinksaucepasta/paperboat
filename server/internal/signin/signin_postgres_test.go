@@ -67,6 +67,7 @@ func testService(t *testing.T) (*Service, context.Context) {
 	authService.UseOwnAccounts()
 	devices := auth.NewDeviceService(store, audit.NewWriter(store), config.Default().CLIAuth, keys)
 	devices.UseOwnAccounts()
+	devices.ConfigureAuthorizationEncryptionKey(testKey)
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},

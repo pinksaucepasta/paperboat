@@ -11,7 +11,7 @@ import (
 )
 
 // pb ssh to a machine whose SSH the daemon reports as not ready names the reason and the recovery
-// instead of OpenSSH's banner error (F5: cloned sshd host keys).
+// instead of OpenSSH's banner error.
 func TestSSHToATargetThatIsNotReadyNamesTheReason(t *testing.T) {
 	status := localapi.MachineStatus{ID: "machine_b", Alias: "box", SSHReadiness: "degraded", Health: []localapi.HealthItem{{Code: "ssh_host_keys_unpublished", Severity: "warning", Title: "The machine's SSH host keys are not published", Recovery: "On the machine, start an SSH server (sshd) if none runs"}}}
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {

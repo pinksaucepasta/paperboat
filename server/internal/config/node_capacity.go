@@ -26,7 +26,7 @@ type NodeCapacity struct {
 	LoadInPercent  float64 `json:"load_in_percent"`
 	// EdgeWildcardMaxNodes bounds the nodes in the wildcard DNS answer. Every live edge
 	// serves (edgeset.ServingNodes), so it bites once there are more; the nodes left out are the last of each region's rank, taken round-robin across regions, and the answer also fits
-	// tunnelcert.MaxDesiredAddressRecords addresses; a region is never dropped (edge_wildcard_dns.go fitWildcardAnswer).
+	// tunnelcert.MaxDesiredAddressRecords addresses of each kind; a region is never dropped (edge_wildcard_dns.go fitWildcardAnswer).
 	EdgeWildcardMaxNodes int `json:"edge_wildcard_max_nodes"`
 }
 

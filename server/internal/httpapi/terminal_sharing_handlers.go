@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -30,6 +31,9 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Terminal sessions could not be loaded.", err)
 			return
+		}
+		for i := range items {
+			items[i].HideOwner()
 		}
 		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
@@ -167,7 +171,7 @@ func terminalSessionEndSharing(service *usermachines.Service) http.HandlerFunc {
 		writeTerminalSharingMutation(w, r, item, err)
 	}
 }
-func terminalSessionRemoveParticipant(service *usermachines.Service) http.HandlerFunc {
+func terminalSessionRemoveParticipant(service *usermachines.Service, gateway *browserterminal.Gateway) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)
 		if !ok {
@@ -180,19 +184,60 @@ func terminalSessionRemoveParticipant(service *usermachines.Service) http.Handle
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		item, err := service.RemoveTerminalParticipant(r.Context(), account, r.PathValue("session_id"), r.PathValue("account_id"), in.OperationID, in.ExpectedGeneration)
+		session := r.PathValue("session_id")
+		item, err := service.RemoveTerminalParticipant(r.Context(), account, session, r.PathValue("account_id"), in.OperationID, in.ExpectedGeneration)
+		if gateway != nil {
+			gateway.Recheck(session)
+		}
+		writeTerminalSharingMutation(w, r, item, err)
+	}
+}
+func terminalSessionParticipantRole(service *usermachines.Service, gateway *browserterminal.Gateway) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Role                     usermachines.TerminalBrowserRole `json:"role"`
+			ConfirmInteractiveAccess bool                             `json:"confirm_interactive_access"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		session := r.PathValue("session_id")
+		item, err := service.SetTerminalParticipantRole(r.Context(), account, session, r.PathValue("account_id"), in.Role, in.ConfirmInteractiveAccess)
+		if gateway != nil { // also after a change that one share took and another did not
+			gateway.Recheck(session)
+		}
 		writeTerminalSharingMutation(w, r, item, err)
 	}
 }
 func writeTerminalSharingMutation(w http.ResponseWriter, r *http.Request, item usermachines.SharedTerminalSession, err error) {
+	var half *usermachines.TerminalAccessHalfChangedError
+	var wider *usermachines.TerminalWiderShareError
 	switch {
+	case errors.As(err, &half):
+		writeError(w, r, http.StatusServiceUnavailable, "terminal_access_half_changed", half.Now+" Try again.", half.Err)
+	case errors.As(err, &wider):
+		writeError(w, r, 409, "terminal_person_in_wider_share", "Everyone in "+wider.Share+" can open this terminal, so one person can’t be removed. Change that in Share first.")
 	case errors.Is(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "Only the terminal session owner can change sharing.")
 	case errors.Is(err, teams.ErrConflict):
 		writeError(w, r, 409, "team_changed", "Team changed. Refresh before retrying.")
-	case errors.Is(err, teams.ErrInvalid):
+	case errors.Is(err, usermachines.ErrTerminalBrowserPolicyConflict):
+		writeError(w, r, 409, "terminal_browser_policy_changed", "Sharing changed. Refresh before retrying.")
+	case errors.Is(err, usermachines.ErrTerminalBrowserInteractionConfirmationRequired):
+		writeError(w, r, 400, "interactive_confirmation_required", "Confirm that this person can run commands in this terminal.")
+	case errors.Is(err, usermachines.ErrTerminalRoleHeldByPolicy):
+		writeError(w, r, 409, "terminal_role_set_by_policy", "The access policy decides what this person can do in this terminal.")
+	case errors.Is(err, usermachines.ErrTerminalGuestCodeExpired):
+		writeError(w, r, 409, "terminal_guest_code_expired", "The join code has expired. This guest can stay as they are or be removed.")
+	case errors.Is(err, usermachines.ErrTerminalParticipantGone):
+		writeError(w, r, 404, "terminal_participant_not_found", "This person no longer has access to the terminal.")
+	case errors.Is(err, teams.ErrInvalid), errors.Is(err, usermachines.ErrTerminalBrowserPolicyInvalid):
 		writeError(w, r, 400, "invalid_request", "Check the sharing audience, member, role and operation.")
 	case errors.Is(err, teams.ErrLimit):
 		var limit *teams.LimitError

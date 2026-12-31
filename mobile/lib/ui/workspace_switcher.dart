@@ -21,10 +21,10 @@ const _searchAbove = 6;
 const _personal = Workspace(id: 'personal', name: 'Personal');
 
 /// The line under an account's name: its email when the name is another, and the server when it is not the build's.
-String? _accountDetail(SavedAccount a) {
+String? _accountDetail(SavedAccount a, String email) {
   final server = a.customServer ? Uri.tryParse(a.serverUrl)?.host ?? '' : '';
   final detail = [
-    if (a.displayName.isNotEmpty) a.email,
+    if (a.displayName.isNotEmpty) email,
     if (server.isNotEmpty) server,
   ].join(' · ');
   return detail.isEmpty ? null : detail;
@@ -40,12 +40,14 @@ class _AccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final detail = _accountDetail(account);
+    final email = AppScope.of(context).settings.shownEmail(account.email);
+    final name = account.displayName.isEmpty ? email : account.displayName;
+    final detail = _accountDetail(account, email);
     return ListTile(
       enabled: enabled,
       selected: account.current,
-      leading: CircleAvatar(radius: 14, child: Text(_initial(account.name))),
-      title: Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      leading: CircleAvatar(radius: 14, child: Text(_initial(name))),
+      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: detail == null
           ? null
           : Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),

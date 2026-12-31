@@ -128,12 +128,11 @@ That key also encrypts what people may type secrets into: recipe files and tunne
 Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
 in `internal/config/config.go`, the one place they change; the environment carries only the
 inputs below. `PAPERBOAT_DOMAIN` is the tunnel domain and every other public name
-derives from it (`internal/config/domain.go`, after Pangolin's one base domain): `api.<domain>`
+derives from it (`internal/config/domain.go`): `api.<domain>`
 (public URL), then under the API host's parent (the infrastructure domain) `app.` (console),
 `runtime.` (machine runtime hosts and edge carrier tunnels: a wildcard certificate and DNS records
 of their own), `local.` (local-access names `<port>.<alias>.local.<infra>`, resolved only by pb's
-split DNS on clients, like Tailscale's ts.net, Headscale's `dns.base_domain` and NetBird's DNS
-domain) and `challenges.` (ACME DNS-01 zone). Those labels are reserved tunnel names, and the
+split DNS on clients) and `challenges.` (ACME DNS-01 zone). Those labels are reserved tunnel names, and the
 console sits at `app.` beside the API. The apex is your own site: it is not an allowed origin or the mail
 site unless you set `PAPERBOAT_MAIL_SITE_URL`. Tunnels share `tunnel.<domain>` (production refuses
 a different tunnel domain). With one domain the server publishes its global node names under the domain
@@ -141,7 +140,7 @@ itself. A field
 set in a config file keeps its value. Add your tunnel domain to the
 [Public Suffix List](https://publicsuffix.org/submit/): customer tunnels are subdomains of it, and
 without a listing browsers treat them and the console as one site (shared cookies, no site isolation).
-Derivation never strips a label into a public suffix (`example.co.uk` and `x.vercel.app` have no parent
+Derivation never strips a label into a public suffix (`example.co.uk` and `x.github.io` have no parent
 of their own).
 
 Required in production:

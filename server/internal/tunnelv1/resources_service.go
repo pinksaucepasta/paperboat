@@ -228,9 +228,12 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request tunnelapi.Req
 	if err := s.authorize(request, "write", false); err != nil {
 		return RouteMutationResult{}, err
 	}
-	ctx, request, _, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
+	ctx, request, shared, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return RouteMutationResult{}, scopeErr
+	}
+	if shared && input.RemoveDomain {
+		return RouteMutationResult{}, ErrMachinePublicationDenied
 	}
 	request, err := normalizeRequestContext(request, s.newID)
 	if err != nil {
@@ -241,7 +244,7 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request tunnelapi.Req
 		return RouteMutationResult{}, err
 	}
 	record := RouteRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
-		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
+		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, RemoveDomain: input.RemoveDomain, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.DeleteResourceRoute(ctx, record)
 	if err != nil {

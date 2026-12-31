@@ -35,10 +35,7 @@ import { useShellState } from "@/lib/use-shell-state"
  * temporary tunnels, so they stay listed under Tunnels.
  */
 
-/**
- * Where a new file is hosted. Machines today; "Team storage" will be one more kind in this list, with its own
- * entry in `host` below (the compiler asks for it) and nothing else changing in the dialog.
- */
+/** Where a new file is hosted. */
 type Destination = { kind: "machine"; id: string; label: string; platform: string }
 const destinationValue = (destination: Destination) => `${destination.kind}:${destination.id}`
 // A machine hosts a share when it can run tunnels, receive files and carry the terminal connection the upload rides.

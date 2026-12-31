@@ -417,7 +417,7 @@ func (r serverRoute) upstream() string {
 }
 
 // apiRules come first in the API site. Only read-only lists and the public trust set are compressed: a
-// response with a credential next to request-influenced fields would leak it (BREACH). Edge control
+// response with a credential next to request-influenced fields would leak it. Edge control
 // requests (/v1/edge/*) are logged at the proxy, so a refusal that never reached the server still shows who
 // answered; headers and TLS fields are dropped as they carry credentials.
 const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +

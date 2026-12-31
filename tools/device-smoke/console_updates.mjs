@@ -1,4 +1,4 @@
-// F14-09, the console half: the update summary is accurate for the workspace. Read-only.
+// The update summary is accurate for the workspace. Read-only.
 //   1. GET /v1/machines/update-summary (every page) agrees with the machine list: one item per machine, its state is the
 //      state of that machine's own last update report ("not_reporting" without one), and `counts` is the histogram.
 //   2. The machine table's first page shows each machine's running version and exactly the update mark its report calls

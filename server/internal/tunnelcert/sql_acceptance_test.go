@@ -174,11 +174,7 @@ func certificateLifecycle(t *testing.T, wildcard string) {
 	if err != nil || found {
 		t.Fatalf("revoked current = %#v found=%v err=%v", current, found, err)
 	}
-	completer, err := NewSQLOperationCompleter(database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := completer.CompleteDomainCreate(ctx, fixture.accountID, fixture.domainID, 2); err == nil {
+	if err := store.CommitDomainCertificateReady(ctx, fixture.accountID, fixture.domainID, second.DomainGeneration, second, now.Add(3*time.Second)); err == nil {
 		t.Fatal("revoked certificate completed domain.create")
 	}
 }

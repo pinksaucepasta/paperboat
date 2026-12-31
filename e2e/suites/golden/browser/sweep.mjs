@@ -42,7 +42,7 @@ export const ROUTES = [
   "/usage",
   "/logs",
   "/access?tab=tokens",
-  "/settings/agents",
+  "/access?tab=agents",
   "/team",
   "/billing",
   ...RESTORED,

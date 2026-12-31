@@ -17,11 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -186,7 +188,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	exec(`UPDATE terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, terminal)
 	// A cancelled request does not own the cleanup deadline, and cleanup is
 	// exact-resource scoped: it cannot discard a guest from another terminal.
-	abandonedGuest, err := machines.JoinTerminalWithCode(ctx, terminal, state.Code, "Cancelled join")
+	abandonedGuest, err := machines.JoinTerminalWithCode(ctx, terminal, state.Code, "Cancelled join", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,16 +222,103 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	if !strings.Contains(allowedByCode.Body.String(), `"access_method":"code"`) {
 		t.Fatal("unlisted account did not use guest branch")
 	}
+	// The account gives its name and the mark, whatever was typed; the rights stay the code's and the cookie a guest's.
+	body := joinedOther.Body.String()
+	if strings.Contains(joined.Body.String(), "signed_in") || strings.Count(body, `"signed_in":true`) != 1 || !strings.Contains(body, `"kind":"guest","display_name":"Other","signed_in":true`) || !strings.Contains(body, `"role":"viewer"`) || strings.Contains(body, "@example.test") {
+		t.Fatalf("signed-in guest: %s", body)
+	}
+	check(call("GET", "/v1/me", nil, joinedOther.Result().Cookies(), "", ""), 401)
+	check(call("GET", "/v1/terminal-sessions", nil, joinedOther.Result().Cookies(), "", ""), 401)
+	// An address is no name: they keep the one they typed, without the mark.
+	exec(`UPDATE users SET display_name=primary_email WHERE primary_email=$1`, otherEmail)
+	joinedAddress := call("POST", path+"/code-join", map[string]string{"code": state.Code, "display_name": "Typed"}, otherCookies, "https://login.example.test", "")
+	check(joinedAddress, 200)
+	if body = joinedAddress.Body.String(); !strings.Contains(body, `"kind":"guest","display_name":"Typed"}`) || strings.Contains(body, "@example.test") {
+		t.Fatalf("guest named by an address: %s", body)
+	}
 	ticketBody := map[string]string{"browser_public_key_sha256": strings.Repeat("A", 43)}
 	check(call("POST", path+"/browser-ticket", ticketBody, cookies, "https://login.example.test", ""), 401)
 	check(call("POST", path+"/guest-browser-ticket", ticketBody, cookies, "https://other.test", ""), 403)
 	check(call("POST", path+"/guest-browser-ticket", ticketBody, nil, "https://login.example.test", ""), 404)
+	// The owner's change ends the open connection at once, not at the gateway's next look two seconds later.
+	signer, err := mint.NewEphemeral(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway.Authorizer, gateway.Signer, gateway.Issuer = routedAuthorizer{browserterminal.MachineAuthorizer{Service: machines}}, signer, "https://api.example.test"
+	gateway.HoldsCarrier = func(context.Context, browserterminal.Decision, string, string) (bool, error) { return true, nil }
+	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gateway.ServeEdgeControl(w, r, "edge_1", "epoch_1") }))
+	defer edge.Close()
+	var guestID string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT id FROM terminal_guest_sessions WHERE terminal_session_id=$1 AND display_name='Typed'`, terminal).Scan(&guestID); err != nil {
+		t.Fatal(err)
+	}
+	endsAtOnce := func(what string, change func() *httptest.ResponseRecorder) {
+		t.Helper()
+		var role string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(role,'viewer') FROM terminal_guest_sessions WHERE id=$1`, guestID).Scan(&role); err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := gateway.Tickets.Issue(ctx, browserterminal.Ticket{GuestSessionID: guestID, TerminalSessionID: terminal, Origin: "https://login.example.test", Role: role, PolicyGeneration: int64(state.Generation), BrowserPublicKeySHA256: strings.Repeat("A", 43)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		conn, _, err := websocket.Dial(dialCtx, "ws://"+strings.TrimPrefix(edge.URL, "http://"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.CloseNow()
+		raw, _ := json.Marshal(browserterminal.EdgeControlRequest{Ticket: ticket.Value, Origin: ticket.Origin, Host: "machine.runtime.example.test"})
+		if err := conn.Write(dialCtx, websocket.MessageText, raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, raw, err = conn.Read(dialCtx); err != nil || !strings.Contains(string(raw), "credential") {
+			t.Fatalf("%s: admission %s %v", what, raw, err)
+		}
+		check(change(), 200)
+		changed := time.Now()
+		for err == nil {
+			_, _, err = conn.Read(dialCtx)
+		}
+		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation || time.Since(changed) > time.Second {
+			t.Fatalf("%s: the connection ended after %s with %v", what, time.Since(changed), err)
+		}
+	}
+	setRole := func(role string) func() *httptest.ResponseRecorder {
+		return func() *httptest.ResponseRecorder {
+			return call("PUT", path+"/participants/"+guestID+"/role", map[string]any{"role": role, "confirm_interactive_access": role == "interactive"}, ownerCookies, "https://login.example.test", csrfCookie(t, ownerCookies))
+		}
+	}
+	endsAtOnce("raised", setRole("interactive"))
+	endsAtOnce("lowered", setRole("viewer"))
+	endsAtOnce("removed", func() *httptest.ResponseRecorder {
+		return call("POST", path+"/participants/"+guestID+"/remove", map[string]any{"operation_id": "op_" + suffix, "expected_generation": 0}, ownerCookies, "https://login.example.test", csrfCookie(t, ownerCookies))
+	})
+	check(call("POST", path+"/code-join", joinBody, nil, "https://login.example.test", ""), 404)
+	check(call("GET", path+"/browser-session", nil, cookies, "", ""), 200)
 	stop := map[string]any{"expected_generation": state.Generation, "enabled": false, "role": "viewer", "expires_in_seconds": 3600, "reset": false, "confirm_interactive_access": false}
 	check(call("PUT", path+"/code-access", stop, ownerCookies, "https://login.example.test", csrfCookie(t, ownerCookies)), 200)
 	check(call("GET", path+"/browser-session", nil, cookies, "", ""), 404)
 	check(call("POST", path+"/guest-browser-ticket", ticketBody, cookies, "https://login.example.test", ""), 404)
 	check(call("POST", path+"/code-join", joinBody, nil, "https://login.example.test", ""), 404)
 	check(call("GET", path+"/browser-session", nil, ownerCookies, "", ""), 200)
+}
+
+// routedAuthorizer decides as the server does and stands in for the machine: its route and its terminal process.
+type routedAuthorizer struct {
+	browserterminal.MachineAuthorizer
+}
+
+func (a routedAuthorizer) ResolveGuestRole(ctx context.Context, guest, terminal string) (browserterminal.Decision, error) {
+	decision, err := a.MachineAuthorizer.ResolveGuestRole(ctx, guest, terminal)
+	decision.HostWSSURL = "wss://machine.runtime.example.test/v1/browser-terminal"
+	return decision, err
+}
+
+func (routedAuthorizer) SnapshotProcess(context.Context, browserterminal.Decision) (int64, error) {
+	return 1, nil
 }
 
 func TestTerminalBrowserTicketKeepsPureRejectionsAndReportsMixedFailures(t *testing.T) {

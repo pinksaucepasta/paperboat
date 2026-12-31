@@ -304,8 +304,7 @@ func answeringSockets(ctx context.Context, sockets []string) []string {
 	return answering
 }
 
-// stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user (contract amendment item
-// 10/14). Without a binary or a login account the process sweep ends what remains.
+// stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user. Without a binary or a login account the process sweep ends what remains.
 func stopSessionsAsLoginUser(binary string) func(context.Context, statedir.Install) error {
 	return func(ctx context.Context, record statedir.Install) error {
 		err := runAsLoginUser(ctx, binary, record, 20*time.Second, "daemon", "__sessions", "--stop")

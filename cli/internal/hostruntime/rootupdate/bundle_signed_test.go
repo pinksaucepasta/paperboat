@@ -183,8 +183,7 @@ func signedIndex(t *testing.T, version string, body []byte, edit func(*releasein
 }
 
 // The real signed-proof import, of a garbage file and of a valid bundle, leaves the folder that holds the binary as
-// it was and installs the bundled release: the bundle is unpacked in the update state, never beside pb (P7 review:
-// the import secures its destination, which refused a 0755 bin folder on Linux and made Program Files\Paperboat\bin
+// it was and installs the bundled release: the bundle is unpacked in the update state, never beside pb (the import secures its destination, which refused a 0755 bin folder on Linux and made Program Files\Paperboat\bin
 // SYSTEM-only on Windows).
 func TestApplySuppliedBundleRealImportLeavesTheBinaryFolderAlone(t *testing.T) {
 	h := setup(t, oldVersion)

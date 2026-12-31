@@ -398,16 +398,9 @@ type viewFactsReader interface {
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 }
 
-// tunnelViews describes the rows. It sets Target and RouteCount, AddressChange (tunnels that are moving to a new address or
-// whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
-// (paperboat.workspace_navigation_gated, the edge snapshot's own test).
-// A page can hold tunnels of several owners (a team's, one shared with the viewer).
-//
-// Region is set on tunnels with public TCP or UDP ports.
-//
-// Lease and Domains are set on temporary tunnels.
-//
-// AttachedTeamIDs is set only on a tunnel the viewer made; "" sets it on none.
+// tunnelViews describes the rows: Target, RouteCount, AddressChange, EffectiveAccess with UpgradeURL (a public HTTP
+// tunnel on Free is signin_required_free), Region for public TCP/UDP ports, and Lease and Domains for temporary ones.
+// A page can hold tunnels of several owners. AttachedTeamIDs is set only on tunnels the viewer made ("" sets none).
 func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string, rows []dbsqlc.Tunnel) ([]TunnelView, error) {
 	views := make([]TunnelView, 0, len(rows))
 	for _, row := range rows {

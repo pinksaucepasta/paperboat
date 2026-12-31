@@ -34,12 +34,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
-// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application
-// (app.New and Run, every route and worker) on PostgreSQL behind a TLS proxy, with one seeded account
-// that owns a signed-in browser session. It issues the account's enrollment tokens and API token over
-// HTTP like the console does, writes them to PAPERBOAT_E2E_DIR/tokens.json, and runs until
-// PAPERBOAT_E2E_DIR/stop exists or SIGTERM (a deploy's graceful stop). Started again with tokens.json present it
-// only serves: TestE2ECore restarts it mid-run like a deploy.
+// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application on PostgreSQL behind
+// a TLS proxy, with one seeded account. It issues enrollment tokens and an API token over HTTP, writes them to
+// PAPERBOAT_E2E_DIR/tokens.json, and runs until PAPERBOAT_E2E_DIR/stop exists or SIGTERM. Started again with
+// tokens.json present it only serves: TestE2ECore restarts it mid-run like a deploy.
 func TestE2EServe(t *testing.T) {
 	directory := os.Getenv("PAPERBOAT_E2E_DIR")
 	if directory == "" {

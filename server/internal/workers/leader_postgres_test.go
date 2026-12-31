@@ -15,7 +15,7 @@ import (
 )
 
 // Two server instances on one database: workers run in exactly one. When the leader stops, or its
-// database connection dies, the standby takes over (F21-04).
+// database connection dies, the standby takes over.
 func TestWorkersRunInOneInstanceAndFailOverOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -40,7 +40,7 @@ func TestWorkersRunInOneInstanceAndFailOverOnPostgres(t *testing.T) {
 	instance := func(name string) (*workers.Supervisor, context.CancelFunc, chan error) {
 		// Each instance has its own pool, as separate server processes do: a shared pool could hand the
 		// standby the leader's own session, where the advisory lock is reentrant and a lock left behind
-		// on a pooled connection goes unnoticed (it did, until prod handed over to nobody).
+		// on a pooled connection goes unnoticed.
 		pool, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
 		if err != nil {
 			t.Fatal(err)

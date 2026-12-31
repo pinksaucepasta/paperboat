@@ -57,7 +57,7 @@ const tunnelsOfWorkspace = `($2::text IS NOT NULL OR t.account_id=$1) AND t.owne
 // (tunnelv1 health_projection.go, custom_domain_required), and only one that a visitor could reach until now is named.
 func tunnelChanges(ctx context.Context, tx *db.Tx, ws edgeset.Scope, before []publicAddress, wasManaged bool) (TunnelChanges, error) {
 	out := TunnelChanges{NewAddresses: []NewAddress{}, NeedDomain: []LiveItem{}}
-	// The numbers move in this deferred trigger (migration 772); without this only at the commit.
+	// The numbers move in this deferred trigger; without this only at the commit.
 	if _, err := tx.Exec(ctx, `SET CONSTRAINTS paperboat.selfhost_policy_public_ports IMMEDIATE`); err != nil {
 		return out, err
 	}

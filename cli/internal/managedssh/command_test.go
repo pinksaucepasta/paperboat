@@ -404,7 +404,7 @@ func waitSSHCommandServer(t *testing.T, done <-chan sshCommandServerResult) sshC
 	}
 }
 
-// C066: the target's Ed25519 host key changed and its ECDSA key did not. OpenSSH negotiates Ed25519 first and
+// The target's Ed25519 host key changed and its ECDSA key did not. OpenSSH negotiates Ed25519 first and
 // refuses; pb's own client (Windows `pb ssh -- <command>`, pb ssh doctor) must refuse the same way instead of
 // connecting on the unchanged ECDSA key.
 func TestRunSSHCommandChecksTheHostKeyOpenSSHWould(t *testing.T) {

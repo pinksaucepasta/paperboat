@@ -204,9 +204,8 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 	}
 }
 
-// A machine removed between the page's id read and its row load (15:36:05Z on 2026-11-12: a disconnect committed
-// 30 ms before two machine lists) failed the whole list with 500 "machine inventory changed". Both reads are one
-// snapshot now: the list answers as of its start.
+// A machine removed between the page's id read and its row load must not fail the whole list with 500
+// "machine inventory changed". Both reads are one snapshot: the list answers as of its start.
 func TestMachineListSurvivesRemovalDuringListOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

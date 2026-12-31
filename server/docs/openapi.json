@@ -1968,7 +1968,8 @@
             "description": "Present for confirmed-closed non-default sessions; server metadata expires 30 days after close and host record deletion is queued. Updated hosts clear recent output when the process closes or exits, including during recovery, while preserving the default session identity. Offline or older hosts may retain prior output until updated and reconnected. Reserved default sessions omit this field."
           },
           "owner_account": {
-            "type": "string"
+            "type": "string",
+            "description": "The opener's account; for a caller who does not manage the session, an ID that stands for them in this session alone."
           },
           "can_manage": {
             "type": "boolean"
@@ -2127,7 +2128,7 @@
           "people": {
             "type": "array",
             "maxItems": 512,
-            "description": "For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id.",
+            "description": "In the view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. A caller who does not manage the session gets no emails, and for everybody else an ID that stands for them in this session alone.",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -2148,6 +2149,10 @@
                 },
                 "display_name": {
                   "type": "string"
+                },
+                "signed_in": {
+                  "type": "boolean",
+                  "description": "A guest named by the account they were signed in to when they joined, not by themselves."
                 },
                 "email": {
                   "type": "string"
@@ -4780,7 +4785,24 @@
           },
           "summary_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "enum": [
+              "address_pending",
+              "connecting",
+              "custom_domain_required",
+              "deleted",
+              "expired",
+              "origin_unavailable",
+              "origin_unreachable",
+              "owner_disconnected",
+              "paused",
+              "pending",
+              "ready",
+              "region_down",
+              "route_unavailable",
+              "service_unavailable",
+              "stopped"
+            ],
+            "description": "How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only."
           },
           "created_at": {
             "type": "string",
@@ -5008,6 +5030,11 @@
           "last_renewed_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the tunnel ended. Absent while it runs."
           },
           "state": {
             "type": "string",
@@ -6556,7 +6583,26 @@
             "minimum": 0
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "added",
+              "case_collision",
+              "changed",
+              "concurrent_update",
+              "delete_modify",
+              "max_batch_bytes",
+              "max_file_bytes",
+              "merge_conflict",
+              "mode_change",
+              "owned_by_other_user",
+              "repository_won",
+              "source_changed",
+              "type_change",
+              "unsafe_permissions",
+              "unsupported_file_type",
+              "writable_by_other_users"
+            ],
+            "description": "Why the path is listed."
           },
           "revision": {
             "type": "string",
@@ -6745,7 +6791,7 @@
                 "recovery_actions": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                   }
                 },
                 "machine_id": {
@@ -11739,7 +11785,7 @@
               "sentry_search_url",
               "dropped_records",
               "message",
-              "diagnostic_bundle_uploaded"
+              "diagnostic_bundle"
             ],
             "properties": {
               "support_reference": {
@@ -11786,9 +11832,42 @@
               "message": {
                 "type": "string"
               },
-              "diagnostic_bundle_uploaded": {
-                "type": "boolean",
-                "description": "Someone (owner_id) sent a diagnostic bundle that holds this reference."
+              "diagnostic_bundle": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The diagnostic bundle that someone (owner_id) sent with this reference, or null.",
+                "required": [
+                  "state",
+                  "sent_at",
+                  "bytes",
+                  "kept_until"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "uploaded",
+                      "unfinished"
+                    ],
+                    "description": "unfinished: the upload was started and has not arrived."
+                  },
+                  "sent_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "kept_until": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the server deletes it."
+                  }
+                }
               }
             }
           }
@@ -14513,6 +14592,10 @@
                   "account",
                   "code"
                 ]
+              },
+              "guest_token": {
+                "type": "string",
+                "description": "Only for pb's join with a code; opens that terminal alone."
               }
             }
           }
@@ -15984,7 +16067,8 @@
           "display_name",
           "status",
           "role",
-          "workos_subject"
+          "workos_subject",
+          "hide_email"
         ],
         "properties": {
           "id": {
@@ -16004,6 +16088,10 @@
           },
           "workos_subject": {
             "type": "string"
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences."
           }
         }
       },
@@ -16026,7 +16114,7 @@
           "public_identity_key",
           "can_manage",
           "can_maintain",
-          "shared",
+          "in_team",
           "online",
           "network_approved",
           "permissions",
@@ -16144,8 +16232,9 @@
             "type": "boolean",
             "description": "Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone."
           },
-          "shared": {
-            "type": "boolean"
+          "in_team": {
+            "type": "boolean",
+            "description": "Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id."
           },
           "online": {
             "type": "boolean"
@@ -16781,7 +16870,10 @@
           "amount_due_now",
           "currency",
           "next_invoice_amount",
-          "next_invoice_at"
+          "next_invoice_at",
+          "product_code",
+          "seats_bought",
+          "priced_at"
         ],
         "properties": {
           "amount_due_now": {
@@ -16798,6 +16890,19 @@
           "next_invoice_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "product_code": {
+            "type": "string",
+            "description": "The plan the preview is for."
+          },
+          "seats_bought": {
+            "type": "integer",
+            "description": "The seats the team has before the change."
+          },
+          "priced_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The second the price is for, in Unix time. A purchase within an hour costs exactly this."
           }
         }
       },
@@ -16919,8 +17024,7 @@
         "required": [
           "region",
           "name",
-          "role",
-          "rtt_ms"
+          "role"
         ],
         "description": "The best connect time this machine measured to the edges or relays of one region (per role). Display data: it never selects a path or confers access.",
         "properties": {
@@ -16950,7 +17054,12 @@
             ],
             "description": "On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions."
           },
+          "connected": {
+            "type": "boolean",
+            "description": "Present (true) on the relay region whose relay the online machine is connected to now."
+          },
           "rtt_ms": {
+            "description": "Absent only on a connected relay region without a fresh time.",
             "type": "integer",
             "minimum": 0,
             "maximum": 10000
@@ -16968,6 +17077,16 @@
             "type": "string",
             "format": "date-time",
             "description": "No relay has answered the machine since then, as it reported; absent otherwise."
+          },
+          "relays_missing": {
+            "type": "string",
+            "enum": [
+              "offline",
+              "no_relay",
+              "signed_out",
+              "pending"
+            ],
+            "description": "Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour."
           },
           "items": {
             "type": "array",
@@ -18037,7 +18156,8 @@
         "required": [
           "file_transfer_mode",
           "env_names_listable",
-          "terminal_theme"
+          "terminal_theme",
+          "hide_email"
         ],
         "properties": {
           "file_transfer_mode": {
@@ -18056,6 +18176,10 @@
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$",
             "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic."
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "The console and the phone app show a stand-in for the account's email address. Off by default."
           }
         }
       },
@@ -18093,6 +18217,9 @@
           "terminal_theme": {
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$"
+          },
+          "hide_email": {
+            "type": "boolean"
           }
         }
       },
@@ -19089,6 +19216,9 @@
             "items": {
               "$ref": "#/components/schemas/PolicyAccess"
             }
+          },
+          "new_machine": {
+            "$ref": "#/components/schemas/NewMachineAccess"
           }
         }
       },
@@ -19747,6 +19877,10 @@
           "sender_account": {
             "type": "string"
           },
+          "sender_name": {
+            "type": "string",
+            "description": "Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty unless sender and recipient are one person or both in the team now."
+          },
           "recipient_account": {
             "type": "string"
           },
@@ -19826,6 +19960,7 @@
           "request_id",
           "team_id",
           "sender_account",
+          "sender_name",
           "recipient_account",
           "source_machine_id",
           "destination_machine_id",
@@ -26111,6 +26246,10 @@
             "type": "string",
             "description": "The install command. Only in the answer that creates it."
           },
+          "notice": {
+            "type": "string",
+            "description": "What differs for this node, such as that it will run a relay only. Only in the answer that creates it."
+          },
           "ports": {
             "$ref": "#/components/schemas/SelfhostServerPorts"
           }
@@ -27144,6 +27283,98 @@
             "description": "Adding one asks for the password beside the code. False for an operator who only signs in through a provider."
           }
         }
+      },
+      "ConfigSyncRecoveryAction": {
+        "type": "string",
+        "enum": [
+          "apply_configuration",
+          "check_repository_access",
+          "check_status",
+          "choose_repository",
+          "configure_repository_credentials",
+          "fix_configuration",
+          "fix_manifest",
+          "fix_path_rules",
+          "keep_local",
+          "keep_remote",
+          "observe_remote",
+          "reconnect_github",
+          "retry",
+          "review_revision",
+          "wait_for_lease",
+          "wait_for_rollout"
+        ],
+        "description": "What the person can do about the state."
+      },
+      "TeamInvitationChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "email",
+                "seat"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "seat": {
+                  "type": "boolean"
+                },
+                "refused": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "NewMachineAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you.",
+        "properties": {
+          "you": {
+            "type": "boolean"
+          },
+          "everyone": {
+            "type": "boolean"
+          },
+          "people": {
+            "type": "integer"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The e-mails of the first two."
+          }
+        },
+        "required": [
+          "you"
+        ]
       }
     },
     "responses": {
@@ -29972,7 +30203,7 @@
       ],
       "post": {
         "summary": "Remove a terminal participant",
-        "description": "Owner-only. Installs a selected exclusion that overrides all-member access and fences prior credentials.",
+        "description": "Owner-only. Keeps one account or guest out until the terminal is shared with them again: excludes them from the team's share, takes their address off the browser share, ends their connections, and ends the join code for new people; everybody else stays. A browser share for a whole team or domain that lets them in refuses it (terminal_person_in_wider_share). terminal_access_half_changed says what holds when only one share changed.",
         "security": [
           {
             "bearerAccess": []
@@ -35012,6 +35243,15 @@
           },
           {
             "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "name": "remove_domain",
+            "in": "query",
+            "required": false,
+            "description": "true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays.",
+            "schema": {
+              "type": "boolean"
+            }
           },
           {
             "name": "workspace",
@@ -41870,6 +42110,23 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The terminal's name. Empty or left out: the server gives it one."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created.",
@@ -42801,7 +43058,8 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "The server deletes a bundle 14 days after its upload is authorized."
       }
     },
     "/v1/diagnostic-upload-intents/{intent_id}/complete": {
@@ -49595,6 +49853,109 @@
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
+    "/v1/admin/support/{reference}/bundle": {
+      "get": {
+        "operationId": "admin_support_bundle_download",
+        "summary": "Download the diagnostic bundle of a support reference",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A link that downloads the bundle from the file storage and works for one minute.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No finished bundle for this reference, or its file is no longer in the storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "File storage or audit unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed."
+      }
+    },
     "/v1/admin/status": {
       "get": {
         "operationId": "get_v1_admin_status",
@@ -55936,12 +56297,18 @@
       ],
       "post": {
         "summary": "Issue one-use encrypted browser terminal ticket",
-        "description": "Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream.",
+        "description": "Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream. pb sends its person's own sign-in as bearer, without Origin or cookies, for a terminal shared with them; API tokens, recipes and agents are refused.",
         "security": [
           {
             "cookieSession": [],
             "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
           }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
         ],
         "requestBody": {
           "required": true,
@@ -56034,6 +56401,9 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "404": {
@@ -58230,9 +58600,17 @@
       ],
       "post": {
         "summary": "Join a terminal using a code",
-        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs.",
+        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. Somebody signed in joins under their account's display name, marked signed_in, instead of the one in the body; what they may do is the same. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.",
         "operationId": "post_v1_terminal_session_code_join",
-        "security": [],
+        "security": [
+          {},
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
         "responses": {
           "200": {
             "description": "Success. Responses are not cached.",
@@ -58274,8 +58652,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "code",
-                  "display_name"
+                  "code"
                 ],
                 "properties": {
                   "code": {
@@ -58284,6 +58661,7 @@
                   },
                   "display_name": {
                     "type": "string",
+                    "description": "Required from a browser; not taken from pb.",
                     "minLength": 1,
                     "maxLength": 64
                   }
@@ -58320,9 +58698,17 @@
       ],
       "post": {
         "summary": "Issue one-use encrypted guest terminal ticket",
-        "description": "Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority.",
+        "description": "Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority. pb sends its person's own sign-in as bearer, without Origin or cookies, and guest_token in place of the cookie.",
         "operationId": "post_v1_terminal_session_guest_browser_ticket",
-        "security": [],
+        "security": [
+          {},
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
         "responses": {
           "200": {
             "description": "Success. Responses are not cached.",
@@ -58421,6 +58807,10 @@
                   "browser_public_key_sha256"
                 ],
                 "properties": {
+                  "guest_token": {
+                    "type": "string",
+                    "description": "Only from pb: what code-join answered it with."
+                  },
                   "browser_public_key_sha256": {
                     "type": "string",
                     "description": "Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI.",
@@ -59130,7 +59520,7 @@
                         "recovery_actions": {
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                           }
                         },
                         "machine_id": {
@@ -61116,6 +61506,16 @@
           },
           {
             "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
+            }
+          },
+          {
+            "in": "query",
             "name": "result",
             "required": false,
             "schema": {
@@ -61275,6 +61675,16 @@
               "type": "string",
               "maxLength": 256,
               "description": "Target resource ID or machine ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
             }
           },
           {
@@ -61725,6 +62135,7 @@
       "post": {
         "operationId": "workspace_team_seat_change",
         "summary": "Owner purchase or scheduled reduction of seats",
+        "description": "shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.",
         "security": [
           {
             "cookieSession": []
@@ -61802,7 +62213,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "quantity"
+                  "quantity",
+                  "shown"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -61810,6 +62222,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 128
+                  },
+                  "shown": {
+                    "$ref": "#/components/schemas/SeatPreview"
                   }
                 }
               }
@@ -62415,7 +62830,7 @@
       "post": {
         "operationId": "send_inbox_file_to_app",
         "summary": "Send one Paperboat Inbox file to an app",
-        "description": "The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.",
+        "description": "The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. While a large file is copied the answer says copying after about 15 seconds: ask again with its delivery_id. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.",
         "security": [
           {
             "cookieSession": [],
@@ -62447,6 +62862,9 @@
                 "properties": {
                   "app_id": {
                     "type": "string"
+                  },
+                  "delivery_id": {
+                    "type": "string"
                   }
                 }
               }
@@ -62477,6 +62895,9 @@
                         },
                         "machine_id": {
                           "type": "string"
+                        },
+                        "copying": {
+                          "type": "boolean"
                         }
                       }
                     }
@@ -63752,7 +64173,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{policy?, src?, dst?, action?, port?, api_token?}"
+                "description": "{policy?, src?, dst?, action?, port?, api_token?, new_machine?}"
               }
             }
           }
@@ -63792,7 +64213,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {
@@ -88100,6 +88521,202 @@
               "type": "string"
             },
             "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/invitations/check": {
+      "post": {
+        "operationId": "team_invitation_check",
+        "summary": "Say what inviting these addresses would do",
+        "description": "For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "emails"
+                ],
+                "properties": {
+                  "emails": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 254
+                    }
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "member",
+                      "admin",
+                      "billing",
+                      "auditor"
+                    ],
+                    "default": "member"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One answer for each address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamInvitationChecks"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/terminal-sessions/{session_id}/participants/{account_id}/role": {
+      "parameters": [
+        {
+          "name": "session_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "account_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "summary": "Change what one person in a terminal may do",
+        "description": "Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role. Lowering anybody makes the join code watch only for new guests. terminal_access_half_changed says what holds when only one share changed.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "viewer",
+                      "interactive"
+                    ]
+                  },
+                  "confirm_interactive_access": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated sharing state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedTerminalSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "put_v1_terminal_session_participant_role",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
       }

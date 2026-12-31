@@ -132,7 +132,7 @@ export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
 
 /** Whether a lasting tunnel's summary says it has ended or lost its machine. */
 export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>
-  ["stopped", "expired", "tunnel_expired", "owner_disconnected"].includes(tunnel.summary_code)
+  ["stopped", "expired", "owner_disconnected"].includes(tunnel.summary_code)
 
 /** Whether a temporary tunnel's address routes: ready, or ready while its app does not answer yet. */
 export const isRouting = ({ lease }: TemporaryTunnel) => lease.state === "ready" || lease.state === "origin_unavailable"
@@ -427,8 +427,13 @@ export const patchRoute = (
     etag: route.etag,
     body: patch,
   })
-export const deleteRoute = (route: TunnelRoute) =>
-  change(`${tunnelPath(route.tunnel_id)}/routes/${encodeURIComponent(route.id)}`, "DELETE", { etag: route.etag })
+/** Deletes a route; `withDomain` takes its own hostname off the tunnel in the same step. */
+export const deleteRoute = (route: TunnelRoute, withDomain = false) =>
+  change(
+    `${tunnelPath(route.tunnel_id)}/routes/${encodeURIComponent(route.id)}${withDomain ? "?remove_domain=true" : ""}`,
+    "DELETE",
+    { etag: route.etag },
+  )
 
 /** A route name from its hostname and path, readable in `pb tunnel route list`. */
 export const routeName = (hostname: string | null, path: string | null) =>

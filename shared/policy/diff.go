@@ -209,12 +209,21 @@ func (c Compiled) unowned(gs []Grant) []Grant {
 	return out
 }
 
-// WhoCan lists every member allowed action on t, or on some addresses of it, with the reason.
+// WhoCan lists every member allowed action on t, or on some addresses of it, with the reason. A published port is also
+// reached through what is allowed on its machine.
 func (c Compiled) WhoCan(t Target, action string) []Access {
 	var out []Access
+	port, onMachine := 0, Target{}
+	if s := c.x.serviceIDs[t.ID]; t.Kind == "service" && s.Kind == "port" && action == ActionPrivateAccess {
+		port, onMachine = s.Port, Target{Kind: "machine", ID: s.MachineID}
+	}
 	for _, m := range c.x.inv.Members {
-		for _, t := range parts(c.Grants, m.AccountID, t, action) {
-			d := c.decide(m.AccountID, t, action, 0)
+		targets := parts(c.Grants, m.AccountID, t, action)
+		if port != 0 {
+			targets = append(targets, onMachine)
+		}
+		for _, t := range targets {
+			d := c.decide(m.AccountID, t, action, port)
 			if !d.Allowed {
 				continue
 			}

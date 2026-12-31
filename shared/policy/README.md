@@ -239,7 +239,7 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | `GET /v1/workspaces/{ws}/policy[?version=N]` | readers | — | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
-| `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
+| `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?, "new_machine"?}` | `Explanation` |
 | `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"items": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
@@ -281,7 +281,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   name, whether it is online, their own local address for it and `reach` (`{ports, exit_node, services}`: what they may
   use); system, folders, versions, tags and times are empty, and a filter on those does not find it. Without a rule it does
   not exist for them; the last rule removed takes it away again and ends open connections.
-- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `opener` (`terminal_watch` or `terminal_control` with no rule: who shares the terminal decides), `admin` (`machine_manage`: owner and admins have it), `not_team_owned` (`machine_manage` on a member's own machine), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Explain** with an empty request answers what the caller can do, and with `new_machine` who could use a machine the caller adds now. Reasons: `owner`, `manager` (`publish_service` with no deny), `opener` (`terminal_watch` or `terminal_control` with no rule: who shares the terminal decides), `admin` (`machine_manage`: owner and admins have it), `not_team_owned` (`machine_manage` on a member's own machine), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.

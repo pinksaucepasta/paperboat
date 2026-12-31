@@ -234,7 +234,7 @@ func TestUpdateRows(t *testing.T) {
 		"needed":    "Update needed: 2026.12.18.0  <update>",
 		"held":      "Waiting for an open SSH session  (disabled)\nUpdate now: 2026.12.18.0  <update>",
 		"updating":  "Updating to 2026.12.18.0…  (disabled)",
-		"newer":     "Newer than your server: ask your admin  (disabled)",
+		"newer":     "Newer than your server  (disabled)",
 		"withdrawn": "2026.12.16.0 was withdrawn: tell your admin  (disabled)",
 		"unknown":   "Server names an unknown version: tell your admin  (disabled)",
 	} {

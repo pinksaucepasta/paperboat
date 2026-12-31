@@ -3,8 +3,17 @@
 import { TextSkeleton } from "@/components/skeletons"
 import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
+import { useEffect, useState } from "react"
+import {
+  useOwnerName,
+  edgesQuery,
+  machineLatencyQuery,
+  useApiQuery,
+  type Machine,
+  type MachineLatency,
+} from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
+import { answersWithin, keepAwakeNote } from "@/lib/keep-awake"
 import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
@@ -193,7 +202,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
 }
 
 /** What the machine measured to the edges and relays it can use; empty until it has reported. */
-type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: number }
+type Relay = { id: string; name: string; self_hosted?: boolean; connected?: boolean; latency_ms?: number }
 
 /**
  * Where this machine's traffic goes: Paperboat's edge regions (tunnels), your own,
@@ -229,7 +238,7 @@ function Network() {
   const shown = (used.length ? used : tiles).toSorted((a, b) => rtt(a.id) - rtt(b.id))
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
-    .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
+    .map(({ region, rtt_ms, ...item }) => ({ ...item, id: region, latency_ms: rtt_ms }))
   // As many placeholders as this machine had regions the last time, so what is below stays where it is.
   const lastTiles = useLastCount("edges:{machine}", isPending || isError ? undefined : shown.length) ?? 2
   const lastRelays = useLastCount("relays:{machine}", measured && relays.length) ?? 1
@@ -288,12 +297,20 @@ function Network() {
               firewall.
             </p>
           ) : (
-            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
+            <p className="text-sm text-muted-foreground">{noRelayTimes(latency?.relays_missing, machine.alias)}</p>
           )}
         </div>
       </div>
     </Section>
   )
+}
+
+/** Why a machine has no relay times (the server's relays_missing). */
+export function noRelayTimes(why: MachineLatency["relays_missing"], name: string) {
+  if (why === "offline") return `No relay times while ${name} is offline.`
+  if (why === "no_relay") return `No relay is ready for ${name}.`
+  if (why === "signed_out") return `${name} measures relays once somebody who manages it is signed in there.`
+  return `No relay times from ${name} in the last hour.`
 }
 
 function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: string }) {
@@ -360,7 +377,7 @@ function EdgeTileSkeleton() {
 }
 
 /** Fastest first, in columns, each with a bar scaled to the slowest relay for quick comparison. */
-function RelayList({ relays }: { relays: Relay[] }) {
+export function RelayList({ relays }: { relays: Relay[] }) {
   const sorted = [...relays].sort((a, b) => (a.latency_ms ?? Infinity) - (b.latency_ms ?? Infinity))
   const slowest = Math.max(1, ...sorted.map((relay) => relay.latency_ms ?? 0))
   return (
@@ -371,6 +388,7 @@ function RelayList({ relays }: { relays: Relay[] }) {
           <div className="flex items-baseline gap-2 text-sm">
             <span className="truncate">{relay.name}</span>
             {relay.self_hosted && <Hosting selfHosted className="text-xs" />}
+            {relay.connected && <span className="text-xs text-muted-foreground">Connected</span>}
             <Latency value={relay.latency_ms} className="ml-auto" />
           </div>
           <div className="h-0.5 overflow-hidden rounded-full bg-foreground/8">
@@ -427,18 +445,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  * Reads like the other details ("On"); those who manage the machine change it from the same
  * caret menu the address uses. Until the machine confirms a change, a muted note says so.
  */
+/** Whether `waiting` for this version has lasted longer than an answer takes. */
+function useWaited(waiting: boolean, version: number) {
+  const [over, setOver] = useState<number>()
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setOver(version), answersWithin)
+    return () => {
+      clearTimeout(timer)
+      setOver(undefined)
+    }
+  }, [waiting, version])
+  return waiting && over === version
+}
+
 function KeepAwake({ machine }: { machine: Machine }) {
   const keepAwake = useKeepAwake(machine)
   const availability = machine.availability!
+  const waited = useWaited(availability.status === "pending" && machine.online, availability.desired_version)
   const on = availability.desired_mode === "keep_awake"
-  const note =
-    availability.status === "unsupported"
-      ? "Not supported on this machine"
-      : availability.status === "error"
-        ? "Couldn’t apply"
-        : availability.status === "pending"
-          ? `Waiting for ${machine.alias}`
-          : undefined
+  const note = keepAwakeNote(availability.status, machine.alias, waited)
   const value = on ? "On" : "Off"
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -465,7 +491,7 @@ function KeepAwake({ machine }: { machine: Machine }) {
         <span
           className={cn(
             "min-w-0 truncate text-muted-foreground",
-            availability.status === "error" && "text-destructive",
+            (availability.status === "error" || waited) && "text-destructive",
           )}
           title={note}
         >

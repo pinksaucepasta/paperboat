@@ -177,6 +177,7 @@ function Adding({
         <p>This command has expired. It was good for one hour.</p>
       ) : (
         <>
+          {join.notice && <p className="font-medium">{join.notice}</p>}
           <div className="flex flex-col gap-2">
             <CommandBlock command={join.command ?? ""} label="Copy install command" />
             <p className="text-muted-foreground">

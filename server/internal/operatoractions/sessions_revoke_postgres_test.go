@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// A ban shares the revoke path, so it ends API tokens and recipes too (it used to leave them live).
+// A ban shares the revoke path, so it ends API tokens and recipes too.
 func TestAccountBanEndsApiTokensAndRecipes(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()

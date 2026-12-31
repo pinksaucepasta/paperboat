@@ -124,9 +124,9 @@ func TestSSHProxySharesPbSSHsConnectionDeadline(t *testing.T) {
 func TestSSHProxyResolvesEveryEndingToOneMachine(t *testing.T) {
 	machine := localapi.MachineStatus{ID: "machine_b", Alias: "box", Eligible: true, RuntimeState: "ready", Generation: 3, SSHUser: "deploy", SSHPort: 2222}
 	root := commandRuntimeTestRoot(t)
-	covR2SSHCertHome(t, nil)
+	sshCertHome(t, nil)
 	configPath := filepath.Join(root, "config.json")
-	covR2SSHCertWriteConfig(t, root, configPath, "https://api.example.test", true, covR2SSHCertSession)
+	sshCertWriteConfig(t, root, configPath, "https://api.example.test", true, sshCertSession)
 	set := flag.NewFlagSet("test", flag.ContinueOnError)
 	set.String("config", configPath, "")
 	set.String("server", "", "")

@@ -7,6 +7,7 @@ import { contentSize } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { pipedInboxFile } from "@/lib/inbox-download"
+import { keepPage } from "@/lib/keep-page"
 import { inboxBasename, InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import type { InboxSend } from "@/lib/terminal/browser-terminal-wasm"
 import { clean } from "@/lib/terminal/details"
@@ -31,6 +32,9 @@ export type InboxFile = {
   folder?: boolean
   /** What a folder in the Inbox holds itself, counted up to 1,000. */
   items?: number
+  /** Who sent it, when the machine knows; each can be missing. */
+  sender_name?: string
+  sender_machine?: string
 }
 /**
  * A machine's Inbox right now, newest first (`total`; the list holds the newest 200), or one level of a folder in it
@@ -224,6 +228,12 @@ export function inboxSize({ size, folder, items = 0 }: Pick<InboxFile, "size" | 
   return `${items.toLocaleString("en")}${items >= 1000 ? "+" : ""} ${items === 1 ? "item" : "items"}`
 }
 
+/** Who sent it, as a row says it; nothing when the machine does not know. */
+export function inboxFrom({ sender_name, sender_machine }: Pick<InboxFile, "sender_name" | "sender_machine">) {
+  const from = [sender_name, sender_machine].filter(Boolean).join(" on ")
+  return from && `From ${from}`
+}
+
 /** What several of an Inbox's files and folders are called together; one goes by its name. */
 export function inboxNames(files: InboxFile[]) {
   if (files.length === 1) return files[0].name
@@ -274,11 +284,22 @@ export const deleteInboxFile = (machineId: string, workspace: string, fileId: st
   machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
 /** Sends an Inbox file to one of the account's app machines: a machine keeps a copy until the app collects it. */
-export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: string, workspace: string) =>
-  post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
-    `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
-    { app_id: appId },
-  )
+export async function sendInboxFileToPhone(machineId: string, fileId: string, appId: string, workspace: string) {
+  const letGo = keepPage() // the send ends with the page until the copy is complete
+  try {
+    // A large file on a slow disk: the machine answers after a while that it is still copying, and is asked again.
+    for (let delivery: string | undefined; ;) {
+      const answer = await post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
+        `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
+        { app_id: appId, ...(delivery && { delivery_id: delivery }) },
+      )
+      if (!answer.copying) return
+      delivery = answer.delivery_id
+    }
+  } finally {
+    letGo()
+  }
+}
 
 /** The server lets a team's machine keep and send files for the team's computers and for teammates', not for one's own. */
 export const teamMachineCarries = (

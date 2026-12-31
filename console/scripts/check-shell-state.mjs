@@ -32,7 +32,7 @@ const machineFixture = {
   public_identity_key: "x",
   can_manage: true,
   can_maintain: true,
-  shared: true,
+  in_team: true,
   online: true,
   network_approved: true,
   permissions: ["x"],
@@ -129,6 +129,7 @@ function route(url) {
       status: "active",
       role: "user",
       workos_subject: "wo_u",
+      hide_email: false,
     }
   if (p === "/v1/workspaces")
     return {

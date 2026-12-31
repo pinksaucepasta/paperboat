@@ -14,7 +14,7 @@
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   scim                                  the team directory against scim2-tester, a real authentik and Google's description
 #   e2e | e2e-multi                       the end-to-end core / three server instances
-#   dev                                   make dev from the first start to the reset (tools/dev-check.sh); only when named
+#   dev                                   make dev and make start from the first start to the reset (tools/dev-check.sh); only when named
 #   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
@@ -313,14 +313,15 @@ cli_extras() {
 }
 
 edge_extras() {
-  wants Drain || return 0
+  wants Drain || wants PBJoins || return 0
   step "browser terminal drain across updates (edge + machine)" # the machine side is a compiled test binary built in cli
-  (cd ../cli && go test -c -o /tmp/drain-machine.test ./cmd/browserterminal-wasm) || { failed=1; return; }
+  (cd ../cli && go test -c -o /tmp/drain-machine.test ./internal/browserterminal) || { failed=1; return; }
   PAPERBOAT_DRAIN_MACHINE_TEST_BINARY=/tmp/drain-machine.test \
-    run_go drain --verbose -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime | tee /tmp/drain.log
+    run_go drain --verbose -race -count=1 -timeout 10m -run '^(TestBrowserTerminalDrainAcrossUpdates|TestPBJoinsASharedTerminalThroughTheEdge)$' ./internal/runtime | tee /tmp/drain.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   # A skipped test passes silently: both sides must show their PASS line.
-  grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' /tmp/drain.log && grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' /tmp/drain.log ||
+  grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' /tmp/drain.log && grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' /tmp/drain.log &&
+    grep -q -- '--- PASS: TestPBJoinsASharedTerminalThroughTheEdge' /tmp/drain.log ||
     { echo "the browser terminal drain check did not pass on both sides"; failed=1; }
 }
 
@@ -428,6 +429,7 @@ console_checks_b() {
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
   ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/passkeys in_dir console timeout 900 node scripts/check-vault-passkeys.mjs # a name: no passkey belongs to an address
   ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/sign-in-passkeys in_dir console timeout 600 node scripts/check-sign-in-passkeys.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/invite-seats in_dir console timeout 600 node scripts/check-invite-seats.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
 }
@@ -493,7 +495,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
   check python3 -m unittest discover -s tools -p test_status_alive.py
   check python3 -m unittest discover -s tools -p test_api_compat.py
-  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep # the golden harness's group-lease tests and the sweep's tables against the console (8 s; the whole e2e/selftests discover is 743 s)
+  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages e2e.selftests.test_hostbudget # the golden harness's group-lease tests and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links

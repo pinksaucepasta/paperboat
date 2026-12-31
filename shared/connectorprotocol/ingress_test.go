@@ -204,6 +204,17 @@ func TestIngressVersionIgnoresPerAnswerValuesAndOrder(t *testing.T) {
 	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil, nil) == version {
 		t.Fatal("version ignores a changed decision")
 	}
+	slowed := func(host string, speed int64) string {
+		throttled := []IngressThrottle{{Hostname: host, Workspace: "personal:account_1", BytesPerSecond: speed}}
+		version := IngressVersion(one, throttled, nil, nil, nil, nil, nil, nil)
+		if throttled[0].BytesPerSecond != speed {
+			t.Fatal("the version took the speed out of the answer")
+		}
+		return version
+	}
+	if slowed("a.tunnel.test", 1000) != slowed("a.tunnel.test", 2000) || slowed("a.tunnel.test", 1000) == slowed("b.tunnel.test", 1000) {
+		t.Fatal("the version follows a throttle's speed, or not which names are throttled")
+	}
 	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.tunnel.test"}}, nil, nil, nil) == IngressVersion(one, nil, nil, nil, nil, nil, nil, nil) {
 		t.Fatal("version ignores an owner-offline temporary tunnel, so an edge would keep a stale list")
 	}

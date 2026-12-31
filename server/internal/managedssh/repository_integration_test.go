@@ -234,8 +234,8 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	if err != nil || promoted.State != "active" || !promoted.PromotedAt.Equal(now.Add(2*time.Second)) || len(promoted.Keys) != 1 {
 		t.Fatalf("promoted=%+v error=%v", promoted, err)
 	}
-	// The host learns of the trusted set at once (machine_access wakes its key reconcile): pb ssh was refused for
-	// about a minute after pb ssh trust-host (Linux test machine 2026-10-27).
+	// The host learns of the trusted set at once (machine_access wakes its key reconcile), so pb ssh works right
+	// after pb ssh trust-host.
 	if accessGeneration() <= beforePromotion {
 		t.Fatal("promoting a host key set did not publish machine_access for the machine")
 	}

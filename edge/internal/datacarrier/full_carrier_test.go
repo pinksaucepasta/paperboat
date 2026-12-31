@@ -19,8 +19,7 @@ func TestOneCarrierHoldsTheDefaultStreamsAtOnce(t *testing.T) {
 	// close a stream or the whole carrier when a loaded runner schedules 16,384 streams late.
 	streams := defaultMaximumStreams
 	if value := os.Getenv("PB_TEST_MAX_STREAMS"); value != "" {
-		// tools/remote-test.sh sets it for -race runs: 16,384 live streams under the race detector need several GB,
-		// more than a 1.6 GB test host's memory cap allows, and the cap kills the whole run with its ssh session.
+		// tools/remote-test.sh sets it for -race runs: 16,384 live streams under the race detector need several GB.
 		// CI does not set it and holds the full default.
 		limit, err := strconv.Atoi(value)
 		if err != nil || limit < 1 || limit > defaultMaximumStreams {

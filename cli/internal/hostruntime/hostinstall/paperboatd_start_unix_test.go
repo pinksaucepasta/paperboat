@@ -86,7 +86,7 @@ func TestStartStoppedServiceWaitsForARunningUnitToAnswer(t *testing.T) {
 	}
 }
 
-// L15: pb install restarts the unit over a running paperboatd. root/restarting is in place before the restart (or
+// pb install restarts the unit over a running paperboatd. root/restarting is in place before the restart (or
 // launchd bootout) stops it, so that paperboatd leaves its host child to hand over to the next one's.
 func TestStartUnitMarksTheRestartFirst(t *testing.T) {
 	for _, platform := range []string{"linux", "darwin"} {

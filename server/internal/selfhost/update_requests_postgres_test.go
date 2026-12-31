@@ -97,7 +97,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 	}
 	exec(`UPDATE paperboat.selfhost_installations SET scope_kind='account' WHERE node_id=$1`, node)
 	pending, err := service.UpdateCheck(ctx, credential, nil)
-	if err != nil || pending.Update == nil || pending.Update.ID != first.ID || pending.Run != nil {
+	if err != nil || pending.Update == nil || pending.Update.ID != first.ID || pending.Update.WayBackHours != 7*24 || pending.Run != nil {
 		t.Fatalf("check = %+v, %v", pending, err)
 	}
 	if err := service.UpdateReport(ctx, credential, first.ID, "downloading", "", ""); err != nil {

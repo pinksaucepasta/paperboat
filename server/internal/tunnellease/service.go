@@ -112,7 +112,7 @@ type LazyBinding struct {
 	InstallationGeneration int64
 }
 
-// CreateRequest is the server-facing form of POST /v1/temporary tunnels. RequestHash
+// CreateRequest is the server-facing form of POST /v1/tunnels with a temporary lifetime. RequestHash
 // is computed from the original JSON at the HTTP boundary so duplicate-field
 // and idempotency semantics are preserved.
 type CreateRequest struct {

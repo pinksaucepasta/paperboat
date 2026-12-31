@@ -27,7 +27,7 @@ func activityRequest(w http.ResponseWriter, r *http.Request, extra ...string) (s
 	}
 	values := r.URL.Query()
 	allowed := map[string]bool{"workspace": true, "limit": true, "cursor": true, "machine_id": true, "area": true, "q": true,
-		"actor": true, "action": true, "target": true, "result": true, "since": true, "until": true}
+		"actor": true, "action": true, "target": true, "result": true, "since": true, "until": true, "access_session_id": true}
 	for _, key := range extra {
 		allowed[key] = true
 	}
@@ -42,7 +42,7 @@ func activityRequest(w http.ResponseWriter, r *http.Request, extra ...string) (s
 		}
 	}
 	q := activity.Query{Cursor: values.Get("cursor"), MachineID: values.Get("machine_id"), Area: values.Get("area"), Search: values.Get("q"),
-		Actor: values.Get("actor"), Action: values.Get("action"), Target: values.Get("target"), Result: values.Get("result")}
+		Actor: values.Get("actor"), Action: values.Get("action"), Target: values.Get("target"), Result: values.Get("result"), AccessSession: values.Get("access_session_id")}
 	if values.Has("limit") {
 		if q.Limit, err = paging.Limit(values); err != nil {
 			writeError(w, r, 400, "invalid_activity_query", "Choose an activity limit from 1 to 200.")

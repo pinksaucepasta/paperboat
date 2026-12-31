@@ -583,7 +583,7 @@ type sameAddress struct {
 
 func (c *sameAddress) LocalAddr() net.Addr { return c.address }
 
-// BenchmarkTransfer compares a big download through Serve with a plain copy (Join), as it was before. The peer's side is
+// BenchmarkTransfer compares a big download through Serve with a plain copy (Join). The peer's side is
 // encrypted, as a private connection is.
 func BenchmarkTransfer(b *testing.B) {
 	const size = 256 << 20

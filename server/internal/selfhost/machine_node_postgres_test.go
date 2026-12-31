@@ -214,7 +214,7 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 		t.Fatalf("existing node host = %q, err = %v; want %q", kept, err, legacyHost)
 	}
 
-	// Two new machines named "anvit" allocating concurrently get <region>-anvit and <region>-anvit-2 (from region ID, not display_name).
+	// Two new machines with one host name allocating concurrently get <region>-<name> and <region>-<name>-2 (from region ID, not display_name).
 	firstID := f.mainMachine("anvit", "93.184.216.35", region)
 	secondID := f.mainMachine("anvit", "93.184.216.36", region)
 	ids := []string{firstID, secondID}
@@ -259,7 +259,7 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 		t.Fatalf("CreateJoin for %s succeeded or gave wrong error: %v", firstSlug, err)
 	}
 
-	// Claiming the machine assigned <region>-anvit stores that slug and keeps the host name as its display name.
+	// Claiming the machine assigned <region>-<name> stores that slug and keeps the host name as its display name.
 	oneNode := newFakeClaimNode(t, "anvit", fakeRelay(region), fakeEdge(region))
 	oneNode.host = firstSlug + "." + domain
 	if err := f.claimMachine(oneID, oneNode); err != nil {

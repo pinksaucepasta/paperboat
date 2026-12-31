@@ -65,7 +65,7 @@ func (f *regionFixture) assigned(t *testing.T, lease string) (there bool) {
 }
 
 // A machine that moves to other edges leaves its old edge the carrier and the routes it serves, marked draining, for at
-// most DrainLimit: the edge lets what is open there finish (12-23: every open stream was cut at the move). No new route
+// most DrainLimit: the edge lets what is open there finish instead of cutting every open stream. No new route
 // goes there, nothing counts that edge as serving, and moving back ends the drain on the same carrier session.
 func TestMovedMachineKeepsItsOldCarrierDrainingOnPostgres(t *testing.T) {
 	f, leased, runtimeCursor := newMovedFixture(t)

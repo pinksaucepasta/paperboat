@@ -82,8 +82,7 @@ type ReadinessChecker interface {
 }
 
 // ErrNotReady marks a readiness answer that is expected, not a failure: the server is warming up or draining.
-// The probe gets its 503 and nothing is reported (2026-11-12: the warm-up's readyz 503s were captured as three
-// http_health support reports and the deploy gate refused the release).
+// The probe gets its 503 and nothing is reported.
 var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
@@ -782,7 +781,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/terminal-sessions/{session_id}/sharing", terminalRead(terminalSessionSharing(opts.Machines)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionGrant(opts.Machines)))
 				mux.Handle("DELETE /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionEndSharing(opts.Machines)))
-				mux.Handle("POST /v1/terminal-sessions/{session_id}/participants/{account_id}/remove", terminalWrite(terminalSessionRemoveParticipant(opts.Machines)))
+				mux.Handle("PUT /v1/terminal-sessions/{session_id}/participants/{account_id}/role", terminalWrite(terminalSessionParticipantRole(opts.Machines, opts.BrowserTerminal)))
+				mux.Handle("POST /v1/terminal-sessions/{session_id}/participants/{account_id}/remove", terminalWrite(terminalSessionRemoveParticipant(opts.Machines, opts.BrowserTerminal)))
 				mux.Handle("POST /v1/machines/{machine_id}/exec-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineExecDescriptor(opts.Machines)))))
 				mux.Handle("POST /v1/machines/{machine_id}/ssh-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineSSHDescriptor(opts.Machines)))))
 				mux.Handle("POST /v1/machines/{machine_id}/file-transfer-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineFileTransferDescriptor(opts.Machines)))))
@@ -802,10 +802,11 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/terminal-sessions/{session_id}/code-access", requireAuth(opts.Auth, terminalCodeAccessGet(opts.Machines)))
 			mux.Handle("PUT /v1/terminal-sessions/{session_id}/code-access", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalCodeAccessPut(opts.Machines))))
 			mux.HandleFunc("GET /v1/terminal-sessions/{session_id}/browser-session", terminalBrowserSession(opts.Machines, opts.Auth))
-			mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/code-join", terminalCodeJoin(opts.Machines, opts.Auth))
+			mux.Handle("POST /v1/terminal-sessions/{session_id}/code-join", fromPB(opts.DeviceAuth, terminalPBCodeJoin(opts.Machines), terminalCodeJoin(opts.Machines, opts.Auth)))
 			if opts.BrowserTerminal != nil {
-				mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
-				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
+				consoleOrigin := opts.Config.HTTP.BrowserLoginOrigin
+				mux.Handle("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", fromPB(opts.DeviceAuth, terminalPBGuestTicket(opts.Machines, opts.BrowserTerminal, opts.PeerIdentity, consoleOrigin), terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity)))
+				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", fromPB(opts.DeviceAuth, terminalPBTicket(opts.BrowserTerminal, opts.PeerIdentity, consoleOrigin), requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/machines/{machine_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/inspector/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, inspectorBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
 			}
@@ -969,7 +970,7 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 			writeError(w, r, http.StatusForbidden, "forbidden", "Metrics are available only from localhost.")
 			return
 		}
-		legacy := serverdiagnostics.MetricsSnapshot()
+		values := serverdiagnostics.MetricsSnapshot()
 		if diagnostics != nil {
 			durable, err := diagnostics.Metrics(r.Context())
 			if err != nil {
@@ -977,11 +978,11 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 				return
 			}
 			for key, value := range durable {
-				legacy[key] = value
+				values[key] = value
 			}
 		}
-		result := make(map[string]any, len(legacy)+1)
-		for key, value := range legacy {
+		result := make(map[string]any, len(values)+1)
+		for key, value := range values {
 			result[key] = value
 		}
 		if typed != nil {
@@ -1026,6 +1027,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		var uploadLookup supportUploadLookup // a nil *Service must not become a non-nil interface
 		if opts.DiagnosticUploads != nil {
 			uploadLookup = opts.DiagnosticUploads
+			mux.Handle("GET /v1/admin/support/{reference}/bundle", operatorRoute(opts, supportBundleDownload(opts.DiagnosticUploads, opts.OperatorAudit)))
 		}
 		mux.Handle("GET /v1/admin/support/{reference}", operatorRoute(opts, supportLookup(opts.SupportReports, uploadLookup, true, opts.Config.Reporting.IssueURL)))
 		mux.Handle("GET /v1/support/{reference}", requireAnyAuth(opts.Auth, opts.DeviceAuth, supportLookup(opts.SupportReports, uploadLookup, false, "")))
@@ -1081,9 +1083,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	mux.HandleFunc("POST /v1/auth/logout", logout(opts.Auth))
 	mux.Handle("GET /v1/auth/csrf", requireAuth(opts.Auth, csrf(opts.Auth)))
-	meHandler := requireAuth(opts.Auth, me(opts.Auth))
+	meHandler := requireAuth(opts.Auth, me(opts.AccountPreferences))
 	if opts.DeviceAuth != nil {
-		meHandler = requireAnyAuth(opts.Auth, opts.DeviceAuth, me(opts.Auth))
+		meHandler = requireAnyAuth(opts.Auth, opts.DeviceAuth, me(opts.AccountPreferences))
 	}
 	mux.Handle("GET /v1/me", meHandler)
 	if opts.AccountPreferences != nil && opts.Auth != nil {
@@ -1219,7 +1221,7 @@ func routePattern(r *http.Request, routes *http.ServeMux) string {
 	return pattern
 }
 
-// accessLogWithHealth is accessLog that also counts each request towards its route's health.
+// accessLogWithHealth logs each request and counts it towards its route's health.
 func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *routeHealth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -1274,9 +1276,8 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 // slowRequest is the duration past which an answered request is logged like a failed one.
 const slowRequest = time.Second
 
-// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
-// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
-// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does
+// not write (PAPERBOAT_LOG_LEVEL). A stream or long poll is held open on purpose, so it is never slow.
 func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
 	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
 		return slog.LevelInfo

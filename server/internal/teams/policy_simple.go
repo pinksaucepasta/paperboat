@@ -71,7 +71,7 @@ func ApplyENVAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy
 	})
 }
 
-// machineGrantsTx is the simple view of a team policy: its per-machine rules as grants.
+// machineGrants is the simple view of a team policy: its per-machine rules as grants.
 func machineGrants(p teamPolicy) []MachineGrant {
 	out := []MachineGrant{}
 	if !p.parsed {

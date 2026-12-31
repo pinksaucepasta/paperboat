@@ -83,7 +83,7 @@ configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64
 SELECT $1,'machine',id,user_id,true,1 FROM paperboat.user_machines WHERE id=$2`, team, id)
 	}
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, other, m("other_team"), owner)
-	// Machine access is the team's workspace policy (migration 128).
+	// Machine access is the team's workspace policy.
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
 SELECT p.id,0,false,r.kind,r.subject,'machine',r.machine,r.action,int4range(1,65536) FROM paperboat.workspace_policies p,
@@ -247,8 +247,8 @@ SELECT id,2,false,'role','member','all_machines','','private_access',int4range(2
 	}
 }
 
-// inventoryDifferential compares every actor's list in every workspace with the SQL before the access functions were
-// taken apart (2026-11-25), kept here as the oracle. It returns how many team capability arrays were not empty.
+// inventoryDifferential compares every actor's list in every workspace with SQL that calls the access functions
+// whole, kept here as the oracle. It returns how many team capability arrays were not empty.
 func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users []string, team, other, suffix string) int {
 	t.Helper()
 	ctx, capable := t.Context(), 0

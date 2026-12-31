@@ -21,12 +21,12 @@ const newStreamSlower = 2 * time.Second
 const accessGone, accessGoneOlder = 60 * time.Second, 5 * time.Second
 
 // killedWorker is how long the next command may take after the worker that served its computer was killed: its
-// computer dials again once 3 s passed without a sign from it (28 s before, when it waited for the dead connection to end).
+// computer dials again once 4 s passed without a sign from it (28 s before, when it waited for the dead connection to end).
 const killedWorker = 10 * time.Second
 
 // TestE2EUpdateAccess updates a team's machine twice while a computer has an idle terminal and pb ssh to it, which keep the
 // first worker alive. After each update that computer's new streams, still served by the first worker, open as fast as before,
-// and a computer without a session gets the newest worker. Access taken away then ends the streams on the first worker as fast
+// and a computer without an open stream gets the newest worker, also one that used the first. Access taken away then ends the streams on the first worker as fast
 // as on the newest: it, and not the computer, has to do it, so both computers are cut off from the server. A worker killed
 // hard is replaced for the computer that had it by the next one.
 func TestE2EUpdateAccess(t *testing.T) {
@@ -83,6 +83,8 @@ func TestE2EUpdateAccess(t *testing.T) {
 		return time.Since(started).Round(time.Millisecond), tries, err
 	}
 	e.step("the first command", func() error { _, _, err := reachable(holder, 90*time.Second); return err })
+	// It has used the first worker, and nothing of it is open when the updates come: it moves to the next worker with its next stream.
+	e.step("the second computer's command before the updates", func() error { _, _, err := reachable(second, 90*time.Second); return err })
 
 	before := e.newStreams(holder, updated, nil)
 	stop := e.holdStreams(holder, updated, "3600", []string{"terminal", "ssh"})
@@ -103,15 +105,25 @@ func TestE2EUpdateAccess(t *testing.T) {
 	first := worker(holder)
 	update(builds[0])
 	e.newStreams(second, updated, nil)
-	middle := worker(second)
+	// The new worker's addresses are published within a minute of the last change; until they are here a computer stays with the old one.
+	middle, began := worker(second), time.Now()
+	for middle == first && time.Since(began) < 2*time.Minute {
+		time.Sleep(6 * time.Second) // a command within 5 s shares the connection of the one before
+		middle = worker(second)
+	}
+	t.Logf("%s got the new worker %s after its first streams since the update", second, time.Since(began).Round(time.Second))
+	if middle == first {
+		out, _ := e.docker(second, "bash", "-c", `find /home/pbt /var/lib/paperboat* -path '*/diagnostics/*' -type f -name 'events-*.ndjson' | sort | xargs grep -hi 'underlay' | tail -n 150 | cut -c1-300; journalctl --no-pager -o short-unix | grep -i underlay | tail -n 150 | cut -c1-300`)
+		t.Logf("%s stayed with the first worker; the sessions of its pb:\n%s", second, out)
+	}
 	busy := e.tick(second, updated, "exec") // keeps the middle worker alive through the next update
 	update(builds[1])
 	e.newStreams(third, updated, nil)
 	newest := worker(third)
-	// A computer new to the machine gets the worker that is the newest when it comes: the relay sends it nowhere else.
+	// A computer without an open stream to the machine gets the worker that is the newest when it comes: the relay sends it nowhere else.
 	now := worker(holder)
 	if middle == first || newest == first || newest == middle {
-		t.Errorf("workers: %s has %s, had %s; %s has %s, %s has %s: a new computer did not get the newest one", holder, now, first, second, middle, third, newest)
+		t.Errorf("workers: %s has %s, had %s; %s has %s, %s has %s: a computer without an open stream did not get the newest one", holder, now, first, second, middle, third, newest)
 	}
 	if now != first {
 		t.Errorf("%s left the worker of its open streams", holder)

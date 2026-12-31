@@ -568,8 +568,8 @@ func newRecoveryFixture(t *testing.T, renewalStatus int, credentialExpiry time.D
 	return recoveryFixture{source: source, store: store, now: current, initial: &initialCalls, renewal: &renewalCalls, deny: &deny, rejectHelper: &rejectHelper, operations: &operations, helperRenews: &helperRenews}
 }
 
-// Linux test machine sat with an expired, never-renewed credential until `pb tunnel create`
-// happened to re-establish it. Every consumer now recovers through the Source.
+// A machine must not sit with an expired, never-renewed credential until some command happens to
+// re-establish it. Every consumer now recovers through the Source.
 func TestSourceRecoversExpiredCredentialThroughEnrolledIdentity(t *testing.T) {
 	f := newRecoveryFixture(t, http.StatusCreated, -time.Minute)
 	token, err := f.source.Token(t.Context())

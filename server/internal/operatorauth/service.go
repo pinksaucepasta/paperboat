@@ -271,7 +271,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		return Session{}, err
 	}
 	// The password hash is checked with no transaction open: the row lock is held only to record
-	// the result, so slow hashing never queues other sign-ins behind it (PLAN F21-14).
+	// the result, so slow hashing never queues other sign-ins behind it.
 	read := `SELECT a.id,a.email,a.display_name,a.role,a.user_id,` + storedPassword + ` FROM paperboat.operator_accounts a LEFT JOIN paperboat.user_credentials c ON c.user_id=a.user_id WHERE a.email=$1 AND ` + activeOperator
 	var stored string
 	var account Account

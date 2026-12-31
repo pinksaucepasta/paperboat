@@ -64,17 +64,17 @@ func fakeMacTrust(t *testing.T, sudoErr *error) *[]*exec.Cmd {
 // The guard's start only checks certificate trust, so pairing at the Mac runs `sudo -- <pb> trust` (the prompt
 // `pb trust` shows), with its output on stderr.
 func TestLoginPairingAsksForTheMacCertificateApproval(t *testing.T) {
-	stateRoot := covEnrollPairState(t)
+	stateRoot := enrollPairState(t)
 	var sudoErr error
 	ran := fakeMacTrust(t, &sudoErr)
-	covEnrollPairExecute(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
-		covEnrollSaveRegistration(t, stateRoot, "machine_new")
+	enrollPairExecute(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
+		enrollSaveRegistration(t, stateRoot, "machine_new")
 		return 0
 	})
 	var calls []string
-	ctx := covEnrollReplaceRecorder(t.Context(), &calls)
+	ctx := enrollReplaceRecorder(t.Context(), &calls)
 	var out, errOut bytes.Buffer
-	c := covEnrollPairCommand(t, ctx, &out, &errOut)
+	c := enrollPairCommand(t, ctx, &out, &errOut)
 	enrollment := &config.LoginEnrollment{BootstrapToken: "one-shot-token", WorkspaceID: "personal", ExpiresAt: time.Now().Add(10 * time.Minute)}
 	if err := pairLoginEnrollment(c, "https://api.example.test", enrollment); err != nil {
 		t.Fatalf("pair login enrollment: %v", err)

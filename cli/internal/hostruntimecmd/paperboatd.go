@@ -38,10 +38,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// paperboatd is the one service's OS-neutral logic (CONTRACT P2, AMENDMENT 1 D16): the admin operations
+// paperboatd is the one service's OS-neutral logic: the admin operations
 // (adminapi.Supervisor), the host child's state machine (start, restart with backoff, offline, held by an admin
 // operation), and the order of reset and set-user. Everything that touches the operating system or the login
-// user's files goes through supervisor.Platform: paperboatd_unix.go on Linux and macOS, P6's on Windows.
+// user's files goes through supervisor.Platform: paperboatd_unix.go on Linux and macOS, paperboatd_windows.go on Windows.
 
 // userDirLimit bounds one `__userdir` child (a var so a Windows test can shorten it).
 var userDirLimit = 5 * time.Minute
@@ -63,7 +63,7 @@ const (
 )
 
 // HostEnrollment is what paperboatd writes to the host child's stdin on its first start when the deployment
-// supplied a one-shot enrollment credential (a container): JSON, then stdin closes (AMENDMENT 1 A4). P3 reads it.
+// supplied a one-shot enrollment credential (a container): JSON, then stdin closes. The host child reads it.
 type HostEnrollment struct {
 	Credential string `json:"enrollment_credential"`
 	MachineID  string `json:"machine_id,omitempty"` // PAPERBOAT_MACHINE_ID: refuse a state enrolled as another machine
@@ -292,7 +292,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					warn.Stop()
 					if restartingForInstall(d.now()) {
 						// The pipe closes when this process exits: the host child's hostd serves until the next
-						// paperboatd's host child takes its listeners over (L15).
+						// paperboatd's host child takes its listeners over.
 						if err := host.Retire(); err != nil {
 							fmt.Fprintln(d.stderr, "paperboatd: telling the host child to hand over failed:", err)
 						}
@@ -453,7 +453,7 @@ func (d *paperboatd) hostReady(ctx context.Context) bool {
 	}
 }
 
-// updateReady is P7's ready check: the host child's "ready" line, or offline by choice (AMENDMENT 1 A2).
+// updateReady is the updater's ready check: the host child's "ready" line, or offline by choice.
 func (d *paperboatd) updateReady(ctx context.Context) bool { return offline() || d.hostReady(ctx) }
 
 // --- adminapi.Supervisor ---
@@ -467,7 +467,7 @@ func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	hostFailure := d.hostFailure
 	d.mu.Unlock()
 	_, bindingErr := os.Lstat(statedir.RecipeBindingFile())
-	// The host child says whether the sessions child serves: paperboatd never probes it (AMENDMENT 1 B10).
+	// The host child says whether the sessions child serves: paperboatd never probes it.
 	identity, identityErr := d.hostIdentity(ctx)
 	return adminapi.Status{
 		Version: buildinfo.Version, LoginUser: loginUser, Online: !offline(), HostRunning: running,
@@ -540,7 +540,7 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 
 // Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
 // repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The running
-// version is asked first, as before an update. A send this cuts resumes at the next host child from what arrived.
+// version is asked first, the same as before an update. A send this cuts resumes at the next host child from what arrived.
 func (d *paperboatd) Repair(ctx context.Context) error {
 	abort, err := rootupdate.DrainForRestart(ctx, d.gate, func(note string) { slog.Info(note) })
 	if err != nil {
@@ -612,7 +612,7 @@ func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
 }
 
 // Uninstall only stops both children and the machine guard and stops restarting them, then answers; the root CLI
-// purges the guard's rules and trust and removes the unit, the binary and the state (AMENDMENT 1 D15). In user mode
+// purges the guard's rules and trust and removes the unit, the binary and the state. In user mode
 // (a container run with --user) the daemon's uid is admin.
 func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
@@ -831,7 +831,7 @@ type platformHooks interface {
 // recoverInterruptedInstall is hostinstall.RecoverInterrupted; tests replace it.
 var recoverInterruptedInstall = hostinstall.RecoverInterrupted
 
-// RunPaperboatd is paperboatd on every system (P6 calls it from the Windows service): verify root's directories,
+// RunPaperboatd is paperboatd on every system (the Windows service calls it): verify root's directories,
 // read the install record, prepare the directories, check a pending update, then serve the admin socket and run
 // both children until ctx ends. The return value is the process exit status. It never exits over an update
 // problem: that would only loop under the service manager's restart.
@@ -958,7 +958,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	return int(d.exitCode.Load())
 }
 
-// guardFailClosed loads the machine guard's block-only rules right before paperboatd replaces itself (Fable D1).
+// guardFailClosed loads the machine guard's block-only rules right before paperboatd replaces itself.
 func guardFailClosed() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -989,7 +989,7 @@ func (d *paperboatd) updateProbe(ctx context.Context) (rootupdate.Health, error)
 var errHostNotReady = errors.New("the host child is not ready")
 
 // hostIdentity asks the ready host child's work socket for the enrolled machine and the sign-in state (paperboatd
-// never reads user/ itself, AMENDMENT 1 B8).
+// never reads user/ itself).
 func (d *paperboatd) hostIdentity(ctx context.Context) (localapi.LocalIdentity, error) {
 	if !d.hostReady(ctx) {
 		return localapi.LocalIdentity{}, errHostNotReady
@@ -1075,7 +1075,7 @@ func (d *paperboatd) machineProof(ctx context.Context, digest []byte) ([]byte, e
 func (d *paperboatd) restartSerialized(ctx context.Context) error {
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
-	// The host child hands over to the next paperboatd's once this one is gone, instead of stopping (L15).
+	// The host child hands over to the next paperboatd's once this one is gone, instead of stopping.
 	d.mu.Lock()
 	host := d.host
 	d.mu.Unlock()
@@ -1212,7 +1212,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{
 				ControlURL: record.ControlURL,
-				// The host child completes the pairing as the login user (contract A7, one JSON: recipeenv's).
+				// The host child completes the pairing as the login user (one JSON: recipeenv's).
 				Enroll: func(ctx context.Context, request recipeenv.EnrollRequest) (recipeenv.Enrollment, error) {
 					client, err := workClient(d.current())
 					if err != nil {

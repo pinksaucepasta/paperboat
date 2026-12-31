@@ -3,7 +3,6 @@
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -23,7 +22,7 @@ import (
 // A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
 // attachment reconnects after network changes and app backgrounding with the host's resume secret first (no new grant),
 // then with a fresh descriptor, replaying only the output it missed — the same order as `pb terminal`
-// (cli/cmd/pb/connect_run.go:654-690, resumeConnectInfo :1096).
+// (cli/cmd/pb/connect_run.go).
 type terminal struct {
 	core        *Core
 	handle      string
@@ -130,7 +129,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	defer cancel()
 	machine, err := client.GetUserMachine(ctx, machineID)
 	if err != nil {
-		return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not find this machine", err))
+		return nil, apiFailure("Paperboat could not find this machine", err)
 	}
 	if machine.PolicyOff("terminal") {
 		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner or an admin.", nil)
@@ -141,7 +140,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
 		created, err := client.CreateUserMachineTerminalSession(ctx, machineID, name, uuid.NewString())
 		if err != nil {
-			return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not start a terminal on "+machine.Alias, err))
+			return nil, apiFailure("Paperboat could not start a terminal on "+machine.Alias, err)
 		}
 		sessionID, name, named = created.ID, created.Name, created.Named
 	}
@@ -337,8 +336,7 @@ func (t *terminal) state(state, message string) {
 }
 
 // refreshPath shows a new carrier under a live link. The engine starts every peer on the relay and moves the same
-// flow to a direct path once its probes get through, seconds after the attach (~/ref/tailscale/wgengine/magicsock/
-// endpoint.go:636 addrForSendLocked), so the path read at the attach stayed "Via relay" until the next reconnect.
+// flow to a direct path once its probes get through, seconds after the attach, so the path read at the attach stayed "Via relay" until the next reconnect.
 func (t *terminal) refreshPath() {
 	if t.core.background.Load() {
 		return // nothing is on screen; the app is told on its return, by the next tick
@@ -420,7 +418,7 @@ func refused(err error) bool {
 }
 
 // supervised puts an attachment under the reconnect supervisor of desktop pb (tunnel.ReconnectingConn, as
-// cli/cmd/pb/connect_run.go:653 does): a lost link is redialed at once (resume secret first, output from the cursor,
+// cli/cmd/pb/connect_run.go does): a lost link is redialed at once (resume secret first, output from the cursor,
 // input once by attachment id), a silent one is kept while a fresh one is probed, and a clean end of a link still
 // silent is a lost link, not the session's end. Its states are the terminal's. After a refusal, or with its budget
 // spent, it ends with the transport lost and run starts over.
@@ -473,8 +471,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 			}
 			t.dropped(message)
 		case tunnel.ReconnectStalled:
-			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
-			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
+			// The link is called silent StallAfter after the machine was last heard; the app counts up from then.
 			t.whileLinked(func() {
 				t.mu.Lock()
 				t.shown = "reconnecting"
@@ -819,4 +816,34 @@ func (c *Core) terminalSetTheme(a arguments) (any, error) {
 		return nil, remoteFailure("Paperboat could not save your terminal theme", err)
 	}
 	return map[string]any{"id": id}, nil
+}
+
+// accountHideEmail and accountSetHideEmail read and change "Hide my email" of the account (console Account page).
+func (c *Core) accountHideEmail(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	me, err := client.Me(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your account", err)
+	}
+	return map[string]any{"on": me.HideEmail}, nil
+}
+
+func (c *Core) accountSetHideEmail(a arguments) (any, error) {
+	on, ok := a["on"].(bool)
+	if !ok {
+		return nil, failure("invalid_request", "Say whether your email is hidden.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if err := client.SetHideEmail(ctx, on); err != nil {
+		return nil, remoteFailure("Paperboat could not save whether your email is hidden", err)
+	}
+	return map[string]any{"on": on}, nil
 }

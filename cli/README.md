@@ -186,7 +186,7 @@ A machine without managed ENV runs commands normally. When ENV is assigned but c
 be applied to a launch, the command still runs and Paperboat says so once on stderr (in
 JSON mode as an entry in the event's `warnings` list with the same `code`):
 `environment_pending` ("delivery to this machine is pending") means the machine has not
-received its values yet; run `pb env unlock` on any of your machines.
+received its values yet; unlock your variables in the console or with `pb env unlock` on any of your machines.
 `environment_undeliverable` ("delivery to this machine failed") means delivery was
 attempted and failed; `pb env host show` shows the machine's delivery state. Values are
 applied only when a process launches, so `pb env host show` reports a delivery as applied
@@ -505,13 +505,18 @@ pb session remove SESSION_ID ACCOUNT_ID
 pb session unshare SESSION_ID
 ```
 
+`pb session join` takes the session's ID or the link its owner sent. It also opens a terminal shared with your
+email. For a terminal that isn't shared with you it asks for the join code; in a script, send the code on
+standard input. An email or a code opens that one terminal through the edge, encrypted to its machine, and gives
+no other access to the machine.
+
 The dashboard's **Terminals** page provides the same sharing and participant controls.
 Only the session owner administers sharing; a team administrator does not automatically
 control personal sessions. A selected member's role overrides the all-team default.
 Removing a participant also excludes them from all-team access until explicitly regranted.
 
 Viewers receive output but cannot type, resize or signal the shell. Ctrl-C detaches the
-local viewer. Interactive participants use the shell's OS permissions: their input is
+local viewer; for whoever types, Enter ~ . does, as in `pb connect`. Interactive participants use the shell's OS permissions: their input is
 serialized in host receive order, but simultaneous typing may interleave. They can send
 signals and commands that end the shell. Paperboat identities do not isolate processes
 or files shared by the same OS user.

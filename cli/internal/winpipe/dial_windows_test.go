@@ -15,7 +15,7 @@ import (
 )
 
 // A hostd generation handover leaves its fixed pipes unbound for milliseconds: a client dialing then reaches the
-// new generation instead of failing (W21 Part B). A pipe that never appears is reported after AbsentWait.
+// new generation instead of failing. A pipe that never appears is reported after AbsentWait.
 func TestDialWaitsForAPipeThatAppears(t *testing.T) {
 	path := fmt.Sprintf(`\\.\pipe\paperboat-winpipe-test-%d`, os.Getpid())
 	sddl := "D:P(A;;GA;;;SY)(A;;GA;;;" + currentUser(t) + ")"

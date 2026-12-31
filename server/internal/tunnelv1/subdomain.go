@@ -26,8 +26,7 @@ var (
 	ErrAddressChangePending = errors.New("an address change is already in progress")
 )
 
-// subdomainPattern is the strictest union of the reference products' public-name rules (zrok util/names.go,
-// tailscale dnsname.go, cloudflared quicktunnelauth/state.go): lowercase ASCII, 3-63, no edge hyphens.
+// subdomainPattern is a strict public-name rule: lowercase ASCII, 3-63, no edge hyphens.
 var subdomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$`)
 
 // validateSubdomain rejects (never rewrites) a label that cannot be a tunnel address. reserved holds lowercase labels.

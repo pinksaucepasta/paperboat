@@ -27,6 +27,8 @@ type ClientConfiguration struct {
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// PushPublicKey is what the phone app registers with to be woken when files wait for it.
 	PushPublicKey string `json:"push_public_key"`
+	// SupportEmail is the address people write to; empty when the server sets none.
+	SupportEmail string `json:"support_email"`
 	// PrivacyURL is the privacy policy page; empty when the server sets none.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.

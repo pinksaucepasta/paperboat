@@ -16,7 +16,7 @@ import (
 )
 
 // A DNS server gets raceAfter to answer alone, which keeps the system's order; then the system's other servers are asked
-// beside it and the first address wins (tailscaled races its upstreams too: net/dns/resolver/forwarder.go). Another
+// beside it and the first address wins. Another
 // server's "there is none" counts only once the first has been silent for dnsServerWait: a company's own server may know
 // a name the others do not. A server that did not answer last time is not waited for, except that another's "no such name"
 // still gives it raceAfter: it may have lost one packet. When nobody answers a try ends after dnsServerWait, not the
@@ -29,7 +29,7 @@ var dnsServerWait = 3 * time.Second // tests shorten it
 // (Linux); macOS and Windows ask the system.
 func New() *net.Resolver { return &net.Resolver{Dial: dialServer} }
 
-// Install has the default resolver race them too: a plain dial of a name (the relay's TCP fallback, magicsock) waited
+// Install has the default resolver race them too: a plain dial of a name (the relay's TCP fallback) waited
 // the resolver's 5 s per dead server.
 func Install() { net.DefaultResolver.Dial = dialServer }
 

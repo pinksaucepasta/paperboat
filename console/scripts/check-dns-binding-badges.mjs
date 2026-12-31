@@ -207,6 +207,7 @@ const answers = (path) =>
       status: "active",
       role: "user",
       workos_subject: "sub_1",
+      hide_email: false,
     },
     workspaces: {
       items: [

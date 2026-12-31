@@ -124,6 +124,7 @@ function route(url) {
       status: "active",
       role: "user",
       workos_subject: "wo_u",
+      hide_email: false,
     }
   if (p === "/v1/workspaces")
     return {

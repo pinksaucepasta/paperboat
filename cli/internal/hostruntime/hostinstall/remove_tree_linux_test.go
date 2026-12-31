@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// A mount under the state directory (P2 parks a login user's FUSE mount under root/parked) is never entered: its
+// A mount under the state directory (a login user's FUSE mount parked under root/parked) is never entered: its
 // files stay, everything else is removed, and the error names the mount.
 func TestRemoveTreeStopsAtAnotherFilesystem(t *testing.T) {
 	if os.Geteuid() != 0 {

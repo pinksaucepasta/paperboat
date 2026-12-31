@@ -715,7 +715,7 @@ async function machineAccess(context, page, view) {
   const noteHref = async () => {
     await visit(page, "/")
     await page.getByRole("button", { name: /^Add machine/ }).click()
-    const note = page.locator("[data-new-machine-access]")
+    const note = page.locator('[data-new-machine-access=""]')
     await note.waitFor()
     const href = (await note.locator("a").count()) ? await note.locator("a").first().getAttribute("href") : null
     await page.keyboard.press("Escape")

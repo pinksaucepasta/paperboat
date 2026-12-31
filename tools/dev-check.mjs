@@ -1,12 +1,13 @@
-// The browser half of tools/dev-check.sh: node dev-check.mjs signin|token|services [full]|reload|again (PW_MODULE: playwright-core).
+// The browser half of tools/dev-check.sh: node dev-check.mjs signin|token|services [full]|reload|changed|again|pages (PW_MODULE: playwright-core).
 import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const accounts = JSON.parse(readFileSync(".dev/accounts.json", "utf8"))
-const consoleUrl = "http://app.localhost:3100"
-const adminUrl = "http://admin.localhost:3200"
+const domain = process.env.PAPERBOAT_DEV_DOMAIN
+const consoleUrl = domain ? `https://app.${domain}` : "http://app.localhost:3100"
+const adminUrl = domain ? `https://admin.${domain}` : "http://admin.localhost:3200"
 const spentFile = ".dev/check-spent"
 const started = Date.now()
 const signInForm = "packages/ui/components/sign-in-form.tsx"
@@ -157,6 +158,31 @@ const steps = {
     } finally {
       writeFileSync(signInForm, before)
     }
+  },
+  async changed() {
+    await shows(await open(consoleUrl + "/login"), "Changed by dev-check")
+  },
+  /** The pages of console and admin panel load without an error in the browser. */
+  async pages() {
+    const errors = []
+    const visit = async (page, origin, paths) => {
+      page.on("pageerror", (error) => errors.push(`${page.url()}: ${error.message}`))
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(`${page.url()}: ${message.text()} ${message.location().url}`)
+      })
+      for (const path of paths) {
+        const answer = await page.goto(origin + path, { timeout: 180_000 })
+        if (!answer.ok()) errors.push(`${origin}${path}: ${answer.status()}`)
+        await page.locator("h1, h2, main").first().waitFor({ timeout: 60_000 })
+        await new Promise((done) => setTimeout(done, 1500)) // what it loads after
+      }
+      console.error(`${paths.length} pages of ${origin} were opened`)
+    }
+    const consolePaths = "/ /terminals /terminals/new /tunnels /files /environment /recipes /network /logs /access /team /usage /config /account"
+    const adminPaths = "/overview /users /teams /machines /servers /regions /releases /errors /abuse /announcements /audit /analytics /settings"
+    await visit(await owner(), consoleUrl, consolePaths.split(" "))
+    await visit(await adminPanel(), adminUrl, adminPaths.split(" "))
+    if (errors.length > 0) throw new Error(`errors in the browser:\n${[...new Set(errors)].join("\n").slice(0, 6000)}`)
   },
   async again() {
     const page = await owner()

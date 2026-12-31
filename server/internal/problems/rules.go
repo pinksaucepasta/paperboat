@@ -89,7 +89,7 @@ const (
 	morningUTC = 150 * time.Minute
 )
 
-// A certificate is renewed when a third of its life is left (Caddy). These are far past that.
+// A certificate is renewed when a third of its life is left. These are far past that.
 const (
 	certificateLife = 90 * 24 * time.Hour // when its start is not known
 	expiringWithin  = 14 * 24 * time.Hour // or a quarter of its life, when that is less

@@ -9,6 +9,7 @@ import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 import {
   codeInUse,
+  guestsStillIn,
   inviteText,
   rememberCode,
   terminalLink,
@@ -228,7 +229,9 @@ function Share({
       ? `They can type (${policyName}).`
       : typing
         ? `They can watch. ${typing} can type (${policyName}).`
-        : "They can watch. Only you can type."
+        : saved.audience === "team" && saved.interactive_emails.length
+          ? "They can watch. You and the people you let type can type."
+          : "They can watch. Only you can type."
   const shared = shown.audience !== "owner" || codeInUse(code)
   const stopButton = shared && (
     <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={stop.isPending} onClick={() => stop.mutate()}>
@@ -320,6 +323,7 @@ function Share({
                 <JoiningInfo
                   session={session}
                   access={code}
+                  attached={attached}
                   watchOnly={rules.everyone === "viewer" ? policyName : undefined}
                   now={now}
                   onConfirm={setConfirm}
@@ -409,12 +413,14 @@ function RoleMenu({
 function JoiningInfo({
   session,
   access,
+  attached,
   watchOnly,
   now,
   onConfirm,
 }: {
   session: TerminalSession
   access: CodeAccess
+  attached?: { account_id: string }[]
   /** The policy that lets nobody else type. */
   watchOnly?: string
   now: number
@@ -457,6 +463,7 @@ function JoiningInfo({
   }, [live, code, access.guests.length, now, change, watchOnly])
 
   const guests = access.guests.length
+  const joined = guestsStillIn(access, attached)
   // A new role or expiry means a new code (the server rotates it), which drops current guests.
   const rotate = (next: { role?: CodeAccess["role"]; expiresIn?: Expiry }) => {
     if (next.expiresIn) setExpiresIn(next.expiresIn)
@@ -484,7 +491,7 @@ function JoiningInfo({
         ) : guests > 0 && !change.isPending ? (
           <>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {live ? "Made in another browser" : "Expired: nobody new can join"}
+              {live ? "Made in another browser" : "Nobody new can join"}
             </span>
             <Button
               variant="outline"
@@ -536,10 +543,10 @@ function JoiningInfo({
           />
         </Field>
       </div>
-      {guests > 0 && (
+      {joined.length > 0 && (
         <p className="text-xs wrap-anywhere text-muted-foreground" data-sentence>
-          {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
-          stopping disconnects them.
+          {live ? "Joined" : "Still in"}: {joined.map((guest) => guest.display_name).join(", ")}. A new code or stopping
+          disconnects them.
         </p>
       )}
     </div>

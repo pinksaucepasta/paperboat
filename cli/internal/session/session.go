@@ -5,7 +5,6 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +23,11 @@ import (
 
 const terminalOutputBufferBytes = 128 * 1024
 
-const terminalCleanupSequence = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1049l\x1b[?25h"
+// keyboardReset turns off the keyboard modes a program asked for, on the current screen; the last part undoes the
+// underline that some terminals make of the one before it.
+const keyboardReset = "\x1b[=0u\x1b[>4m\x1b[0m"
+
+const terminalCleanupSequence = keyboardReset + "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1049l" + keyboardReset + "\x1b[?25h"
 
 type RunOption func(*runOptions)
 
@@ -36,8 +39,8 @@ type runOptions struct {
 	paste             *RemotePaste
 }
 
-// WithReadOnlyWhile is WithReadOnly for as long as readOnly reports true, so a shared terminal
-// whose role changes while it is joined starts or stops sending input without a rejoin.
+// WithReadOnlyWhile stops input while readOnly reports true, so a shared terminal whose role
+// changes while it is joined starts or stops sending input without a rejoin.
 func WithReadOnlyWhile(readOnly func() bool) RunOption {
 	return func(options *runOptions) { options.readOnly = readOnly }
 }
@@ -191,7 +194,7 @@ func Run(ctx context.Context, conn tunnel.Conn, stdinSink io.WriteCloser, opts .
 		for {
 			n, readErr := readLocalInput(inputCtx, os.Stdin, buf)
 			if options.isReadOnly() {
-				if bytes.IndexByte(buf[:n], 3) >= 0 {
+				if lastInterrupt(buf[:n]) >= 0 {
 					detached = true
 					streamErr <- errViewerDetached
 					return
@@ -365,14 +368,14 @@ type pendingInput struct {
 func (q *pendingInput) push(p []byte) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	interrupt := bytes.IndexByte(p, 3) >= 0
+	interrupt := lastInterrupt(p) >= 0
 	for !q.stopped && !interrupt && len(q.data) >= maxPendingInputBytes {
 		q.ready.Wait()
 	}
 	if interrupt && len(q.data) > 0 {
 		// The sink is stuck: what was read before the Ctrl-C, in this read too, is the backlog it drops.
 		q.data = q.data[:0]
-		p = p[bytes.LastIndexByte(p, 3):]
+		p = p[lastInterrupt(p):]
 	}
 	q.data = append(q.data, p...)
 	q.ready.Broadcast()

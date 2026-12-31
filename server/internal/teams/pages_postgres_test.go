@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-42: the member, grant and machine pages walk the same rows, in the same order, as the full read a write
+// The member, grant and machine pages walk the same rows, in the same order, as the full read a write
 // authorizes with; their totals are the team's counts; a cursor of one list pages no other.
 func TestPostgresTeamPagesEqualTheFullRead(t *testing.T) {
 	f := newPolicyFixture(t)

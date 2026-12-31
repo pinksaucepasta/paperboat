@@ -9,7 +9,7 @@ stay outside the repository."""
 import argparse, concurrent.futures, hashlib, itertools, os, pathlib, re, shutil, subprocess, sys
 
 LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md", "console/NOTES.md",
-             "tools/device-smoke/results",
+             "tools/device-smoke/results", "tools/device-smoke/test_runner_board.py",
              "tools/public_tree.py", "tools/test_public_tree.py")
 
 

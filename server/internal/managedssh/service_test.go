@@ -169,7 +169,7 @@ func TestServiceHostSetEntropyFailureDoesNotObserve(t *testing.T) {
 	}
 }
 
-// X-28: the same table as the CLI's TestValidUsernameAcceptsSpacesAndUnicodeLettersOnly.
+// The same table as the CLI's TestValidUsernameAcceptsSpacesAndUnicodeLettersOnly.
 func TestValidOSUserAcceptsSpacesAndUnicodeLettersOnly(t *testing.T) {
 	for _, value := range []string{"Zoë Test", "zoë", "東京 ユーザー", "a b", "pb.user_1", `HOST\Zoë Test`, "runneradmin"} {
 		if !ValidOSUser(value) {

@@ -3,7 +3,7 @@ import type { TerminalPhase } from "@/lib/terminal/use-terminal-connection"
 
 /**
  * Why a browser terminal stopped, and what the page does about it, keyed by the `code` of the
- * WASM worker's close-state event (cli/cmd/browserterminal-wasm). The worker maps the socket's
+ * WASM worker's close-state event (cli/internal/browserterminal). The worker maps the socket's
  * close reason, then its close number, to one of these; anything unknown is `protocol`. The raw
  * close number is for diagnostics only and is never branched on.
  *

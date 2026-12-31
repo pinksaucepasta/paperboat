@@ -66,8 +66,7 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 	}
 }
 
-// 2026.12.11.0: every fresh Windows install failed openssh_service_ownership_conflict, because the owner check
-// asked a reader that only a deleted init() registered. The reader is now this package's own (the install record),
+// The reader is this package's own (the install record),
 // so the account it names on PaperboatSshd is accepted; another account, an unreadable record, any other service or
 // a malformed SID is refused, so query rights on the service and sshd never reach a second account.
 func TestServiceQueryOwnerIsTheInstalledAccount(t *testing.T) {

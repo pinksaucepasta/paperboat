@@ -111,7 +111,7 @@ func cleanupReplaced(binary string) {
 }
 
 // checkBinaryLocation refuses to replace a pb.exe, or one in a directory, that someone other than SYSTEM or
-// Administrators owns or can write: the updater does not rely on the installer's ACL alone (P7 review).
+// Administrators owns or can write: the updater does not rely on the installer's ACL alone.
 func checkBinaryLocation(binary string) error {
 	for _, path := range []string{binary, filepath.Dir(binary)} {
 		if err := checkAdminOnly(path); err != nil {

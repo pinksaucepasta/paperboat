@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # `make dev` as a new contributor uses it (tools/ci-job.sh dev, .github/workflows/dev.yml): first start, sign in to console and admin
 # panel, on Linux join a pb in a container and open a tunnel through the node, change the server and the console and see both, a build
-# error, stop, start again with the data there, reset. It edits two source files and puts them back. A step in ( ) that fails does not
+# error, stop, the same data with `make start` (built pages) and with `make dev` again, reset, `make start` on an own domain. It edits two source files and puts them back. A step in ( ) that fails does not
 # end the run: the steps after it still say what they find.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD log=$PWD/.dev-check.log box=dev-check-box second=dev-check-second pid="" failed=""
+root=$PWD log=$PWD/.dev-check.log box=dev-check-box second=dev-check-second third=dev-check-third pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
 fail() { echo "DEV CHECK FAILED: $*" >&2; grep '^server ' "$log" | grep -E 'WARN|ERROR' | tail -n 20 >&2; tail -n 60 "$log" >&2; exit 1; }
 cleanup() {
   git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
-  docker rm -f "$box" "$second" >/dev/null 2>&1 || true
+  docker rm -f "$box" "$second" "$third" >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -50,24 +50,37 @@ execs() { # container: pb exec there reaches the machine box within 15 s; when i
   fail "pb exec from $1 to box took $took s and $tries refusals, the last answer: $said"
 }
 
-start() { # prints how long it took; the program itself, so that the signal of stop reaches it as Ctrl+C does
+start() { # what to say, make's target (dev): prints how long it took; the program itself, so that the signal of stop reaches it as Ctrl+C does
   local began=$SECONDS
   : >"$log"
-  make dev >"$log" 2>&1 & pid=$!
+  make "${2:-dev}" >>"$log" 2>&1 & pid=$! # added to, since one that is replaced still writes there
   until grep -q 'Ctrl+C stops it' "$log"; do
-    kill -0 "$pid" 2>/dev/null || fail "make dev ended"
-    [ $((SECONDS - began)) -lt 1500 ] || fail "make dev is not ready"
+    kill -0 "$pid" 2>/dev/null || fail "make ${2:-dev} ended"
+    [ $((SECONDS - began)) -lt 1500 ] || fail "make ${2:-dev} is not ready"
     sleep 1
   done
   echo "$1: $((SECONDS - began)) s"
 }
+running="$root/.dev/bin/paperboat-dev (up|start)"
+unchanged() { [ -z "$(git status --porcelain)" ] || { git status --porcelain; git --no-pager diff; echo "DEV CHECK FAILED: make $1 changed files outside .dev"; failed=1; }; }
+memory() { # what the parts take, shared pages counted once (Linux)
+  [ "$(uname)" = Linux ] || return 0
+  local part process kb total=0
+  for part in $(pgrep -P "$(pgrep -f "$running" | head -n1)"); do
+    kb=0
+    for process in $(pgrep -g "$part"); do kb=$((kb + $(awk '/^Pss:/ { print $2 }' "/proc/$process/smaps_rollup" 2>/dev/null || echo 0))); done
+    total=$((total + kb))
+    echo "memory of $1: $((kb / 1024)) MB $(basename "$(readlink "/proc/$part/cwd")") $(basename "$(tr '\0' '\n' <"/proc/$part/cmdline" | head -n1)")"
+  done
+  echo "memory of $1: $((total / 1024)) MB together, without the containers"
+}
 stop() {
   local began=$SECONDS
-  pkill -INT -f "$root/.dev/bin/paperboat-dev up" || fail "make dev does not run"
-  wait "$pid" || fail "make dev ended with an error"
+  pkill -INT -f "$running" || fail "Paperboat does not run"
+  wait "$pid" || fail "it ended with an error"
   pid=""
   echo "stopped in $((SECONDS - began)) s"
-  ! pgrep -fl "$root/.dev/bin/|next dev|next-server" || fail "a part goes on running"
+  ! pgrep -fl "$root/.dev/bin/|next dev|next-server|next/dist/bin/next" || fail "a part goes on running"
   ! docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'paperboat-(dev|pbh)' || fail "a container goes on running"
 }
 
@@ -82,7 +95,7 @@ kill "$blocker"; wait "$blocker" 2>/dev/null || true
 step "first start"
 start "first start"
 sed -n '/Paperboat runs/,$p' "$log" | sed 's/password [^ ]*/password .../'
-[ -z "$(git status --porcelain)" ] || { git status --porcelain; git --no-pager diff; echo "DEV CHECK FAILED: make dev changed files outside .dev"; failed=1; }
+unchanged dev
 
 step "sign in to the console and the admin panel"
 ( browser signin || fail "sign-in" ) || failed=1
@@ -154,10 +167,32 @@ git checkout -q -- server/internal/httpapi/operator_auth_handlers.go
 step "a change of the console shows in the open page"
 ( browser reload || fail "the console does not reload by itself" ) || failed=1
 
-step "stop, and start again with the data"
+step "the same data without development mode"
 stop
-start "second start"
+start "make start, first" start
 ( browser again || fail "the data is gone" ) || failed=1
+( browser pages || fail "a built page has errors" ) || failed=1
+memory "make start"
+unchanged start
+if [ "$(uname)" = Linux ]; then
+  ( join_box "$third" third && execs "$third" ) || failed=1
+fi
+
+step "make start again takes the place of the one that runs and builds only what changed"
+before=$pid
+start "make start, again" start
+wait "$before" || fail "the first make start ended with an error"
+! grep -E '^(console|admin) .*built in' "$log" || { echo "DEV CHECK FAILED: pages without a change were built again"; failed=1; }
+( browser again || fail "the data is gone" ) || failed=1
+
+step "back to make dev with the data"
+! make dev >"$log.second" 2>&1 || fail "make dev ran beside make start"
+grep -q 'make start is running in this checkout' "$log.second" || fail "make dev does not say what runs: $(cat "$log.second")"
+stop
+start "make dev, again"
+( browser again || fail "the data is gone" ) || failed=1
+( browser pages || fail "a page has errors" ) || failed=1
+memory "make dev"
 
 step "start over"
 ! make dev-reset >/dev/null 2>&1 || fail "make dev-reset ran beside make dev"
@@ -165,8 +200,17 @@ stop
 make dev-reset
 [ ! -e .dev/accounts.json ] && [ ! -e .dev/database ] && [ ! -e .dev/server ] && [ ! -e .dev/services ] || fail "data is left: $(ls .dev)"
 [ -e .dev/certificates/ca.pem ] || fail "the certificate authority is gone"
-start "start after make dev-reset"
+if [ "$(uname)" = Linux ]; then # an own domain; its names lead to Docker's bridge, an address of this computer
+  export PAPERBOAT_DEV_DOMAIN=dev.example.test
+  address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+  echo "$address api.$PAPERBOAT_DEV_DOMAIN app.$PAPERBOAT_DEV_DOMAIN admin.$PAPERBOAT_DEV_DOMAIN s3.$PAPERBOAT_DEV_DOMAIN errors.$PAPERBOAT_DEV_DOMAIN" | sudo tee -a /etc/hosts >/dev/null
+  rm -r .dev/certificates # they are for one domain
+fi
+perl -pi -e 's/Forgot password\?/Changed by dev-check/' packages/ui/components/sign-in-form.tsx
+start "make start after make dev-reset and a change" start
+( browser changed || fail "the changed page was not built" ) || failed=1
 ( browser signin || fail "sign-in after the reset" ) || failed=1
+( browser pages || fail "a built page has errors" ) || failed=1
 stop
 [ -z "$failed" ] || { echo "DEV CHECK FAILED: see above"; exit 1; }
 echo "DEV CHECK PASSED"

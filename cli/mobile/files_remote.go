@@ -92,7 +92,7 @@ func didNotAnswer(step string, err error) error {
 // downloadIdle is the window in which a download must bring downloadMinProgress bytes (a var so tests can shorten it).
 var downloadIdle = 30 * time.Second
 
-// remoteFailure is filesFailure for the server's Files routes: the server's error code first, then its status.
+// remoteFailure is the Files routes' failure: the server's error code first, then its status.
 func remoteFailure(step string, err error) error {
 	var refused *api.APIError
 	if errors.As(err, &refused) {
@@ -268,7 +268,7 @@ func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q
 	items := make([]map[string]any, 0, len(answer.files))
 	for _, f := range answer.files {
 		if q == "" || strings.Contains(strings.ToLower(f.Name), q) {
-			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items})
+			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items, "from": inbox.Sender{Name: f.SenderName, Machine: f.SenderMachine}.String()})
 		}
 	}
 	out := map[string]any{"items": items, "total": answer.total, "truncated": answer.total > len(answer.files)}
@@ -733,7 +733,7 @@ func validRequest(r api.TeamInboxRequest) error {
 }
 
 func requestRow(r api.TeamInboxRequest) map[string]any {
-	return map[string]any{"requestId": r.RequestID, "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
+	return map[string]any{"requestId": r.RequestID, "senderName": r.From(), "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
 		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": []any{}, // teamInbox.files fills them in
 		"fileCount": r.FileCount, "totalBytes": r.TotalBytes, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
 }

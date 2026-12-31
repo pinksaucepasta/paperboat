@@ -40,6 +40,10 @@ func (f *fakeLatency) RelaysSilentSince(context.Context, string) (time.Time, err
 	return f.since, nil
 }
 
+func (f *fakeLatency) RelaysMissing(context.Context, string) (string, error) {
+	return machinelatency.RelaysSignedOut, nil
+}
+
 func (f *fakeLatency) List(context.Context, string) ([]machinelatency.Item, error) {
 	return f.items, nil
 }
@@ -108,7 +112,7 @@ func TestScopedTokenReportsLatencyOfItsOwnMachineOnly(t *testing.T) {
 
 func TestMachineLatencyListChecksTheMachineBeforeListing(t *testing.T) {
 	lookup := &fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}
-	latency := &fakeLatency{items: []machinelatency.Item{{Region: "india", Name: "India", Role: "edge", RTTMillis: 21}}}
+	latency := &fakeLatency{items: []machinelatency.Item{{Region: "india", Name: "India", Role: "edge", RTTMillis: new(21)}}}
 	recorder := httptest.NewRecorder()
 	machineLatencyList(lookup, latency)(recorder, latencyRequest(http.MethodGet, ""))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"region":"india","name":"India","role":"edge","rtt_ms":21`) || strings.Contains(recorder.Body.String(), "node_id") || len(lookup.asked) != 1 || lookup.asked[0] != "account_1/m1" {
@@ -127,5 +131,20 @@ func TestMachineLatencyListSaysSinceWhenNoRelayAnswers(t *testing.T) {
 	machineLatencyList(&fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, latency)(recorder, latencyRequest(http.MethodGet, ""))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"relays_silent_since":"2030-01-02T03:04:05Z"`) {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestMachineLatencyListSaysWhyThereAreNoRelayTimes(t *testing.T) {
+	why := `"relays_missing":"signed_out"`
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{{"edge", true}, {"relay", false}} {
+		recorder := httptest.NewRecorder()
+		latency := &fakeLatency{items: []machinelatency.Item{{Region: "india", Role: tc.role, RTTMillis: new(21)}}}
+		machineLatencyList(&fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, latency)(recorder, latencyRequest(http.MethodGet, ""))
+		if strings.Contains(recorder.Body.String(), why) != tc.want {
+			t.Fatalf("with only a time of role %s: %s", tc.role, recorder.Body.String())
+		}
 	}
 }

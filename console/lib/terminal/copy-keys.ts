@@ -2,7 +2,7 @@ import type { WTerm } from "@wterm/dom"
 
 /**
  * The keyboard for the terminal in `host`. Focusing a textarea drops the page's selection, so text selected there is
- * selected again: it stays while the terminal has the keyboard, as in xterm.js.
+ * selected again: it stays while the terminal has the keyboard.
  */
 export function focusTerminal(host: HTMLElement) {
   const textarea = host.querySelector("textarea")

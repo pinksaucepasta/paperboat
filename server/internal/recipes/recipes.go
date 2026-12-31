@@ -1,4 +1,4 @@
-// Package recipes owns recipes (PLAN F26): a recipe pairs and sets up machines with one token,
+// Package recipes owns recipes: a recipe pairs and sets up machines with one token,
 // acting as the member who created it in one workspace. The token is made on the creator's
 // computer (shared/recipe) so the vault keys can be wrapped to it; the server stores only
 // sha256(auth) and can admit a machine but never decrypt a vault.

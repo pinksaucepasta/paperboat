@@ -201,6 +201,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/fleet/rollouts":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/audit/export":                                                    {"admin", "", "audit-search", "", false},
 	"GET /v1/admin/support/{reference}":                                             {"support", "reference", "", "customer_record.opened", false},
+	"GET /v1/admin/support/{reference}/bundle":                                      {"support", "reference", "", "", false},
 	"POST /v1/admin/mint/signing-keys/{key_id}/revoke":                              {"admin", "key_id", "", "signing_key.revoked", true},
 	"POST /v1/admin/control-operations/{operation_id}/recover":                      {"operations", "operation_id", "", "job.retried", false},
 	"POST /v1/admin/transactional-mails/{mail_id}/redrive":                          {"operations", "mail_id", "", "mail.retried", false},

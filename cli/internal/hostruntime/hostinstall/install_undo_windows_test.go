@@ -407,7 +407,7 @@ func TestFailedWindowsInstallRestoresTheExistingPaperboatSshd(t *testing.T) {
 				t.Fatalf("PaperboatSshd registration after the undo = %+v, %v, %v; want the previous one", state.config, found, err)
 			}
 			if len(state.recovery) != 0 {
-				t.Fatalf("PaperboatSshd recovery after the undo = %v; want none, as before", state.recovery)
+				t.Fatalf("PaperboatSshd recovery after the undo = %v; want none", state.recovery)
 			}
 			if got := dacl(); got != previousDACL {
 				t.Fatalf("PaperboatSshd access list after the undo = %s; want %s", got, previousDACL)
@@ -454,7 +454,7 @@ func TestFailedWindowsInstallAfterStagingLeavesNoStagedFile(t *testing.T) {
 	waitServiceState(t, service, svc.Running)
 }
 
-// win-diff-1 W7: an install that replaces pb.exe stops PaperboatSshd (whose service process runs it) first, so the
+// An install that replaces pb.exe stops PaperboatSshd (whose service process runs it) first, so the
 // setup starts it on the new image; a healthy running one would otherwise be left on the old image for good.
 func TestWindowsReinstallStopsPaperboatSshdBeforeReplacingPbExe(t *testing.T) {
 	manager, _ := sandboxInstall(t)
@@ -485,8 +485,8 @@ func TestWindowsReinstallStopsPaperboatSshdBeforeReplacingPbExe(t *testing.T) {
 	}
 }
 
-// win-diff-1 W9 (review): a foreign service named Paperboat was found only at registration, after the install had
-// stopped it, replaced pb.exe and written the record (and its undo then waited two minutes for it to answer). It is
+// A foreign service named Paperboat must not be found only at registration, after the install has
+// stopped it, replaced pb.exe and written the record. It is
 // refused before anything changes.
 func TestWindowsInstallRefusesAForeignPaperboatServiceBeforeChangingAnything(t *testing.T) {
 	manager, fakes := sandboxInstall(t)
@@ -511,8 +511,8 @@ func TestWindowsInstallRefusesAForeignPaperboatServiceBeforeChangingAnything(t *
 	}
 }
 
-// win-diff-1 W7 (review): the undo of a failed reinstall started PaperboatSshd (keepSSHDForUndo) before pb.exe was
-// restored, so it ran the failed new image, which the restore then renamed aside. PaperboatSshd runs the installed
+// The undo of a failed reinstall must not start PaperboatSshd (keepSSHDForUndo) before pb.exe is
+// restored, or it runs the failed new image, which the restore then renames aside. PaperboatSshd runs the installed
 // pb.exe here (the previous image, a copy of this test binary); after the undo it runs that path again.
 func TestWindowsReinstallUndoStartsPaperboatSshdOnTheRestoredImage(t *testing.T) {
 	manager, _ := sandboxInstall(t)

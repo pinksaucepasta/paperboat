@@ -4,11 +4,11 @@ Cells of all `e2e run` parents on this machine share the same few Linux hosts. W
 cells once held one host each while waiting for a second. Now a cell's reservation is the runner locks themselves: all
 of them are taken under one flock, and when they are not all there, none is kept. So no cell ever waits for a Linux
 host while it holds one. What frees a reservation is what frees any claim: the cell's cleanup (also on SIGTERM), and
-for a process that died, the lock's expiry (pool.HOLD_MINUTES). Hosts other lanes hold are simply not free.
+for a process that died, the lock's expiry (pool.HOLD_MINUTES). Hosts other jobs hold are simply not free.
 
 The state file (E2E_HOST_BUDGET) holds only the queue, so a cell needing many hosts is not passed over for ever by
 cells needing one: once it has waited PRIORITY_AFTER, younger cells take hosts only if enough stay free for it. That
-claim to hosts is ignored while it needs more than are free or held by golden cells (the rest being other lanes'). An
+claim to hosts is ignored while it needs more than are free or held by golden cells (the rest being other jobs'). An
 entry whose process is gone, or that stopped asking, is dropped.
 
 Browser hosts are shared: one serves up to E2E_BROWSER_SLOTS cells (1: a host per cell, as devices are), each in its own
@@ -273,7 +273,7 @@ SWEEP = ('sudo -n docker ps -aq --filter name=az-box-c --filter name=pbe2e- | '
 
 
 def open_pack_host(packs, name, log):
-    """Lock a new pack host. -> whether it is ours (False: another lane got it first)."""
+    """Lock a new pack host. -> whether it is ours (False: another job got it first)."""
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden packed machines {secrets.token_hex(4)}'
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):
@@ -329,7 +329,7 @@ def release(claims, log=lambda text: None):
 
 
 def open_browser_host(browsers, name, ticket, log):
-    """A Slot on a newly locked browser host, or None when another lane got it first."""
+    """A Slot on a newly locked browser host, or None when another job got it first."""
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden browser slots {secrets.token_hex(4)}'
     from e2e.fixtures import warm
@@ -391,7 +391,7 @@ def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, brow
                 else:
                     break
             if len(claims) < own or len(opened) < opening:
-                return None  # another lane took some between the board and the take
+                return None  # another job took some between the board and the take
             if join:
                 browsers[join]['users'][ticket] = os.getpid()
                 claims.insert(0, Slot(join, browsers[join]['purpose'], ticket, False, log))

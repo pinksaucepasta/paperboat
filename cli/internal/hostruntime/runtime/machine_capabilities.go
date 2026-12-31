@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -53,11 +54,16 @@ type machineCapabilityController struct {
 	// policyPath is statePath, kept after the next worker took over; saveFailed: that file lacks this worker's last policy.
 	policyPath string
 	saveFailed bool
+	// transfers are the machine's file transfer limits, saved beside desired for a retired worker (follow); nil without
+	// files. savedTransfers are the ones in the file.
+	transfers      *filetransfer.PolicyStore
+	savedTransfers filetransfer.Policy
 }
 
 type persistedMachineCapabilities struct {
 	InstallationGeneration uint64                     `json:"installation_generation"`
 	Desired                machineCapabilitySelection `json:"desired"`
+	Transfers              filetransfer.Policy        `json:"file_transfers"`
 }
 
 // Persist loads the last applied policy saved for this installation generation into the admission gate
@@ -72,24 +78,24 @@ func (c *machineCapabilityController) Persist(path string, generation uint64) {
 	defer c.mu.Unlock()
 	c.statePath, c.policyPath, c.generation = path, path, generation
 	if saved, ok := savedMachineCapabilities(path, generation); ok {
-		c.desired = saved
+		c.desired = saved.Desired
 	}
 }
 
-func savedMachineCapabilities(path string, generation uint64) (machineCapabilitySelection, bool) {
+func savedMachineCapabilities(path string, generation uint64) (persistedMachineCapabilities, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil || len(raw) > 4<<10 {
-		return machineCapabilitySelection{}, false
+		return persistedMachineCapabilities{}, false
 	}
 	var saved persistedMachineCapabilities
 	if json.Unmarshal(raw, &saved) != nil || saved.InstallationGeneration != generation {
-		return machineCapabilitySelection{}, false
+		return persistedMachineCapabilities{}, false
 	}
-	return saved.Desired, true
+	return saved, true
 }
 
 // follow applies what the next worker saves, until ctx ends: a retired worker hears nothing from the server itself, and a
-// service turned off must close what it still runs of it. It saves nothing: the file is the next worker's now.
+// service turned off must close what it still runs of it, and a file it still moves keeps to the limits of now. It saves nothing: the file is the next worker's now.
 func (c *machineCapabilityController) follow(ctx context.Context, every time.Duration) {
 	if c == nil {
 		return
@@ -105,7 +111,10 @@ func (c *machineCapabilityController) follow(ctx context.Context, every time.Dur
 	defer ticker.Stop()
 	for {
 		if saved, ok := savedMachineCapabilities(path, generation); ok {
-			if err := c.Apply(ctx, machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: saved}); err != nil && ctx.Err() == nil {
+			if c.transfers != nil {
+				_ = c.transfers.Update(saved.Transfers) // refuses the empty one of a worker the server has not told yet
+			}
+			if err := c.Apply(ctx, machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: saved.Desired}); err != nil && ctx.Err() == nil {
 				slog.Warn("what runs of a service that was turned off is not closed yet; trying again", "error", err)
 			}
 		}
@@ -125,21 +134,35 @@ func (c *machineCapabilityController) managedSSHOn() bool {
 	c.mu.RUnlock()
 	if path != "" && !own {
 		if saved, ok := savedMachineCapabilities(path, generation); ok {
-			return saved.ManagedSSH
+			return saved.Desired.ManagedSSH
 		}
 	}
 	return on
 }
 
-func (c *machineCapabilityController) saveLocked() error {
+func (c *machineCapabilityController) saveLocked() {
+	c.saveFailed = false
 	if c.statePath == "" {
-		return nil
+		return
 	}
-	raw, err := json.Marshal(persistedMachineCapabilities{InstallationGeneration: c.generation, Desired: c.desired})
+	saved := persistedMachineCapabilities{InstallationGeneration: c.generation, Desired: c.desired, Transfers: c.transferLimits()}
+	raw, err := json.Marshal(saved)
+	if err == nil {
+		err = atomicfile.Write(c.statePath, raw, atomicfile.CurrentOwnerOptions(0o600))
+	}
 	if err != nil {
-		return err
+		c.saveFailed = true
+		slog.Warn("machine capabilities could not be saved for a restart while Paperboat is unreachable", "error", err)
+		return
 	}
-	return atomicfile.Write(c.statePath, raw, atomicfile.CurrentOwnerOptions(0o600))
+	c.savedTransfers = saved.Transfers
+}
+
+func (c *machineCapabilityController) transferLimits() filetransfer.Policy {
+	if c.transfers == nil {
+		return filetransfer.Policy{}
+	}
+	return c.transfers.Current()
 }
 
 func (c *machineCapabilityController) SetReconciler(reconcile machineCapabilityReconciler) {
@@ -244,16 +267,16 @@ func (c *machineCapabilityController) Apply(ctx context.Context, policy machineC
 	defer c.applying.Unlock()
 	c.mu.Lock()
 	if policy.Desired == c.desired && policy.Desired == c.applied {
+		if c.transferLimits() != c.savedTransfers {
+			c.saveLocked()
+		}
 		c.mu.Unlock()
 		return nil
 	}
 	previous := c.desired
 	c.desired = policy.Desired
 	// Before the cleanup, which can take long or fail: a retired worker closes its part from this file (follow).
-	err := c.saveLocked()
-	if c.saveFailed = err != nil; err != nil {
-		slog.Warn("machine capabilities could not be saved for a restart while Paperboat is unreachable", "error", err)
-	}
+	c.saveLocked()
 	c.mu.Unlock()
 	if c.reconcile != nil {
 		if err := c.reconcile(ctx, previous, policy.Desired); err != nil {

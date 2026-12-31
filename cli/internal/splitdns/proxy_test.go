@@ -526,7 +526,7 @@ func TestProxyStopWithCanceledContextIsClean(t *testing.T) {
 	}
 }
 
-// GO-3X: releasing a guard-owned listener while the guard itself is going away answers io.EOF.
+// Releasing a guard-owned listener while the guard itself is going away answers io.EOF.
 func TestProxyStopTreatsAGuardThatHungUpAsClean(t *testing.T) {
 	for name, test := range map[string]struct {
 		cause  error

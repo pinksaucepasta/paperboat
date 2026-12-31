@@ -115,7 +115,7 @@ func TestEqualActivityNeverFlaps(t *testing.T) {
 	}
 }
 
-// A window that has not reported its size still controls (it paces output, N6), but the PTY keeps its size.
+// A window that has not reported its size still controls (it paces output), but the PTY keeps its size.
 func TestAnUnreportedSizeIsNeverAControllerSize(t *testing.T) {
 	w := newWindowSizes()
 	w.attach("a", dims(0, 0), sizeNow)

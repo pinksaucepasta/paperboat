@@ -66,7 +66,7 @@ func (s *settings) proxy(ctx context.Context) error {
 			r.Out.Host = r.In.Host
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
-			http.Error(w, "This part of make dev is starting. Try again in a moment.", http.StatusBadGateway)
+			http.Error(w, "This part of Paperboat is starting. Try again in a moment.", http.StatusBadGateway)
 		},
 		ErrorLog: log.New(io.Discard, "", 0),
 	}

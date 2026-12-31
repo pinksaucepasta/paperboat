@@ -303,7 +303,7 @@ func TestRecoveryKeepsTeamKeysCurrentAndResumesExactSuccessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	teamKey := bytes.Repeat([]byte{0x37}, 32)
-	// Inject the team key the way the removed UpdateKeys did: parse the
+	// Inject the team key: parse the
 	// unlocked payload, mutate it, and stage it under the current protection.
 	func() {
 		unlock, err := a.lock()

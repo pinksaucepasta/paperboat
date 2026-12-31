@@ -239,7 +239,7 @@ func inboxList(w http.ResponseWriter, total int, items ...string) {
 
 func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
-		inboxList(w, 250, `{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z"}`,
+		inboxList(w, 250, `{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z","sender_name":"Ana","sender_machine":"laptop"}`,
 			`{"id":"fedcba9876543210","name":"photo.jpg","size":9,"received_at":"2026-12-01T09:00:00Z"}`)
 	})
 	out := call(t, c, "machines.inbox", `{"machineId":"mch_1","q":"REP"}`)
@@ -248,7 +248,7 @@ func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 		t.Fatalf("machines.inbox = %v", out)
 	}
 	row := items[0].(map[string]any)
-	if row["id"] != "0123456789abcdef" || row["name"] != "Report.pdf" || row["size"] != float64(5) || row["receivedAt"] != "2026-12-01T10:00:00Z" {
+	if row["id"] != "0123456789abcdef" || row["name"] != "Report.pdf" || row["size"] != float64(5) || row["receivedAt"] != "2026-12-01T10:00:00Z" || row["from"] != "Ana on laptop" {
 		t.Fatalf("row = %v", row)
 	}
 	if m.grants.Load() != 1 || m.streams.Load() != 1 || m.ended.Load() != 1 {
@@ -672,7 +672,7 @@ func TestInboxDeleteSignsPerChunkAndARefusedCredentialFailsAlone(t *testing.T) {
 	}
 }
 
-const pendingRow = `{"request_id":"req_1","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
+const pendingRow = `{"request_id":"req_1","sender_name":"Ana","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
 	`"destination_machine_name":"","file_count":2,` +
 	`"status":"pending","decision_generation":7,"expires_at":"2026-12-20T10:00:00Z","total_bytes":7,"committed_bytes":0`
 
@@ -710,7 +710,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 	out := call(t, c, "teamInbox.requests", `{}`)
 	rows := out["requests"].([]any)
 	row := rows[0].(map[string]any)
-	if len(rows) != 1 || row["requestId"] != "req_1" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
+	if len(rows) != 1 || row["requestId"] != "req_1" || row["senderName"] != "Ana" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
 		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 0 {
 		t.Fatalf("teamInbox.requests = %v", out)
 	}
@@ -837,6 +837,29 @@ func TestTerminalThemeReadsAndChangesTheAccountDefault(t *testing.T) {
 	}
 	if out := call(t, c, "terminal.setTheme", `{"id":"dracula"}`); out["id"] != "dracula" || patched.Load() != `{"terminal_theme":"dracula"}` {
 		t.Fatalf("terminal.setTheme = %v, sent %s", out, patched.Load())
+	}
+}
+
+func TestHideEmailIsReadAndChangedOnTheAccount(t *testing.T) {
+	var patched atomic.Value
+	patched.Store("")
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			body, _ := io.ReadAll(r.Body)
+			patched.Store(r.URL.Path + " " + string(body))
+			_, _ = io.WriteString(w, `{"data":{}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"id":"usr_1","email":"ada@example.test","hide_email":true}}`)
+	})
+	if out := call(t, c, "account.hideEmail", `{}`); out["on"] != true {
+		t.Fatalf("account.hideEmail = %v", out)
+	}
+	if out := call(t, c, "account.setHideEmail", `{"on":false}`); out["on"] != false || patched.Load() != `/v1/me/preferences {"hide_email":false}` {
+		t.Fatalf("account.setHideEmail = %v, sent %s", out, patched.Load())
+	}
+	if code := callCode(c, "account.setHideEmail", `{}`); code != "invalid_request" {
+		t.Fatalf("without a value = %q", code)
 	}
 }
 

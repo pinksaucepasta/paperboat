@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// An access session drops exactly the cached documents of its two endpoints (migration 524), whatever the account's
+// An access session drops exactly the cached documents of its two endpoints, whatever the account's
 // size; a revoked machine, CLI session or identity still drops every document of the account, which all name it.
 func TestAccessSessionDropsOnlyItsOwnPairsDocumentsOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

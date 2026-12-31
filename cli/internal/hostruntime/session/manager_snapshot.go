@@ -114,6 +114,9 @@ func (m *Manager) get(sessionID string) (*managedSession, error) {
 	return session, nil
 }
 
+// typingFor is how long after a key somebody still counts as typing: a pause between words is no change to report.
+const typingFor = 3 * time.Second
+
 func (s *managedSession) snapshotLocked() Snapshot {
 	state, generation := s.lifecycle.Snapshot()
 	earliest, latest, _ := s.history.Bounds()
@@ -129,6 +132,10 @@ func (s *managedSession) snapshotLocked() Snapshot {
 		if err == nil && state == Attached {
 			snapshot.Participants = append(snapshot.Participants, participant)
 		}
+	}
+	for i := range snapshot.Participants {
+		p := &snapshot.Participants[i]
+		p.Typing = len(snapshot.Participants) > 1 && p.window() && time.Since(s.sizes.inputTime(p.AttachmentID)) < typingFor
 	}
 	sort.Slice(snapshot.Participants, func(i, j int) bool {
 		return snapshot.Participants[i].AttachmentID < snapshot.Participants[j].AttachmentID

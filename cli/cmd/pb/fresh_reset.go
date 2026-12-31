@@ -270,7 +270,7 @@ var neverInstalled = func() bool {
 }
 
 // runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
-// record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
+// record) and starts it again. The CLI deletes nothing itself. Another account gets the
 // other-account sentence; a service that is not running is said plainly. Only a failure before the wipe keeps the
 // retained-state marker.
 func runFreshEnrollmentCleanup(command *cobra.Command) error {
