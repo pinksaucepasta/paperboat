@@ -407,7 +407,7 @@ func TestFailedWindowsInstallRestoresTheExistingPaperboatSshd(t *testing.T) {
 				t.Fatalf("PaperboatSshd registration after the undo = %+v, %v, %v; want the previous one", state.config, found, err)
 			}
 			if len(state.recovery) != 0 {
-				t.Fatalf("PaperboatSshd recovery after the undo = %v; want none, as before", state.recovery)
+				t.Fatalf("PaperboatSshd recovery after the undo = %v; want none", state.recovery)
 			}
 			if got := dacl(); got != previousDACL {
 				t.Fatalf("PaperboatSshd access list after the undo = %s; want %s", got, previousDACL)
