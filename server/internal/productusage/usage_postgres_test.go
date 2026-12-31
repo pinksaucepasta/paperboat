@@ -239,7 +239,7 @@ func TestPostgresNothingIsCountedWhilePostHogIsConnected(t *testing.T) {
 	r.Mark("pu_a", "terminal")
 	count("active terminal")
 
-	if _, err := analytics.Save(t.Context(), store, "pu_admin", analytics.Input{PersonalKey: "phx_1",
+	if _, err := analytics.Save(t.Context(), store, "pu_a", analytics.Input{PersonalKey: "phx_1",
 		Settings: analytics.Settings{Host: "https://ph.example.test", ProjectID: "1"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestPostgresNothingIsCountedWhilePostHogIsConnected(t *testing.T) {
 	store.SetEncryptionKey("another key") // a lost key is not a removed PostHog
 	count("active terminal")
 
-	if err := analytics.Remove(t.Context(), store, "pu_admin"); err != nil {
+	if err := analytics.Remove(t.Context(), store, "pu_a"); err != nil {
 		t.Fatal(err)
 	}
 	count("active terminal tunnel") // from the audit log
