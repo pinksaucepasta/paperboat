@@ -50,14 +50,6 @@ runs:
       run: |
         flutter pub get
         mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.init.gradle ~/.gradle/init.d/
-    - name: Id of the R8 map
-      shell: bash
-      # sentry-android reads this to match a crash to the ProGuard map uploaded under the same id.
-      run: |
-        uuid=$(cat /proc/sys/kernel/random/uuid)
-        mkdir -p mobile/android/app/src/main/assets
-        echo "io.sentry.ProguardUuids=$uuid" > mobile/android/app/src/main/assets/sentry-debug-meta.properties
-        mkdir -p mobile/build/crash && echo "$uuid" > mobile/build/crash/proguard-uuid
     - name: Universal APK
       shell: bash
       working-directory: mobile
@@ -72,20 +64,10 @@ runs:
           code=$(tool/version-code.sh "$RELEASE")
           ARGS+=(--build-name="$RELEASE" --build-number="$code")
         fi
-        # Not --obfuscate: GlitchTip cannot read Dart obfuscation maps (sentry-cli dart-symbol-map upload is refused),
-        # so names stay readable; the split debug info still makes the Dart stack frames symbolicated.
+        # No --obfuscate and no --split-debug-info: the app reports to the tracker of whoever runs its server, which has no
+        # symbols of ours, so an error has to name its file and line by itself (android/app/proguard-rules.pro does the same for Kotlin).
         for attempt in 1 2 3; do
-          flutter build apk --release --target-platform android-arm64,android-x64 "${ARGS[@]}" --split-debug-info=build/symbols && exit 0
+          flutter build apk --release --target-platform android-arm64,android-x64 "${ARGS[@]}" && exit 0
           sleep 60
         done
         exit 1
-    - name: Collect the symbols
-      shell: bash
-      working-directory: mobile/build
-      run: cp -r symbols app/outputs/mapping/release/mapping.txt crash/
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-      with:
-        name: paperboat-android-symbols
-        path: mobile/build/crash/
-        if-no-files-found: error
-        retention-days: 30
