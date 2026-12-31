@@ -485,7 +485,10 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			return nil, "", ErrLimit
 		}
 		for _, c := range i.Components {
-			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region); e != nil {
+			if c.Capability != "tunnel" {
+				continue
+			}
+			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region, ""); e != nil {
 				return nil, "", e
 			}
 		}

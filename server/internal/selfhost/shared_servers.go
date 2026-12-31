@@ -43,9 +43,9 @@ const (
 	shareCodesOpen    = 20 // unused codes of one server
 	sharesPerServer   = 256
 	sharesPerScope    = 256
-	// nodesPerRegion is how many nodes a region can have: a workspace's one DNS name lists the nodes of its two regions, and an answer
-	// has room for tunnelcert.MaxDesiredAddressRecords addresses.
-	nodesPerRegion = tunnelcert.MaxDesiredAddressRecords / edgeset.Size
+	// edgesPerRegion is how many edges a region can have: a workspace's one DNS name lists the edges of its two regions, and an answer
+	// has room for tunnelcert.MaxDesiredAddressRecords. A node that runs only a relay is in no name.
+	edgesPerRegion = tunnelcert.MaxDesiredAddressRecords / edgeset.Size
 )
 
 var shareCodeEncoding = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
@@ -119,13 +119,18 @@ func lockServerSQL(ctx context.Context, tx *sql.Tx, id string, scope Scope) erro
 // finder runs a query that selects 1, in either kind of transaction. No row is sql.ErrNoRows, which pgx's own matches too.
 type finder func(query string, args ...any) error
 
-// regionHasRoom refuses one more node in a region that is full. Under the scope's lock.
-func regionHasRoom(find finder, scope Scope, region string) error {
-	err := find(`SELECT 1 WHERE $4>CASE WHEN $1='global' THEN (SELECT count(DISTINCT i.installation_public_key) FROM paperboat.selfhost_installations i
-  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.scope_kind='global' AND i.state='active' AND n.state<>'retired' AND n.region=$3)
- ELSE (SELECT count(*) FROM (`+regionNodesSQL+`) x WHERE x.region=$3) END`, scope.Kind, scope.ID, region, nodesPerRegion)
+// regionHasRoom refuses one more edge in a region that is full. server is the node whose edge it is, "" when it is not stored yet: it is
+// not counted itself, and one without an edge has room anywhere. Under the scope's lock.
+func regionHasRoom(find finder, scope Scope, region, server string) error {
+	err := find(`SELECT 1 WHERE ($5<>'' AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations WHERE server_id=$5 AND capability='tunnel' AND state='active'))
+ OR $4>CASE WHEN $1='global' THEN (SELECT count(*) FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+  LEFT JOIN paperboat.selfhost_servers v ON v.server_id=i.server_id
+  WHERE i.scope_kind='global' AND i.state='active' AND i.capability='tunnel' AND n.state<>'retired' AND n.region=$3 AND coalesce(v.runs_tunnels,true) AND ($5='' OR i.server_id IS DISTINCT FROM $5))
+ ELSE (SELECT count(*) FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+  WHERE u.scope_kind=$1 AND u.scope_id=$2 AND u.region=$3 AND u.capability='tunnel' AND u.uses AND i.state='active' AND n.state<>'retired' AND ($5='' OR i.server_id IS DISTINCT FROM $5)
+   AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)) END`, scope.Kind, scope.ID, region, edgesPerRegion, server)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &regionError{message: fmt.Sprintf("This region already has %d nodes, the most a region can have. Choose another region.", nodesPerRegion), base: ErrLimit}
+		return &regionError{message: fmt.Sprintf("This region already has %d edges, the most a region can have. Choose another region.", edgesPerRegion), base: ErrLimit}
 	}
 	return err
 }
@@ -294,7 +299,7 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 	if !known {
 		return ErrRegionNotFound
 	}
-	if err := regionHasRoom(findTx(ctx, tx), scope, region); err != nil {
+	if err := regionHasRoom(findTx(ctx, tx), scope, region, id); err != nil {
 		return err
 	}
 	if err := serverIDFree(findTx(ctx, tx), scope, slug, ""); err != nil {
@@ -327,10 +332,10 @@ func shareEvent(event, server, name, actor string, scope Scope, changes ...audit
 
 var bothRoles = []string{"tunnel", "relay"}
 
-// changeShare runs change under the server's lock and settles the roles it returns for scope. The caller has authorized actor.
+// changeShare runs change under the scope's lock, as a region's room is counted under it, and the server's, and settles the roles it returns for scope. The caller has authorized actor.
 func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id string, change func(context.Context, *db.Tx) ([]string, error)) error {
 	var drained []string
-	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := s.database.InTxUnderSessionLock(ctx, scope.lockKey(), scopeLockSeed, func(ctx context.Context, tx *db.Tx) error {
 		drained = nil // the transaction may be replayed
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
 			return err

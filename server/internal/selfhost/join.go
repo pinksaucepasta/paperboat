@@ -87,7 +87,8 @@ func fullNodeID(prefix, node string) (string, error) {
 }
 
 // CreateJoin makes the token for a new server called name in region, and returns it: it cannot be read again. node is the node
-// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name.
+// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name. Whether the region has room for
+// its edge is asked when it joins: only then is it known to run one.
 func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, region, node, name string, operator bool) (out Join, token string, err error) {
 	name = strings.TrimSpace(name)
 	if !validLabel(name, serverNameMax) {
@@ -103,9 +104,6 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 	token = joinPrefix + randomToken(32)
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
-			return err
-		}
-		if err := regionHasRoom(findSQL(ctx, tx), scope, region); err != nil {
 			return err
 		}
 		id, err := fullNodeID(NodePrefix(region), node)
@@ -453,7 +451,7 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		}
 		return err
 	}
-	if err = mayTakeOver(ctx, tx, j); err != nil {
+	if err = mayTakeOver(ctx, tx, j, server); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
@@ -472,7 +470,7 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 }
 
 // mayTakeOver checks what adding a new node checks, for a node that nobody has any more.
-func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
+func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, server string) error {
 	var known bool
 	var has int
 	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL+`,(SELECT count(*) FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2)`, j.scope.Kind, j.scope.ID, j.region).Scan(&known, &has); err != nil {
@@ -484,7 +482,7 @@ func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
 	if has >= sharesPerScope {
 		return &regionError{message: fmt.Sprintf("An account can use at most %d nodes.", sharesPerScope), base: ErrLimit}
 	}
-	if err := regionHasRoom(findTx(ctx, tx), j.scope, j.region); err != nil {
+	if err := regionHasRoom(findTx(ctx, tx), j.scope, j.region, server); err != nil {
 		return err
 	}
 	return serverIDFree(findTx(ctx, tx), j.scope, j.slug, "")
