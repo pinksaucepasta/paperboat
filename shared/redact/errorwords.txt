@@ -208,6 +208,7 @@ adds
 admin
 admin_accounts
 admin_callback_url
+admin_group_owner_only
 admin_origin
 admin_panel
 admin_ranges
@@ -938,6 +939,7 @@ can_continue
 can_create
 can_edit
 can_manage
+can_map_admins
 can_retry
 can_reuse_runtime_identity
 can_wake
@@ -1992,9 +1994,11 @@ direction_found
 directly
 directories
 directory
-directory_id
+directory_google_on
 directory_managed
+directory_read
 directory_required
+directory_scim_on
 directory_url
 disable
 disable_certs
@@ -2927,7 +2931,14 @@ goes
 going
 gone
 good
+google
 google_cloud_dns
+google_directory
+google_directory_read
+google_directory_read_failed
+google_key_invalid
+google_read
+google_refused
 goose_db_version
 got
 grace
@@ -2984,6 +2995,7 @@ guest
 h2
 h2c
 h3
+half
 half-close
 half_close
 hand
@@ -5057,6 +5069,7 @@ other_proxy
 other_server
 other_user
 others
+others_made
 otpauth_uri
 otpauth_url
 out
@@ -5805,6 +5818,7 @@ private_domains
 private_https_listen_address
 private_key
 private_key_ciphertext
+private_key_id
 private_key_passphrase
 private_key_pem
 private_name_unavailable
@@ -6132,6 +6146,7 @@ reaches
 read
 read-only
 read/write
+read_at
 read_committed
 read_error
 read_failed
@@ -7035,6 +7050,13 @@ schema
 schema_version
 schemagen
 scheme
+scim
+scim_burst
+scim_off
+scim_per_minute
+scim_token
+scim_token_limit
+scim_token_remove
 scope
 scope-file
 scope_documents
@@ -7050,6 +7072,7 @@ scope_type
 scoped
 scopes
 scopes_invalid
+scopes_supported
 scp
 scp_download
 scp_upload
@@ -7913,7 +7936,9 @@ team_billing_reconcile
 team_bucket_unavailable
 team_buckets
 team_changed
+team_company_failures
 team_company_identities
+team_company_log
 team_config_repositories
 team_config_syncs
 team_create
@@ -7928,6 +7953,7 @@ team_entitlements_failed
 team_epoch
 team_generation
 team_get
+team_google_directory
 team_id
 team_id_reserved
 team_identity_state
@@ -7971,6 +7997,11 @@ team_resource_bindings
 team_retention_cleanup
 team_retention_failed
 team_scim
+team_scim_expected
+team_scim_groups
+team_scim_members
+team_scim_tokens
+team_scim_users
 team_sso
 team_sso_domains
 team_sso_required
@@ -8189,6 +8220,7 @@ token_payload
 token_sha256
 token_shape
 token_type
+token_url
 tokens
 told
 tolerance
@@ -8483,6 +8515,7 @@ uid
 unable
 unauthenticated
 unauthorized
+unauthorized_client
 unavailable
 unavailable_retryable
 unbalanced
@@ -9000,6 +9033,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_github_token_notices
+worker_google_directory
 worker_id
 worker_installation_certificates
 worker_installation_health
