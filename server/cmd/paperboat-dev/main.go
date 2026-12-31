@@ -109,6 +109,9 @@ func reset(ctx context.Context, dir string) error {
 	}
 	defer lock.Close()
 	removeContainers(ctx, dir)
+	if err := closeWay(ctx, dir); err != nil {
+		return err
+	}
 	if a, err := readAccounts(dir); err == nil && a.Database != "" {
 		store, err := db.Open(databaseConfig(a.Database))
 		if err != nil {
