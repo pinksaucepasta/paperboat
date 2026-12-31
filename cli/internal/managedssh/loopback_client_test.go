@@ -301,8 +301,8 @@ func TestRunOneShotSSHLoopbackBridgeFailureKillsAndReaps(t *testing.T) {
 	assertLoopbackProcessStopped(t, process)
 }
 
-// Windows test machine 2026-11-10: ssh.exe failed, reset its socket and exited; the bridge's "connection reset" was returned in place
-// of the exit status, so pb printed its generic failure text. OpenSSH's own exit is the result, and it is not killed.
+// When ssh.exe fails, resets its socket and exits, OpenSSH's own exit is the result, not the bridge's "connection
+// reset", and ssh is not killed.
 func TestRunOneShotSSHLoopbackReturnsTheProcessExitWhenItResetsItsSocket(t *testing.T) {
 	exited := errors.New("ssh exited 255")
 	process := newLoopbackTestProcess()
@@ -327,8 +327,8 @@ func TestRunOneShotSSHLoopbackReturnsTheProcessExitWhenItResetsItsSocket(t *test
 	}
 }
 
-// a Windows test VM 2026-11-11: an interactive session ended with `exit`, ssh.exe exited 0 and reset its socket; the
-// bridge's reset was returned in place of that clean exit, so pb printed its generic failure after every session.
+// An interactive session ended with `exit` leaves ssh.exe exiting 0 and resetting its socket: the clean exit is the
+// result, not the bridge's reset.
 func TestRunOneShotSSHLoopbackCleanExitWithASocketResetSucceeds(t *testing.T) {
 	process := newLoopbackTestProcess()
 	accepted := make(chan struct{})

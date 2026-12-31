@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
-// F5-07: OpenSSH verifies managed hosts from the daemon's known_hosts file, written from the inventory's host keys.
+// OpenSSH verifies managed hosts from the daemon's known_hosts file, written from the inventory's host keys.
 func TestManagedSSHKnownHostsListsEachCurrentMachine(t *testing.T) {
 	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

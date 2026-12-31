@@ -349,12 +349,10 @@ func TestCovR3Mac05RemoveDarwinLocalTrustRefusesBeforeRunner(t *testing.T) {
 	})
 }
 
-// Interrupted renewal can leave the root known only from the requested PEM, with
-// its manifest in trusted-ca but no namespace state. The !found append
-// (trust_darwin.go:143-145) is what legitimizes that manifest during cleanup;
-// without it the manifest is rejected as unexpected and nothing is deleted. The
-// exact SHA-1 fingerprint is deleted exactly once when the keychain holds it, and
-// never when it does not. Root-owned state is required, as above.
+// Interrupted renewal can leave the root known only from the requested PEM, with its manifest in trusted-ca but no
+// namespace state. That PEM is what legitimizes the manifest during cleanup; without it the manifest is rejected as
+// unexpected and nothing is deleted. The exact SHA-1 fingerprint is deleted once when the keychain holds it, and never
+// when it does not. Root-owned state is required.
 func TestCovR3Mac05RemoveDarwinLocalTrustJournalOnlyRemovesExactRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root-owned temporary guard state")

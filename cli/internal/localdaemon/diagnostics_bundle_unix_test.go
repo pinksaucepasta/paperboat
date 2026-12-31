@@ -24,8 +24,8 @@ func (s fixedSnapshot) Snapshot(context.Context) (localapi.Snapshot, error) {
 	return localapi.Snapshot(s), nil
 }
 
-// X-42 on the fleet: the bundle pb bugreport writes still named every machine, because the daemon marshalled its
-// snapshot without bugreportStatus. This reads the status.json of a real bundle.
+// This reads the status.json of a real bundle: the daemon must marshal its snapshot through bugreportStatus, so the
+// bundle names no other machine.
 func TestBugreportBundleStatusNamesNoOtherMachine(t *testing.T) {
 	service := diagnosticService{recorder: diagnostics.NewMemoryRecorder(), stateRoot: shorttemp.Dir(t), ownerUID: os.Getuid(), clock: time.Now,
 		snapshots: fixedSnapshot{DaemonState: "ready", Machines: []localapi.MachineStatus{{ID: "machine_other", Alias: "studio-other", OwnerAccount: "acct_other", WorkspaceRoot: "/home/alice", SelectedPath: "direct"}}}}

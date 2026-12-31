@@ -1,6 +1,6 @@
-// Package recipekey is a recipe machine's key file (PLAN F26): the recipe's token id and
-// private key (never the token's secret) and the machine's own private key, owner-only next to the
-// pb config. pb pair writes it; pb env run and the daemon read it; a rotate replaces the recipe key.
+// Package recipekey is a recipe machine's key file: the recipe's token id and private key (never the token's secret)
+// and the machine's own private key, owner-only next to the pb config. pb pair writes it; pb env run and the daemon
+// read it; a rotate replaces the recipe key.
 package recipekey
 
 import (

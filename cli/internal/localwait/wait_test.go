@@ -284,8 +284,8 @@ func (c *laterClient) Snapshot(context.Context) (localapi.Snapshot, error) {
 	return waitSnapshot(uint64(10+c.calls), c.machine), nil
 }
 
-// F21-01 drill 2026-11-12: after a daemon restart `pb wait` answered "machine was not found" for a machine that exists. A name
-// the daemon does not list yet is looked up again until the deadline, and only then is it "not found".
+// A name the daemon does not list yet (just after a restart) is looked up again until the deadline, and only then is it
+// "not found".
 func TestWaitKeepsLookingForANameWhileTheDaemonRebuildsItsInventory(t *testing.T) {
 	old := resolveRetryEvery
 	resolveRetryEvery = time.Millisecond

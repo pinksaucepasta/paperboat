@@ -225,8 +225,8 @@ func jittered(d time.Duration) time.Duration {
 	return d - d/5 + time.Duration(rand.Int64N(int64(d)*2/5+1))
 }
 
-// WatchInterval is the usual time between a Watcher's rounds, like Tailscale's periodic netcheck: frequent enough
-// that this machine's home relay follows the network and an idle machine always has a fresh latency per relay.
+// WatchInterval is the usual time between a Watcher's rounds: frequent enough that this machine's home relay follows
+// the network and an idle machine always has a fresh latency per relay.
 const WatchInterval = time.Minute
 
 // Watcher probes the relays on a schedule (this machine's home relay, pb relay list, the console's Network section) and
@@ -237,9 +237,8 @@ type Watcher struct {
 	Dial    Dial
 	First   time.Duration // zero means 5 s
 	Every   time.Duration // zero means WatchInterval
-	// Wake, when set, returns a channel that fires on a network or link change; the watcher then probes at once, as
-	// Tailscale re-runs netcheck on a link change (wgengine/userspace.go linkChange → magicsock ReSTUN). It is asked
-	// again before each wait (the runtime behind it can be replaced).
+	// Wake, when set, returns a channel that fires on a network or link change; the watcher then probes at once. It is
+	// asked again before each wait (the runtime behind it can be replaced).
 	Wake func() <-chan struct{}
 
 	mu     sync.Mutex

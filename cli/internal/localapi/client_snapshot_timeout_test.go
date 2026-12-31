@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// A daemon that accepts the snapshot request and never answers ends with ErrDaemonNotAnswering instead of hanging
-// pb status for good (issue #141); a caller's own cancellation stays a cancellation.
+// A daemon that accepts the snapshot request and never answers ends with ErrDaemonNotAnswering instead of hanging pb
+// status for good; a caller's own cancellation stays a cancellation.
 func TestSnapshotFromADaemonThatNeverAnswersTimesOut(t *testing.T) {
 	floor := snapshotTimeoutFloor
 	snapshotTimeoutFloor = 200 * time.Millisecond

@@ -57,10 +57,9 @@ var consoleInput struct {
 	decoder consoleDecoder
 }
 
-// readHandle reads a console with ReadConsoleW: ReadFile on a console handle ends the stream at Ctrl-Z (0x1a) even in raw
-// VT mode and swallows the bytes after it, so job control from a Windows client never reached the remote shell
-// (measured through ssh -tt/ConPTY on Windows 11; ReadConsoleW with a zero wakeup mask delivers 0x1a intact). Anything that
-// is not a console (a pipe, a file) keeps ReadFile.
+// readHandle reads a console with ReadConsoleW: ReadFile on a console handle ends the stream at Ctrl-Z (0x1a) even in
+// raw VT mode and swallows the bytes after it, which breaks job control in the remote shell. ReadConsoleW with a zero
+// wakeup mask delivers 0x1a intact. Anything that is not a console (a pipe, a file) keeps ReadFile.
 func readHandle(handle windows.Handle, file *os.File, p []byte) (int, error) {
 	var mode uint32
 	if windows.GetConsoleMode(handle, &mode) != nil {

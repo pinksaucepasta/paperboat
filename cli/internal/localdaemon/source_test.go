@@ -193,9 +193,9 @@ func TestAuthenticatedMachineSourceRefreshesRejectedAccessToken(t *testing.T) {
 	}
 }
 
-// With Paperboat unreachable (no answer, or a 503 from the API itself) the daemon opens exec and
-// ssh without a descriptor for the host to admit from its own signed scopes; a refusal or any
-// other answer stays final, and a client cannot ask for an offline stream itself (F21-11).
+// With Paperboat unreachable (no answer, or a 503 from the API itself) the daemon opens exec and ssh without a
+// descriptor for the host to admit from its own signed scopes; a refusal or any other answer stays final, and a client
+// cannot ask for an offline stream itself.
 func TestIssuePeerStreamGoesOfflineOnlyWhenPaperboatIsUnreachable(t *testing.T) {
 	status := http.StatusServiceUnavailable
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -281,7 +281,7 @@ func TestIssuePeerStreamSendsExecToTheHostRulesUnlessServerAuthorized(t *testing
 	}
 }
 
-// D1 (F5-07): an SSH stream asks Paperboat nothing; the host admits it from its own signed rules.
+// An SSH stream asks Paperboat nothing; the host admits it from its own signed rules.
 func TestIssuePeerStreamSendsSSHToTheHostRulesWithoutARequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("SSH stream made a control request: %s %s", r.Method, r.URL.Path)
@@ -323,10 +323,9 @@ type failingAuthSource struct{ err error }
 
 func (s failingAuthSource) Credential() (config.Credential, error) { return config.Credential{}, s.err }
 
-// F21-01 (no time limit): the access token runs out during an outage and its refresh cannot reach Paperboat either.
-// The exec still opens offline for the host to admit from its signed scopes (the probe on staging failed every new
-// exec with authentication_unavailable from minute 12 of an outage); a credential that failed for any other reason
-// (signed out, a rejected refresh) stays final.
+// The access token runs out during an outage and its refresh cannot reach Paperboat either. The exec still opens
+// offline for the host to admit from its signed scopes; a credential that failed for any other reason (signed out, a
+// rejected refresh) stays final.
 func TestIssuePeerStreamGoesOfflineWhenTheAccessTokenCannotBeRefreshedBecausePaperboatIsUnreachable(t *testing.T) {
 	request := localapi.PeerStreamRequest{Workspace: "personal", Schema: localapi.PeerStreamSchemaV1, Consumer: "exec", MachineID: "machine_1", EnvironmentID: "environment_1", MachineGeneration: 1, OperationID: "operation_1", Deadline: time.Now().UTC().Add(time.Minute), MaximumBytes: 1024, Payload: json.RawMessage(`{"operation_id":"operation_1"}`)}
 	unreachable := fmt.Errorf("Paperboat account credentials are unavailable: %w", fmt.Errorf("refresh Paperboat session: %w", &url.Error{Op: "Post", URL: "https://api.example.test/v1/auth/refresh", Err: errors.New("network is unreachable")}))

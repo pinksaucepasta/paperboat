@@ -23,11 +23,10 @@ type CertificateTarget struct {
 	Home, Alias, OSUser, Session, MachineID string
 }
 
-// EnsureCertificate returns this computer's certificate for target: the one in its file while it is valid for at
-// least renewWithin more, else a new one from issue, written to the file. A certificate lives to its expiry
-// (revocation refuses its key ID on the host, touching no one else's), so a connection asks the control plane
-// nothing while it has one (F5-07). When issue fails (the control plane is unreachable), the file's certificate is
-// used for as long as it is valid (F5-08).
+// EnsureCertificate returns this computer's certificate for target: the one in its file while it is valid for at least
+// renewWithin more, else a new one from issue, written to the file. A certificate lives to its expiry (revocation
+// refuses its key ID on the host, touching no one else's), so a connection asks the control plane nothing while it has
+// one. When issue fails (the control plane is unreachable), the file's certificate is used for as long as it is valid.
 func EnsureCertificate(ctx context.Context, target CertificateTarget, publicKey []byte, issue func(context.Context) (string, error), now time.Time, renewWithin time.Duration) ([]byte, error) {
 	path := ManagedCertificatePath(target.Home, target.Alias)
 	existing, readErr := os.ReadFile(path)

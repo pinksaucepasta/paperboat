@@ -174,13 +174,10 @@ func Run(ctx context.Context, conn tunnel.Conn, stdinSink io.WriteCloser, opts .
 		}
 	}()
 
-	// Local -> remote (through the paste interceptor). Stdin keeps being read
-	// while the sink is blocked on input the remote does not take (a paste into
-	// a program that never reads), so a later Ctrl-C is still seen: it drops the
-	// unsent backlog, which the host would discard anyway, and goes next (F3-11).
-	// Reads made meanwhile are joined, so small tty reads (macOS) do not each
-	// take a slot of the transport's input window. Like mosh, which reads stdin
-	// on every select (mosh/src/frontend/stmclient.cc:490).
+	// Local -> remote (through the paste interceptor). Stdin keeps being read while the sink is blocked on input the
+	// remote does not take (a paste into a program that never reads), so a later Ctrl-C is still seen: it drops the
+	// unsent backlog, which the host would discard anyway, and goes next. Reads made meanwhile are joined, so small tty
+	// reads (macOS) do not each take a slot of the transport's input window.
 	inputDone := make(chan struct{})
 	input := &pendingInput{}
 	input.ready = sync.NewCond(&input.mu)

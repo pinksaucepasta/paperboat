@@ -100,10 +100,10 @@ func WaitTargetFromSnapshot(ctx context.Context, client Client, snapshot localap
 // resolveRetryEvery is how often a name the daemon does not know yet is looked up again.
 var resolveRetryEvery = time.Second
 
-// ResolveMachineWithin resolves target in the daemon's status. A name the daemon does not list (yet) is not an answer while
-// ctx allows more waiting: after a daemon restart its inventory is empty until it has been rebuilt, and a machine that exists
-// would be reported "not found" (F21-01 drill, 2026-11-12). It looks again on a fresh snapshot until the name resolves and
-// returns ErrMachineNotFound only at the deadline; any other failure (ambiguous name, daemon error) is returned at once.
+// ResolveMachineWithin resolves target in the daemon's status. A name the daemon does not list (yet) is not an answer
+// while ctx allows more waiting: after a daemon restart its inventory is empty until it has been rebuilt, and a machine
+// that exists would be reported "not found". It looks again on a fresh snapshot until the name resolves and returns
+// ErrMachineNotFound only at the deadline; any other failure (ambiguous name, daemon error) is returned at once.
 func ResolveMachineWithin(ctx context.Context, client Client, snapshot localapi.Snapshot, target string) (localapi.MachineStatus, localapi.Snapshot, error) {
 	for {
 		machine, err := ResolveMachine(snapshot.Machines, target)

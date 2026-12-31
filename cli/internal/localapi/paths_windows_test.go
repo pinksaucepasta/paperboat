@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// The work pipe is named for the login user's SID (D9): paperboatd and the login user address the same pipe, and
-// another account's pipe never takes that name.
+// The work pipe is named for the login user's SID: paperboatd and the login user address the same pipe, and another
+// account's pipe never takes that name.
 func TestWindowsPathsUseTheOwnersWorkPipe(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, "")
 	root := `C:\ProgramData\Paperboat\user\runtime\daemon`
