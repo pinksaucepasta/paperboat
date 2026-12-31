@@ -163,6 +163,11 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 	if _, err := lookup.join(t.Context(), nil, scoped, true); err != nil {
 		t.Fatal(err)
 	}
+	if lookup.answers("team-a") { // a computer without the menu bar app reads no Inbox
+		t.Fatal("a switch into the team after the sign-in would not read its machines")
+	}
+	signedIn := true // it runs out after the pass: the Inbox read is the first to hear it
+	lookup.workspaces[1].SSOSignedIn = &signedIn
 	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || account.Workspaces[0].NeedsSignIn {
 		t.Fatalf("account %+v: %v", account, err)
 	}

@@ -359,7 +359,10 @@ void main() {
     await choose(tester, 'Globex');
     await tester.tap(find.text('Sign in'));
     await settle(tester);
-    await tester.pump(const Duration(minutes: 20));
+    await tester.pump(const Duration(minutes: 19));
+    await tick(tester);
+    expect(find.text('Waiting for your sign-in'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
     await tick(tester);
     expect(
       find.text('You did not finish the company sign-in in time.'),

@@ -161,12 +161,18 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 func (c *teamSharedMachines) signInRanOut(team string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.workspaces = slices.Clone(c.workspaces)
-	for index := range c.workspaces {
-		if c.workspaces[index].ID == team {
-			c.workspaces[index].SSORequired, c.workspaces[index].SSOSignedIn = true, nil
+	c.workspaces = withoutSignIn(c.workspaces, team)
+}
+
+// withoutSignIn is workspaces with team's company sign-in due.
+func withoutSignIn(workspaces []clientapi.Workspace, team string) []clientapi.Workspace {
+	workspaces = slices.Clone(workspaces)
+	for index := range workspaces {
+		if workspaces[index].ID == team {
+			workspaces[index].SSORequired, workspaces[index].SSOSignedIn = true, nil
 		}
 	}
+	return workspaces
 }
 
 // names says which machine each local name means: only the selected workspace's machines carry names, as on the
@@ -295,8 +301,8 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 			}
 			machines, err := client.ListUserMachines(ctx)
 			var unavailable *api.WorkspaceAccessError
-			if errors.As(err, &unavailable) || signInDue(err) {
-				return // the team was removed or suspended, or the sign-in ran out, since the list above
+			if errors.As(err, &unavailable) {
+				return // the team was removed or suspended since the list above
 			}
 			if err != nil {
 				failures[index] = fmt.Errorf("list machines shared by team %q: %w", team, err)
@@ -306,9 +312,15 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 		}()
 	}
 	wait.Wait()
+	for index, err := range failures {
+		if signInDue(err) { // it ran out since the list above
+			known, failures[index] = withoutSignIn(known, teams[index]), nil
+		}
+	}
 	if err := errors.Join(failures...); err != nil {
 		return teamLookup{}, err
 	}
+	lookup.workspaces = known
 	for index, team := range teams {
 		lookup.machines[team] = results[index]
 	}

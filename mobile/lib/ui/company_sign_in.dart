@@ -91,6 +91,7 @@ class _CompanySignInState extends State<_CompanySignIn> {
             ],
           )
           .toString();
+      if (!mounted) return; // cancelled meanwhile
       await core.openBrowser(page);
     } catch (e) {
       if (!mounted) return;

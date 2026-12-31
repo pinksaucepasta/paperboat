@@ -72,8 +72,8 @@ func companySignIn(command *cobra.Command, client *api.Client, account string, t
 
 // tokenNeedsApproval is the refusal of an API token in a team that wants a company sign-in: the token's person approves it
 // in the console, and a sign-in here would change nothing.
-func tokenNeedsApproval(profile config.Profile) error {
-	if !profile.ServerAuthorized {
+func tokenNeedsApproval(command *cobra.Command, profile config.Profile) error {
+	if !profile.ServerAuthorized || isRecipeMachine(command) { // the server judges a recipe login by its person's sign-in
 		return nil
 	}
 	return &api.APIError{Status: http.StatusForbidden, Code: api.TeamApprovalRequiredCode}
@@ -109,7 +109,7 @@ func companySignInPageHere(ctx context.Context, command *cobra.Command, team str
 	if err != nil {
 		return "", err
 	}
-	return page, tokenNeedsApproval(profile)
+	return page, tokenNeedsApproval(command, profile)
 }
 
 // loginEnded is the server's refusal of this login itself, heard from a request or from the renewal.
