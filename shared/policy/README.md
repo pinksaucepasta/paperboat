@@ -142,20 +142,25 @@ lie in the Network's range and be written the usual short way (`10.1.0.50`, not 
 | `exec` | machines | `pb exec` |
 | `managed_ssh` | machines | `pb ssh`, `scp`, `sftp`, `rsync` |
 | `files` | machines | send files to the machine's Inbox |
-| `tunnel_manage` | machines | start, change and stop tunnels on the machine |
+| `tunnel_manage` | machines | start, change and stop tunnels on the machine; on a machine the team owns, whoever made a private one opens it only while they have this (or an admin gave them that tunnel). See **Tunnels made on a team's machine** below |
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
 | `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
 | `record` | machines (team, Team plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
 | `recording_view` | machines (team, Team plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
-| `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*` |
+| `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*`. See **Tunnels made on a team's machine** below |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `terminal_watch` | machines | deny only: watch terminals other people share there. Whoever a terminal is shared with may watch it; a deny closes it to them, and to typing |
 | `terminal_control` | machines | type in terminals other people share there. An allow (team only) gives it in every terminal shared with the whole team; a deny takes it whatever the opener chose, and they still watch. `"src": ["*"]` in a deny also covers people outside the team who come by address or by link and code. No rule: the opener decides. The opener always keeps their own terminal, and one that is not shared stays closed |
 | `machine_manage` | machines (team) | look after a machine the team owns without being an admin: its name, icon, keep awake, updates, SSH port, front desk, renaming and unpublishing its own ports, waking hosts, its offer as an exit node, and its config sync status and conflicts. It gives no access to the machine, and none of what decides access: removing, replacing or installing it, policy, groups and tags, ENV, recordings, its Inbox, SSH accounts and host keys, publishing or moving a service (a rule on all services opens whatever is published). Nothing on a member's own machine; owner and admins keep it whatever a deny says; not part of `*` |
 | `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `public_tunnel`, `exit_node`, `terminal_watch`, `terminal_control` and `machine_manage`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
+
+**Tunnels made on a team's machine:** `pb` in a terminal on a machine the team owns acts for the machine, not for the person
+typing, so it may make a tunnel there, public ones too, while any member may: a deny of `public_tunnel` or `tunnel_manage` for
+one person does not stop them there. Deny it to everybody on that machine or its tag instead
+(`{"src": ["*"], "dst": ["tag:prod"], "deny": ["public_tunnel"]}`), or give that person no `terminal`, `exec` or `managed_ssh` there.
 
 ## Error codes
 

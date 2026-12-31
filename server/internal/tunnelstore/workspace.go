@@ -65,7 +65,7 @@ func nullableText(value string) sql.NullString {
 
 // BindWorkspacePublisherTx records ownership's grant boundary in the same
 // transaction as creation. It does not bind or grant access to the whole host. account is the resource's; maker, the person
-// who made it, gets the grants: a machine acting for its team gets none.
+// who made it, gets the grants (on a team's machine they count while they may make one there: grant_counts): a machine acting for its team gets none.
 func BindWorkspacePublisherTx(ctx context.Context, tx *db.Tx, team, kind, id, account, maker string) error {
 	if err := teams.CheckResourceCapTx(ctx, tx, team, kind); err != nil {
 		return err
@@ -73,8 +73,8 @@ func BindWorkspacePublisherTx(ctx context.Context, tx *db.Tx, team, kind, id, ac
 	if _, err := tx.Exec(ctx, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,$2,$3,$4)`, team, kind, id, account); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active)
- SELECT $1,u.id,$3,$4,p.permission,1,true FROM users u CROSS JOIN (VALUES ('use'),('manage')) p(permission) WHERE u.id=$2`, team, maker, kind, id)
+	_, err := tx.Exec(ctx, `INSERT INTO team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active,automatic)
+ SELECT $1,u.id,$3,$4,p.permission,1,true,true FROM users u CROSS JOIN (VALUES ('use'),('manage')) p(permission) WHERE u.id=$2`, team, maker, kind, id)
 	return err
 }
 
