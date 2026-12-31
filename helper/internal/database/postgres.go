@@ -77,6 +77,17 @@ func Tracker(ctx context.Context, connection string) (string, error) {
 	return trackerDSN(*u, password), nil
 }
 
+// TrackerAgain is Tracker after the database of this machine went back to a moment that may lie before the tracker was added.
+func TrackerAgain(ctx context.Context) error {
+	list, err := run(ctx, command{}, "pg_lsclusters", "-h")
+	if err != nil {
+		return fmt.Errorf("list the database clusters: %w", err)
+	}
+	port, _ := findCluster(list)
+	_, err = Tracker(ctx, dsn("", "127.0.0.1", port, "disable"))
+	return err
+}
+
 // trackerLimit leaves the rest of the connections to Paperboat: 20 for the tracker, five for a script pbh runs in it.
 const trackerLimit = " CONNECTION LIMIT 25"
 
@@ -734,6 +745,7 @@ func TrackerElsewhere(ctx context.Context, connection, password string) (string,
 	if strings.TrimSpace(may) != "t" {
 		return "", manual
 	}
+	revoke := "revoke " + trackerDB + " from current_user;" // it is only needed to make the database: the server's user reads nothing of the tracker
 	// Each on its own: CREATE DATABASE runs in no transaction. What failed may quote the password, so it is not repeated.
 	for _, sql := range []string{
 		"do $$ begin if not exists (select from pg_roles where rolname = '" + trackerDB + "') then create role " + trackerDB + "; end if; end $$;",
@@ -741,9 +753,10 @@ func TrackerElsewhere(ctx context.Context, connection, password string) (string,
 		"grant " + trackerDB + " to current_user;",
 		"select 'create database " + trackerDB + " owner " + trackerDB + "' where not exists (select from pg_database where datname = '" + trackerDB + "')\\gexec\n",
 		"revoke all on database " + trackerDB + " from public;",
-		"revoke " + trackerDB + " from current_user;", // it was only needed to make the database: the server's user reads nothing of the tracker
+		revoke,
 	} {
 		if _, err := Query(ctx, connection, sql); err != nil {
+			_, _ = Query(context.WithoutCancel(ctx), connection, revoke) // no error when it never had it; the owner is told what to make
 			return "", manual
 		}
 	}

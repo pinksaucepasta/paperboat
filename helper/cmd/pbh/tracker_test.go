@@ -196,3 +196,24 @@ func TestGuestOf(t *testing.T) {
 		t.Error("a name was taken for an address")
 	}
 }
+
+// The database may have gone back to a moment before the tracker was added: it is made again, and its failure stops nothing.
+func TestGoingBackMakesTheTrackersDatabaseAgain(t *testing.T) {
+	before := remakeTracker
+	t.Cleanup(func() { remakeTracker = before })
+	made, failed := 0, error(nil)
+	remakeTracker = func(context.Context) error { made++; return failed }
+	with := parseSettings(t, "PAPERBOAT_PARTS=server,database,tracker\n")
+	without := parseSettings(t, "PAPERBOAT_PARTS=server,database\n")
+	var said strings.Builder
+	trackerAgain(t.Context(), t.TempDir(), with, &said)
+	trackerAgain(t.Context(), t.TempDir(), without, &said)
+	if made != 1 || said.Len() != 0 {
+		t.Fatalf("made %d times, said %q", made, said.String())
+	}
+	failed = errors.New("no room")
+	trackerAgain(t.Context(), t.TempDir(), with, &said)
+	if !strings.Contains(said.String(), "no room. Run pbh apply") {
+		t.Fatalf("said %q", said.String())
+	}
+}

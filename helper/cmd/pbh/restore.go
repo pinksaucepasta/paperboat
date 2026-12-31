@@ -595,8 +595,28 @@ func goBack(ctx context.Context, dir string, file *settings.File, at time.Time, 
 		}
 		return containers.StopServer(ctx, dir)
 	}
-	start := func(ctx context.Context) error { return startAgain(ctx, dir, server, out) }
+	start := func(ctx context.Context) error {
+		trackerAgain(ctx, dir, file, out)
+		return startAgain(ctx, dir, server, out)
+	}
 	return goBackWith(ctx, out, stop, start, func(ctx context.Context) (turned, error) { return database.GoBack(ctx, out, at) })
+}
+
+// remakeTracker is replaced by tests (it needs a PostgreSQL).
+var remakeTracker = database.TrackerAgain
+
+// trackerAgain makes the error tracker's database when the moment the database went back to had none. Without it Paperboat runs
+// all the same.
+func trackerAgain(ctx context.Context, dir string, file *settings.File, out io.Writer) {
+	away, err := trackerAway(dir, file)
+	if err == nil && away == nil && !trackerIn(file) {
+		return
+	}
+	if err := errors.Join(err, remakeTracker(ctx)); err != nil {
+		fmt.Fprintf(out, "The error tracker's database could not be made again: %v. Run pbh apply to try it once more.\n", err)
+	} else if away != nil {
+		fmt.Fprintf(out, "The error tracker runs on %s. If it was added after that moment, restart that machine once.\n", away.Address)
+	}
 }
 
 func notWanted(answer string) error {

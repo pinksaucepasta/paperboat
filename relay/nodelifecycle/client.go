@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
 	"net/http"
@@ -259,7 +260,7 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 		if _, ok := maintenance.FromResponse(resp.StatusCode, raw); ok {
 			return out, failure(ErrMaintenance, resp.StatusCode, false)
 		}
-		return out, failure(nil, resp.StatusCode, false)
+		return out, &RequestFailure{Status: resp.StatusCode, answered: supportref.Answered(resp.Header)}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil {

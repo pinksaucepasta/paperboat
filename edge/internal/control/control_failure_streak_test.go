@@ -23,6 +23,7 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 			return
 		}
 		if answers.Load() {
+			w.Header().Set("Request-Id", "req_1")
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
