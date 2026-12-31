@@ -348,7 +348,7 @@ func scopedTokenRead(path string) bool {
 // An endpoint is a machine, or the session itself.
 var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal",
 	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "key_id": "access_key",
-	"team_id": "workspace", "ws": "workspace"}
+	"app_id": "machine", "enrollment_id": "enrollment", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
@@ -412,7 +412,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	}
 	hide := func(name, kind string) bool {
 		id := r.PathValue(name)
-		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || name == "machine_id" && r.Method == http.MethodPost && ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
 			return true
 		}
 		covered, ok := sees(kind, id)

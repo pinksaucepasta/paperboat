@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
+	"slices"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -46,7 +47,12 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			var err error
 			switch action {
 			case "list":
-				out, err = service.List(r.Context(), account)
+				var list []teams.Team
+				list, err = service.List(r.Context(), account)
+				if pin := teamPin(r.Context()); pin != "" {
+					list = slices.DeleteFunc(list, func(t teams.Team) bool { return t.TeamID != pin })
+				}
+				out = list
 			case "roles":
 				out = teams.Matrix()
 			case "members", "grants", "machines", "machine_access":

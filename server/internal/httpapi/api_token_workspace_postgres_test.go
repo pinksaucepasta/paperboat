@@ -339,6 +339,28 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 			}
 		}
 	}
+	// An install line of another workspace is neither read nor renewed.
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	for _, team := range []string{own, ""} {
+		pin := workspace.Scope{ID: "personal"}
+		if team != "" {
+			pin = workspace.Scope{ID: team, TeamID: team}
+		}
+		_, secret, err := f.tokens.Create(t.Context(), f.user, pin, apitokens.CreateInput{Name: "enroll"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status, _, body := f.do(t, http.MethodPost, "/v1/machine-enrollments", secret, `{}`); status != http.StatusCreated {
+			t.Fatalf("enrollment = %d %s", status, body)
+		}
+		var id string
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT id FROM user_machine_pairings WHERE bootstrap_owner_account=$1 AND coalesce(workspace_team_id,'')=$2`, f.user, team).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), workspace.Scope{ID: own, TeamID: own}), f.user, "enrollment", id); err != nil || sees != (team == own) {
+			t.Errorf("a team's token sees the install line of %q = %v %v", team, sees, err)
+		}
+	}
 	// A phone is its person's own machine, on every route that names it.
 	for _, team := range []string{own, ""} {
 		pin := workspace.Scope{ID: "personal"}
@@ -347,7 +369,6 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 		}
 		r := httptest.NewRequestWithContext(workspace.WithPin(t.Context(), pin), http.MethodPost, "/v1/apps/x/file-transfer-descriptor", nil)
 		r.SetPathValue("app_id", phone)
-		devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
 		if !holdToCredential(httptest.NewRecorder(), r, f.user, devices) || (r.PathValue("app_id") == phone) != (team == "") {
 			t.Errorf("a request pinned to %s sees the phone %v", pin.ID, r.PathValue("app_id") == phone)
 		}

@@ -125,6 +125,10 @@ func credentialSees(ctx context.Context, store *db.DB, account, kind, id string)
 		}
 	}
 	pin, _ := workspace.Pinned(ctx)
+	if kind == "enrollment" { // a personal token has those of every workspace
+		err = store.SQL().QueryRowContext(ctx, `SELECT $2='' OR EXISTS(SELECT 1 FROM paperboat.user_machine_pairings WHERE id=$1 AND workspace_team_id=$2)`, id, pin.TeamID).Scan(&sees)
+		return sees, err
+	}
 	err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,nullif($2,''),$3,$4) AND ($5::text IS NULL OR paperboat.api_token_scope_sees_item($5,$3,$4))`,
 		account, pin.TeamID, kind, id, ScopedToken(ctx)).Scan(&sees)
 	return sees, err

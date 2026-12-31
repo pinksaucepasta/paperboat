@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func maxPoliciesPerEnvironment() int { return machineservices.MaxBrowserPolicies() }
@@ -122,6 +123,9 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	}
 	if err != nil {
 		return Policy{}, fmt.Errorf("resolve lazy policy machine: %w", err)
+	}
+	if err = holdToPin(ctx, tx, accountID, input.MachineID); err != nil {
+		return Policy{}, err
 	}
 	if err = askTeam(ctx, tx, accountID, input.MachineID); err != nil {
 		return Policy{}, err
@@ -267,10 +271,31 @@ WHERE p.id=$1 AND p.account_id=$2 AND p.deleted_at IS NULL AND m.user_id=$2 AND 
 	if err != nil {
 		return Policy{}, fmt.Errorf("get lazy policy: %w", err)
 	}
+	if err = holdToPin(ctx, s.db.SQL(), accountID, p.MachineID); err != nil {
+		return Policy{}, err
+	}
 	if err = askTeam(ctx, s.db.SQL(), accountID, p.MachineID); err != nil {
 		return Policy{}, err
 	}
 	return p, nil
+}
+
+// holdToPin refuses a machine outside the team whose API token or recipe the request is made with.
+func holdToPin(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, accountID, machineID string) error {
+	pin, _ := workspace.Pinned(ctx)
+	if pin.TeamID == "" {
+		return nil
+	}
+	var here bool
+	if err := q.QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)`, accountID, pin.TeamID, machineID).Scan(&here); err != nil {
+		return fmt.Errorf("check the machine's workspace: %w", err)
+	}
+	if !here {
+		return ErrDenied
+	}
+	return nil
 }
 
 // askTeam asks the account for the SSO sign-in of the team its machine is for (teams.ErrSSORequired).
@@ -294,10 +319,12 @@ func (s *Service) List(ctx context.Context, accountID string) ([]Policy, error) 
 	if strings.TrimSpace(accountID) == "" {
 		return nil, ErrInvalid
 	}
+	pin, _ := workspace.Pinned(ctx)
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,p.hostname,p.account_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.ownership_mode,p.expires_at
 FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines m ON m.id=p.machine_id AND m.environment_id=p.environment_id
 WHERE p.account_id=$1 AND p.deleted_at IS NULL AND m.user_id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.team_members t WHERE t.team_id=m.owner_team_id AND t.account_id=$1 AND t.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1)) AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
-ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment())
+ AND ($3='' OR paperboat.workspace_sees_item($1,$3,'machine',m.id))
+ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment(), pin.TeamID)
 	if err != nil {
 		return nil, fmt.Errorf("list lazy policies: %w", err)
 	}
@@ -336,6 +363,9 @@ RETURNING p.machine_id,p.target_scheme,p.target_address,p.access_mode`, now, id,
 	}
 	if err != nil {
 		return fmt.Errorf("delete lazy policy: %w", err)
+	}
+	if err = holdToPin(ctx, tx, accountID, machine); err != nil {
+		return err
 	}
 	if err = askTeam(ctx, tx, accountID, machine); err != nil {
 		return err
