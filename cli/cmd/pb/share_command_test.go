@@ -351,12 +351,17 @@ func TestShareRefusesBeforeSending(t *testing.T) {
 		}
 	}
 	own := api.UserMachine{ID: "machine_2", Alias: "homelab", OwnerAccount: "user_1", Online: true}
+	teams := api.UserMachine{ID: "machine_3", Alias: "build", OwnerTeamID: "team-1", OwnerAccount: "user_2", CanManage: true, Online: true, Permissions: []string{"files", "tunnel_manage"}}
+	enrolled, noFiles, noTunnels := teams, teams, teams
+	enrolled.OwnerAccount, enrolled.CanManage = "user_1", false
+	noFiles.Permissions, noTunnels.Permissions = []string{"tunnel_manage"}, []string{"files"}
 	teammates, offline := own, own
 	teammates.OwnerAccount, offline.Online = "user_2", false
 	for _, test := range []struct {
 		machine api.UserMachine
 		want    string
-	}{{own, ""}, {teammates, "not a machine of yours"}, {offline, "homelab is offline"}, {api.UserMachine{ID: "this"}, ""}} {
+	}{{own, ""}, {teammates, "not a machine of yours"}, {offline, "homelab is offline"},
+		{teams, ""}, {enrolled, "you may not share links from it"}, {noFiles, "you may not"}, {noTunnels, "you may not"}, {api.UserMachine{ID: "this"}, ""}} {
 		err := shareMachineRefusal(test.machine, "this", "user_1")
 		if (err == nil) != (test.want == "") || err != nil && !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%+v: %v, want %q", test.machine, err, test.want)

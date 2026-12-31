@@ -280,6 +280,12 @@ export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: s
     { app_id: appId },
   )
 
+/** The server lets a team's machine keep and send files for the team's computers and for teammates', not for one's own. */
+export const teamMachineCarries = (
+  to: { owner_team_id?: string | null; owner_account?: string },
+  me: string | undefined,
+) => Boolean(to.owner_team_id) || (Boolean(to.owner_account) && to.owner_account !== me)
+
 /** Who can keep files for an offline computer: storage (`stored`), or one of the machines. */
 export const holdersQuery = (source: string, destination: string, workspace: string) =>
   queryOptions({

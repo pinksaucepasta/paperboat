@@ -472,7 +472,7 @@ func TestRemovedMachineEndsItsTunnelsOnPostgres(t *testing.T) {
 	next, nextHost := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	for id, remove := range map[string]func(context.Context, *db.Tx, string, string, string) error{
 		"alone": func(ctx context.Context, tx *db.Tx, account, machine, _ string) error {
-			return db.CleanupMachineMachineTx(ctx, tx, account, machine, time.Now().UTC())
+			return db.CleanupMachineMachineTx(ctx, tx, machine, time.Now().UTC())
 		},
 		"batch": func(ctx context.Context, tx *db.Tx, account, machine, environment string) error {
 			return db.DeleteUserMachinesBatchTx(ctx, tx, account, []string{machine}, []string{environment}, time.Now().UTC())

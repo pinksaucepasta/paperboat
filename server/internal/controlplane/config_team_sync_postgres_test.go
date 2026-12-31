@@ -256,6 +256,9 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 	if err := f.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return teams.RemoveMemberTx(ctx, tx, f.team, f.member) }); err != nil {
 		t.Fatal(err)
 	}
+	if !f.eligible(f.owned, f.ownedEnvironment) {
+		t.Error("sync stopped the moment who added it left")
+	}
 	f.run()
 	f.expect("who added it left", f.owned, true)
 	f.revision = strings.Repeat("c", 64)
@@ -263,6 +266,17 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 	f.run()
 	if a = f.assignment(f.ownedEnvironment); a.ConfigurationRevision != f.revision {
 		t.Fatalf("changed paths after who added it left: %+v", a)
+	}
+	a = f.assignment(f.ownedEnvironment)
+	f.exec(`INSERT INTO paperboat.control_config_credentials(jti,operation_key,request_hash,environment_id,machine_id,assignment_id,warning_revision,credential_ciphertext,expires_at)
+ VALUES($1::text,$1::text,decode(repeat('01',32),'hex'),$2,$3,$4,'warning',decode('01','hex'),now()+interval '1 hour')`, "running_"+f.owned, f.ownedEnvironment, f.owned, a.ID)
+	for _, status := range []string{"suspended", "deleted"} {
+		f.exec(`UPDATE paperboat.users SET status=$2 WHERE id=$1`, f.member, status)
+		var running bool
+		if err := f.store.SQL().QueryRowContext(ctx, `SELECT revoked_at IS NULL FROM paperboat.control_config_credentials WHERE jti=$1`, "running_"+f.owned).Scan(&running); err != nil || !running || !f.eligible(f.owned, f.ownedEnvironment) {
+			t.Errorf("who added it is %s: the running sync goes on = %v, %v", status, running, err)
+		}
+		f.exec(`UPDATE paperboat.users SET status='active' WHERE id=$1`, f.member)
 	}
 	f.exec(`UPDATE paperboat.users SET status='deleted' WHERE id=$1`, f.member)
 	f.exec(`DELETE FROM paperboat.control_config_repositories WHERE owner_user_id=$1`, f.member) // accountdeletion/erase.go

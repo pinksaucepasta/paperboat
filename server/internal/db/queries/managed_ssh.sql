@@ -24,7 +24,7 @@ WHERE machine.id = sqlc.arg(user_machine_id)
   AND machine.installation_generation = sqlc.arg(machine_generation)
   AND machine.state NOT IN ('revoked', 'deleted')
   AND machine.deleted_at IS NULL
-  AND owner.status = 'active'
+  AND (owner.status = 'active' OR machine.owner_team_id IS NOT NULL)
 FOR NO KEY UPDATE OF machine
 FOR SHARE OF owner;
 

@@ -188,11 +188,14 @@ export function SendFilesDialog({
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const { all, holders, carriers, pending } = useDestinations()
+  const { all, holders, carriersFor, pending } = useDestinations()
   const [holderId, setHolderId] = useShellState("files/file-dialogs.tsx:holder", "")
   const canHold = Boolean(inbox || holders.length)
-  // The machine that sends to an offline computer.
-  const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
+  /** The machine that sends to an offline computer. */
+  const carrierOf = (target: Destination) => {
+    const carriers = carriersFor(target)
+    return inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
+  }
   const options = all.filter((entry) => entry.id !== inbox?.machine.id)
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
@@ -201,7 +204,7 @@ export function SendFilesDialog({
       ? canHold
       : !takesLater(entry)
         ? holders.some((h) => h.id === entry.id)
-        : Boolean(carrier && entry.machine.capabilities?.file_receive?.configured),
+        : Boolean(carrierOf(entry) && entry.machine.capabilities?.file_receive?.configured),
   )
   // Until the person changes it, the destination is the row's or page's own machine. Only with none in context is it the
   // first machine that can take files: another machine than the one shown is never picked silently.
@@ -216,7 +219,7 @@ export function SendFilesDialog({
   const phones = selected.filter((entry) => entry.kind === "phone")
   const later = selected.filter(takesLater)
   const keepers = useQueries({
-    queries: carrier ? later.map((entry) => holdersQuery(carrier.id, entry.id, workspace?.id ?? "personal")) : [],
+    queries: later.map((entry) => holdersQuery(carrierOf(entry).id, entry.id, workspace?.id ?? "personal")),
   })
   const known = keepers.every((query) => query.data)
   const unkept = keepers.flatMap((query) => (query.data && !query.data.stored ? [query.data] : []))
@@ -231,7 +234,7 @@ export function SendFilesDialog({
       unkept.every((list) => list.holders.some((other) => other.machine_id === entry.id)),
   )
   const holder =
-    [holderId, machine?.id, carrier?.id]
+    [holderId, machine?.id, ...later.map((entry) => carrierOf(entry).id)]
       .map((id) => keeperOptions.find((entry) => entry.id === id))
       .find((entry) => entry) ?? keeperOptions[0]
   const needsHolder = unkept.length > 0 || (phones.length > 0 && !inbox)
@@ -253,7 +256,7 @@ export function SendFilesDialog({
 
   // The machine that keeps the files takes them itself when it is the person's own: they travel once.
   const carrierFor = (target: Destination) =>
-    carriers.find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrier!
+    carriersFor(target).find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrierOf(target)
   /** The machine this page uploads to for a destination. */
   const takenBy = (target: Destination) =>
     target.kind === "phone" ? holder!.id : takesLater(target) ? carrierFor(target).id : target.id
@@ -446,7 +449,7 @@ export function SendFilesDialog({
               rest={options.filter((entry) => !ids.includes(entry.id))}
               pending={pending}
               canHold={canHold}
-              canCarry={Boolean(carrier)}
+              canCarry={(entry) => Boolean(carrierOf(entry))}
               onAdd={(added) => setPicked([...ids, ...added])}
               onRemove={(id) => setPicked(ids.filter((entry) => entry !== id))}
             />

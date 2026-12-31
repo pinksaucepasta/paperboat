@@ -32,6 +32,9 @@ const (
 // ErrLastAdmin says nobody could open the admin panel any more.
 var ErrLastAdmin = errors.New("the last admin of the server cannot delete their account")
 
+// teamsMachines are the machines the account added to a team: they, their identity and their ENV key go on for the team.
+const teamsMachines = `SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL`
+
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
 var eraseSteps = []struct{ name, query string }{
@@ -47,19 +50,19 @@ var eraseSteps = []struct{ name, query string }{
 	{"recording shares", `DELETE FROM recording_shares WHERE created_by=$1`},
 	{"browser terminal tickets", `DELETE FROM browser_terminal_tickets WHERE user_id=$1`},
 
-	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1`},
-	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1`},
-	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1`},
-	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1`},
+	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	// Identities reference their certificate (ON DELETE RESTRICT), so they go first.
-	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1`},
-	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1`},
+	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	{"account E2EE keys", `DELETE FROM account_e2ee_keys WHERE user_id=$1`},
 	{"account E2EE roots", `DELETE FROM account_e2ee_roots WHERE user_id=$1`},
 
 	// Every workspace: a personal layer exists in each team workspace the account joined (vault_layers.go).
 	{"personal ENV scopes", `DELETE FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`},
-	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1`},
+	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1 AND machine_id NOT IN (` + teamsMachines + `)`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotation_scopes WHERE account_id=$1`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotations WHERE account_id=$1`},
 	{"personal ENV epochs", `DELETE FROM environment_vault_personal_epochs WHERE account_id=$1`},

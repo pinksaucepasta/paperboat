@@ -149,7 +149,7 @@ func newHarness(t *testing.T) *harness {
 		Env: &h.env, ManagerFor: func(systemenv.Env) systemenv.Manager { return h.manager },
 		Privileged: func() bool { return true },
 		Log:        func(string, ...any) {},
-		BindOwner: func(_ context.Context, account string) error {
+		BindOwner: func(_ context.Context, account, _, _ string) error {
 			h.owners = append(h.owners, fmt.Sprintf("%s after %d enrollments", account, len(h.enrolled)))
 			return nil
 		},
@@ -278,7 +278,7 @@ func TestBindWritesRootOnlyBindingAndEnrolls(t *testing.T) {
 // trusts the owner and binds.
 func TestBindWritesNothingWhenTheOwnerIsRefused(t *testing.T) {
 	h := newHarness(t)
-	h.service.deps.BindOwner = func(context.Context, string) error { return errors.New("refused") }
+	h.service.deps.BindOwner = func(context.Context, string, string, string) error { return errors.New("refused") }
 	if err := h.service.Bind(context.Background(), h.token.String(), ""); err == nil || len(h.enrolled) != 1 || len(h.revoked) != 0 {
 		t.Fatalf("bind: %v enrolled %d revoked %q", err, len(h.enrolled), h.revoked)
 	}

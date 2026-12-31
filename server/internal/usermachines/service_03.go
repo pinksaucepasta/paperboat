@@ -305,7 +305,7 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 		}
 		var ready bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions cli JOIN user_machines target ON target.id=$4 WHERE cli.id=$3 AND cli.user_id=$1 AND cli.state='active' AND cli.revoked_at IS NULL
- AND CASE WHEN $2='' THEN cli.device_type='app' ELSE EXISTS(SELECT 1 FROM user_machines source WHERE source.id=$2 AND source.user_id=$1 AND source.deleted_at IS NULL AND source.revoked_at IS NULL) END
+ AND CASE WHEN $2='' THEN cli.device_type='app' ELSE EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND `+actsFromSQL("$1")+`) END
  AND target.state='online' AND target.online AND target.deleted_at IS NULL AND target.revoked_at IS NULL AND target.configured_capabilities @> ARRAY['terminal_host'] AND target.observed_capabilities @> ARRAY['terminal_host'])`, in.UserID, sourceMachineID, in.CLIClientSessionID, in.UserMachineID).Scan(&ready); err != nil {
 			return err
 		}
