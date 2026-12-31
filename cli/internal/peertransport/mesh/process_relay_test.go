@@ -263,3 +263,30 @@ func TestTheOldProcessServesAfterTheNewOneWasKilled(t *testing.T) {
 	p.client.peerReadyMu.Unlock()
 	p.answers("a computer without a process", p.dial(), "old", 5*time.Second)
 }
+
+// quietConn receives without a network.
+type quietConn struct{ net.UDPConn }
+
+func (*quietConn) ReadFrom(b []byte) (int, net.Addr, error) { return len(b), nil, nil }
+
+// What noting a received packet costs (heardConn), for one flow and for one per processor with one peer each.
+func BenchmarkNoteReceivedPacket(b *testing.B) {
+	run := func(b *testing.B, flows bool) {
+		s := &Server{}
+		var packet [1312]byte
+		b.RunParallel(func(pb *testing.PB) {
+			var c ConnPacketConn = &quietConn{}
+			if flows {
+				c = s.trackFlow(key.NewNode().Public(), c)
+			}
+			for pb.Next() {
+				if _, _, err := c.ReadFrom(packet[:]); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		})
+	}
+	b.Run("without", func(b *testing.B) { run(b, false) })
+	b.Run("noted", func(b *testing.B) { run(b, true) })
+}
