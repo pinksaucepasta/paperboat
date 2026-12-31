@@ -105,7 +105,7 @@
       "id": "picture",
       "resource_id": "rte_01",
       "method": "GET",
-      "url": "http://app.example.test/logo.png?monkey=no&sig=s1&key_id=s2&next=https%3A%2F%2Fid.example.test%2F%3Ftoken%3Ds3&back=%2Fhome%3Fa%3D1",
+      "url": "http://app.example.test/logo.png?monkey=no&sig=s1&key_id=s2&next=https%3A%2F%2Fid.example.test%2F%3Ftoken%3Ds3&back=%2Fhome%3Fpage%3D2",
       "url_truncated": false,
       "request_headers": {
         "Accept": [
@@ -531,7 +531,7 @@
           "time": 20,
           "request": {
             "method": "GET",
-            "url": "http://app.example.test/logo.png?monkey=removed&sig=removed&key_id=removed&next=removed&back=%2Fhome%3Fa%3D1",
+            "url": "http://app.example.test/logo.png?monkey=removed&sig=removed&key_id=removed&next=removed&back=%2Fhome%3Fpage%3D2",
             "httpVersion": "HTTP/1.1",
             "cookies": [],
             "headers": [
@@ -563,7 +563,7 @@
               },
               {
                 "name": "back",
-                "value": "/home?a=1"
+                "value": "/home?page=2"
               }
             ],
             "headersSize": -1,
