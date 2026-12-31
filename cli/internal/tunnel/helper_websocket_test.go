@@ -854,7 +854,7 @@ func helperTestInputBody(t *testing.T, data []byte) []byte {
 func TestHelperTerminalTellsWhatTheSessionShows(t *testing.T) {
 	conn := &helperTerminalConn{streamID: 7}
 	said := func(title string) {
-		payload, err := json.Marshal(map[string]any{"event": "participants", "session_id": "ses_1", "title": title, "started_in": "/home/a", "current_directory": "/home/a/api", "foreground_process": "vim"})
+		payload, err := json.Marshal(map[string]any{"event": "participants", "session_id": "ses_1", "title": title, "started_in": "/home/a", "current_directory": "/home/a/api", "foreground_process": "vim", "program_status": map[string]string{"state": "working"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -868,7 +868,10 @@ func TestHelperTerminalTellsWhatTheSessionShows(t *testing.T) {
 	said("one") // only the characters a machine may not send changed
 	said("two")
 	want := terminaldetails.Session{Title: "one", StartedIn: "/home/a", CurrentDirectory: "/home/a/api", ForegroundProcess: "vim"}
-	if len(heard) != 2 || heard[0] != want || heard[1].Title != "two" {
+	if len(heard) == 2 && heard[0].Status != nil && heard[0].Status.State == terminaldetails.StatusWorking {
+		want.Status = heard[0].Status
+	}
+	if len(heard) != 2 || want.Status == nil || heard[0] != want || heard[1].Title != "two" {
 		t.Fatalf("heard %+v", heard)
 	}
 }

@@ -67,7 +67,7 @@ func TestStatusEndsWithItsProgramAndIsSeenByTheOwnerOnly(t *testing.T) {
 	defer manager.Close(context.Background(), created.ID)
 	for _, p := range []Participant{{AttachmentID: "att_o", AccountID: "acc", ClientID: "cli_o", Role: "owner"}, {AttachmentID: "att_v", AccountID: "other", ClientID: "cli_v", Role: "viewer"}} {
 		p.ConnectedAt = time.Now()
-		if _, err := manager.AttachParticipant(created.ID, p, 0); err != nil {
+		if _, err := manager.AttachParticipantAtGeneration(created.ID, p, 0, created.Generation); err != nil {
 			t.Fatal(err)
 		}
 	}

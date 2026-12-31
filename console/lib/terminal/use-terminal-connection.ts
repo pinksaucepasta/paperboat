@@ -907,13 +907,18 @@ export function useTerminalConnection({
       if (disposedRef.current || connectionIDRef.current !== connectionID) return
       const terminal = terminalRef.current
       if (event.type === "event" && event.capability === "terminal.v1") {
-        const payload = event.payload as { event?: string; session_id?: string; participants?: unknown }
+        const payload = event.payload as {
+          event?: string
+          session_id?: string
+          participants?: unknown
+          program_status?: unknown
+        }
         if (
           payload?.event === "participants" &&
           payload.session_id === sessionRef.current.id &&
           Array.isArray(payload.participants)
         ) {
-          const told = detailsOf(payload)
+          const told = detailsOf({ ...payload, status: payload.program_status })
           setDetails(told)
           onlyWindowRef.current = onlyWindow(told.participants)
           checkOwner()

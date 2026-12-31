@@ -689,7 +689,7 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		CurrentDirectory   string      `json:"current_directory"`
 		ForegroundProcess  string      `json:"foreground_process"`
 
-		Status *terminaldetails.Status `json:"status"`
+		ProgramStatus *terminaldetails.Status `json:"program_status"`
 
 		State         string `json:"state"`
 		FinalSequence uint64 `json:"final_sequence"`
@@ -729,7 +729,7 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		return false
 	}
 	if event.Event == "participants" {
-		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess, event.Status)
+		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess, event.ProgramStatus)
 		return false
 	}
 	if event.Event != "terminal_stream_end" {

@@ -113,7 +113,7 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 		CurrentDirectory  string                `json:"current_directory"`
 		ForegroundProcess string                `json:"foreground_process"`
 
-		Status *terminaldetails.Status `json:"status,omitempty"`
+		Status *terminaldetails.Status `json:"program_status,omitempty"`
 	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess, snapshot.Status})
 	if err != nil {
 		return err

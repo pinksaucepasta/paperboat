@@ -306,7 +306,7 @@ async function shoot(tree, look, out, port) {
           )
           .catch(() => notes.push("still loading"));
       await page.goto(origin + path, { timeout: 60_000 });
-      await page.locator("main, h1").first().waitFor();
+      await page.locator("main, h1, [role=tablist]").first().waitFor();
       await page
         .waitForLoadState("networkidle", { timeout: 5_000 })
         .catch(() => {});
