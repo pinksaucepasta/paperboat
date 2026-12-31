@@ -59,7 +59,7 @@ export function AccessPage() {
   // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
   // discarded.
   const [allow, allowDone] = useUrlRequest("allow")
-  // A `config_sync` link names a repository the team connected; its address comes from the team's own list.
+  // A `config_sync` link names a repository the team connected; its name comes from the team's own list.
   const repositories = useApiQuery({
     ...teamRepositoriesQuery(workspace?.id ?? ""),
     enabled: workspace?.kind === "team" && allow.includes(":config_sync@"),

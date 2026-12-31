@@ -15,11 +15,6 @@ import config_sync_lifecycle as c
 NAME = 'console-config'
 
 
-def repository():
-    listed = c.pb_json('config', 'repository', 'list')['repositories']
-    return next(r['id'] for r in listed if r['external_ref'] == str(c.ROOT / 'console.git'))
-
-
 def state(alias, wanted, error_code=None):
     def there():
         status = c.my_status(alias)
@@ -41,14 +36,14 @@ def run(alias, action):
     if action == 'synced':
         c.ROOT.mkdir(parents=True, exist_ok=True)
         c.new_bare('console', 'seed\n')
-        made = c.pb_json('config', 'repository', 'connect', str(bare), '--name', NAME)['repository']['id']
-        c.write_machine_file(made, managed)
+        c.pb_json('config', 'repository', 'connect', str(bare), '--name', NAME)
+        c.write_machine_file(NAME, managed)
         c.pb_json('config', 'sync', 'validate')
         c.apply_configuration()
         c.wait('the seed on the machine', lambda: c.read(managed) == 'seed\n')
         state(alias, 'healthy')
     elif action == 'review':
-        c.write_machine_file(repository(), managed, automatic='false')
+        c.write_machine_file(NAME, managed, automatic='false')
         c.apply_configuration()
         c.edit_repository(bare, 'needs approval\n')
         state(alias, c.my_status(alias)['state'])
@@ -56,7 +51,7 @@ def run(alias, action):
     elif action == 'approve':
         c.pb_json('config', 'approve', alias)
         c.wait('the approved revision on the machine', lambda: c.read(managed) == 'needs approval\n')
-        c.write_machine_file(repository(), managed)
+        c.write_machine_file(NAME, managed)
         c.apply_configuration()
         state(alias, 'healthy')
     elif action == 'conflict':

@@ -435,7 +435,8 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const state = syncState(environment)
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
-  const skipped = environment.skipped ?? []
+  const skipped = (environment.skipped ?? []).filter((path) => path.reason !== "repository_won")
+  const replaced = (environment.skipped ?? []).filter((path) => path.reason === "repository_won")
   const ruleQuery = useQuery(configRuleQuery(environment.machine_id, workspace))
   const rule = ruleQuery.data
   const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.sync))
@@ -550,6 +551,14 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+      {replaced.length > 0 && (
+        <PathList
+          title="Replaced"
+          paths={replaced}
+          note="The repository's version won. The machine keeps its own version of each file here:"
+          showDetail
+        />
+      )}
     </div>
   )
 }
@@ -609,6 +618,13 @@ function PolicyRule(props: {
           This machine uses its recipe’s repository, which comes before the rule.
         </p>
       )}
+      {rule.state === "not_connected" && (
+        <p className="text-sm text-muted-foreground">
+          {rule.team_id
+            ? "The team has this repository connected no more. An owner or admin connects it again, or changes the policy."
+            : "This repository isn’t connected with this branch. Connect it, or change your policy."}
+        </p>
+      )}
       {rule.state === "connect_on_apply" && !mine && (
         <p className="text-sm text-muted-foreground">
           The repository isn’t connected yet. Its owner’s apply connects it.
@@ -623,7 +639,7 @@ function PolicyRule(props: {
             Connect a repository
           </Button>
           {connecting && (
-            <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+            <ConnectDialog url={rule.repository_url} branch={rule.branch} onClose={() => setConnecting(false)} />
           )}
           {apply && <ApplyCommand machine={apply} />}
         </>
@@ -637,11 +653,13 @@ function PathList({
   paths,
   note,
   command,
+  showDetail,
 }: {
   title: string
   paths: ConfigPath[]
   note?: string
   command?: string
+  showDetail?: boolean
 }) {
   return (
     <Section title={title}>
@@ -659,7 +677,11 @@ function PathList({
               {formatBytes(path.bytes)}
             </span>
           )}
-          <span className="shrink-0 text-muted-foreground">{reasonLabel(path.reason)}</span>
+          <span
+            className={showDetail ? "min-w-0 flex-1 break-all text-muted-foreground" : "shrink-0 text-muted-foreground"}
+          >
+            {showDetail ? path.detail : reasonLabel(path.reason)}
+          </span>
         </div>
       ))}
     </Section>

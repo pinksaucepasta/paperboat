@@ -218,6 +218,8 @@ func (r *PlaintextWorkspaceReconciler) ObservedLocalFile(name string) (FileState
 	return state, ok
 }
 
+// targetsMatch checks each address the files give against the approved ones. The names were resolved when this revision
+// was approved, so a repository renamed since stays the approved one.
 func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool {
 	for direction, entry := range []struct {
 		target *RepositoryTarget
@@ -233,9 +235,6 @@ func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool
 		if id == "" {
 			id = r.approvedConfiguration.RepositoryID
 		}
-		if entry.target.RepositoryID != id {
-			return false
-		}
 		if entry.target.URL != "" {
 			matched := false
 			for _, binding := range r.approvedConfiguration.RepositoryBindings {
@@ -249,4 +248,11 @@ func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool
 		}
 	}
 	return true
+}
+
+// currentAt reports that the resolution is about the repository as it is at head. A path resolution names one disagreement at one remote head, so a
+// stale one waits. A confirmed force of the whole configuration takes whatever the remote is now: the head the user saw may
+// already have moved, and waiting for it never ends.
+func (resolution ConflictResolution) currentAt(head string) bool {
+	return resolution.Valid() && (resolution.Scope == "config" || resolution.ExpectedRemoteRevision == head)
 }

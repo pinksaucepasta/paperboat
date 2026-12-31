@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -40,7 +42,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The repository's "+SharedSourceConfigPath)
 	}
-	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy)
+	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy, request.ReadOnly)
 	if err != nil {
 		return wire.Plan{}, planRefusal(err, "The config sync files together")
 	}
@@ -52,7 +54,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		if machine, err = ParseSourceConfig(changed, limits); err != nil {
 			return wire.Plan{}, err
 		}
-		if effective, err = MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy); err != nil {
+		if effective, err = MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy, request.ReadOnly); err != nil {
 			return wire.Plan{}, err
 		}
 	}
@@ -64,8 +66,8 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	}
 	for _, target := range []*RepositoryTarget{effective.Pull, effective.Push} {
 		// The files' choice comes before the console's, and the sync worker holds the machine to it.
-		if target != nil && (target.RepositoryID != request.RepositoryID || target.URL != "" || target.Branch != "" && target.Branch != request.Branch) {
-			return wire.Plan{}, &PlanRefusal{"The config sync files name a repository themselves (\"pull\" or \"push\"). Remove those lines to choose it here, or run `pb config sync apply` on the machine."}
+		if target != nil && (!strings.EqualFold(target.Repository, request.RepositoryName) || target.URL != "" || target.Branch != "" && target.Branch != request.Branch) {
+			return wire.Plan{}, &PlanRefusal{"The config sync files name another repository, branch or address themselves (\"pull\" or \"push\"). Remove those lines or write the whole name " + strconv.Quote(request.RepositoryName) + " to choose it here, or run `pb config sync apply` on the machine."}
 		}
 	}
 	if _, err := ResolveEffectiveConfig(home, effective); err != nil {

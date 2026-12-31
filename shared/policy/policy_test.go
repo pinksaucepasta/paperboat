@@ -31,6 +31,7 @@ func team() Inventory {
 			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Target: "10.1.0.0/24", Publisher: "cy"},
 			{ID: "sv-app", Name: "app", MachineID: "m-runner", Kind: "port", Publisher: "ana"},
 		},
+		Repositories: []Repository{{ID: "41", Name: "acme/prod", ServerReads: true}, {ID: "42", Name: "acme/dotfiles", ServerReads: true}, {ID: "git_1", Name: "on-site"}},
 	}
 }
 
@@ -657,5 +658,22 @@ func TestActionsByTargetMatchesAllActions(t *testing.T) {
 	}
 	if !slices.Contains(own.Machine, ActionPublishService) || !slices.Contains(own.Machine, ActionExitNode) || !slices.Equal(own.Service, []string{ActionPrivateAccess}) {
 		t.Errorf("ActionsByTarget(false) = %+v", own)
+	}
+}
+
+// Every error starts with where it is, and an unknown field with the closest one.
+func TestErrorsSayWhereAndWhatWasMeant(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"{\n  \"groupes\": {}\n}", `line 2, column 3: unknown field "groupes"; allowed:`},
+		{"{\n  \"groupes\": {}\n}", `Did you mean "groups"?`},
+		{"{\"rules\": [\n  {\"src\": [\"role:member\"], \"dst\": 3, \"allow\": [\"exec\"]}]}", `line 2, column 35: must be a list`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"]}]}", `line 2, column 3: a config_sync rule needs "repository"`},
+		{"{\"tags\": {},\n \"tags\": {}}", `line 2, column 2: key "tags" appears more than once`},
+		{"{\"config_sync\": [\n  {\"dst\": [\"machine:*\"], \"repository\": \"nope\"}]}", `line 2, column 40: no connected repository is called "nope"`},
+		{"{\"tags\": {\"tag:a/b\": 1}}", `line 1, column 22: must be a list`},
+	} {
+		if _, _, errs := Validate([]byte(c.src), team(), Limits{}); len(errs) == 0 || !strings.Contains(errs[0].Message, c.want) {
+			t.Errorf("%s\n got %v\nwant %s", c.src, errs, c.want)
+		}
 	}
 }

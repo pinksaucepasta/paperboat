@@ -2784,6 +2784,7 @@ type Recipe struct {
 	PublicKey          []byte
 	Sealed             []byte
 	ConfigRepository   string
+	PeopleBy           []byte
 }
 
 type RecipeMachine struct {
@@ -2812,6 +2813,12 @@ type RecipeReachRule struct {
 	Action       string
 	Ports        pgtype.Range[pgtype.Int4]
 	ServiceRange sql.NullString
+}
+
+type RecipeTunnel struct {
+	TunnelID string
+	RecipeID string
+	Entry    string
 }
 
 type RecipeVaultWrap struct {

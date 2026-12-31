@@ -81,7 +81,7 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 	if err != nil {
 		return none, err
 	}
-	planned, err := plan(ctx, configsync.PlanRequest{MachineName: machine.Alias, RepositoryID: read.RepositoryID, CloneURL: read.CloneURL, Branch: read.Branch, Transport: read.Transport, Mode: configsync.AssignmentMode(in.Mode), SharedConfig: read.SharedConfig, TeamPolicy: teamPolicy})
+	planned, err := plan(ctx, configsync.PlanRequest{MachineName: machine.Alias, RepositoryID: read.RepositoryID, RepositoryName: repository.DisplayName, CloneURL: read.CloneURL, Branch: read.Branch, Transport: read.Transport, Mode: configsync.AssignmentMode(in.Mode), SharedConfig: read.SharedConfig, TeamPolicy: teamPolicy, ReadOnly: ConfigRepositoryTeam(repository) != ""})
 	if err != nil {
 		return none, err
 	}

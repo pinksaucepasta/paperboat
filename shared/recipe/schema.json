@@ -1,9 +1,30 @@
 {
   "$defs": {
+    "accessMode": {
+      "description": "Who can open a tunnel: public (anyone with the link), private (only the owner and the people they add) or team (team members the owner grants).",
+      "enum": [
+        "public",
+        "private",
+        "team"
+      ],
+      "examples": [
+        "public",
+        "private",
+        "team"
+      ],
+      "type": "string"
+    },
     "config": {
       "additionalProperties": false,
       "description": "The config sync repository a recipe pulls.",
       "properties": {
+        "on_conflict": {
+          "$ref": "#/$defs/onConflict",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy.",
+          "examples": [
+            "repository_wins"
+          ]
+        },
         "repository": {
           "description": "The name of a config sync repository of this workspace.",
           "examples": [
@@ -90,6 +111,17 @@
         "vaults"
       ],
       "type": "object"
+    },
+    "onConflict": {
+      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy.",
+      "enum": [
+        "ask",
+        "repository_wins"
+      ],
+      "examples": [
+        "repository_wins"
+      ],
+      "type": "string"
     },
     "port": {
       "description": "A port (5432) or an inclusive range (\"8000-8100\"), from 1 to 65535.",
@@ -273,33 +305,36 @@
     },
     "tunnel": {
       "additionalProperties": false,
-      "description": "One tunnel opened on each machine: it has port or from, not both.",
-      "oneOf": [
-        {
-          "required": [
-            "port"
+      "description": "One tunnel opened on each machine.",
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/accessMode",
+          "description": "Who can open the tunnel; the policy's default_access when left out.",
+          "examples": [
+            "private"
           ]
         },
-        {
-          "required": [
-            "from"
-          ]
-        }
-      ],
-      "properties": {
+        "allow": {
+          "description": "The people who can also open this private web tunnel after signing in: email addresses, or *@example.com for everyone at a domain.",
+          "examples": [
+            [
+              "ana@example.com",
+              "*@example.com"
+            ]
+          ],
+          "items": {
+            "maxLength": 254,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
         "domain": {
           "description": "A custom domain of this workspace to serve the tunnel on.",
           "examples": [
             "tunnel.example.test"
-          ],
-          "maxLength": 253,
-          "minLength": 1,
-          "type": "string"
-        },
-        "from": {
-          "description": "A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both.",
-          "examples": [
-            "http://localhost:8123"
           ],
           "maxLength": 253,
           "minLength": 1,
@@ -322,28 +357,24 @@
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
         },
-        "port": {
-          "description": "The local port to open a tunnel to; a tunnel has port or from, not both.",
+        "subdomain": {
+          "description": "For a web tunnel: the name its address starts with, instead of a random one. One tunnel at a time has a name, so of several machines from this recipe only the first gets it.",
           "examples": [
-            8123
+            "my-shop"
           ],
-          "maximum": 65535,
-          "minimum": 1,
-          "type": "integer"
+          "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+          "type": "string"
         },
-        "private": {
-          "description": "Whether only members signed in to Paperboat can reach the tunnel.",
+        "target": {
+          "description": "What the tunnel opens: one of the machine's ports, a host and port, or an address with http, https, h2c, tcp, udp or unix in front.",
           "examples": [
-            true
+            "8123",
+            "192.168.1.10:8080",
+            "https://localhost:8443"
           ],
-          "type": "boolean"
-        },
-        "team": {
-          "description": "Whether only members of the workspace's team can reach the tunnel.",
-          "examples": [
-            true
-          ],
-          "type": "boolean"
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
         },
         "ttl": {
           "$ref": "#/$defs/durationTunnel",
@@ -354,6 +385,9 @@
           ]
         }
       },
+      "required": [
+        "target"
+      ],
       "type": "object"
     }
   },
@@ -372,9 +406,9 @@
           "canary-env"
         ]
       },
-      "tunnel": [
+      "tunnels": [
         {
-          "port": 3000,
+          "target": "3000",
           "ttl": "2h"
         }
       ]
@@ -395,10 +429,10 @@
           ]
         }
       ],
-      "tunnel": [
+      "tunnels": [
         {
-          "port": 8123,
-          "private": true
+          "target": "8123",
+          "access": "private"
         }
       ]
     }
@@ -529,13 +563,13 @@
       "maxItems": 32,
       "type": "array"
     },
-    "tunnel": {
+    "tunnels": {
       "description": "Tunnels opened on each machine when it pairs.",
       "examples": [
         [
           {
-            "port": 8123,
-            "private": true
+            "target": "8123",
+            "access": "private"
           }
         ]
       ],

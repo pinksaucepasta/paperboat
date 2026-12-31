@@ -190,3 +190,8 @@ func (c *Client) RecipeMachine(ctx context.Context) (out RecipeMachineState, err
 func (c *Client) ApplyRecipe(ctx context.Context, revision int64, sections map[string]any, machinePublic []byte) error {
 	return c.do(ctx, http.MethodPut, "/v1/recipe-machine/apply", map[string]any{"revision": revision, "sections": sections, "public_key": machinePublic}, nil)
 }
+
+// LinkRecipeTunnel says which entry of its recipe (recipe.Tunnel.Key) this machine made a tunnel from.
+func (c *Client) LinkRecipeTunnel(ctx context.Context, tunnelID, entry string) error {
+	return c.do(ctx, http.MethodPut, "/v1/recipe-machine/tunnels/"+url.PathEscape(tunnelID), map[string]string{"entry": entry}, nil)
+}

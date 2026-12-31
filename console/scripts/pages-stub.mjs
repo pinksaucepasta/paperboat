@@ -1558,11 +1558,16 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           : [
               ["101", "acme/dotfiles", "Ana Kovač", 40, "connected", 4],
               ["102", "acme/server-config", "Ben Osei", 12, "ended", 1],
+              ["git_1", "on-site", "Ben Osei", 3, "connected", 2],
             ].map(([repository_id, display_name, connected_by, age, state, machine_count]) =>
               named("TeamConfigRepository", {
+                provider: repository_id === "git_1" ? "git" : "github",
                 repository_id,
                 display_name,
-                url: `https://github.example.test/${display_name}.git`,
+                url:
+                  repository_id === "git_1"
+                    ? "ssh://git@git.example.test/ops/on-site.git"
+                    : `https://github.example.test/${display_name}.git`,
                 default_branch: "main",
                 connected_by,
                 connected_at: ago(age * day),
@@ -1653,7 +1658,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           matched: true,
           team_id: "acme",
           target: "machine:*",
-          repository: "https://github.example.test/acme/server-config.git",
+          repository: "acme/server-config",
           branch: "main",
           state: "connected",
           sync: "pull_only",
@@ -2164,17 +2169,17 @@ export const server = createServer((request, response) => {
     const send = (status, body, headers = {}) => {
       // A server without plans pauses nothing for one.
       if (selfhosted && Array.isArray(body?.data?.items))
-        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
+        body.data.items = body.data.items.map((row) =>
+          row.paused_by_plan
+            ? { ...row, paused_by_plan: false }
+            : row.access_token === false
+              ? { ...row, access_token: row.provider === "github" }
+              : row,
+        )
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(
-        selfhosted
-          ? text
-              .replaceAll('"role":"billing"', '"role":"auditor"')
-              .replaceAll('"access_token":false', '"access_token":true')
-          : text,
-      )
+      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {

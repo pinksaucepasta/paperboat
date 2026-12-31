@@ -11,8 +11,8 @@ func TestConfigSyncRulesValidateAndPickTheFirstMatch(t *testing.T) {
 	src := `{
 		"tags": {"tag:prod": ["machine:db1"], "tag:ci": ["machine:runner"]},
 		"config_sync": [
-			{"dst": ["tag:prod"], "repository": "https://git.example.test/acme/prod.git", "branch": "live"},
-			{"dst": ["machine:*"], "repository": "git@git.example.test:acme/dotfiles.git"},
+			{"dst": ["tag:prod"], "repository": "acme/prod", "branch": "live"},
+			{"dst": ["machine:*"], "repository": "dotfiles"},
 		]
 	}`
 	d, _, errs := Validate([]byte(src), team(), Limits{})
@@ -20,11 +20,11 @@ func TestConfigSyncRulesValidateAndPickTheFirstMatch(t *testing.T) {
 		t.Fatal(errs)
 	}
 	r, target, ok := d.ConfigSyncFor([]string{"tag:ci", "tag:prod"})
-	if !ok || target != "tag:prod" || r.Repository != "https://git.example.test/acme/prod.git" || r.Branch != "live" {
+	if !ok || target != "tag:prod" || r.Repository != "acme/prod" || r.Branch != "live" {
 		t.Fatalf("prod machine got %+v %q %v", r, target, ok)
 	}
 	r, target, ok = d.ConfigSyncFor(nil)
-	if !ok || target != "machine:*" || r.Repository != "git@git.example.test:acme/dotfiles.git" {
+	if !ok || target != "machine:*" || r.Repository != "dotfiles" {
 		t.Fatalf("untagged machine got %+v %q %v", r, target, ok)
 	}
 	if _, _, ok := (Document{}).ConfigSyncFor([]string{"tag:prod"}); ok {
@@ -36,8 +36,8 @@ func TestConfigSyncRulesRefuseBadTargetsRepositoriesAndBranches(t *testing.T) {
 	src := `{
 		"tags": {"tag:prod": ["machine:db1"]},
 		"config_sync": [
-			{"dst": ["tag:missing", "machine:db1"], "repository": "not a url"},
-			{"dst": [], "repository": "https://git.example.test/x.git", "branch": "a..b"},
+			{"dst": ["tag:missing", "machine:db1"], "repository": " "},
+			{"dst": [], "repository": "acme/prod", "branch": "a..b"},
 			{"dst": ["tag:prod"], "repository": "/srv/config.git", "mode": "push"},
 			{"dst": ["tag:prod"]},
 		]
@@ -50,10 +50,10 @@ func TestConfigSyncRulesRefuseBadTargetsRepositoriesAndBranches(t *testing.T) {
 	want := []string{
 		"/config_sync/0/dst/0 unknown_target",
 		"/config_sync/0/dst/1 unknown_target",
-		"/config_sync/0/repository invalid_repository",
+		"/config_sync/0/repository unknown_repository",
 		"/config_sync/1/branch invalid_branch",
 		"/config_sync/1/dst required",
-		"/config_sync/3/repository invalid_repository",
+		"/config_sync/3/repository unknown_repository",
 	}
 	if got := codes(errs); !reflect.DeepEqual(got, want) {
 		t.Fatalf("compile errors\n got %q\nwant %q", got, want)
@@ -62,7 +62,7 @@ func TestConfigSyncRulesRefuseBadTargetsRepositoriesAndBranches(t *testing.T) {
 
 func TestSyncIsATeamsChoiceAndOnlyPulls(t *testing.T) {
 	src := func(value string) []byte {
-		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/x.git","sync":` + value + `}]}`)
+		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"acme/prod","sync":` + value + `}]}`)
 	}
 	d, _, errs := Validate(src(`"pull_only"`), team(), Limits{})
 	if len(errs) > 0 || d.ConfigSync[0].Sync != "pull_only" {
@@ -83,11 +83,11 @@ func TestSyncIsATeamsChoiceAndOnlyPulls(t *testing.T) {
 	}
 }
 
-// Removing a tag drops the config_sync rules that only targeted it; repository URLs are never
-// treated as references.
+// Removing a tag drops the config_sync rules that only targeted it; repository names are never
+// treated as references to people or machines.
 func TestRewriteDropsConfigSyncRulesThatLostTheirTargets(t *testing.T) {
 	src := `{"config_sync": [
-		{"dst": ["tag:gone"], "repository": "https://git.example.test/tag:gone.git"},
+		{"dst": ["tag:gone"], "repository": "acme/prod"},
 		{"dst": ["tag:gone", "tag:kept"], "repository": "tag:gone", "branch": "tag:gone"},
 	]}`
 	out, changed, err := rewriteSymbols([]byte(src), nil, map[string]bool{"tag:gone": true})
@@ -102,7 +102,7 @@ func TestRewriteDropsConfigSyncRulesThatLostTheirTargets(t *testing.T) {
 
 func TestAllowOtherRepositoryIsATeamsChoice(t *testing.T) {
 	src := func(value string) []byte {
-		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/x.git"` + value + `}]}`)
+		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"acme/prod"` + value + `}]}`)
 	}
 	for value, want := range map[string]string{"": "default", `,"allow_other_repository":true`: "true", `,"allow_other_repository":false`: "false"} {
 		d, _, errs := Validate(src(value), team(), Limits{})

@@ -122,20 +122,12 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	var connection ConfigRepositoryConnection
 	var err error
 	if provider == "git" {
-		// The name is optional: the address's last part serves.
-		if displayName == "" {
-			name := strings.TrimSuffix(path.Base(strings.TrimRight(externalRef, "/")), ".git")
-			displayName = strings.TrimSpace(strings.ToValidUTF8(name[:min(len(name), 128)], ""))
-		}
-		if _, ok := ConfigRepositoryTransport(externalRef); !ok || !safeCoordinateText(displayName) || len(displayName) > 128 {
-			return dbsqlc.ControlConfigRepository{}, ErrAssignmentInvalid
-		}
-		defaultBranch := "main"
-		if len(branch) > 0 && branch[0] != "" {
+		defaultBranch := ""
+		if len(branch) > 0 {
 			defaultBranch = branch[0]
 		}
-		if !validConfigBranch(defaultBranch) {
-			return dbsqlc.ControlConfigRepository{}, ErrAssignmentInvalid
+		if displayName, defaultBranch, err = customRepository(externalRef, displayName, defaultBranch); err != nil {
+			return dbsqlc.ControlConfigRepository{}, err
 		}
 		connection = ConfigRepositoryConnection{DisplayName: displayName, CloneURL: externalRef, PublishURL: externalRef, DefaultBranch: defaultBranch, CredentialCapability: "machine_repository"}
 	} else {
@@ -159,8 +151,11 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	}
 	var item dbsqlc.ControlConfigRepository
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if connection.DisplayName, err = PersonalRepositoryNameTx(ctx, tx, userID, provider, externalRef, strings.TrimSpace(connection.DisplayName)); err != nil {
+			return err
+		}
 		item, err = tx.Queries().CreateControlConfigRepository(ctx, dbsqlc.CreateControlConfigRepositoryParams{
-			ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: strings.TrimSpace(connection.DisplayName),
+			ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: connection.DisplayName,
 			ProviderAccountID: nullableString(connection.ProviderAccountID), ExternalRepositoryID: nullableString(connection.ExternalRepositoryID),
 			CloneUrl: nullableString(connection.CloneURL), PublishUrl: nullableString(connection.PublishURL),
 			DefaultBranch: nullableString(connection.DefaultBranch), AuthorizationRef: nullableString(connection.AuthorizationRef),
@@ -180,6 +175,80 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 		return dbsqlc.ControlConfigRepository{}, err
 	}
 	return item, nil
+}
+
+// customRepository checks the address, name and branch of a repository connected by its address. The name stays empty when
+// none is given.
+func customRepository(address, name, branch string) (string, string, error) {
+	name = strings.TrimSpace(name)
+	if branch == "" {
+		branch = "main"
+	}
+	// A policy file writes "#<id>" for a repository that is gone, so no name starts like that.
+	if _, ok := ConfigRepositoryTransport(address); !ok || name != "" && !safeCoordinateText(name) || len(name) > 128 || strings.HasPrefix(name, "#") || !validConfigBranch(branch) {
+		return "", "", ErrAssignmentInvalid
+	}
+	return name, branch, nil
+}
+
+// repositoryName is the name a repository gets among those of its person or team (taken, by lower-case name). One
+// connected by its address has the name asked for, refused when another has it, else the address's last part. A GitHub
+// repository has the name it has there (github). A name nobody chose gets a number when it is taken.
+func repositoryName(github bool, address, asked string, taken map[string]bool) (string, error) {
+	base := asked
+	if asked == "" {
+		base = addressName(address)
+	} else if !github && taken[strings.ToLower(asked)] {
+		return "", ErrRepositoryNameTaken
+	}
+	name := base
+	for i := 2; taken[strings.ToLower(name)]; i++ {
+		name = base + "-" + strconv.Itoa(i)
+	}
+	return name, nil
+}
+
+func addressName(address string) string {
+	base := strings.TrimSuffix(path.Base(strings.TrimRight(strings.ReplaceAll(address, "\\", "/"), "/")), ".git")
+	if at := strings.LastIndexByte(base, ':'); at >= 0 { // git@host:config.git
+		base = base[at+1:]
+	}
+	base = strings.TrimSpace(strings.TrimLeft(strings.ToValidUTF8(base[:min(len(base), 120)], ""), "#"))
+	if base == "" || base == "." || base == "/" {
+		base = "config"
+	}
+	return base
+}
+
+// PersonalRepositoryNameTx is repositoryName among the person's own repositories, and lets nobody else choose one of theirs
+// until tx ends; one connected again without a name keeps the name it has.
+func PersonalRepositoryNameTx(ctx context.Context, tx *db.Tx, userID, provider, externalRef, asked string) (string, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('config_repository_names:'||$1,0))`, userID); err != nil {
+		return "", err
+	}
+	rows, err := tx.Query(ctx, `SELECT display_name,provider=$2 AND external_ref=$3 FROM control_config_repositories
+ WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM $4`, userID, provider, externalRef, teamRepositoryCapability)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	taken := map[string]bool{}
+	for rows.Next() {
+		var name string
+		var same bool
+		if err := rows.Scan(&name, &same); err != nil {
+			return "", err
+		}
+		if same && asked == "" {
+			asked = name
+		} else if !same {
+			taken[strings.ToLower(name)] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return repositoryName(provider == "github", externalRef, asked, taken)
 }
 
 func (s *ConfigAssignmentService) ListRepositories(ctx context.Context, userID string, limit, offset int32) ([]dbsqlc.ControlConfigRepository, error) {

@@ -8728,6 +8728,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recipe-machine/tunnels/{tunnel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say which recipe entry a tunnel was made from
+         * @description For a machine paired from a recipe, about a tunnel it made. The server then lets in the people the stored recipe names on that entry; the request names nobody.
+         */
+        put: operations["put_v1_recipe_machine_tunnel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/ssh-user-cas": {
         parameters: {
             query?: never;
@@ -11104,7 +11126,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the GitHub repositories the team connected (owners and admins) */
+        /** List the repositories the team connected (owners and admins) */
         get: operations["get_v1_teams_team_id_config_repositories"];
         put?: never;
         /**
@@ -11112,6 +11134,26 @@ export interface paths {
          * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.
          */
         post: operations["post_v1_teams_team_id_config_repositories"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/config-repositories/git": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect a repository for the team by its address
+         * @description For a repository GitHub's connection does not reach: GitLab, a Git server of one's own, SSH or a path on the machines. The person must be an owner or admin of the team. The server gets no credentials and never contacts the address; each machine reads it with its own. 409 repository_name_taken when another repository of the team has the name.
+         */
+        post: operations["post_v1_teams_team_id_config_repositories_git"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11132,7 +11174,7 @@ export interface paths {
          */
         put: operations["put_v1_teams_team_id_config_repositories_repository_id"];
         post?: never;
-        /** Remove a GitHub repository from the team */
+        /** Remove a repository from the team */
         delete: operations["delete_v1_teams_team_id_config_repositories_repository_id"];
         options?: never;
         head?: never;
@@ -13504,6 +13546,8 @@ export interface components {
             bytes?: number;
             reason: string;
             revision?: string;
+            /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
+            detail?: string;
         };
         ConfigSyncStatus: {
             policy: {
@@ -16885,7 +16929,7 @@ export interface components {
             config?: {
                 repository: string;
             };
-            tunnel?: {
+            tunnels?: {
                 [key: string]: unknown;
             }[];
         } & {
@@ -17172,16 +17216,18 @@ export interface components {
             team_id?: string;
             /** @description machine:* or the tag that matched. */
             target?: string;
-            /** @description Repository URL or absolute path from the rule. */
+            /** @description Name of the connected repository the rule chooses. */
             repository?: string;
+            /** @description The address of a repository the machine reads with its own credentials. */
+            repository_url?: string;
             branch?: string;
-            /** @description The repository the team connected at this address, or the owner's connected repository with this URL and branch. */
+            /** @description The owner's entry of that repository; absent until it is connected. */
             repository_id?: string;
             /**
-             * @description connect_on_apply: pb config sync apply connects the repository for the owner.
+             * @description connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, does not have that repository connected, with that branch in a personal policy.
              * @enum {string}
              */
-            state: "none" | "connected" | "connect_on_apply";
+            state: "none" | "connected" | "connect_on_apply" | "not_connected";
             /**
              * @description The team's policy starts config sync by itself; absent when the owner starts it.
              * @enum {string}
@@ -18812,10 +18858,16 @@ export interface components {
             regions_domains?: "read" | "change";
         };
         TeamConfigRepository: {
-            /** @description GitHub's id of the repository. */
+            /**
+             * @description git: connected by its address; each machine reads it with its own credentials.
+             * @enum {string}
+             */
+            provider: "github" | "git";
+            /** @description GitHub's id of the repository, or for git one made from the address. */
             repository_id: string;
+            /** @description The name a config_sync rule uses, unique in the team. */
             display_name: string;
-            /** @description The address a config_sync rule names it by. */
+            /** @description The repository's address. */
             url: string;
             default_branch: string;
             /** @description The name of the person who connected it. */
@@ -18829,6 +18881,7 @@ export interface components {
             state: "connected" | "ended" | "sign_in_changed";
             /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
             access_token: boolean;
+            /** @description Machines that sync from it; 0 for git, which each machine reads as its owner's repository. */
             machine_count: number;
         };
         SelfhostServerRole: {
@@ -21705,6 +21758,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     get_v1_config_repositories_candidates: {
@@ -39972,6 +40026,38 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    put_v1_recipe_machine_tunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The key of the entry in the recipe's tunnels (SHA-256 of its canonical JSON without allow). */
+                    entry: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     post_v1_machines_machine_id_ssh_authorized_keys: {
         parameters: {
             query?: {
@@ -46297,6 +46383,40 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    post_v1_teams_team_id_config_repositories_git: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The address, without a password or token. Another address is another repository. */
+                    external_ref: string;
+                    /** @description The name files use, unique in the team. Left out: the name it has, else the address's last part. */
+                    display_name?: string;
+                    /** @description Default main. */
+                    branch?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     put_v1_teams_team_id_config_repositories_repository_id: {

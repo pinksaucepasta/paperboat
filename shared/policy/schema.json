@@ -85,7 +85,7 @@
         },
         "branch": {
           "default": "main",
-          "description": "The Git branch to sync.",
+          "description": "The Git branch to sync; in a personal policy, left out, the one the repository is connected with.",
           "examples": [
             "main",
             "machines"
@@ -116,16 +116,17 @@
           "type": "string"
         },
         "repository": {
-          "description": "The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path.",
+          "description": "The name of a config sync repository this workspace connected: a team's own, or yours in a personal workspace.",
           "examples": [
-            "https://git.example.test/team/config.git",
-            "git@git.example.test:team/config.git"
+            "acme/config",
+            "dotfiles"
           ],
+          "maxLength": 512,
           "minLength": 1,
           "type": "string"
         },
         "sync": {
-          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a repository the team connected; a personal workspace refuses this key.",
+          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a GitHub repository the team connected; a personal workspace refuses this key.",
           "examples": [
             "pull_only"
           ],
@@ -553,7 +554,7 @@
             "dst": [
               "tag:ci"
             ],
-            "repository": "https://git.example.test/team/ci-config.git"
+            "repository": "acme/ci-config"
           }
         ]
       ],

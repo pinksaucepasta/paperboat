@@ -103,12 +103,13 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 }
 
-// tokenNever are the routes no API token opens, whatever it may do: buying, the team's sign-in settings, making a team.
+// tokenNever are the routes no API token opens, whatever it may do: buying, the team's sign-in settings, making a team,
+// giving a team a config repository.
 // Making tokens, and deleting, leaving or giving away a team are refused by their own handlers.
 var tokenNever = []string{
 	"POST /v1/billing/", "PUT /v1/billing/", "PATCH /v1/billing/", "DELETE /v1/billing/",
 	"POST /v1/teams/{team_id}/identity/", "PUT /v1/teams/{team_id}/identity/", "DELETE /v1/teams/{team_id}/identity/",
-	"POST /v1/teams",
+	"POST /v1/teams", "POST /v1/teams/{team_id}/config-repositories/git",
 }
 
 // tokenRule is what tokenRules says about a route.

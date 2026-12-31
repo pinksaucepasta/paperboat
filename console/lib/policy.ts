@@ -420,8 +420,8 @@ export function readOnlyNote(policy: Policy) {
 export const configSyncProblems: Record<string, string> = {
   required: "Add a target.",
   unknown_target: "Use machine:* or a tag this policy defines.",
-  invalid_repository: "Use a Git URL (https://, ssh://, user@host:path) or an absolute path.",
+  unknown_repository: "Use the name of a connected repository.",
   invalid_branch: "Not a valid Git branch name.",
-  invalid_sync: "Only pull_only: a team's repository is read only.",
+  invalid_sync: "Only pull_only, and only for a GitHub repository the team connected.",
   team_only: "Only in a team's policy.",
 }

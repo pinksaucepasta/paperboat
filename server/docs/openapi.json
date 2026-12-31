@@ -6488,6 +6488,11 @@
           "revision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced."
           }
         }
       },
@@ -18927,7 +18932,7 @@
               "repository"
             ]
           },
-          "tunnel": {
+          "tunnels": {
             "type": "array",
             "items": {
               "type": "object",
@@ -19897,23 +19902,28 @@
           },
           "repository": {
             "type": "string",
-            "description": "Repository URL or absolute path from the rule."
+            "description": "Name of the connected repository the rule chooses."
+          },
+          "repository_url": {
+            "type": "string",
+            "description": "The address of a repository the machine reads with its own credentials."
           },
           "branch": {
             "type": "string"
           },
           "repository_id": {
             "type": "string",
-            "description": "The repository the team connected at this address, or the owner's connected repository with this URL and branch."
+            "description": "The owner's entry of that repository; absent until it is connected."
           },
           "state": {
             "type": "string",
             "enum": [
               "none",
               "connected",
-              "connect_on_apply"
+              "connect_on_apply",
+              "not_connected"
             ],
-            "description": "connect_on_apply: pb config sync apply connects the repository for the owner."
+            "description": "connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, does not have that repository connected, with that branch in a personal policy."
           },
           "sync": {
             "type": "string",
@@ -25448,6 +25458,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "provider",
           "repository_id",
           "display_name",
           "url",
@@ -25458,16 +25469,25 @@
           "machine_count"
         ],
         "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "github",
+              "git"
+            ],
+            "description": "git: connected by its address; each machine reads it with its own credentials."
+          },
           "repository_id": {
             "type": "string",
-            "description": "GitHub's id of the repository."
+            "description": "GitHub's id of the repository, or for git one made from the address."
           },
           "display_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name a config_sync rule uses, unique in the team."
           },
           "url": {
             "type": "string",
-            "description": "The address a config_sync rule names it by."
+            "description": "The repository's address."
           },
           "default_branch": {
             "type": "string"
@@ -25494,7 +25514,8 @@
             "description": "Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again."
           },
           "machine_count": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Machines that sync from it; 0 for git, which each machine reads as its owner's repository."
           }
         }
       },
@@ -30929,6 +30950,9 @@
             "description": "Repository connected."
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -68085,6 +68109,69 @@
         }
       }
     },
+    "/v1/recipe-machine/tunnels/{tunnel_id}": {
+      "parameters": [
+        {
+          "name": "tunnel_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "put_v1_recipe_machine_tunnel",
+        "summary": "Say which recipe entry a tunnel was made from",
+        "description": "For a machine paired from a recipe, about a tunnel it made. The server then lets in the people the stored recipe names on that entry; the request names nobody.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "entry"
+                ],
+                "properties": {
+                  "entry": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "The key of the entry in the recipe's tunnels (SHA-256 of its canonical JSON without allow)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/machines/{machine_id}/ssh-user-cas": {
       "parameters": [
         {
@@ -80001,7 +80088,7 @@
     },
     "/v1/teams/{team_id}/config-repositories": {
       "get": {
-        "summary": "List the GitHub repositories the team connected (owners and admins)",
+        "summary": "List the repositories the team connected (owners and admins)",
         "security": [
           {
             "cookieSession": []
@@ -80125,6 +80212,80 @@
         }
       }
     },
+    "/v1/teams/{team_id}/config-repositories/git": {
+      "post": {
+        "summary": "Connect a repository for the team by its address",
+        "description": "For a repository GitHub's connection does not reach: GitLab, a Git server of one's own, SSH or a path on the machines. The person must be an owner or admin of the team. The server gets no credentials and never contacts the address; each machine reads it with its own. 409 repository_name_taken when another repository of the team has the name.",
+        "operationId": "post_v1_teams_team_id_config_repositories_git",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "external_ref"
+                ],
+                "properties": {
+                  "external_ref": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "The address, without a password or token. Another address is another repository."
+                  },
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The name files use, unique in the team. Left out: the name it has, else the address's last part."
+                  },
+                  "branch": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "description": "Default main."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Connected."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/config-repositories/{repository_id}": {
       "put": {
         "summary": "Connect a GitHub repository for the team, or repair its connection",
@@ -80170,7 +80331,7 @@
         ]
       },
       "delete": {
-        "summary": "Remove a GitHub repository from the team",
+        "summary": "Remove a repository from the team",
         "security": [
           {
             "cookieSession": [],

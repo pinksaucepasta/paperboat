@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/tailscale/hujson"
 )
 
 // Grant is one compiled permission: an account may perform an action on a target. Rules
@@ -61,8 +62,13 @@ func Validate(src []byte, inv Inventory, limits Limits) (Document, Compiled, Err
 		return d, Compiled{}, errs
 	}
 	c, errs := Compile(d, inv, limits)
-	if len(errs) > 0 {
-		return d, c, errs
+	named := &collector{errs: errs}
+	checkRepositories(named, d, newIndex(inv))
+	if len(named.errs) > 0 {
+		if v, err := hujson.Parse(src); err == nil { // Parse read it above
+			return d, c, located(src, v, named.errs.sorted())
+		}
+		return d, c, named.errs.sorted()
 	}
 	return d, c, RunTests(d, c)
 }
@@ -440,8 +446,8 @@ func reachTags(tags map[string][]string, dst []string) map[string][]string {
 
 var configSyncBranch = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 
-// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and the repository
-// shape. The URL is matched against connected repositories when a machine applies config sync.
+// compileConfigSync checks config_sync targets (machine:*, a defined tag or who added the machine) and that the repository
+// can be a name. Whether one with the name is connected is asked when somebody saves the file (checkRepositories).
 func compileConfigSync(c *collector, d Document, x *index, groups, tags map[string][]string) {
 	for i, r := range d.ConfigSync {
 		p := pointer("/config_sync", i)
@@ -455,10 +461,8 @@ func compileConfigSync(c *collector, d Document, x *index, groups, tags map[stri
 				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:*, a tag defined in \"tags\", added-by:user:<email> or added-by:group:<name>, not %q", t)
 			}
 		}
-		u := r.Repository
-		if u == "" || len(u) > 4096 || strings.ContainsFunc(u, unicode.IsSpace) || strings.ContainsFunc(u, unicode.IsControl) ||
-			!(strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "ssh://") || strings.HasPrefix(u, "/") || strings.Contains(u, "@")) {
-			c.add(pointer(p, "repository"), "invalid_repository", "repository is the Git URL (https://, ssh:// or user@host:path) or absolute path of a config sync repository")
+		if u := r.Repository; strings.TrimSpace(u) == "" || len(u) > 512 || strings.ContainsFunc(u, unicode.IsControl) {
+			c.add(pointer(p, "repository"), "unknown_repository", "repository is the name of a connected config sync repository, like \"acme/config\"")
 		}
 		if r.Branch != "" && (!configSyncBranch.MatchString(r.Branch) || strings.Contains(r.Branch, "..") || strings.HasSuffix(r.Branch, "/") || strings.HasSuffix(r.Branch, ".lock")) {
 			c.add(pointer(p, "branch"), "invalid_branch", "branch is a Git branch name")

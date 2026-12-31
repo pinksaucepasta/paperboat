@@ -24,7 +24,7 @@ pb config sync apply [flags]
 ```
   -h, --help                help for apply
       --json                print safe effective projection as JSON
-      --repository string   registered repository ID or name for initial bootstrap
+      --repository string   name of the connected repository to start with (pb config repository list)
       --yes                 do not ask for confirmation
 ```
 

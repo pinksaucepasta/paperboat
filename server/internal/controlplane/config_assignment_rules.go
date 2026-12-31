@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -14,22 +15,27 @@ import (
 
 // ConfigMachineRuleView is the workspace policy config_sync rule that picks a machine's
 // repository when the owner made no explicit choice. TeamID is empty for the personal policy.
-// RepositoryID is the repository the team connected at that address, else the owner's connected repository with that
-// URL and branch; empty means `pb config sync apply` connects it for the owner (State connect_on_apply).
+// Repository is the name of the repository the team connected, in a personal policy the owner. RepositoryID is the owner's
+// row of it; empty means `pb config sync apply` connects RepositoryURL for the owner (State connect_on_apply), or that
+// nobody has that repository connected any more (State not_connected).
 type ConfigMachineRuleView struct {
-	Matched      bool   `json:"matched"`
-	TeamID       string `json:"team_id,omitempty"`
-	Target       string `json:"target,omitempty"`
-	Repository   string `json:"repository,omitempty"`
-	Branch       string `json:"branch,omitempty"`
-	RepositoryID string `json:"repository_id,omitempty"`
-	State        string `json:"state"`
+	Matched    bool   `json:"matched"`
+	TeamID     string `json:"team_id,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	// RepositoryURL is the address of one the machine reads with credentials of its own.
+	RepositoryURL string `json:"repository_url,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	RepositoryID  string `json:"repository_id,omitempty"`
+	State         string `json:"state"`
 	// AllowOtherRepository false: the server refuses another repository for this machine.
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
 	// Sync: the team's policy starts config sync by itself (config_team_sync.go).
 	Sync string `json:"sync,omitempty"`
+	// named is the ID the policy holds behind the name: the team's repository, or the owner's.
+	named string
 	// signInDue: the owner's SSO sign-in in TeamID ran out. The rule still counts; the team's repository is not given.
 	signInDue bool
 	// blocked: another team's rule refuses this one's repository on the machine.
@@ -122,10 +128,11 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 			refusing = len(rules)
 		}
 		branch := rule.Branch
-		if branch == "" {
+		if branch == "" && teamID != "" {
 			branch = "main"
 		}
-		rules = append(rules, ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: branch, State: "connect_on_apply",
+		named, name := policy.RepositoryRef(rule.Repository)
+		rules = append(rules, ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: name, named: named, Branch: branch, State: "not_connected",
 			AllowOtherRepository: allowOther, Sync: rule.Sync, signInDue: signInDue})
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
@@ -151,29 +158,50 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 	return rules, nil
 }
 
-// connectRule names the connected repository a rule means.
+// connectRule finds the repository a rule means by the ID the policy holds. Another one with the same name never counts.
 func connectRule(ctx context.Context, store *db.DB, userID string, view *ConfigMachineRuleView) (err error) {
-	if view.TeamID != "" {
-		if view.RepositoryID, err = teamRepositoryForRule(ctx, store, userID, *view); err != nil {
+	if view.TeamID == "" {
+		return connectPersonalRule(ctx, store, userID, view)
+	}
+	if view.named != "" {
+		if err = teamRepositoryForRule(ctx, store, userID, view); err != nil {
 			return err
 		}
-		view.ReadOnly = view.RepositoryID != ""
 		if view.ReadOnly && view.signInDue {
 			view.RepositoryID = ""
 			return nil
 		}
 	}
-	if view.RepositoryID == "" {
+	if view.RepositoryURL != "" {
+		view.State = "connect_on_apply"
 		err = store.SQL().QueryRowContext(ctx, `SELECT id FROM control_config_repositories
 WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM $4 AND (external_ref=$2 OR clone_url=$2) AND default_branch=$3
-ORDER BY created_at, id LIMIT 1`, userID, view.Repository, view.Branch, teamRepositoryCapability).Scan(&view.RepositoryID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+ORDER BY created_at, id LIMIT 1`, userID, view.RepositoryURL, view.Branch, teamRepositoryCapability).Scan(&view.RepositoryID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}
-	view.State = "connected"
+	if view.RepositoryID != "" {
+		view.State = "connected"
+	}
+	return nil
+}
+
+// connectPersonalRule finds the owner's repository a rule of their own policy means. It is connected with one branch: a rule
+// that names none means that one, and a rule that names another finds nothing.
+func connectPersonalRule(ctx context.Context, store *db.DB, userID string, view *ConfigMachineRuleView) error {
+	var name, branch string
+	err := store.SQL().QueryRowContext(ctx, `SELECT display_name,coalesce(default_branch,'main') FROM control_config_repositories
+WHERE id=$1 AND owner_user_id=$2 AND state='active' AND credential_capability IS DISTINCT FROM $3`, view.named, userID, teamRepositoryCapability).Scan(&name, &branch)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		view.Repository, view.Branch = name, cmp.Or(view.Branch, branch)
+		if view.Branch == branch {
+			view.RepositoryID, view.State = view.named, "connected"
+		}
+	}
+	view.Branch = cmp.Or(view.Branch, "main")
 	return nil
 }

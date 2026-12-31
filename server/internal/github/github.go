@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
@@ -373,8 +374,13 @@ func githubProvisioningErrorSummary(ctx context.Context, err error) string {
 
 func (s *Service) storeRepo(ctx context.Context, userID string, accountID int64, idempotencyKey string, repo Repo) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// Files name a repository by its name, so another of the person's keeps the one it has.
+		name, err := controlplane.PersonalRepositoryNameTx(ctx, tx, userID, "github", repo.ID, repo.Owner+"/"+repo.Name)
+		if err != nil {
+			return err
+		}
 		q := tx.Queries()
-		repositoryID, err := q.UpsertGitHubConfigRepository(ctx, dbsqlc.UpsertGitHubConfigRepositoryParams{ID: newID("repository"), UserID: userID, ProviderRepoID: repo.ID, AccountID: accountText(accountID), DisplayName: repo.Owner + "/" + repo.Name, DefaultBranch: sql.NullString{String: repo.DefaultBranch, Valid: true}, CloneUrl: sql.NullString{String: repo.CloneURL, Valid: true}, AuthorizationRef: sql.NullString{String: "github-user:" + userID, Valid: true}})
+		repositoryID, err := q.UpsertGitHubConfigRepository(ctx, dbsqlc.UpsertGitHubConfigRepositoryParams{ID: newID("repository"), UserID: userID, ProviderRepoID: repo.ID, AccountID: accountText(accountID), DisplayName: name, DefaultBranch: sql.NullString{String: repo.DefaultBranch, Valid: true}, CloneUrl: sql.NullString{String: repo.CloneURL, Valid: true}, AuthorizationRef: sql.NullString{String: "github-user:" + userID, Valid: true}})
 		if err != nil {
 			return err
 		}

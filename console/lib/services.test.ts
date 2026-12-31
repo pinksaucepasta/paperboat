@@ -307,13 +307,11 @@ test("a rule is added on top of the file's own, comments kept", () => {
 })
 
 test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
-  const repositories = [
-    { repository_id: "r1", url: "https://git.example.test/acme/dotfiles.git", default_branch: "trunk" },
-  ]
-  const rule = { dst: ["machine:*"], repository: repositories[0].url, branch: "trunk" }
+  const repositories = [{ repository_id: "r1", display_name: "acme/dotfiles", default_branch: "trunk" }]
+  const rule = { dst: ["machine:*"], repository: repositories[0].display_name, branch: "trunk" }
   const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
   expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })
-  const older = { dst: ["tag:ci"], repository: "/srv/config.git" }
+  const older = { dst: ["tag:ci"], repository: "on-site" }
   expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
   // A link cannot bring a repository of its own.
   expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
