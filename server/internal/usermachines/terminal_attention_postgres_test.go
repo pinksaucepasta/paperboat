@@ -38,7 +38,7 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 	state := "running"
 	report := func(attention string, wakes bool) {
 		t.Helper()
-		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, []TerminalStateObservation{{ID: terminal, State: state, Attention: attention}}); err != nil {
+		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, false, []TerminalStateObservation{{ID: terminal, State: state, Attention: attention}}); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -106,7 +106,7 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 	report("done", false)
 	told("")
 
-	if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, []TerminalStateObservation{{ID: terminal, State: "running", Attention: "Claude: run it?"}}); err == nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, false, []TerminalStateObservation{{ID: terminal, State: "running", Attention: "Claude: run it?"}}); err == nil {
 		t.Fatal("the server took a program's words")
 	}
 }

@@ -13,6 +13,8 @@ import (
 // Shutdown on a remote service disconnects the runtime, never the owned processes.
 type Service interface {
 	ActiveWriters(sessionID string) ([]ActiveWriter, error)
+	// ListAll is List and whether it names every terminal, but for the oldest that are over (WithoutOldestClosed).
+	ListAll() ([]Snapshot, bool)
 	ResourceCounts() map[string]uint64
 	Create(ctx context.Context, request CreateRequest) (Snapshot, error)
 	BeginUpdate(transactionID string) error

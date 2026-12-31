@@ -418,7 +418,7 @@ type runtimeObservationSender struct {
 	// the server's lists show them without asking the host through an edge, and the answer names the sessions users
 	// closed or deleted, which the host then closes or deletes.
 	terminals interface {
-		List() []session.Snapshot
+		ListAll() (snapshots []session.Snapshot, all bool)
 		Close(context.Context, string) (session.Snapshot, error)
 		Delete(string) error
 	}
@@ -469,7 +469,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 			updaterState = &status
 		}
 	}
-	terminalStates, listed, deleted := s.terminalStates()
+	terminalStates, partial, listed, deleted := s.terminalStates()
 	services := s.machineServicesObservationWithin(ctx, within)
 	if s.leavesMachineServices(time.Now()) {
 		services = nil
@@ -485,7 +485,8 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // null when the list could not be read
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"`                   // null when the list could not be read
+		TerminalsPartial   bool                               `json:"terminal_sessions_partial,omitempty"` // terminals may be missing in it
 	}{
 		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -498,6 +499,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		RuntimeDiagnostics: s.runtimeDiagnostics(now, s.layers != nil),
 		Update:             s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
 		TerminalSessions:   terminalStates,
+		TerminalsPartial:   partial,
 	})
 	if err != nil {
 		return observationSnapshot{}, err
@@ -781,17 +783,17 @@ const (
 // terminalStates is each session's lifecycle state, process generation and whether anybody is attached; a change (create,
 // exit, close, restart) is sent at the next state poll, the first attach and the last detach within attachmentSettle.
 // Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
-// states by ID, and the terminals deleted by order since the last report, which out names as deleted.
-func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, listed map[string]session.State, deleted []string) {
+// states by ID, the terminals deleted by order since the last report, which out names as deleted, and whether out may lack terminals.
+func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, partial bool, listed map[string]session.State, deleted []string) {
 	if s.terminals == nil {
-		return nil, nil, nil
+		return nil, false, nil, nil
 	}
 	s.orderingMu.Lock()
 	deleted = slices.Clone(s.deletedTerminals)
 	s.orderingMu.Unlock()
-	snapshots := s.terminals.List()
+	snapshots, all := s.terminals.ListAll()
 	if snapshots == nil {
-		return nil, nil, nil // the list could not be read: an empty one would tell the server that every terminal is gone
+		return nil, false, nil, nil // the list could not be read: an empty one would tell the server that every terminal is gone
 	}
 	out, listed = make([]terminalStateObservation, 0, len(snapshots)+len(deleted)), make(map[string]session.State, len(snapshots))
 	for _, snapshot := range snapshots {
@@ -806,7 +808,7 @@ func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservat
 			out = append(out, terminalStateObservation{ID: id, State: session.Deleted})
 		}
 	}
-	return out, listed, deleted
+	return out, !all, listed, deleted
 }
 
 // rememberDeletedTerminal keeps id for the next report. One there is no room for is ordered again, and then unknown.

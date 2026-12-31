@@ -57,8 +57,9 @@ const attentionGap = "20 seconds"
 // ended ones whose history is still on the host. So a pending create of a listed session, a close of one listed as
 // closed or no longer listed, and a delete of one reported as deleted are settled, never a delete of a missing one; a
 // closed session the host does not have (it never started, or is gone) is closed; an open one the host had and no longer
-// lists is not confirmed any more, so lists show it unavailable and the next sweep asks the host.
-func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
+// lists is not confirmed any more, so lists show it unavailable and the next sweep asks the host. From a partial report,
+// one the host could not make whole, nothing is settled or closed because it is missing.
+func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, partial bool, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
 	if len(in) > maxTerminalStateObservations {
 		return nil, ErrTerminalStatesInvalid
 	}
@@ -82,10 +83,10 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  WHERE op.user_machine_id=$2 AND op.state='pending'
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (op.operation='create' AND op.terminal_session_id=ANY($3::text[])
-  OR op.operation='close' AND (op.terminal_session_id<>ALL($3::text[]) OR EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','deleted')))
+  OR op.operation='close' AND (NOT $8 AND op.terminal_session_id<>ALL($3::text[]) OR EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','deleted')))
   OR op.operation='delete_history' AND EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state='deleted'))),
  absent AS (UPDATE user_machine_terminal_sessions s SET runtime_state='closed',closed_at=coalesce(s.closed_at,now()),closed_reason=coalesce(s.closed_reason,'user_closed'),updated_at=now(),version=version+1
- WHERE s.user_machine_id=$2 AND s.deleted_at IS NULL AND s.desired_state<>'open' AND s.runtime_state NOT IN ('closed','exited','deleted') AND s.id<>ALL($3::text[])
+ WHERE s.user_machine_id=$2 AND s.deleted_at IS NULL AND s.desired_state<>'open' AND s.runtime_state NOT IN ('closed','exited','deleted') AND NOT $8 AND s.id<>ALL($3::text[])
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)),
  unlisted AS (UPDATE user_machine_terminal_sessions s SET last_runtime_sync_at=now()-`+terminalReportFreshSQL+`
  WHERE s.user_machine_id=$2 AND s.deleted_at IS NULL AND s.desired_state='open' AND s.runtime_state NOT IN ('closed','exited','deleted') AND s.id<>ALL($3::text[])
@@ -103,7 +104,7 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0) OR s.in_use<>o.in_use OR s.attention<>o.attention
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')
  RETURNING s.owner_account,s.attention<>'' AND s.attention_at=now() AS news)`+phonesToWake,
-		environment, machine, ids, states, generations, inUse, attention)
+		environment, machine, ids, states, generations, inUse, attention, partial)
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}

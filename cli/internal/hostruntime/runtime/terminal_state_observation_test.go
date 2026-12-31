@@ -33,6 +33,8 @@ func (f *fakeTerminalList) List() []session.Snapshot {
 	return slices.Clone(*f)
 }
 
+func (f *fakeTerminalList) ListAll() ([]session.Snapshot, bool) { return f.List(), true }
+
 func (f *fakeTerminalList) Close(_ context.Context, id string) (session.Snapshot, error) {
 	fakeTerminalMu.Lock()
 	defer fakeTerminalMu.Unlock()
@@ -148,6 +150,19 @@ func TestRuntimeObservationAppliesTerminalSessionOrders(t *testing.T) {
 	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || strings.Contains(string(snapshot.body), "ts_deleting") {
 		t.Fatalf("a session being deleted is reported: %s, %v", snapshot.body, err)
 	}
+	// A list that lacks terminals says so, and a whole one does not.
+	for want, list := range map[string]interface {
+		ListAll() ([]session.Snapshot, bool)
+		Close(context.Context, string) (session.Snapshot, error)
+		Delete(string) error
+	}{`"terminal_sessions_partial":true`: &partialTerminals{terminals}, `"terminal_sessions":[]`: &terminals} {
+		s.terminals = list
+		snapshot, err := s.snapshot(context.Background(), 0)
+		if err != nil || !strings.Contains(string(snapshot.body), want) || strings.Contains(string(snapshot.body), "partial") != strings.Contains(want, "partial") {
+			t.Fatalf("want %s: %s, %v", want, snapshot.body, err)
+		}
+	}
+	s.terminals = &terminals
 	// A list that could not be read says nothing.
 	terminals = nil
 	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || !strings.Contains(string(snapshot.body), `"terminal_sessions":null`) {
@@ -191,7 +206,11 @@ func (f *leftOutTerminals) Delete(id string) error {
 	return f.fakeTerminalList.Delete(id)
 }
 
-func (f *stuckTerminals) List() []session.Snapshot { return f.fakeTerminalList[:1] }
+func (f *stuckTerminals) ListAll() ([]session.Snapshot, bool) { return f.fakeTerminalList[:1], true }
+
+type partialTerminals struct{ fakeTerminalList }
+
+func (f *partialTerminals) ListAll() ([]session.Snapshot, bool) { return f.List(), false }
 
 // Orders never hold back the rest of the answer: a shell that will not end still lets the heartbeat be accepted (its
 // receipt, written after the policies, exists), a close that changes nothing on the server is sent again at most once, not
@@ -223,7 +242,7 @@ func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 	}))
 	defer server.Close()
 	sender := func(terminals interface {
-		List() []session.Snapshot
+		ListAll() ([]session.Snapshot, bool)
 		Close(context.Context, string) (session.Snapshot, error)
 		Delete(string) error
 	}, receipt string) *runtimeObservationSender {

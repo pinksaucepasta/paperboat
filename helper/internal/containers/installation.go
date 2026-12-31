@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
+// InstallationEpochs asks the server which process of each role it knows. A server that was just exchanged may not answer yet: it is
+// asked again until ctx ends, which then gives its last answer.
 func InstallationEpochs(ctx context.Context, dir string) (map[string]string, error) {
 	dirs, err := selfhost.ComponentDirectories(dir)
 	if err != nil {
@@ -22,7 +26,7 @@ func InstallationEpochs(ctx context.Context, dir string) (map[string]string, err
 		if err != nil {
 			return nil, err
 		}
-		state, err := client.readiness(ctx)
+		state, err := answeredReadiness(ctx, client.readiness)
 		client.http.CloseIdleConnections()
 		if err != nil {
 			return nil, err
@@ -30,6 +34,35 @@ func InstallationEpochs(ctx context.Context, dir string) (map[string]string, err
 		epochs[role] = state.ProcessEpoch
 	}
 	return epochs, nil
+}
+
+func answeredReadiness(ctx context.Context, readiness func(context.Context) (NodeReadiness, error)) (NodeReadiness, error) {
+	var last error
+	for {
+		state, err := readiness(ctx)
+		if err != nil && ctx.Err() != nil && last != nil {
+			return state, last // not that the time is over
+		}
+		if err == nil || !ServerAway(err) {
+			return state, err
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return state, last
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// ServerAway reports whether err says that the server gave no answer of its own: it restarts, or its database does.
+func ServerAway(err error) bool {
+	var answer ResponseError
+	if errors.As(err, &answer) {
+		return answer.Status >= http.StatusInternalServerError
+	}
+	var unanswered *url.Error
+	return errors.As(err, &unanswered)
 }
 
 // WaitInstallationReady checks every owned container and its exact authenticated

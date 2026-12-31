@@ -161,7 +161,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 		return err
 	}
 	if installArgs(dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
-		if _, err := selfhost.ReadConfig(dir); err == nil {
+		if _, err := waitNodeConfig(ctx, dir, nodeLockWait); err == nil {
 			return applyNode(ctx, o, dir, file, node, check, noService, out)
 		}
 	}
@@ -386,7 +386,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 		}
 		ports := ""
 		if c.BehindEdge {
-			node, err := selfhost.ReadConfig(dir)
+			node, err := waitNodeConfig(ctx, dir, nodeLockWait) // its service may just have started
 			if err != nil {
 				return servedError{withMessage("could not read the node's installation in "+dir+"; check that folder and run pbh apply again", err)}
 			}

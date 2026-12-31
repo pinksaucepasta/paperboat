@@ -884,7 +884,11 @@ func NewRouter(opts Options) http.Handler {
 		handler = opts.TelemetryHTTP.WrapFunc(telemetryRouteFamily, handler)
 	}
 	handler = accessLogWithHealth(opts.Logger, routes, newRouteHealth(opts.SupportReports, opts.Logger), handler)
-	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
+	var pageKeys func(context.Context) ([]string, error)
+	if opts.InstallationMachines != nil {
+		pageKeys = opts.InstallationMachines.PageKeys
+	}
+	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, pageKeys, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
 	handler = maintenanceGate(opts.Maintenance, opts.Config.HTTP.AllowedOrigins, handler)

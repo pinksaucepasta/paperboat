@@ -130,20 +130,14 @@ func TestPostgresRecordingsAfterAStorageChange(t *testing.T) {
 		t.Fatal("the recording copied anew does not open")
 	}
 
-	// A deletion that waits is carried out in the old storage before the change, or the admin is told that it was not.
+	// A deletion that waits is told, and carried out in the old storage only when the change goes on.
 	held := s3.Objects()
 	f.exec(`DELETE FROM paperboat.session_recordings WHERE id=$1`, half)
-	s3.Refuse("LIST")
-	if err := change("one", false); !errors.As(err, &left) || left.Deletions != 1 || s3.Objects() != held {
-		t.Fatalf("a deletion that cannot be carried out = %v", err)
+	if err := change("one", false); !errors.As(err, &left) || left.Recordings < 1 || left.Deletions != 1 || s3.Objects() != held {
+		t.Fatalf("a refused change = %v, %d objects of %d", err, s3.Objects(), held)
 	}
-	s3.Refuse("")
-	if err := change("one", false); !errors.As(err, &left) || left.Deletions != 0 || s3.Objects() != held-2 {
+	if err := change("one", true); err != nil || s3.Objects() != held-2 {
 		t.Fatalf("a deletion that waits = %v, %d objects of %d", err, s3.Objects(), held)
-	}
-
-	if err := change("one", true); err != nil {
-		t.Fatal(err)
 	}
 	if !opens(whole, 0) {
 		t.Fatal("after changing back the recording does not open")

@@ -36,7 +36,7 @@ func TestAServerThatRestartsIsWaitedFor(t *testing.T) {
 		{containers.JoinRefused{Code: "join_expired", Message: "expired"}, false},
 		{nil, false},
 	} {
-		if serverAway(c.err) != c.away {
+		if containers.ServerAway(c.err) != c.away {
 			t.Errorf("%v: away is not %v", c.err, c.away)
 		}
 	}
