@@ -362,3 +362,70 @@ func TestVaultLayerRefreshSealsTeamKeysOnlyToActiveReaders(t *testing.T) {
 		t.Fatalf("Team key reached a non-member device: n=%d err=%v", n, err)
 	}
 }
+
+type admissionControl struct {
+	*countedControl
+	waiting string
+	role    string
+}
+
+func (c admissionControl) GetTeam(context.Context, string) (api.Team, error) {
+	return api.Team{MyRole: c.role, MachineRequests: []api.TeamMachineAdmission{{MachineID: c.waiting, State: "pending"}}}, nil
+}
+func (c admissionControl) GetVaultPersonalScopes(context.Context) (api.VaultPersonalScopes, error) {
+	return api.VaultPersonalScopes{Scopes: []api.VaultScopeState{{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: c.account}}}, nil
+}
+
+func TestANewMachineIsGivenItsKeysAndAFailureLeavesNothingUnfinished(t *testing.T) {
+	v, c := newCountedVault(t, 2)
+	v.Client = admissionControl{countedControl: c}
+	c.refuse["machine_1"] = func(func()) error { return errors.New("no network") }
+	if n, err := v.DeliverMissing(t.Context()); err == nil || n != 0 || c.deliveries["machine_0"].Envelope == "" {
+		t.Fatalf("delivered %d, err %v", n, err)
+	}
+	record, err := c.store.LoadPasswordVault(v.Issuer, v.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer record.Clear()
+	if record.Operation != nil {
+		t.Fatal("a key nobody asked to send blocks the next change")
+	}
+	delete(c.refuse, "machine_1")
+	if _, err := v.DeliverMissing(t.Context()); err != nil || c.deliveries["machine_1"].Envelope == "" {
+		t.Fatalf("the next round did not reach the machine: %v", err)
+	}
+}
+
+func TestLockedVariablesAskTheServerNothing(t *testing.T) {
+	v, c := newCountedVault(t, 1)
+	v.Client = admissionControl{countedControl: c}
+	if err := v.Store.LockPasswordVault(v.Issuer, v.AccountID); err != nil {
+		t.Fatal(err)
+	}
+	c.taken()
+	if _, err := v.DeliverMissing(t.Context()); !errors.Is(err, ErrVaultLocked) {
+		t.Fatalf("err=%v", err)
+	}
+	if names, _ := c.taken(); len(names) != 0 {
+		t.Fatalf("asked %q", names)
+	}
+}
+
+func TestAMachineWaitingForApprovalIsLeftOut(t *testing.T) {
+	v, c := newCountedVault(t, 0)
+	for role, want := range map[string][]string{"admin": {"mine", "theirs", "team"}, "member": {"mine", "team"}} {
+		v.Client = admissionControl{countedControl: c, waiting: "waits", role: role}
+		left, err := v.withoutWaiting(t.Context(), "team_sync", []api.VaultLayerRecipient{
+			{MachineID: "waits", RecipientAccount: v.AccountID}, {MachineID: "mine", RecipientAccount: v.AccountID},
+			{MachineID: "theirs", RecipientAccount: "account_other"}, {MachineID: "team", RecipientAccount: "account_other", TeamOwned: true},
+		})
+		var got []string
+		for _, machine := range left {
+			got = append(got, machine.MachineID)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%s: left %q, err %v", role, got, err)
+		}
+	}
+}

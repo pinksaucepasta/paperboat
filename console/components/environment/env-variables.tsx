@@ -1,12 +1,12 @@
 "use client"
 
 import { FileArrowUpIcon, KeyIcon, LockSimpleIcon, PlusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { useDeferredValue, useMemo } from "react"
 import { useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { lockVault } from "@/lib/envvault/crypto"
+import { retryDelivery, useDeliveryFailure } from "@/lib/envvault/deliver"
 import { byName, loadVariables, usedOn } from "@/lib/envvault/places"
-import { placesMissingOn, sendKeys } from "@/lib/envvault/vault"
 import { EnvDialogs, type EnvDialog } from "@/components/environment/env-dialogs"
 import { EnvGate } from "@/components/environment/env-gate"
 import { usePlaceLabel, useTeamVariables } from "@/components/environment/env-place"
@@ -161,33 +161,26 @@ function VariableList({
           )}
         </p>
       )}
-      {machineId && list.data && rows.length > 0 && <Waiting workspace={workspace.id} machineId={machineId} />}
+      {machineId && list.data && rows.length > 0 && <NotDelivered machineId={machineId} />}
       <EnvDialogs dialog={dialog} items={items} label={label} onOpen={setDialog} onClose={() => setDialog(null)} />
     </section>
   )
 }
 
-/** A machine added after its variables were set has no key to them until someone who does sends it. */
-function Waiting({ workspace, machineId }: { workspace: string; machineId: string }) {
-  const client = useQueryClient()
-  const key = ["env-waiting", workspace, machineId]
-  const missing = useApiQuery({ queryKey: key, queryFn: ({ signal }) => placesMissingOn(machineId, workspace, signal) })
-  const send = useMutation({
-    mutationFn: () => sendKeys(missing.data!),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
-  })
-  if (!missing.data?.length) return null
+/** New machines get their keys by themselves (lib/envvault/deliver.ts); this says why one did not. */
+function NotDelivered({ machineId }: { machineId: string }) {
+  const failure = useDeliveryFailure(machineId)
+  const send = useMutation({ mutationFn: () => retryDelivery(machineId) })
+  if (!failure) return null
   return (
     <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm" data-env-waiting>
-      <span className="min-w-0 flex-1">This machine hasn’t been given all of these yet.</span>
+      <span className="min-w-0 flex-1">This machine couldn’t be given all of these.</span>
       <Button variant="outline" size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
         {send.isPending ? "Sending…" : "Send them"}
       </Button>
-      {send.isError && (
-        <p className="w-full text-destructive">
-          <ErrorMessage error={send.error} />
-        </p>
-      )}
+      <p className="w-full text-destructive">
+        <ErrorMessage error={failure} />
+      </p>
     </div>
   )
 }

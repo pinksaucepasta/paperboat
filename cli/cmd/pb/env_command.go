@@ -324,6 +324,7 @@ func environmentVariablesCobraCommand() *cobra.Command {
 	addEnvironmentNamesCommand(root)
 	addVaultScopeCommands(root)
 	addPasswordVaultCommands(root)
+	root.AddCommand(envDeliverCommand())
 	addNamedVaultCommands(root)
 	addEnvironmentHookCommand(root)
 	addEnvironmentRunCommands(root)

@@ -103,6 +103,7 @@ func listEnvironmentVariables(command *cobra.Command, team, requestedMachine str
 			entries = append(entries, environmentVariableEntry{Name: name, SetFor: setFor, MachineID: place.machine, MachineName: names[place.machine], label: label, rank: rank})
 		}
 	}
+	defer deliverENVForService(ctx, manager)
 	sortEnvironmentVariables(entries, target.machine != "")
 	if jsonOutput {
 		metadata, err := readVaultScopeMetadata(ctx, manager, target)

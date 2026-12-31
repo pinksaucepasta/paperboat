@@ -421,7 +421,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		inboxEvents := events.hub.Subscribe(machineevents.TopicTeamInbox) // the menu bar app's Inbox counts
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
-		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too
+		environmentEvents := events.hub.Subscribe(machineevents.TopicInventory) // a new machine may have ENV to get
+		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork)   // mesh joins move it too
 		go func() {
 			defer safego.Report()
 			for {
@@ -437,6 +438,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return err
 		}
 		defer events.stop(context.WithoutCancel(ctx))
+		if profileErr == nil {
+			go deliverEnvironment(ctx, pbRunner(cfg.Path()), environmentEvents.Changed(), environmentDeliverGap)
+		}
 		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.
 		if _, isRecipe, _ := recipekey.Load(cfg.Path()); isRecipe && source.SourceMachineID != "" {
