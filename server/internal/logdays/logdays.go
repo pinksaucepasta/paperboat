@@ -24,7 +24,7 @@ const (
 	Maximum = 3650
 )
 
-// ErrDeletes: a shorter time deletes entries, and the admin did not say that this is meant.
+// ErrDeletes means: a shorter time deletes entries, and the admin did not say that this is meant.
 var ErrDeletes = errors.New("a shorter time deletes older entries")
 
 // Invalid says which time cannot be used.

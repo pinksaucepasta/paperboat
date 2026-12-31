@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// ErrDeletes: older backups are deleted, and the admin did not say that this is meant.
+// ErrDeletes means: older backups are deleted, and the admin did not say that this is meant.
 var ErrDeletes = errors.New("older backups are deleted")
 
 // Invalid says what cannot be used.

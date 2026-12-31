@@ -9,10 +9,7 @@ const down: Record<string, string> = {
 }
 
 export type IntegrationState =
-  | { kind: "not_configured" }
-  | { kind: "key_needed" }
-  | { kind: "down"; provider: string }
-  | { kind: "other" }
+  { kind: "not_configured" } | { kind: "key_needed" } | { kind: "down"; provider: string } | { kind: "other" }
 
 export function integrationState(code: string): IntegrationState {
   if (code.endsWith("_not_configured")) return { kind: "not_configured" }

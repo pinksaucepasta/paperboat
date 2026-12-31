@@ -41,10 +41,10 @@ func (s Sources) Current(ctx context.Context) (Source, error) {
 	return s.Own, nil
 }
 
-// ErrKeyNeeded: the stored personal API key must not go to another host.
+// ErrKeyNeeded means: the stored personal API key must not go to another host.
 var ErrKeyNeeded = errors.New("another PostHog needs its personal API key")
 
-// ErrKeyLost: the stored personal API key was encrypted with a key this server no longer has.
+// ErrKeyLost means: the stored personal API key was encrypted with a key this server no longer has.
 var ErrKeyLost = errors.New("the personal API key can no longer be decrypted")
 
 // Shown is what the admin panel shows: never the personal API key.

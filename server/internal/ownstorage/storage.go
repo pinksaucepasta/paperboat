@@ -17,7 +17,7 @@ import (
 // Setting is the S3 an admin set in the admin panel (serversettings): a Place, its secret key the setting's secret.
 const Setting = "file_storage"
 
-// ErrKeyLost: the stored secret key was encrypted with a key this server no longer has.
+// ErrKeyLost means: the stored secret key was encrypted with a key this server no longer has.
 var ErrKeyLost = errors.New("the file storage's secret key can no longer be decrypted")
 
 // Place is one bucket, with the keys to it.
