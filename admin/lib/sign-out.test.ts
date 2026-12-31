@@ -26,3 +26,18 @@ test("the CSRF token goes only when the server ended the session", async () => {
     expect(answer.headers.getSetCookie().some((cookie) => cookie.startsWith("pb-admin-csrf=;"))).toBe(cleared)
   }
 })
+
+// The code makes the pending session a new one with its own CSRF token, which the page never sees.
+test("the second factor's answer renews the CSRF cookie", async () => {
+  for (const step of ["mfa/verify", "mfa/enroll/confirm"]) {
+    const url = `https://admin.example.test/api/v1/operator/${step}`
+    globalThis.fetch = (async () =>
+      Response.json({ data: { mfa: "verified", csrf_token: "new" } })) as unknown as typeof fetch
+    const request = new Request(url, { method: "POST", headers: { origin: "https://admin.example.test" }, body: "{}" })
+    const answer = await relay.POST(Object.assign(request, { nextUrl: new URL(url) }) as never, {
+      params: Promise.resolve({ path: ["operator", ...step.split("/")] }),
+    })
+    expect(answer.headers.getSetCookie().some((cookie) => cookie.startsWith("pb-admin-csrf=new;"))).toBe(true)
+    expect(await answer.json()).toEqual({ data: { mfa: "verified" } })
+  }
+})

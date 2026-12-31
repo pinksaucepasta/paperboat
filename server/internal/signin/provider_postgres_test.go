@@ -33,10 +33,104 @@ func (s *Service) provider(t *testing.T, ctx context.Context, f *oidclogintest.I
 	return p
 }
 
+// startTrip starts one for signing in, or for somebody who proves with the password that they may connect the provider.
+func (s *Service) startTrip(ctx context.Context, id, purpose, userID string) (address, browser string, err error) {
+	if purpose == PurposeConnect {
+		return s.ConnectProvider(ctx, id, userID, Proof{Password: testPassword})
+	}
+	return s.StartProvider(ctx, id, purpose)
+}
+
+// A session alone, which somebody may have stolen, adds no way to sign in.
+func TestAddingAWayToSignInNeedsProof(t *testing.T) {
+	s, ctx := testService(t)
+	f := oidclogintest.New(t)
+	p := s.provider(t, ctx, f, false, true)
+	id, _ := s.account(t, ctx)
+	if _, err := s.SetupFactor(ctx, Person{UserID: id}, Proof{SignedInAt: time.Now()}); err != ErrWrongCredentials {
+		t.Fatalf("an authenticator that would lock the owner out: %v", err)
+	}
+	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
+	connect := func(proof Proof) error {
+		_, _, err := s.ConnectProvider(ctx, p.ID, id, proof)
+		return err
+	}
+	now := time.Now()
+	if err := connect(Proof{SignedInAt: now}); err != ErrWrongCredentials {
+		t.Fatalf("without the password: %v", err)
+	}
+	if err := connect(Proof{Password: testPassword, SignedInAt: now}); err != ErrWrongCode {
+		t.Fatalf("without a code: %v", err)
+	}
+	code, _ := credentials.TOTPCode(secret, now)
+	if err := connect(Proof{Password: testPassword, Code: code}); err != nil {
+		t.Fatalf("with both: %v", err)
+	}
+	if _, _, err := s.StartProvider(ctx, p.ID, PurposeConnect); err != ErrInvalid {
+		t.Fatalf("as an ordinary trip: %v", err)
+	}
+
+	// With neither, a sign-in just now is the proof; an authenticator first is no way round it.
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET password_hash=NULL WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `DELETE FROM paperboat.user_totp WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	adds := map[string]func(at time.Time) error{
+		"a provider": func(at time.Time) error { return connect(Proof{SignedInAt: at}) },
+		"a passkey": func(at time.Time) error {
+			_, err := s.StartPasskey(ctx, id, Proof{SignedInAt: at})
+			return passkeyError(err)
+		},
+		"an authenticator": func(at time.Time) error {
+			_, err := s.SetupFactor(ctx, Person{UserID: id}, Proof{SignedInAt: at})
+			return err
+		},
+	}
+	for what, add := range adds {
+		for _, old := range []time.Time{{}, now.Add(-recentSignIn - time.Second)} {
+			if err := add(old); !errors.Is(err, ErrSignInAgain) {
+				t.Errorf("%s with an old sign-in: %v", what, err)
+			}
+		}
+		if err := add(time.Now()); err != nil {
+			t.Errorf("%s after a sign-in just now: %v", what, err)
+		}
+	}
+	if err := s.ChangePassword(ctx, id, "", Proof{SignedInAt: now.Add(-time.Hour)}, testPassword); err != ErrSignInAgain {
+		t.Errorf("a first password with an old sign-in: %v", err)
+	}
+	if err := s.ChangePassword(ctx, id, "", Proof{SignedInAt: time.Now()}, testPassword); err != nil {
+		t.Errorf("a first password after a sign-in just now: %v", err)
+	}
+}
+
+// Where passwords are switched off nobody is asked for theirs: it signs in nowhere and cannot be reset.
+func TestAPasswordThatIsSwitchedOffIsNoProof(t *testing.T) {
+	s, ctx := testService(t)
+	f := oidclogintest.New(t)
+	p := s.provider(t, ctx, f, false, true)
+	id, _ := s.account(t, ctx)
+	s.set(t, func(r *signinrules.Rules) { r.Password = false })
+	if m, err := s.Methods(ctx, id); err != nil || m.Password {
+		t.Fatalf("the page asks for it: %+v %v", m, err)
+	}
+	if _, _, err := s.ConnectProvider(ctx, p.ID, id, Proof{SignedInAt: time.Now()}); err != nil {
+		t.Fatalf("after a sign-in just now: %v", err)
+	}
+	if _, _, err := s.ConnectProvider(ctx, p.ID, id, Proof{Password: testPassword}); err != ErrSignInAgain {
+		t.Fatalf("with the password and an old sign-in: %v", err)
+	}
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, SignedInAt: time.Now()}, testPassword+" 2"); err != ErrPasswordOff {
+		t.Fatalf("a new password nobody can use: %v", err)
+	}
+}
+
 // trip goes to the provider and returns what comes back: the state, and the cookie of this browser.
 func (s *Service) trip(t *testing.T, ctx context.Context, f *oidclogintest.Issuer, id, purpose, userID string) (state, browser string) {
 	t.Helper()
-	address, browser, err := s.StartProvider(ctx, id, purpose, userID)
+	address, browser, err := s.startTrip(ctx, id, purpose, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,10 +292,11 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _ := credentials.TOTPCode(enrollment.Secret, time.Now())
-	if _, _, err = s.Operators.EnrollConfirm(ctx, out.Operator.Token, out.Operator.CSRF, code); err != nil {
+	_, full, err := s.Operators.EnrollConfirm(ctx, out.Operator.Token, out.Operator.CSRF, code)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Operators.Authenticate(ctx, out.Operator.Token, "", false); err != nil {
+	if _, err = s.Operators.Authenticate(ctx, full.Token, "", false); err != nil {
 		t.Fatalf("this session works from anywhere: %v", err)
 	}
 	// One account, one second factor: the console asks for it now too, and the admin cannot turn it off.

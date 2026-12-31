@@ -4076,6 +4076,7 @@ login_refused
 login_rotate_before
 login_user
 logon
+logout
 logout_survival
 logout_token
 logout_token_invalid
@@ -5488,6 +5489,7 @@ passkey
 passkey_known
 passkey_limit
 passkey_refused
+passkey_unknown
 passkeys
 passphrase
 password

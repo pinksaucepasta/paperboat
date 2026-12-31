@@ -53,6 +53,7 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
   hashes are stored) and completes the session.
 - Later sign-ins: `POST /v1/operator/mfa/verify` with a TOTP code or an unused
   recovery code. A code works once (a replayed step is refused).
+- Either answer carries a new cookie and a new `csrf_token`: the pending session's stop working.
 - `POST /v1/operator/mfa/recovery-codes` with a fresh TOTP code (from a complete
   session) replaces the recovery codes; the old ones stop working.
 - `POST /v1/operator/password` changes your own password (present password and a fresh

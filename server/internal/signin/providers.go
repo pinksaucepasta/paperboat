@@ -81,10 +81,18 @@ func (s *Service) client(p provider, purpose string) oidclogin.Provider {
 	return oidclogin.Provider{Issuer: p.issuer, ClientID: p.clientID, Secret: p.secret, RedirectURL: s.callbackURL(p.id, purpose)}
 }
 
-// StartProvider begins a trip: the provider's page to open, and the cookie that binds the way back to this browser. userID is
-// who connects the provider.
-func (s *Service) StartProvider(ctx context.Context, id, purpose, userID string) (address, browser string, err error) {
-	if purpose != PurposeSignIn && purpose != PurposeAdminPanel && (purpose != PurposeConnect || userID == "") {
+// ConnectProvider begins the trip of a signed-in person who connects the provider, as StartProvider does. It adds a way in, so
+// it needs the proof that a new password and a passkey need.
+func (s *Service) ConnectProvider(ctx context.Context, id, userID string, p Proof) (address, browser string, err error) {
+	if err = s.proven(ctx, userID, p, func(context.Context, *db.Tx) error { return nil }); err != nil {
+		return "", "", err
+	}
+	return s.start(ctx, id, PurposeConnect, userID)
+}
+
+// StartProvider begins a trip: the provider's page to open, and the cookie that binds the way back to this browser.
+func (s *Service) StartProvider(ctx context.Context, id, purpose string) (address, browser string, err error) {
+	if purpose != PurposeSignIn && purpose != PurposeAdminPanel {
 		return "", "", ErrInvalid
 	}
 	if purpose == PurposeSignIn {
@@ -92,6 +100,10 @@ func (s *Service) StartProvider(ctx context.Context, id, purpose, userID string)
 			return "", "", err
 		}
 	}
+	return s.start(ctx, id, purpose, "")
+}
+
+func (s *Service) start(ctx context.Context, id, purpose, userID string) (address, browser string, err error) {
 	p, err := scanProvider(s.Store.Pool().QueryRow(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers WHERE id=$1 AND enabled`, id))
 	if err != nil {
 		return "", "", err

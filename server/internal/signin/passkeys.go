@@ -19,6 +19,7 @@ import (
 // passkeyError says a refusal of package passkeys in this package's words.
 func passkeyError(err error) error {
 	for _, known := range []struct{ is, says error }{
+		{passkeys.ErrUnknown, fmt.Errorf("%w: %w", ErrPasskeyUnknown, ErrPasskeyRefused)}, {passkeys.ErrLast, ErrLastMethod},
 		{passkeys.ErrRefused, ErrPasskeyRefused}, {passkeys.ErrLimit, ErrPasskeyLimit}, {passkeys.ErrKnown, ErrPasskeyKnown},
 		{passkeys.ErrExpired, ErrExpired}, {passkeys.ErrNotFound, ErrNotFound}, {passkeys.ErrName, ErrInvalid}, {passkeys.ErrOff, ErrNotFound},
 	} {
@@ -38,7 +39,7 @@ func (s *Service) StartPasskeySignIn(ctx context.Context) (any, error) {
 	return options, passkeyError(err)
 }
 
-// PasskeySignIn answers ErrPasskeyRefused for a passkey that is unknown or wrong, and for a disabled account.
+// PasskeySignIn answers ErrPasskeyRefused for a passkey that is wrong or unknown (then ErrPasskeyUnknown too), and for a disabled account.
 func (s *Service) PasskeySignIn(ctx context.Context, response []byte) (out Outcome, err error) {
 	if _, err = s.passwordRules(ctx); err != nil {
 		return Outcome{}, err
@@ -111,19 +112,11 @@ func (s *Service) PasskeysOf(ctx context.Context, userID string) (passkeys.List,
 }
 
 // StartPasskey is what the browser is asked to make a passkey with, for a signed-in person who proves who they are again.
-func (s *Service) StartPasskey(ctx context.Context, userID, current, code string) (options any, err error) {
+func (s *Service) StartPasskey(ctx context.Context, userID string, p Proof) (options any, err error) {
 	if _, err = s.passwordRules(ctx); err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, byID, userID, current)
-	if err != nil {
-		return nil, err
-	}
-	var refused error
-	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		if refused, err = s.proveTx(ctx, tx, c, userID, code); err != nil || refused != nil {
-			return err
-		}
+	err = s.proven(ctx, userID, p, func(ctx context.Context, tx *db.Tx) error {
 		name, err := emailTx(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -131,9 +124,6 @@ func (s *Service) StartPasskey(ctx context.Context, userID, current, code string
 		options, err = s.Passkeys.StartAddTx(ctx, tx, userID, name)
 		return err
 	})
-	if err == nil {
-		err = refused
-	}
 	if err != nil {
 		return nil, passkeyError(err)
 	}

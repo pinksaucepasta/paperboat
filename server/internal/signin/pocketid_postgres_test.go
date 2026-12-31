@@ -90,7 +90,7 @@ func (p pocketID) again(browser *http.Client) *http.Client {
 // trip opens the address of a sign-in in the person's browser and brings back what Pocket ID sends to callback.
 func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id, purpose, callback, userID string) (Outcome, error) {
 	p.t.Helper()
-	address, cookie, err := s.StartProvider(ctx, id, purpose, userID)
+	address, cookie, err := s.startTrip(ctx, id, purpose, userID)
 	if err != nil {
 		p.t.Fatal(err)
 	}

@@ -52,7 +52,9 @@ const (
 	ErrName             Error = "name_required"
 	ErrInvalid          Error = "invalid_request"
 	ErrForbidden        Error = "forbidden"
+	ErrSignInAgain      Error = "reauthentication_required"
 	ErrPasskeyRefused   Error = "passkey_refused"
+	ErrPasskeyUnknown   Error = "passkey_unknown"
 	ErrPasskeyLimit     Error = "passkey_limit"
 	ErrPasskeyKnown     Error = "passkey_known"
 
@@ -125,7 +127,7 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 		return Outcome{}, err
 	}
 	if enrolled && method != methodPasskey { // a passkey is both factors
-		// Wrong codes share the count of wrong passwords, so only the right code clears it.
+		// Only the right code clears the count of wrong ones.
 		return s.pendingTx(ctx, tx, userID, stepFactor, method)
 	}
 	required, err := factorRequiredTx(ctx, tx, userID)
@@ -205,12 +207,17 @@ func dropWaitingTx(ctx context.Context, tx *db.Tx, cookie string) error {
 	return err
 }
 
-// failTx counts a wrong password or code and records it.
-func (s *Service) failTx(ctx context.Context, tx *db.Tx, userID, what string) (locked bool, err error) {
-	if locked, err = credentials.People.Fail(ctx, tx, userID); err != nil {
-		return locked, err
+// failTx counts a wrong code and records it.
+func (s *Service) failTx(ctx context.Context, tx *db.Tx, userID string) error {
+	locked, err := credentials.People.Fail(ctx, tx, userID)
+	if err != nil {
+		return err
 	}
-	return locked, s.eventTx(ctx, tx, userID, "user.sign_in_failed", map[string]any{"wrong": what, "locked": locked})
+	return s.failedTx(ctx, tx, userID, "code", locked)
+}
+
+func (s *Service) failedTx(ctx context.Context, tx *db.Tx, userID, what string, locked bool) error {
+	return s.eventTx(ctx, tx, userID, "user.sign_in_failed", map[string]any{"wrong": what, "locked": locked})
 }
 
 func (s *Service) eventTx(ctx context.Context, tx *db.Tx, userID, event string, metadata map[string]any) error {
