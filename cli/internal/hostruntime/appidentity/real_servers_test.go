@@ -127,7 +127,7 @@ func TestRealPythonServersGetNoForgedNames(t *testing.T) {
 		checkRealServer(t, startServer(t, python, script, "http.server"), "no such method")
 	})
 	// These two are installed by tools/ci-job.sh (cli, real servers step).
-	for name, fooled := range map[string][]string{"gunicorn": {"LF in the target"}, "waitress": {"POST, any target", "any method", "any method, odd"}} {
+	for name, fooled := range map[string][]string{"gunicorn": {"LF in the target"}, "waitress": {"POST, any target", "any method"}} {
 		t.Run(name, func(t *testing.T) {
 			if exec.Command(python, "-c", "import "+name+", "+name+map[string]string{"gunicorn": ".app.base"}[name]).Run() != nil {
 				t.Skip("no " + name + " on this machine")
