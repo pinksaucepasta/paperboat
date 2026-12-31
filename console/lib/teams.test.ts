@@ -19,10 +19,11 @@ test("members are their names; the e-mail stands in for a missing name and tells
 })
 
 test("an access box is ticked for all, mixed for some and fixed by the policy; only what was touched is sent", () => {
-  const ana = { granted: ["terminal" as const], policy: ["exec" as const], blocked: [] }
-  const ben = { granted: [], policy: ["exec" as const, "files" as const], blocked: [] }
+  const ana = { granted: ["terminal" as const], policy: ["exec" as const], blocked: [], always: [] }
+  const ben = { granted: [], policy: ["exec" as const, "files" as const], blocked: [], always: [] }
   expect(accessBox([ana, ben], "exec", undefined)).toEqual({
     byPolicy: [ana, ben],
+    always: [],
     blocked: [],
     fixed: true,
     checked: true,
@@ -30,6 +31,7 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   })
   expect(accessBox([ana, ben], "terminal", undefined)).toEqual({
     byPolicy: [],
+    always: [],
     blocked: [],
     fixed: false,
     checked: false,
@@ -38,7 +40,7 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
   expect(accessBox([ana, ben], "files", undefined)).toMatchObject({ byPolicy: [ben], fixed: false, mixed: true })
   expect(accessBox([ana, ben], "terminal", true)).toMatchObject({ checked: true, mixed: false })
   // What a deny takes is not ticked although it was given by hand, and ticking cannot change it.
-  const denied = { granted: ["files" as const], policy: [], blocked: ["files" as const] }
+  const denied = { granted: ["files" as const], policy: [], blocked: ["files" as const], always: [] }
   expect(accessBox([denied], "files", undefined)).toMatchObject({
     blocked: [denied],
     fixed: true,
@@ -51,7 +53,7 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
     remove: ["terminal"],
   })
   // A box the policy fixes cannot be cleared.
-  expect(accessChange([{ granted: ["exec"], policy: ["exec"], blocked: [] }], { exec: false })).toEqual({
+  expect(accessChange([{ granted: ["exec"], policy: ["exec"], blocked: [], always: [] }], { exec: false })).toEqual({
     add: [],
     remove: [],
   })
@@ -62,12 +64,13 @@ test("an access box is ticked for all, mixed for some and fixed by the policy; o
 test("a click on a box that is not fixed always changes something, whoever a deny keeps from the action", () => {
   const id = "exec" as const
   const kinds = [
-    { granted: [], policy: [], blocked: [] },
-    { granted: [id], policy: [], blocked: [] },
-    { granted: [], policy: [id], blocked: [] },
-    { granted: [id], policy: [id], blocked: [] },
-    { granted: [], policy: [], blocked: [id] },
-    { granted: [id], policy: [], blocked: [id] },
+    { granted: [], policy: [], blocked: [], always: [] },
+    { granted: [id], policy: [], blocked: [], always: [] },
+    { granted: [], policy: [id], blocked: [], always: [] },
+    { granted: [id], policy: [id], blocked: [], always: [] },
+    { granted: [], policy: [], blocked: [id], always: [] },
+    { granted: [id], policy: [], blocked: [id], always: [] },
+    { granted: [], policy: [], blocked: [], always: [id] },
   ]
   for (const a of kinds)
     for (const b of kinds) {
@@ -81,6 +84,9 @@ test("a click on a box that is not fixed always changes something, whoever a den
   // Ana has it by hand and is blocked, Ben has it: the box is Ben's, and clearing it can be saved.
   expect(accessBox([kinds[5], kinds[1]], id, undefined)).toMatchObject({ checked: true, mixed: false, fixed: false })
   expect(accessChange([kinds[5], kinds[1]], { [id]: false })).toEqual({ add: [], remove: [id] })
+  // The machine's owner has it whatever is ticked: fixed for them alone, still to choose for the other.
+  expect(accessBox([kinds[6]], id, undefined)).toMatchObject({ always: [kinds[6]], checked: true, fixed: true })
+  expect(accessBox([kinds[6], kinds[0]], id, undefined)).toMatchObject({ mixed: true, fixed: false })
   // The policy gives it to one and blocks the other: nothing is left to choose.
   expect(accessBox([kinds[2], kinds[4]], id, undefined)).toMatchObject({ checked: true, fixed: true })
 })

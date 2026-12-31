@@ -296,7 +296,7 @@ export const machineCapabilities = [
   {
     id: "private_access",
     label: "Private network access",
-    hint: "Reach its services (ports 80, 443 and 1024 and up) over the private network, encrypted end to end.",
+    hint: "Reach its services over the private network, encrypted end to end.",
   },
 ] as const
 
@@ -325,14 +325,21 @@ export const machineAccessOfQuery = (team: string, machine: string, accounts: st
     staleTime: 0,
   })
 
-export type MachineAccessEntry = Pick<Schemas["TeamMachineAccess"]["items"][number], "granted" | "policy" | "blocked">
+export type MachineAccessEntry = Pick<
+  Schemas["TeamMachineAccess"]["items"][number],
+  "granted" | "policy" | "blocked" | "always"
+>
+
+/** Whether somebody has an action whatever is ticked here: by the policy, or because the machine is theirs. */
+const settled = (entry: MachineAccessEntry, id: MachineCapability) =>
+  entry.policy.includes(id) || entry.always.includes(id)
 
 /** The people one access change can be about (the server's limit). */
 export const maximumAccessPeople = 100
 
 /**
  * One action's box for the chosen people, about those of them whom a deny does not keep from it: ticked when all of them
- * have it, mixed when only some do; fixed when the policy decides it for everybody chosen. `touched` is what the person
+ * have it, mixed when only some do; fixed when the policy or owning the machine decides it for everybody chosen. `touched` is what the person
  * ticked (true) or cleared (false); it counts only while saving it would change something.
  */
 export function accessBox<Entry extends MachineAccessEntry>(
@@ -341,15 +348,17 @@ export function accessBox<Entry extends MachineAccessEntry>(
   touched: boolean | undefined,
 ) {
   const byPolicy = entries.filter((entry) => entry.policy.includes(id))
+  const always = entries.filter((entry) => entry.always.includes(id))
   const blocked = entries.filter((entry) => entry.blocked.includes(id))
   const open = entries.filter((entry) => !entry.blocked.includes(id))
-  const have = open.filter((entry) => entry.policy.includes(id) || entry.granted.includes(id)).length
+  const have = open.filter((entry) => settled(entry, id) || entry.granted.includes(id)).length
   const { add, remove } = accessChange(entries, { [id]: touched })
   const wanted = add.length || remove.length ? touched : undefined
   return {
     byPolicy,
+    always,
     blocked,
-    fixed: entries.length > 0 && open.every((entry) => entry.policy.includes(id)),
+    fixed: entries.length > 0 && open.every((entry) => settled(entry, id)),
     checked: wanted ?? (open.length > 0 && have === open.length),
     mixed: wanted === undefined && have > 0 && have < open.length,
   }
@@ -368,8 +377,8 @@ export function accessChange(entries: MachineAccessEntry[], touched: Partial<Rec
       .map((capability) => capability.id)
       .filter((id) => touched[id] === on && entries.some((entry) => !entry.blocked.includes(id) && has(entry, id)))
   return {
-    add: changes(true, (entry, id) => !entry.policy.includes(id) && !entry.granted.includes(id)),
-    remove: changes(false, (entry, id) => !entry.policy.includes(id) && entry.granted.includes(id)),
+    add: changes(true, (entry, id) => !settled(entry, id) && !entry.granted.includes(id)),
+    remove: changes(false, (entry, id) => !settled(entry, id) && entry.granted.includes(id)),
   }
 }
 

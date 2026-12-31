@@ -29,12 +29,13 @@ type MachineAccess struct {
 
 // MachineAccessEntry is what everybody in the team (AccountID empty) or one member may do on a machine: Granted is given
 // there by hand and can be changed there, Policy is given by the policy's other rules, Blocked is what a deny takes away,
-// granted or not.
+// granted or not. Always is what the machine's owner has whatever the team's policy says; it is in neither of those two.
 type MachineAccessEntry struct {
 	AccountID string   `json:"account_id"`
 	Granted   []string `json:"granted"`
 	Policy    []string `json:"policy"`
 	Blocked   []string `json:"blocked"`
+	Always    []string `json:"always"`
 }
 
 // MachineAccessDetail is one machine's entries, everybody first.
@@ -240,6 +241,16 @@ func blockedActions(c policy.Compiled, inv policy.Inventory, account, machine st
 	})
 }
 
+// ownersActions are the machine actions account has in the team for owning m, whatever the team's policy says: tunnels
+// (workspace_publisher_host_capability_allowed), unless their Personal policy turns them off. The others follow the
+// policy of the workspace they work in.
+func ownersActions(m policy.Machine, account string) []string {
+	if m.PersonalOwner != account || slices.Contains(m.Off, "tunnel_manage") || slices.Contains(m.OwnerOff, "tunnel_manage") {
+		return []string{}
+	}
+	return []string{"tunnel_manage"}
+}
+
 // MachineAccessList pages who has access to each machine of the team, by machine ID: every machine for who reads the
 // policy, else the ones account shared.
 func (s *Service) MachineAccessList(ctx context.Context, account, team, cursor string, limit int) (paging.Page[MachineAccess], error) {
@@ -332,13 +343,16 @@ func (s *Service) MachineAccess(ctx context.Context, account, team, machine stri
 			return errs
 		}
 		target := "machine:" + inv.MachineName(machine)
-		out.Items = append(out.Items, MachineAccessEntry{Granted: simpleActions(d, "role:member", target), Policy: givenByPolicy(rest, inv, "", machine), Blocked: blockedActions(whole, inv, "", machine)})
+		out.Items = append(out.Items, MachineAccessEntry{Granted: simpleActions(d, "role:member", target), Policy: givenByPolicy(rest, inv, "", machine), Blocked: blockedActions(whole, inv, "", machine), Always: []string{}})
 		for _, id := range accounts {
 			subject, ok := accessSubject(inv, id)
 			if !ok {
 				return ErrNotFound
 			}
-			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Policy: givenByPolicy(rest, inv, id, machine), Blocked: blockedActions(whole, inv, id, machine)})
+			always := ownersActions(inv.Machines[0], id)
+			others := func(action string) bool { return !slices.Contains(always, action) }
+			out.Items = append(out.Items, MachineAccessEntry{AccountID: id, Granted: simpleActions(d, subject, target), Always: always,
+				Policy: kept(givenByPolicy(rest, inv, id, machine), others), Blocked: kept(blockedActions(whole, inv, id, machine), others)})
 		}
 		return nil
 	})
