@@ -55,7 +55,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -733,15 +732,8 @@ func New(opts Options) (*App, error) {
 		edgeControlService.SetNodeReports(supportService)
 	}
 	reporterTransferred := false
-	healthMonitor, err := jobmonitor.New(jobmonitor.Config{Enabled: opts.Config.Reporting.Enabled && opts.Config.Reporting.HealthMonitor != "", DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Slug: opts.Config.Reporting.HealthMonitor, Logger: opts.Logger})
-	if err != nil {
-		supportService.Close()
-		_ = store.Close()
-		return nil, err
-	}
 	defer func() {
 		if !reporterTransferred {
-			healthMonitor.Close()
 			supportService.Close()
 		}
 	}()
@@ -1047,7 +1039,7 @@ func New(opts Options) (*App, error) {
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
-		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, healthMonitor, progress), progress),
+		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, progress), progress),
 		observedWorker(supportService, "worker_breakglass", func(ctx context.Context) error { return breakGlass.Run(ctx, opts.Config.BreakGlass.Interval) }, progress),
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),
@@ -1290,7 +1282,6 @@ func New(opts Options) (*App, error) {
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,
 		supportReports:       supportService,
-		healthMonitor:        healthMonitor,
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,

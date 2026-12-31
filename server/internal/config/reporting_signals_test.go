@@ -45,21 +45,3 @@ func TestReportingFleetConfiguration(t *testing.T) {
 		}
 	}
 }
-
-func TestReportingHealthMonitorRequiresExplicitEnabledReporting(t *testing.T) {
-	c := Default()
-	c.Reporting.HealthMonitor = "paperboat-health"
-	if c.Validate() == nil {
-		t.Fatal("monitor enabled without reporting")
-	}
-	c.Reporting.Enabled = true
-	c.Reporting.Release = "test"
-	c.Secrets.SentryDSN = "https://public@example.test/1"
-	if err := c.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	c.Reporting.HealthMonitor = "private.example.test"
-	if c.Validate() == nil {
-		t.Fatal("invalid monitor accepted")
-	}
-}

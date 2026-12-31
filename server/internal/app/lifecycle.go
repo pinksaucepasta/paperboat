@@ -99,7 +99,6 @@ func publicURLSecure(raw string) bool {
 }
 
 func (a *App) Run(ctx context.Context) error {
-	defer a.healthMonitor.Close()
 	if ctx == nil {
 		ctx = context.Background()
 	}

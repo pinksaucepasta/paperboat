@@ -74,7 +74,7 @@ DENY = {"zoe", "zoe-build", "detail", "details"}
 # fmt.Errorf("%w: detail") is not an error string), so they are blanked before the literals are read.
 TOKEN = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`|'(?:[^'\\\n]|\\.)+'|(//[^\n]*|/\*.*?\*/)", re.S)
 
-CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|safeJobMonitorFailure|usageError)\(\s*"
+CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|usageError)\(\s*"
 LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
 # The fixed message of a log line: log.Warn("text"), log.InfoContext(ctx, "text").
 MESSAGE = re.compile(r"\.(?:Debug|Info|Warn|Error)(?:Context\(\s*[^,\"\n]+,|\()\s*" + LITERAL)

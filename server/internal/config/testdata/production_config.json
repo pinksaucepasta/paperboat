@@ -10,7 +10,6 @@
  "operator_bootstrap_email": "operator@example.test",
  "reporting": {
   "worker_stall_timeout": 0,
-  "health_monitor": "",
   "region": "",
   "instance": "",
   "api_base_url": "https://tracker.example.test",

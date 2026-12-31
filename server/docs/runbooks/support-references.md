@@ -196,15 +196,6 @@ be omitted; partial or invalid configuration fails. These operator-controlled
 labels accompany errors, safe logs, traces, and metrics. Native CLI/daemon
 reporting deliberately has no persistent fleet identity.
 
-### Operational health check-in
-
-Set `PAPERBOAT_SENTRY_HEALTH_MONITOR` (`reporting.health_monitor`) to an explicitly
-provisioned one-minute cron monitor to detect a missed or hung health worker.
-This requires enabled Sentry reporting. Each run checks in successfully only when
-every mounted worker is healthy; warming, failed, stale or canceled workers do not
-claim health. Gauge bucket maxima are historical observations, so consult current
-check-in status for alert/recovery state.
-
 ### Background reconciliation progress
 
 The mounted server background workers report actual reconciliation iterations,
@@ -222,8 +213,7 @@ finished (successfully or unsuccessfully). A first running iteration is warming,
 not known healthy. A running retry retains the previous failed state until it
 completes successfully. The authenticated metrics endpoint accepts `worker` for
 these two metrics, optionally together with the hosted region/instance pair.
-As with other gauges, historical interval maxima are not current state; the
-operational-health cron provides the current combined health/recovery signal.
+As with other gauges, historical interval maxima are not current state.
 
 An idle worker becomes stale after five of its actual configured intervals plus
 one minute. A continuously running iteration, or a registered worker that never
@@ -235,12 +225,7 @@ propagation can take longer. Configure this threshold for the deployment's
 validated worst complete iteration rather than assuming a request timeout is a
 whole-batch timeout.
 
-The operational-health cron covers all mounted workers. It skips check-in creation while initial workers are still
-within their startup allowance and no worker is known failed; it never sends a
-fake OK during warming. Configure that monitor's startup/missed-check-in margin
-to cover this allowance. Once warming completes or exceeds the allowance, runs
-report OK only when every worker is healthy. Known worker failures are not suppressed by another warming worker.
-This uses one monitor, not one paid schedule per worker. At most 46 health metric
+At most 46 health metric
 observations are produced per minute alongside the independently bounded metric
 snapshot collector. The progress wrapper covers lifecycle exits/panics, while
 actual loop hooks cover machines, configuration, temporary tunnels, connector rotation

@@ -48,7 +48,6 @@ const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
-	HealthMonitor      string        `json:"health_monitor"`
 	Region             string        `json:"region"`
 	Instance           string        `json:"instance"`
 	APIBaseURL         string        `json:"api_base_url"`
@@ -800,9 +799,6 @@ func (c Config) Validate() error {
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
 		errs = append(errs, errors.New("reporting.worker_stall_timeout must be between one minute and 24 hours"))
-	}
-	if c.Reporting.HealthMonitor != "" && (!c.Reporting.Enabled || !regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`).MatchString(c.Reporting.HealthMonitor)) {
-		errs = append(errs, errors.New("reporting.health_monitor requires enabled reporting and a valid public monitor slug"))
 	}
 	if (c.Reporting.Region != "" || c.Reporting.Instance != "") && (!regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`).MatchString(c.Reporting.Region) || !regexp.MustCompile(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`).MatchString(c.Reporting.Instance)) {
 		errs = append(errs, errors.New("reporting region and instance require a public region and slot-01 through slot-64"))

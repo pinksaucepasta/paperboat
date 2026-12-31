@@ -93,6 +93,7 @@ account_not_found
 account_owns_team
 account_platform
 account_reference
+account_reset_password_from_key
 account_sessions
 account_sessions_revoke
 account_suspended
@@ -1159,7 +1160,6 @@ characters
 charge
 chassis_type
 check
-check-in
 check_failed
 check_ports
 check_queue_full
@@ -3024,7 +3024,6 @@ headers
 headers_truncated
 health
 health_gate
-health_monitor
 health_ping_missed
 health_probe
 health_protocol
@@ -3659,7 +3658,6 @@ its
 itself
 jit
 job
-jobmonitor
 join
 join_expired
 join_id
@@ -3859,6 +3857,7 @@ limits
 line
 line_items
 lines
+lines_dropped
 lines_left_out
 link
 link-local
@@ -4515,7 +4514,6 @@ mode_forbids_publication
 module
 moment
 monitor
-monitoring
 mono
 monotonic
 month
@@ -4750,7 +4748,6 @@ non-interactive
 non-negative
 non-on-demand
 non-socket
-non-success
 non-symlink
 non-tcp
 non_official
@@ -8935,7 +8932,6 @@ warnings
 was
 wasn't
 watch
-watchdog
 watchdog_failure
 watcher
 way
