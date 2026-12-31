@@ -302,10 +302,8 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
             action="Remove hostname"
             pending="Removing…"
             mutation={{
-              mutationFn: async () => {
-                if (domain && !shared) await removeDomain(domain)
-                if (!alias) await deleteRoute(route)
-              },
+              mutationFn: () =>
+                alias && domain ? removeDomain(domain) : deleteRoute(route, Boolean(domain && !shared)),
               onSettled: refresh,
             }}
           />

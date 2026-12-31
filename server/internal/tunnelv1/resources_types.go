@@ -44,6 +44,8 @@ type ResourceMutationInput struct {
 	ExpectedGeneration int64
 	IdempotencyKey     string
 	RequestHash        [sha256.Size]byte
+	// RemoveDomain, for a route's deletion: its own hostname goes with it.
+	RemoveDomain bool
 }
 
 type RouteCreateRequest struct {
@@ -228,6 +230,8 @@ type RouteRecord struct {
 	IdleTimeoutSet       bool
 	MaxStreamsSet        bool
 	DesiredStateSet      bool
+	// RemoveDomain deletes the route's own hostname with it.
+	RemoveDomain bool
 	// RewriteRules is the canonical JSON ("{}" for none); RewriteRulesSet when a patch replaces it.
 	RewriteRules    []byte
 	RewriteRulesSet bool

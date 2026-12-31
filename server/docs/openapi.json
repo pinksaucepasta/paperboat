@@ -35019,6 +35019,15 @@
             "$ref": "#/components/parameters/IfMatch"
           },
           {
+            "name": "remove_domain",
+            "in": "query",
+            "required": false,
+            "description": "true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "workspace",
             "in": "query",
             "required": false,

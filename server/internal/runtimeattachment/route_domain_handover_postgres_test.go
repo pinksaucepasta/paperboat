@@ -3,6 +3,7 @@ package runtimeattachment
 import (
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -128,4 +129,39 @@ VALUES($1,$2,$3,$4,$5,'exact',$1,$5,'managed','ready','reference',now()+interval
 	}
 	remove(third)
 	expect("a new route at a hostname whose route is gone", add("fourth"), "route_fourth_"+f.prefix)
+
+	// Removing a route with its hostname is one step: a name another route still has stays, a refused removal changes nothing.
+	fourth, fifth := "route_fourth_"+f.prefix, add("fifth")
+	patch(fifth, state("disabled"))
+	removeAll := func(route string, generation int64) error {
+		in := record(route)
+		in.RemoveDomain, in.ExpectedGeneration = true, in.ExpectedGeneration+generation
+		_, err := repo.DeleteResourceRoute(f.ctx, in)
+		return err
+	}
+	onTunnel := func(what string, want bool) {
+		t.Helper()
+		var live bool
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT deleted_at IS NULL FROM tunnel_domains WHERE id=$1`, "domain_"+f.prefix).Scan(&live); err != nil || live != want {
+			t.Errorf("%s: the hostname is on the tunnel = %v (%v), want %v", what, live, err, want)
+		}
+	}
+	if err := removeAll(fourth, 0); err != nil {
+		t.Fatal(err)
+	}
+	onTunnel("removed while another path has the name", true)
+	patch(fifth, state("active"))
+	expect("the path that is left", fifth, fifth)
+	if err := removeAll(fifth, 1); !errors.Is(err, tunnelv1.ErrGenerationConflict) {
+		t.Errorf("a removal of an older state = %v", err)
+	}
+	onTunnel("a refused removal", true)
+	if err := removeAll(fifth, 0); err != nil {
+		t.Fatal(err)
+	}
+	onTunnel("the last path removed", false)
+	var recorded int
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM audit_events WHERE event_type='tunnel.domain_deleted' AND resource_id=$1`, tunnel).Scan(&recorded); err != nil || recorded != 1 {
+		t.Errorf("hostname removals in the activity = %d (%v), want 1", recorded, err)
+	}
 }

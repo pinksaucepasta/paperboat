@@ -24537,6 +24537,8 @@ export interface operations {
     delete_v1_tunnels_tunnel_id_routes_route_id: {
         parameters: {
             query?: {
+                /** @description true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays. */
+                remove_domain?: boolean;
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
