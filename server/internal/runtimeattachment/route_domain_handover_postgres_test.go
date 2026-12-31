@@ -156,7 +156,14 @@ VALUES($1,$2,$3,$4,$5,'exact',$1,$5,'managed','ready','reference',now()+interval
 		t.Errorf("a removal of an older state = %v", err)
 	}
 	onTunnel("a refused removal", true)
+	// With the last path off, the hostname stays bound to the one removed before it.
+	sixth := add("sixth")
+	patch(sixth, state("disabled"))
 	if err := removeAll(fifth, 0); err != nil {
+		t.Fatal(err)
+	}
+	onTunnel("removed while a path that is off has the name", true)
+	if err := removeAll(sixth, 0); err != nil {
 		t.Fatal(err)
 	}
 	onTunnel("the last path removed", false)

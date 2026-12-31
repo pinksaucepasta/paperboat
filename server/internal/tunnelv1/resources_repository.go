@@ -1239,13 +1239,14 @@ func removeDomainTx(ctx context.Context, tx *db.Tx, input DomainRecord, operatio
 		Metadata: map[string]any{"state": "quarantined"}, Message: "domain binding and certificates revoked; user DNS preserved"})
 }
 
-// removeRouteDomainTx removes the binding of a deleted route's own hostname. A name another route still has keeps it.
+// removeRouteDomainTx removes the binding of a deleted route's own hostname, whichever route of the tunnel holds it: with
+// the other paths off it stays with one deleted before. A name another route still has keeps it.
 func removeRouteDomainTx(ctx context.Context, tx *db.Tx, input RouteRecord, operationID string) error {
 	record := DomainRecord{AuditEventID: input.AuditEventID + "_domain", AccountID: input.AccountID, TunnelID: input.TunnelID,
 		IdempotencyKey: input.IdempotencyKey, ActorID: input.ActorID, AuditActorID: input.AuditActorID, ActorType: input.ActorType,
 		RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now}
-	err := tx.QueryRow(ctx, `SELECT d.id,d.generation FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes gone ON gone.id=d.route_id
- WHERE d.tunnel_id=$1 AND d.route_id=$2 AND d.deleted_at IS NULL AND d.hostname=COALESCE(gone.match_hostname,'*.'||gone.wildcard_suffix)
+	err := tx.QueryRow(ctx, `SELECT d.id,d.generation FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes gone ON gone.tunnel_id=d.tunnel_id
+ WHERE d.tunnel_id=$1 AND gone.id=$2 AND d.deleted_at IS NULL AND d.hostname=COALESCE(gone.match_hostname,'*.'||gone.wildcard_suffix)
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=d.tunnel_id AND r.id<>gone.id AND r.deleted_at IS NULL
   AND COALESCE(r.match_hostname,'*.'||r.wildcard_suffix)=d.hostname) FOR UPDATE OF d`, input.TunnelID, input.RouteID).Scan(&record.DomainID, &record.ExpectedGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
