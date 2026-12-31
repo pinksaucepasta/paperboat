@@ -7,6 +7,7 @@ import { useDeferredValue, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
+import { madeBy, peopleLine, policyQuery, serviceReachQuery } from "@/lib/policy"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, type ServicePorts } from "@/lib/service-commands"
 import {
@@ -708,7 +709,10 @@ function WakeResult({ service }: { service: Service }) {
   )
 }
 
-/** Who reaches it: its publisher, until an access rule allows others; owners and admins get to that rule in a click. */
+/**
+ * Who reaches it: its publisher, until an access rule allows others. Owners and admins see who that is by name, and get to
+ * the rule in a click.
+ */
 function Access({ service, denied }: { service: Service; denied?: boolean }) {
   const workspace = useWorkspace()
   const me = useApiQuery(meQuery).data
@@ -718,21 +722,28 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
   const target = policyTarget(service)
   const team = workspace?.kind === "team"
   const admin = workspace?.role === "owner" || workspace?.role === "admin"
+  const named = team && admin && !denied && Boolean(target)
+  const reach = useApiQuery({ ...serviceReachQuery(workspace?.id ?? "", target ?? ""), enabled: named })
+  const names = useApiQuery({ ...policyQuery(workspace?.id ?? ""), enabled: named }).data?.names
+  // Only the viewer: the sentence below also says how that changes.
+  const others = reach.data && !(reach.data.length === 1 && madeBy(reach.data[0], "", me?.email) === "You")
   return (
     <PanelSection title="Who can reach it">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-muted-foreground">
-          {denied
-            ? `You can’t reach it yet: an access rule must allow you.${admin ? "" : " Ask a workspace owner or admin."}`
-            : service.kind === "port"
-              ? team
-                ? "Everyone who may use this port"
-                : "Only you"
-              : !team
-                ? "Only you"
-                : mine
-                  ? "Only you, until an access rule allows others"
-                  : `${who}, and whoever an access rule allows`}
+        <p className="text-muted-foreground" data-service-reach>
+          {names && others
+            ? peopleLine(reach.data ?? [], names, me?.email)
+            : denied
+              ? `You can’t reach it yet: an access rule must allow you.${admin ? "" : " Ask a workspace owner or admin."}`
+              : service.kind === "port"
+                ? team
+                  ? "Everyone who may use this port"
+                  : "Only you"
+                : !team
+                  ? "Only you"
+                  : mine
+                    ? "Only you, until an access rule allows others"
+                    : `${who}, and whoever an access rule allows`}
         </p>
         {team && admin && target && (
           <Button
