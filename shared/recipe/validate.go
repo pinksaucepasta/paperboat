@@ -265,7 +265,7 @@ func validTunnelTarget(target string) bool {
 	scheme, address, _ := strings.Cut(origin, "://")
 	switch scheme {
 	case "unix":
-		return strings.HasPrefix(address, "/") && pathpkg.Clean(address) == address && !strings.ContainsAny(address, "\x00\r\n\t@?#")
+		return strings.HasPrefix(address, "/") && pathpkg.Clean(address) == address && strings.TrimSpace(address) == address && !strings.ContainsAny(address, "\x00\r\n\t@?#")
 	case "http", "https", "h2c", "tcp", "udp":
 	default:
 		return false

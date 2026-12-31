@@ -290,12 +290,14 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		if err == nil {
 			out, err = a.confirmed(ctx, "config", "sync", "apply", "--repository", r.Config.Repository, "--json")
 		}
-		if err == nil {
+		if err != nil {
+			state.Config = recipe.Config{} // the file may be the new one already: the next recipe applies again, also the old one
+		} else {
 			state.Config = *r.Config
 			state.ConfigRepository, _ = jsonData(out)["pull_repository_id"].(string)
 		}
 		note("config", err)
-	case r.Config == nil && state.Config != (recipe.Config{}):
+	case r.Config == nil && (state.Config != (recipe.Config{}) || state.ConfigRepository != ""):
 		err := a.stopConfig(ctx, state.ConfigRepository)
 		if err == nil {
 			state.Config, state.ConfigRepository = recipe.Config{}, ""

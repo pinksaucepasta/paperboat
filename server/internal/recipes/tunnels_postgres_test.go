@@ -74,16 +74,25 @@ func TestRecipeTunnelPeople(t *testing.T) {
 // A tunnel made after an edit gets its people on the right of whoever edited them, not on the right of the recipe's creator.
 func TestRecipeTunnelPeopleNeedTheEditorsRight(t *testing.T) {
 	f := newFixture(t)
-	created := f.recipe("ci", `{"tunnels": [{"target": "3000", "allow": ["ana@example.test"]}]}`)
-	f.update("ci", `{"tunnels": [{"target": "3000", "allow": ["ben@example.test"]}]}`)
-	if by := f.strings(`SELECT people_by FROM paperboat.recipes WHERE id=$1`, created.ID); !slices.Equal(by, []string{f.account}) {
-		t.Fatalf("the people are on the right of %v", by)
+	created := f.recipe("ci", `{"tunnels": [{"target": "3000", "allow": ["ana@example.test"]}, {"target": "4000", "allow": ["ana@example.test"]}]}`)
+	entry := created.Recipe.Tunnels[0].Key()
+	chose := func(want string) {
+		t.Helper()
+		if by := f.strings(`SELECT coalesce(people_by->>$2::text,'') FROM paperboat.recipes WHERE id=$1`, created.ID, entry); !slices.Equal(by, []string{want}) {
+			t.Fatalf("the people are on the right of %v, want %q", by, want)
+		}
 	}
+	chose("")
+	f.update("ci", `{"tunnels": [{"target": "3000", "allow": ["ben@example.test"]}, {"target": "4000", "allow": ["ana@example.test"]}]}`)
+	chose(f.account)
+	f.exec(`UPDATE paperboat.recipes SET people_by=jsonb_build_object($2::text,'somebody_without_the_right') WHERE id=$1`, created.ID, entry)
+	// Somebody else's edit of another tunnel does not vouch for this one.
+	f.update("ci", `{"tunnels": [{"target": "3000", "allow": ["ben@example.test"]}, {"target": "4000", "allow": ["ben@example.test"]}]}`)
+	chose("somebody_without_the_right")
 	id := "tun_rc_right_" + f.account
 	testutil.LeasedTunnel{ID: id, Host: "rc-right-" + strings.ReplaceAll(f.account, "_", "-") + ".tunnels.example.test", Account: f.account, Machine: f.web, AccessMode: "private", Ready: true}.Insert(t, f.store.SQL())
 	t.Cleanup(func() { _, _ = f.store.SQL().Exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, id) })
-	f.exec(`UPDATE paperboat.recipes SET people_by='somebody_without_the_right' WHERE id=$1`, created.ID)
-	if err := f.service.LinkTunnel(f.ctx, created.ID, f.web, id, created.Recipe.Tunnels[0].Key()); !errors.Is(err, browseraccess.ErrNotAuthorized) {
+	if err := f.service.LinkTunnel(f.ctx, created.ID, f.web, id, entry); !errors.Is(err, browseraccess.ErrNotAuthorized) {
 		t.Fatalf("people chosen without the right got in: %v", err)
 	}
 	if got := f.strings(`SELECT audience FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, id); len(got) != 0 {

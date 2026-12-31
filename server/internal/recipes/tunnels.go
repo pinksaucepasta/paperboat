@@ -21,14 +21,19 @@ func peopleOf(r recipe.Recipe, entry string) []string {
 	return nil
 }
 
-// samePeople reports that both recipes let the same people open the same tunnels.
-func samePeople(a, b recipe.Recipe) bool {
-	for _, t := range slices.Concat(a.Tunnels, b.Tunnels) {
-		if !slices.Equal(peopleOf(a, t.Key()), peopleOf(b, t.Key())) {
-			return false
+// choosePeopleTx records the editor for each entry whose people the edit changes; the other entries keep who chose theirs.
+func choosePeopleTx(ctx context.Context, tx *db.Tx, actor string, before Recipe, after recipe.Recipe) error {
+	chosen := map[string]string{}
+	for _, t := range after.Tunnels {
+		if !slices.Equal(t.Allow, peopleOf(before.Recipe, t.Key())) {
+			chosen[t.Key()] = actor
 		}
 	}
-	return true
+	if len(chosen) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE recipes SET people_by=people_by||$2::jsonb WHERE id=$1`, before.ID, chosen)
+	return err
 }
 
 // LinkTunnel records that the machine made this tunnel from an entry of its recipe's "tunnels", and lets the people in whom
@@ -53,11 +58,11 @@ func (s *Service) LinkTunnel(ctx context.Context, recipeID, machineID, tunnelID,
 			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
 		}
 		var peopleBy string
-		err = tx.QueryRow(ctx, `SELECT coalesce(r.people_by,r.account_id) FROM tunnels t JOIN recipe_machines rm ON rm.machine_id=t.created_by_host_id AND rm.recipe_id=$3
+		err = tx.QueryRow(ctx, `SELECT coalesce(r.people_by->>$8::text,r.account_id) FROM tunnels t JOIN recipe_machines rm ON rm.machine_id=t.created_by_host_id AND rm.recipe_id=$3
 		 JOIN recipes r ON r.id=rm.recipe_id
 		 WHERE t.id=$1 AND t.created_by_host_id=$2 AND t.account_id=$4 AND coalesce(t.owner_team_id,'')=$5 AND t.deleted_at IS NULL AND ($6='' OR t.name=$6)
 		 AND EXISTS(SELECT 1 FROM tunnel_routes o WHERE o.tunnel_id=t.id AND o.deleted_at IS NULL AND o.origin_scheme||'://'||o.origin_address=$7) FOR UPDATE OF t`,
-			tunnelID, machineID, recipeID, r.AccountID, r.Workspace.TeamID, r.Recipe.Tunnels[i].Name, origin).Scan(&peopleBy)
+			tunnelID, machineID, recipeID, r.AccountID, r.Workspace.TeamID, r.Recipe.Tunnels[i].Name, origin, entry).Scan(&peopleBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

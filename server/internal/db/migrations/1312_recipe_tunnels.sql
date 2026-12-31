@@ -7,8 +7,8 @@ CREATE TABLE paperboat.recipe_tunnels (
     recipe_id text NOT NULL REFERENCES paperboat.recipes(id) ON DELETE CASCADE,
     entry text NOT NULL CHECK (entry ~ '^[0-9a-f]{64}$')
 );
--- Who last chose the people of the recipe's tunnels: a new tunnel gets them on this account's right.
-ALTER TABLE paperboat.recipes ADD COLUMN people_by text;
+-- Who last chose the people of each "tunnels" entry, by the entry's digest: a new tunnel gets them on that account's right.
+ALTER TABLE paperboat.recipes ADD COLUMN people_by jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX recipe_tunnels_recipe ON paperboat.recipe_tunnels (recipe_id);
 
 -- +goose Down

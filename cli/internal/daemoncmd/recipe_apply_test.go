@@ -62,7 +62,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	if data, err := os.ReadFile(source); err != nil || !strings.Contains(string(data), `"mode": "pull_only"`) {
 		t.Fatalf("machine source %q %v", data, err)
 	}
-	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensureRecipeSource(source, recipe.Config{}, recipe.Config{OnConflict: "repository_wins"}) != nil {
+	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensureRecipeSource(source, recipe.Config{OnConflict: "repository_wins"}) != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(source); string(data) != "{\"mode\": \"push_only\"}\n" {
@@ -136,11 +136,14 @@ func TestRecipeApplyFollowsItsConfig(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var ran []string
-			source := filepath.Join(t.TempDir(), "config-sync.jsonc")
+			source, broken := filepath.Join(t.TempDir(), "config-sync.jsonc"), false
 			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machineID: "m_1", machine: func() string { return "runner-7" }, machineSource: source,
 				run: func(_ context.Context, args ...string) ([]byte, error) {
 					if args[0] == "config" {
 						ran = append(ran, strings.Join(args, " "))
+						if broken {
+							return nil, errors.New("offline")
+						}
 					}
 					return []byte(`{"ok":true,"data":{"pull_repository_id":"cfgrepo_1"}}`), nil
 				},
@@ -152,8 +155,17 @@ func TestRecipeApplyFollowsItsConfig(t *testing.T) {
 				}
 			}
 			apply(&recipe.Config{Repository: "dotfiles"})
+			broken = true // the rule is written, its apply fails, and the recipe takes it back
+			if _, err := a.apply(context.Background(), 1, recipe.Recipe{Config: &recipe.Config{Repository: "dotfiles", OnConflict: "repository_wins"}}); err == nil {
+				t.Fatal("a failed apply counts as done")
+			}
+			broken = false
+			apply(&recipe.Config{Repository: "dotfiles"})
+			if data, _ := os.ReadFile(source); len(ran) != 3 || strings.Contains(string(data), "repository_wins") {
+				t.Fatalf("ran %v, file %s", ran, data)
+			}
 			apply(&recipe.Config{Repository: "dotfiles", OnConflict: "repository_wins"})
-			if data, _ := os.ReadFile(source); len(ran) != 2 || !strings.Contains(string(data), `"on_conflict": "repository_wins"`) {
+			if data, _ := os.ReadFile(source); len(ran) != 4 || !strings.Contains(string(data), `"on_conflict": "repository_wins"`) {
 				t.Fatalf("ran %v, file %s", ran, data)
 			}
 			if tc.own != "" {

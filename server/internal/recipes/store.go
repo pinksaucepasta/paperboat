@@ -139,10 +139,8 @@ func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, 
 		if err := followTagsTx(ctx, tx, actor, before, r); err != nil {
 			return err
 		}
-		if !samePeople(before.Recipe, r) {
-			if _, err := tx.Exec(ctx, `UPDATE recipes SET people_by=$2 WHERE id=$1`, before.ID, actor); err != nil {
-				return err
-			}
+		if err := choosePeopleTx(ctx, tx, actor, before, r); err != nil {
+			return err
 		}
 		if err := s.followPeopleTx(ctx, tx, actor, before, r); err != nil {
 			return err

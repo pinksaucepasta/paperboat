@@ -2756,7 +2756,7 @@ type Recipe struct {
 	PublicKey          []byte
 	Sealed             []byte
 	ConfigRepository   string
-	PeopleBy           sql.NullString
+	PeopleBy           []byte
 }
 
 type RecipeMachine struct {
