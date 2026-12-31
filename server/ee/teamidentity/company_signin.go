@@ -17,8 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// Signing in to a team at its company. The provider's issuer and subject say who somebody is. An address finds or makes an
-// account only once, when it is new: the provider has to vouch for it, and the team's DNS record has to be there right then.
+// Signing in to a team at its company. The provider's issuer and subject say who somebody is, for this team only. An address
+// never opens an account: a team's admin can make their provider say any. A person without an account gets one, which this
+// provider opens until they sign in to it on the usual page; everybody else signs in to their account first and connects it.
+// For somebody new the provider has to vouch for the address, and the team's DNS record has to be there right then.
 
 var (
 	ErrNoAccess          = errors.New("you have no access to this team")
@@ -26,11 +28,15 @@ var (
 	ErrNoEmail           = errors.New("the company did not confirm a work address")
 	ErrNotCompanyAddress = errors.New("the address is not in one of the team's domains")
 	ErrDomainLapsed      = errors.New("the DNS record of the team's domain is gone")
-	ErrPrivateFirst      = errors.New("this company account opens a private account; sign in to that first")
 	ErrConnectedElse     = errors.New("this company account is connected to another account")
 	ErrOtherCompanyUser  = errors.New("your account is connected to another company account")
-	ErrUnconfirmed       = errors.New("an account with this address exists, and the address was never confirmed")
 )
+
+// AccountFirstError: the person has an account the company did not make. They sign in to it on the usual page, then to the
+// company, which only connects it. Email is that account's address, when it is the one the company gave.
+type AccountFirstError struct{ Email string }
+
+func (e *AccountFirstError) Error() string { return auth.ErrCompanyAccountFirst.Error() }
 
 const (
 	purposeSignIn = "company"
@@ -389,14 +395,33 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if !waiting.ChangedAt.Equal(in.provider.ChangedAt) {
 		return oidclogin.ErrExpired // other settings than the ones that were tried
 	}
+	before, err := provider(ctx, tx, in.team, true)
+	if err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `DELETE FROM team_oidc_providers WHERE team_id=$1 AND live`, in.team); err != nil {
 		return err
+	}
+	if before != nil && before.Issuer == waiting.Issuer && before.ClientID != waiting.ClientID && waiting.Kind != KindOkta && waiting.Kind != KindGoogle {
+		// Entra and others give every app its own subjects: nobody is known any more, and everybody connects again.
+		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1 AND issuer=$2`, in.team, waiting.Issuer); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true WHERE team_id=$1`, in.team); err != nil {
 		return err
 	}
 	if err = teams.AuditDirectoryChangeTx(ctx, tx, in.user, in.team, "sso.provider_live", map[string]any{"provider": waiting.Kind, "issuer": waiting.Issuer}); err != nil {
 		return err
+	}
+	if before == nil || before.Issuer != waiting.Issuer || before.ClientID != waiting.ClientID {
+		what := "set up"
+		if before != nil {
+			what = "changed"
+		}
+		if err = in.noticeTx(ctx, tx, in.user, in.team, what); err != nil {
+			return err
+		}
 	}
 	return in.countTestTx(ctx, tx)
 }
@@ -422,15 +447,18 @@ func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
 // accountTx finds the person's account, or makes it, and connects it to the company account for this team.
 func (in *companySignIn) accountTx(ctx context.Context, tx *db.Tx) (string, error) {
 	var account, address string
-	var work bool
-	err := tx.QueryRow(ctx, `SELECT i.account_id,i.work,lower(u.primary_email) FROM team_company_identities i JOIN users u ON u.id=i.account_id WHERE i.team_id=$1 AND i.issuer=$2 AND i.subject=$3`,
-		in.team, in.provider.Issuer, in.person.Subject).Scan(&account, &work, &address)
+	var made bool
+	err := tx.QueryRow(ctx, `SELECT i.account_id,i.work AND u.made_by_company IS NOT DISTINCT FROM $1,lower(u.primary_email) FROM team_company_identities i JOIN users u ON u.id=i.account_id WHERE i.team_id=$1 AND i.issuer=$2 AND i.subject=$3`,
+		in.team, in.provider.Issuer, in.person.Subject).Scan(&account, &made, &address)
 	if err == nil {
 		switch {
 		case in.user != "" && in.user != account:
 			return "", ErrConnectedElse
-		case in.user == "" && !work:
-			return "", ErrPrivateFirst
+		case in.user == "" && !made:
+			if address != in.person.Email {
+				address = ""
+			}
+			return "", &AccountFirstError{Email: address}
 		}
 		if in.user == "" {
 			// The company opens an account only as long as the account's address is the company's.
@@ -450,7 +478,7 @@ func (in *companySignIn) accountTx(ctx context.Context, tx *db.Tx) (string, erro
 	if !in.recordRead {
 		return "", oidclogin.ErrExpired // disconnected between the two reads
 	}
-	if account, work, err = in.newAccountTx(ctx, tx); err != nil {
+	if account, made, err = in.newAccountTx(ctx, tx); err != nil {
 		return "", err
 	}
 	var other bool
@@ -464,10 +492,14 @@ func (in *companySignIn) accountTx(ctx context.Context, tx *db.Tx) (string, erro
 	if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1 AND account_id=$2`, in.team, account); err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,$2,$3,$4,$5,$6)`, in.team, in.provider.Issuer, in.person.Subject, account, in.person.Email, work); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,$2,$3,$4,$5,$6)`, in.team, in.provider.Issuer, in.person.Subject, account, in.person.Email, made); err != nil {
 		return "", err
 	}
-	return account, teams.AuditDirectoryChangeTx(ctx, tx, account, in.team, "sso.account_connected", map[string]any{"private": !work})
+	var private bool
+	if err = tx.QueryRow(ctx, `SELECT NOT `+companyAccountSQL+` FROM users u WHERE u.id=$2`, in.team, account).Scan(&private); err != nil {
+		return "", err
+	}
+	return account, teams.AuditDirectoryChangeTx(ctx, tx, account, in.team, "sso.account_connected", map[string]any{"private": private})
 }
 
 func (in *companySignIn) companyAddressTx(ctx context.Context, tx *db.Tx, address string) error {
@@ -479,14 +511,14 @@ func (in *companySignIn) companyAddressTx(ctx context.Context, tx *db.Tx, addres
 	return err
 }
 
-// newAccountTx is the account for a company account that is new in this team; work: it has the work address.
-func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account string, work bool, err error) {
+// newAccountTx is the account for a company account that is new in this team: the one that is open in the browser, or a new
+// one (made), never one the address finds.
+func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account string, made bool, err error) {
 	if err = in.companyAddressTx(ctx, tx, in.person.Email); err != nil { // the domain may have gone meanwhile
 		return "", false, err
 	}
 	if in.user != "" {
-		// Another address of the company is no private account, but the company account of this address does not open it.
-		var allowed bool
+		var work, allowed bool
 		if err = tx.QueryRow(ctx, `SELECT u.email_verified AND lower(u.primary_email)=$3,t.allow_private_accounts OR u.email_verified AND `+companyAccountSQL+`
  FROM users u, teams t WHERE u.id=$2 AND u.status='active' AND t.team_id=$1`, in.team, in.user, in.person.Email).Scan(&work, &allowed); err != nil {
 			return "", false, err
@@ -494,26 +526,27 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 		if !work && !allowed {
 			return "", false, ErrWorkOnly
 		}
-		return in.user, work, nil
+		return in.user, false, nil
 	}
-	var confirmed bool
-	err = tx.QueryRow(ctx, `SELECT id,email_verified FROM users WHERE lower(primary_email)=$1 AND status<>'deleted' ORDER BY email_verified DESC,created_at,id LIMIT 1`, in.person.Email).Scan(&account, &confirmed)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		// Nobody gets an account who may not enter the team.
-		if _, jit, err := in.invitedTx(ctx, tx, ""); err != nil {
-			return "", false, err
-		} else if !jit {
-			return "", false, ErrNoAccess
-		}
-		account, _, err = auth.CreateAccountTx(ctx, tx, auth.NewAccount{Email: in.person.Email, Name: accountName(in.person.Name), Proven: true, Invited: true, Method: "company"})
-		return account, true, err
-	case err != nil:
+	var taken bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(primary_email)=$1 AND status<>'deleted')`, in.person.Email).Scan(&taken); err != nil {
 		return "", false, err
-	case !confirmed:
-		return "", false, ErrUnconfirmed // whoever made it may be somebody else
 	}
-	return account, true, in.company.Auth.MaySignInTx(ctx, tx, account)
+	if taken {
+		return "", false, &AccountFirstError{Email: in.person.Email}
+	}
+	// Nobody gets an account who may not enter the team.
+	if _, may, err := in.invitedTx(ctx, tx, ""); err != nil {
+		return "", false, err
+	} else if !may {
+		return "", false, ErrNoAccess
+	}
+	// The mailbox is not proved: what waits elsewhere for this address stays closed until its person signs in on the usual page.
+	if account, _, err = auth.CreateAccountTx(ctx, tx, auth.NewAccount{Email: in.person.Email, Name: accountName(in.person.Name), Invited: true, Method: "company"}); err != nil {
+		return "", false, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE users SET made_by_company=$2 WHERE id=$1`, account, in.team)
+	return account, true, err
 }
 
 // invitedTx says whether the person is a member, and whether an invitation or the team's rule lets them in.

@@ -513,7 +513,12 @@ function TestStep({ team, identity, go }: Shared) {
       <Section title="Test sign-in">
         <div className="flex flex-col gap-2 py-3 text-sm">
           <p>Sign in once with your own work account. Nothing changes for your team until it works.</p>
-          {sso.oidc && <p className="text-muted-foreground">Until then members use the settings from before.</p>}
+          {sso.oidc && (
+            <p className="text-muted-foreground">
+              Until then members use the settings from before. With another provider, everybody connects their account
+              once more.
+            </p>
+          )}
           <Failed error={test.error} />
         </div>
       </Section>

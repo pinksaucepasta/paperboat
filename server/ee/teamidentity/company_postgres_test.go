@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 const companyKey = "company-sign-in-test-encryption-key"
@@ -386,39 +388,32 @@ func TestPostgresCompanySignInTrustsOnlyProvedAddresses(t *testing.T) {
 	c.refused("the record is gone", ErrDomainLapsed, err)
 }
 
-// The company's subject says who somebody is. The address counts once, and never for an account nobody confirmed.
+// The company's subject says who somebody is here; its address opens nothing. Existing accounts are connected from their own
+// sign-in, and the company alone never opens them afterwards either.
 func TestPostgresCompanySubjectIsThePerson(t *testing.T) {
 	c := newCompany(t).live()
 	anna, bob := c.account("company_anna_"+c.x, "anna@"+c.domain, true), c.account("company_bob_"+c.x, "bob@"+c.domain, true)
 	c.member(c.team, anna, "member")
 	c.member(c.team, bob, "member")
 	c.person("subject-anna", "anna@"+c.domain)
-	out, err := c.signIn("")
-	if err != nil || out.State != StateSignedIn || out.Session == nil || out.Session.UserID != anna {
-		t.Fatalf("anna: %+v %v", out, err)
+	c.first("anna is not signed in", "anna@"+c.domain)
+	out, err := c.signIn(anna)
+	if err != nil || out.State != StateSignedIn || out.Session != nil {
+		t.Fatalf("anna connects her own account: %+v %v", out, err)
 	}
-	// The session works on our cloud, where every other one needs a session of the hosted sign-in.
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	w := httptest.NewRecorder()
-	c.company.Auth.SetSessionCookies(w, *out.Session)
-	for _, cookie := range w.Result().Cookies() {
-		r.AddCookie(cookie)
-	}
-	if user, _, err := c.company.Auth.AuthenticateRequest(c.ctx, r); err != nil || user.ID != anna {
-		t.Fatalf("anna's session: %+v %v", user, err)
-	}
+	c.first("anna is connected, and signed out", "anna@"+c.domain)
 	// Anna's address at the company becomes bob's: she stays anna.
 	c.person("subject-anna", "bob@"+c.domain)
-	if out, err = c.signIn(""); err != nil || out.Session.UserID != anna {
+	if out, err = c.signIn(anna); err != nil || out.Session != nil {
 		t.Fatalf("the address moved the person: %+v %v", out, err)
 	}
+	c.first("the address of somebody else", "") // it does not say whose account this one is connected to
 	// Somebody new at the company with anna's address does not become anna.
 	c.person("subject-new", "anna@"+c.domain)
-	_, err = c.signIn("")
-	c.refused("the address of a connected account", ErrOtherCompanyUser, err)
+	c.first("the address of a connected account", "anna@"+c.domain)
 	c.person("subject-bob", "bob@"+c.domain)
 	if out, err = c.signIn(bob); err != nil || out.Session != nil {
-		t.Fatalf("bob, signed in already: %+v %v", out, err)
+		t.Fatalf("bob: %+v %v", out, err)
 	}
 	c.person("subject-new", "bob@"+c.domain)
 	_, err = c.signIn(bob)
@@ -431,13 +426,187 @@ func TestPostgresCompanySubjectIsThePerson(t *testing.T) {
 	c.account("company_squat_"+c.x, "ceo@"+c.domain, false)
 	c.invite("ceo@" + c.domain)
 	c.person("subject-ceo", "ceo@"+c.domain)
-	_, err = c.signIn("")
-	c.refused("an unconfirmed account", ErrUnconfirmed, err)
-	// The team lost the domain anna's account is in: the company opens it no more.
-	c.exec(`UPDATE paperboat.users SET primary_email=$2 WHERE id=$1`, anna, "anna"+c.x+"@else.test")
-	c.person("subject-anna", "anna@"+c.domain)
+	c.first("an unconfirmed account", "ceo@"+c.domain)
+}
+
+// first expects the page "You already have a Paperboat account" with address for whoever the company names, and no session.
+func (c *company) first(what, address string) {
+	c.t.Helper()
+	sessions := func() (n int) {
+		if err := c.db.SQL().QueryRowContext(c.ctx, `SELECT count(*) FROM paperboat.sessions WHERE company_team_id LIKE '%'||$1`, c.x).Scan(&n); err != nil {
+			c.t.Fatal(err)
+		}
+		return n
+	}
+	before := sessions()
+	out, err := c.signIn("")
+	var first *AccountFirstError
+	if !errors.As(err, &first) || first.Email != address || out.Session != nil || sessions() != before {
+		c.t.Fatalf("%s: %+v %v, want to sign in to %q first", what, out, err, address)
+	}
+}
+
+// swap makes another provider the team's, set up and tested by one of its admins.
+func (c *company) swap(admin string) {
+	c.t.Helper()
+	c.issuer = oidclogintest.New(c.t)
+	c.company.OIDC.HTTP = c.issuer.Client()
+	if _, err := c.SaveOIDC(c.ctx, admin, c.team, c.settings()); err != nil {
+		c.t.Fatal(err)
+	}
+	c.person("admin-at-new-provider", "somebody@"+c.domain)
+	address, browser, err := c.StartTest(c.ctx, admin, c.team)
+	if err = c.travel(address, browser, err); err != nil {
+		c.t.Fatal(err)
+	}
+	if out, err := c.FinishCompanySignIn(c.ctx, c.team, "code", c.state, c.browser, admin); err != nil || out.State != StateTested {
+		c.t.Fatalf("the admin's own provider: %+v %v", out, err)
+	}
+}
+
+// An admin of the team, not its owner, sets a provider of their own that says whatever they like: any address of the team's
+// domain, any subject. It opens nobody's account, whoever that is and whatever the team's rules let in.
+func TestPostgresAnAdminsOwnProviderOpensNoAccount(t *testing.T) {
+	c := newCompany(t).live()
+	admin := c.account("company_admin_"+c.x, "admin"+c.x+"@else.test", true)
+	c.member(c.team, admin, "admin")
+	member := c.account("company_member_"+c.x, "member@"+c.domain, true)
+	c.member(c.team, member, "member")
+	c.person("subject-member", "member@"+c.domain)
+	if _, err := c.signIn(member); err != nil {
+		t.Fatal(err)
+	}
+	c.person("subject-new", "made@"+c.domain)
+	c.invite("made@" + c.domain)
+	made, err := c.signIn("")
+	if err != nil || made.Session == nil {
+		t.Fatalf("a new person: %+v %v", made, err)
+	}
+	outside := c.account("company_outside_"+c.x, "outside@"+c.domain, true)
+	elsewhere := c.account("company_elsewhere_"+c.x, "elsewhere@"+c.domain, true)
+	c.newTeam("other-"+c.x, elsewhere)
+	operator := c.account("company_operator_"+c.x, "operator@"+c.domain, true)
+	c.exec(`UPDATE paperboat.users SET role='operations' WHERE id=$1`, operator)
+	jit := true
+	if _, err := c.UpdateSSO(c.ctx, admin, c.team, SSOSettings{JIT: &jit}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(mailtest.On(t, c.db))
+	c.swap(admin)
+	for _, who := range []string{"owner", "member", "made", "outside", "elsewhere", "operator"} {
+		for _, subject := range []string{"evil-" + who, "subject-member", "subject-new"} {
+			c.person(subject, who+"@"+c.domain)
+			c.first(who+" as "+subject, who+"@"+c.domain)
+			// Nor does it put them into the admin's own account, or the admin into theirs.
+			if out, err := c.signIn(admin); err == nil {
+				t.Fatalf("%s on the admin's account: %+v", who, out)
+			}
+		}
+	}
+	c.is(false, "somebody is connected to the admin's provider", `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND issuer=$2)`, c.team, c.issuer.URL)
+	c.is(false, "somebody outside joined", `SELECT EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=ANY($2))`, c.team, []string{outside, elsewhere, operator})
+	// The owner and the admins hear of it, with who did it.
+	c.mailed("changed", admin)
+
+	// A real change of provider: everybody connects their own account once more.
+	c.person("subject-at-the-new-one", "member@"+c.domain)
+	if out, err := c.signIn(member); err != nil || out.State != StateSignedIn || out.Session != nil {
+		t.Fatalf("the member connects again: %+v %v", out, err)
+	}
+	c.first("connected again, and signed out", "member@"+c.domain)
+	if _, err := c.RemoveOIDC(c.ctx, admin, c.team); err != nil {
+		t.Fatal(err)
+	}
+	c.mailed("removed", admin)
+}
+
+// mailed: the owner and the admin each got one notice of what actor did, a member none.
+func (c *company) mailed(what, actor string) {
+	c.t.Helper()
+	var to []string
+	if err := c.db.Pool().QueryRow(c.ctx, `SELECT coalesce(array_agg(payload->'to'->>0 ORDER BY payload->'to'->>0),'{}') FROM paperboat.transactional_mail_outbox m, paperboat.users u
+ WHERE u.id=$1 AND payload->>'subject'='Paperboat: The company sign-in of Acme was '||$2 AND payload->>'text' LIKE '%By '||u.primary_email||'.%' AND payload->>'text' LIKE '%'||$3||'%'`, actor, what, c.team).Scan(&to); err != nil {
+		c.t.Fatal(err)
+	}
+	if want := []string{"admin" + c.x + "@else.test", "owner@" + c.domain}; !slices.Equal(to, want) {
+		c.t.Fatalf("mail that it was %s: %v, want %v", what, to, want)
+	}
+}
+
+// The account a provider makes is that provider's to open, only until its person signs in on the usual page; until then
+// nothing that waits elsewhere for the address is open to it.
+func TestPostgresAnAccountTheCompanyMade(t *testing.T) {
+	c := newCompany(t).live()
+	email := "lisa@" + c.domain
+	c.invite(email)
+	boss := c.account("company_boss_"+c.x, "boss"+c.x+"@else.test", true)
+	other := "other-" + c.x
+	c.newTeam(other, boss)
+	c.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES($1,$2,$3,$4,now()+interval '1 day','member')`, "elsewhere_"+c.x, other, email, boss)
+	c.person("lisa", email)
+	out, err := c.signIn("")
+	if err != nil || out.Session == nil {
+		t.Fatalf("lisa: %+v %v", out, err)
+	}
+	lisa := out.Session.UserID
+	r, w := httptest.NewRequest(http.MethodGet, "/", nil), httptest.NewRecorder()
+	c.company.Auth.SetSessionCookies(w, *out.Session)
+	for _, cookie := range w.Result().Cookies() {
+		r.AddCookie(cookie)
+	}
+	if user, _, err := c.company.Auth.AuthenticateRequest(c.ctx, r); err != nil || user.ID != lisa || user.EmailVerified {
+		t.Fatalf("lisa's session: %+v %v", user, err)
+	}
+	accept := func() error {
+		_, err := teams.NewService(c.db).Accept(c.ctx, lisa, "elsewhere_"+c.x, teams.AcceptRequest{OperationID: "accept-" + c.x})
+		return err
+	}
+	c.refused("another team's invitation, before the mailbox is proved", teams.ErrForbidden, accept())
+	if again, err := c.signIn(""); err != nil || again.Session == nil || again.Session.UserID != lisa {
+		t.Fatalf("the company opens the account it made: %+v %v", again, err)
+	}
+	// The team lost the domain: the company opens it no more.
+	c.exec(`UPDATE paperboat.users SET primary_email=$2 WHERE id=$1`, lisa, "lisa"+c.x+"@else.test")
 	_, err = c.signIn("")
 	c.refused("an account that moved to another domain", ErrNotCompanyAddress, err)
+	c.exec(`UPDATE paperboat.users SET primary_email=$2 WHERE id=$1`, lisa, email)
+	// Its person signed in on the usual page (auth.claimAccountTx): it is theirs.
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, lisa)
+	c.first("the person's own account now", email)
+	if out, err = c.signIn(lisa); err != nil || out.State != StateSignedIn {
+		t.Fatalf("lisa, signed in herself: %+v %v", out, err)
+	}
+	if err = accept(); err != nil {
+		t.Fatalf("her own invitation: %v", err)
+	}
+}
+
+// A new app at the same Entra tenant knows everybody by another subject: people connect again, and nobody is locked out.
+func TestPostgresAnotherAppAtTheSameProvider(t *testing.T) {
+	c := newCompany(t).live()
+	anna := c.account("company_anna_"+c.x, "anna@"+c.domain, true)
+	c.member(c.team, anna, "member")
+	c.person("old-app-anna", "anna@"+c.domain)
+	if _, err := c.signIn(anna); err != nil {
+		t.Fatal(err)
+	}
+	in := c.settings()
+	in.ClientID = "second-app"
+	if _, err := c.SaveOIDC(c.ctx, c.owner, c.team, in); err != nil {
+		t.Fatal(err)
+	}
+	c.person("owner-2", "owner@"+c.domain)
+	c.issuer.Claims["aud"] = "second-app"
+	if out, err := c.test(); err != nil || out.State != StateTested {
+		t.Fatalf("test: %+v %v", out, err)
+	}
+	c.person("new-app-anna", "anna@"+c.domain)
+	c.issuer.Claims["aud"] = "second-app"
+	c.first("anna, signed out", "anna@"+c.domain)
+	if out, err := c.signIn(anna); err != nil || out.State != StateSignedIn {
+		t.Fatalf("anna: %+v %v", out, err)
+	}
 }
 
 // Who has no access gets no account, no session, and is not sent to the company when they are known.
@@ -525,8 +694,7 @@ func TestPostgresCompanyPrivateAccounts(t *testing.T) {
 		t.Fatalf("joined with the private account: %+v %v", out, err)
 	}
 	c.is(true, "member", `SELECT EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active)`, c.team, private)
-	_, err = c.signIn("")
-	c.refused("the company opens a private account", ErrPrivateFirst, err)
+	c.first("the company opens a private account", "")
 	if err = c.guard(private); err != nil {
 		t.Fatal(err)
 	}

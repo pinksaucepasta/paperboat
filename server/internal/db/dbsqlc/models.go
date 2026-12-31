@@ -3976,6 +3976,7 @@ type User struct {
 	EnvNamesListable      bool
 	TerminalTheme         string
 	PreferencesGeneration int64
+	MadeByCompany         sql.NullString
 }
 
 type UserCredential struct {

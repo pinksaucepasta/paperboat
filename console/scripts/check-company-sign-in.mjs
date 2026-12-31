@@ -201,6 +201,31 @@ await step(
   },
 )
 
+for (const [who, email, href] of [
+  ["nobody signed in", undefined, "/auth/sign-in?reauth=1&return_to=%2Flogin%2Fteam%2Facme"],
+  ["another account open", "ana@example.test", "/auth/switch?return_to=%2Flogin%2Fteam%2Facme"],
+])
+  await step(
+    `an account the company did not make is signed in to first (${who})`,
+    {
+      ...entrance("sign_in", { email }),
+      "POST auth/teams/acme/callback": {
+        refused: 409,
+        code: "company_account_first",
+        message: "You already have a Paperboat account.",
+        details: { email: "ben@acme.test" },
+      },
+    },
+    async (t) => {
+      await visit(t.page, "/login/team/acme/callback?code=c&state=s")
+      await t.page.getByText("ben@acme.test").waitFor()
+      const link = t.page.getByRole("button", { name: "Sign in", exact: true })
+      await t.page.waitForTimeout(300)
+      expect((await link.getAttribute("href")) === href, `Sign in leads to ${await link.getAttribute("href")}`)
+      if (!email) await t.picture("account-first")
+    },
+  )
+
 await step("setting it up: provider, domain, settings, test", { "GET teams/acme/identity": identity() }, async (t) => {
   const { page, table, picture, sent } = t
   const set = (value) => (table["GET teams/acme/identity"] = value)

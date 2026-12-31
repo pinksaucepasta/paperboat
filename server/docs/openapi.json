@@ -81779,7 +81779,7 @@
       "post": {
         "operationId": "post_v1_auth_teams_team_id_callback",
         "summary": "Finish a company sign-in",
-        "description": "signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_private_first, company_connected_elsewhere, company_other_user, company_unconfirmed, account_exists.",
+        "description": "signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.",
         "security": [],
         "parameters": [
           {

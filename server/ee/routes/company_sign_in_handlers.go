@@ -45,10 +45,8 @@ var companyRefusals = map[error]refusal{
 	teamidentity.ErrNoEmail:           {403, "company_no_email", "The company's sign-in gave no confirmed work address. The team's admin adds the e-mail address to what the provider sends."},
 	teamidentity.ErrNotCompanyAddress: {403, "company_not_company_address", "This address is not in one of the team's domains. Use your work account."},
 	teamidentity.ErrDomainLapsed:      {409, "company_domain_lapsed", "The DNS record that proves the team's domain is gone. The team's admin adds it again."},
-	teamidentity.ErrPrivateFirst:      {409, "company_private_first", "You connected this work account to a private Paperboat account. Sign in to that account first, then open the team's link again."},
 	teamidentity.ErrConnectedElse:     {409, "company_connected_elsewhere", "This work account is connected to another Paperboat account in this team. Sign in with that one."},
 	teamidentity.ErrOtherCompanyUser:  {409, "company_other_user", "Your Paperboat account is connected to another work account in this team."},
-	teamidentity.ErrUnconfirmed:       {409, "company_unconfirmed", "There is an account with this address that was never confirmed. Sign in to it and confirm the address first."},
 }
 
 func companyRefusal(err error) (refusal, bool) {
@@ -63,7 +61,14 @@ func companyRefusal(err error) (refusal, bool) {
 func writeCompanySignInError(w http.ResponseWriter, r *http.Request, err error) {
 	noStore(w)
 	var full *teams.LimitError
+	var first *teamidentity.AccountFirstError
 	switch {
+	case errors.As(err, &first):
+		var details map[string]any
+		if first.Email != "" {
+			details = map[string]any{"email": first.Email}
+		}
+		writeErrorDetails(w, r, 409, "company_account_first", "You already have a Paperboat account. Sign in to it first, then to your company.", details)
 	case errors.Is(err, auth.ErrAccountBanned), errors.Is(err, auth.ErrIPBlocked), errors.Is(err, emailpolicy.ErrInvalid):
 		httpapi.WriteSignInFailure(w, r, err)
 	case errors.Is(err, auth.ErrAccountExists):

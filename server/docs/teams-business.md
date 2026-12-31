@@ -70,7 +70,11 @@ add-on (see Billing) and is set up in the WorkOS Admin Portal. To members both l
 
 **The team's link** (`<console>/login/team/<team>`) shows which Paperboat account is open and goes to the company. A new
 person gets an account with their work address, only for the team's verified domains and an address the provider
-confirms. The same address always finds the same account. Only members, invited people and, with **Join on first
+confirms. The company opens only accounts it made itself: whoever already has an account signs in to that one first and
+then to the company, which connects the two. An account the company made becomes the person's own when they first sign in
+on Paperboat's usual page; until then invitations of other teams for that address stay closed, and afterwards the
+company no longer opens it. With another provider everybody connects their account once more, and the owner and admins
+get a mail whenever the provider is set up, changed or removed. Only members, invited people and, with **Join on first
 sign-in**, people of the verified domains come in; everybody else is told that they have no access.
 
 **Private accounts.** With **Allow private accounts** (off by default, OpenID Connect only) somebody with another

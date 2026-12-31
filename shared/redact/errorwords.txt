@@ -1336,6 +1336,7 @@ committed_offset
 common
 companies
 company
+company_account_first
 company_connected_elsewhere
 company_domain_invalid
 company_domain_lapsed
@@ -1349,7 +1350,6 @@ company_not_company_address
 company_oidc_active
 company_one_review
 company_other_user
-company_private_first
 company_provider_invalid
 company_provider_refused
 company_provider_unreachable
@@ -1358,7 +1358,6 @@ company_sign_in_expired
 company_sign_in_off
 company_still_required
 company_test
-company_unconfirmed
 company_work_only
 compare
 comparing
