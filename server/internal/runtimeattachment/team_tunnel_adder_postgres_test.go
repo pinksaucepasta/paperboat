@@ -42,7 +42,7 @@ func TestTheEdgeServesATeamsTunnelAfterTheAddersAccountEndedOnPostgres(t *testin
 	})
 	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	f.exec(t, `INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',5,now()-interval '1 hour',now()+interval '1 hour')`, team)
-	f.exec(t, `UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, team)
+	f.exec(t, `UPDATE user_machines SET owner_team_id=$2,configured_capabilities=ARRAY['terminal_host','tunnel_host'] WHERE id=$1`, f.machine, team)
 	f.exec(t, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, f.machine, f.account)
 	f.exec(t, `INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:x') ON CONFLICT DO NOTHING`, team)
 	f.exec(t, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
