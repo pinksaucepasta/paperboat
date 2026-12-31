@@ -317,6 +317,44 @@ func (c *company) says(who string, claims, info map[string]any) string {
 	return out.Session.UserID
 }
 
+// denied is whether a member may not reach the files of machine.
+func (c *company) denied(when, machine, account string, want bool) {
+	c.t.Helper()
+	c.is(!want, when, `SELECT paperboat.team_machine_capability_allowed($1,$2,$3,'files')`, account, c.team, machine)
+}
+
+// A deny on the machines that a group added holds for those of somebody whose groups are left out: also for one they add later,
+// and after they left the team.
+func TestPostgresPolicyDeniesMachinesOfWhoseGroupsAreLeftOut(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"interns": "member"})
+	c.in("ada", []string{"interns"})
+	c.invite("bea" + c.x + "@" + c.domain)
+	bea := c.says("bea", leftOut, nil)
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:*"],"allow":["files"]},{"src":["role:member"],"dst":["added-by:group:interns@` + c.domain + `"],"deny":["files"]}]}`)
+	theirs := "um_bea_" + c.x
+	c.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,'beas','linux','amd64','/w','online','occupied',true,$3)`, theirs, bea, c.team)
+	c.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, c.team, theirs, c.owner)
+	c.denied("a machine of somebody else", p.machine, c.owner, false)
+	c.denied("added after the sign-in", theirs, c.owner, true)
+	p.saved(strings.Replace(p.view().Policy, "{", "{ ", 1))
+	c.denied("saved again", theirs, c.owner, true)
+	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return teams.RemoveMemberTx(ctx, tx, c.team, bea)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.denied("they left", theirs, c.owner, true)
+	c.denied("they left", p.machine, c.owner, false)
+	if !strings.Contains(p.view().Policy, `"added-by:user:bea`) {
+		t.Fatalf("the file does not name them: %s", p.view().Policy)
+	}
+}
+
 // leftOut is what Entra says of somebody in very many groups.
 var leftOut = map[string]any{"_claim_names": map[string]string{"groups": "src1"}, "_claim_sources": map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}}
 
@@ -413,7 +451,7 @@ func TestPostgresPolicyWarnsOfPeopleWhoseGroupsWereNeverRead(t *testing.T) {
 		r.Confirm = unconfirmed.Confirm
 		saved, err = p.s.SavePolicy(c.ctx, c.owner, c.team, r)
 	}
-	const text = "Not covered until they sign in at your company again: "
+	const text = "Not covered until they sign in at your company: "
 	want := text + "Person p0, Person p1, Person p2, Person p3, Person p4 and 2 more"
 	if err != nil || !slices.Equal(saved.Warnings, []string{want}) {
 		t.Fatalf("saved: %q %v", saved.Warnings, err)
@@ -432,4 +470,62 @@ func TestPostgresPolicyWarnsOfPeopleWhoseGroupsWereNeverRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.may("after the test", c.owner, "files", false)
+}
+
+// Nobody knows either the groups of who never signed in at the company, or of who signed in last while nothing asked for groups.
+func TestPostgresPolicyWarnsOfEverybodyWhoseGroupsAreNotKnown(t *testing.T) {
+	c := newCompany(t).live()
+	hand := c.account("company_hand_"+c.x, "hand@else.test", true)
+	c.member(c.team, hand, "member")
+	c.exec(`UPDATE paperboat.users SET display_name='Hand' WHERE id=$1`, hand)
+	c.maps(map[string]string{"interns": "member"})
+	c.invite("old" + c.x + "@" + c.domain)
+	old := c.in("old", []string{"interns"})
+	c.exec(`UPDATE paperboat.users SET display_name='Old' WHERE id=$1`, old)
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.denyInterns(c.domain)
+	warned := func(when string, want ...string) {
+		t.Helper()
+		if got := p.view().Warnings; !slices.Equal(got, want) {
+			t.Fatalf("%s: %q, want %q", when, got, want)
+		}
+	}
+	const text = "Not covered until they sign in at your company: "
+	warned("invited by hand, never at the company", text+"Hand")
+	c.exec(`UPDATE paperboat.team_oidc_providers SET groups_tested=ARRAY['interns'] WHERE team_id=$1`, c.team)
+	p.saved(`{"rules":[]}`)
+	c.maps(map[string]string{"interns": ""})
+	c.in("old", nil) // nothing asks now
+	p.denyInterns(c.domain)
+	warned("an answer from before", text+"Hand, Old")
+	p.may("an answer from before", old, "files", true)
+	c.in("old", []string{"interns"})
+	warned("signed in", text+"Hand")
+	p.may("signed in", old, "files", false)
+}
+
+// Who comes back while the provider leaves the groups out does not get the role of the older ones.
+func TestPostgresComingBackWithGroupsLeftOutGivesNoOldRole(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"IT": "admin"})
+	ada := c.in("ada", []string{"IT"})
+	c.has(ada, "admin")
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, ada)
+	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return teams.RemoveMemberTx(ctx, tx, c.team, ada)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.person("subject-ada", "ada"+c.x+"@"+c.domain)
+	for name, value := range leftOut {
+		c.issuer.Claims[name] = value
+	}
+	if out, err := c.signIn(ada); err != nil {
+		t.Fatalf("back: %+v %v", out, err)
+	}
+	c.has(ada, "member")
 }
