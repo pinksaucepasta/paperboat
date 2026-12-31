@@ -168,6 +168,7 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   somebody else owns the team. One whom it deleted is not known any more by then: remove them by hand after the
   transfer.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+  The same holds, without an end, for one it deleted, until it names them again or an admin invites them.
   Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
   once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving

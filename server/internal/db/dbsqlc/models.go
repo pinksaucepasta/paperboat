@@ -3421,6 +3421,12 @@ type TeamDirectoryGroupRole struct {
 	Role    string
 }
 
+type TeamDirectoryRemoved struct {
+	TeamID    string
+	Email     string
+	RemovedAt time.Time
+}
+
 type TeamDomainProof struct {
 	TeamID    string
 	Domain    string
