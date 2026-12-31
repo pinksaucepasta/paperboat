@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { idempotencyKey } from "@/lib/api"
 import type { ReplayEdit } from "@/lib/inspector/capture"
-import { InspectorError, type InspectorScope, type useInspectorChannel } from "@/lib/inspector/channel"
+import type { InspectorScope, useInspectorChannel } from "@/lib/inspector/channel"
+import { CaptureReader } from "@/lib/inspector/reader"
 
 /** One capture as the daemon's inspector API sends it (`inspectorapi.recordWire`). */
 export type Capture = {
@@ -40,7 +41,7 @@ export type Capture = {
 /** A request the service is still answering. */
 export type OpenRequest = { id: string; method: string; url: string; started_at: string }
 
-type Page = {
+export type Page = {
   records: Capture[]
   next_cursor: string
   open: OpenRequest[]
@@ -58,23 +59,18 @@ export type CaptureState = "unknown" | "on" | "off"
 
 type Channel = ReturnType<typeof useInspectorChannel>
 
-const MAX_KEPT = 500
-
 const kind = "tunnel" // the only kind of resource the inspector has
 
 /**
- * The live request list. Polls the daemon every second while the tab is visible and not paused,
- * from the last record seen (the daemon lists oldest first and the cursor is a record id), and
- * keys records by id, so reconnects and overlapping polls never duplicate a row.
+ * The live request list (CaptureReader). Polls the daemon every second while the tab is visible and not paused.
  */
 export function useCaptureFeed(channel: Channel, { resource, route }: InspectorScope, paused: boolean) {
   const [records, setRecords] = useState<Map<string, Capture>>(() => new Map())
+  const [reader] = useState(() => new CaptureReader(setRecords))
   const [capture, setCapture] = useState<CaptureState>("unknown")
   const [bodies, setBodies] = useState(false)
   const [open, setOpen] = useState<OpenRequest[]>([])
   const [missed, setMissed] = useState(0)
-  const cursor = useRef("")
-  const busy = useRef(false)
   // Read after each await: a page that lands after Pause is dropped without moving the cursor,
   // so the list holds still and Resume fetches it again.
   const held = useRef(paused)
@@ -83,50 +79,29 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
   }, [paused])
   const { request, phase } = channel
 
-  const merge = useCallback((page: Capture[]) => {
-    setRecords((current) => {
-      const next = new Map(current)
-      for (const record of page) next.set(record.id, record)
-      // Bounded: the machine keeps 500 per route; drop the oldest beyond that here too.
-      while (next.size > MAX_KEPT) next.delete(next.keys().next().value!)
-      return next
-    })
-  }, [])
-
-  const poll = useCallback(async () => {
-    if (busy.current || held.current) return
-    busy.current = true
-    try {
-      for (let pages = 0; pages < 10; pages++) {
-        const page = (await request("inspect", "GET", "/v1/inspector/records", {
-          kind,
-          resource,
-          route,
-          cursor: cursor.current,
-          limit: "100",
-        })) as Page
-        if (held.current) break
-        setCapture(page.enabled ? "on" : "off")
-        // Replay needs the exact request too, so the switch stands for both.
-        setBodies(page.bodies && page.raw)
-        setOpen((current) => (current.length || page.open.length ? page.open : current))
-        setMissed(page.missed)
-        if (page.records.length) {
-          cursor.current = page.records[page.records.length - 1].id
-          merge(page.records)
-        }
-        if (!page.next_cursor) break
-      }
-    } catch (error) {
-      // Channel failures show as the channel's phase; the next tick retries.
-      if (!(error instanceof InspectorError)) return
-      if (error.code === "inspector_not_enabled") setCapture("off")
-      // The cursor record is gone (pushed out, or the machine restarted): start over. The rows stay; ids keep them unique.
-      if (error.code === "invalid_inspector_request") cursor.current = ""
-    } finally {
-      busy.current = false
-    }
-  }, [merge, request, resource, route])
+  const poll = useCallback(
+    () =>
+      reader.poll(
+        async (cursor) =>
+          (await request("inspect", "GET", "/v1/inspector/records", {
+            kind,
+            resource,
+            route,
+            cursor,
+            limit: "100",
+          })) as Page,
+        () => held.current,
+        (page) => {
+          if (page === "off") return setCapture("off")
+          setCapture(page.enabled ? "on" : "off")
+          // Replay needs the exact request too, so the switch stands for both.
+          setBodies(page.bodies && page.raw)
+          setOpen((current) => (current.length || page.open.length ? page.open : current))
+          setMissed(page.missed)
+        },
+      ),
+    [reader, request, resource, route],
+  )
 
   useEffect(() => {
     if (phase !== "ready" || paused) return
@@ -151,10 +126,10 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
         resource,
         route,
       })) as Capture
-      setRecords((current) => (current.has(id) ? new Map(current).set(id, record) : current))
+      reader.update(record)
       return record
     },
-    [request, resource, route],
+    [reader, request, resource, route],
   )
 
   const setPolicy = useCallback(
@@ -179,13 +154,13 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
   /** Purging drops the daemon's policy with the captures; capture that was on stays on. */
   const clear = useCallback(async () => {
     await request("replay", "DELETE", "/v1/inspector/records", { kind, resource, route })
-    cursor.current = ""
-    setRecords(new Map())
+    reader.clear()
     if (capture === "on") await setPolicy(true, bodies)
-  }, [bodies, capture, request, resource, route, setPolicy])
+  }, [bodies, capture, reader, request, resource, route, setPolicy])
 
   const replay = useCallback(
     async (captureId: string, edit?: ReplayEdit) => {
+      const { generation } = reader
       const result = (await request("replay", "POST", "/v1/inspector/replay", undefined, {
         resource_kind: kind,
         resource_id: resource,
@@ -202,7 +177,8 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
           route,
         }).then(
           (record) => {
-            merge([record as Capture])
+            if (reader.generation !== generation) return
+            reader.merge([record as Capture])
             result.loaded = true
           },
           // It ran, and the next poll brings it.
@@ -210,7 +186,7 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
         )
       return result
     },
-    [merge, request, resource, route],
+    [reader, request, resource, route],
   )
 
   const list = useMemo(() => [...records.values()].reverse(), [records])

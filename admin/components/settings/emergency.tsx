@@ -1,5 +1,8 @@
 "use client"
 
+import { SentenceSkeleton, TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
+import { KeptLines, KeptPart, useKeptRows } from "@/components/kept"
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -22,6 +25,7 @@ import { ApiError, operatorAction, useApiQuery, useFeature, type Schemas } from 
 import { sentence } from "@/lib/customers"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { isVersion } from "@/lib/releases"
+import { cn } from "@/lib/utils"
 
 type Preview = Schemas["BreakGlassPreview"]
 type Run = Schemas["BreakGlassRun"]
@@ -81,7 +85,60 @@ export function Emergency() {
   )
   const run = latest.data
   const [closed, setClosed] = useStored("emergency-closed")
-  if (latest.isPending) return <Skeleton className="h-40 w-full" />
+  // Which part it was in the last time: it loads as that one.
+  const part = !run ? 0 : run.state === "running" ? 1 : run.state === "done" && closed !== run.id ? 2 : 0
+  const last = useCount("part", latest.isPending ? undefined : part)
+  const doing = run?.stages.filter((s) => s.state !== "skipped")
+  const stepCount = useCount("steps", doing?.length, 7)
+  const at = useCount(
+    "step",
+    doing?.findIndex((s) => s.state === "running"),
+  )
+  const things = useCount("things", run && run.preview.third_party_checklist.length + 3, 7)
+  const [, heightOf] = useKeptRows("things", false)
+  if (latest.isPending && last > 0)
+    return (
+      <>
+        <Panel
+          title={last === 1 ? "Replacing the keys" : "The keys are replaced"}
+          action={
+            last === 1 ? (
+              <DangerButton disabled>Stop</DangerButton>
+            ) : (
+              <Button size="lg" variant="outline" disabled>
+                Finish
+              </Button>
+            )
+          }
+        >
+          <KeptLines name="intro" />
+          <LoadingRows
+            heightOf={last === 2 ? heightOf : undefined}
+            rows={
+              last === 1
+                ? (Object.keys(steps) as StepName[])
+                    .filter((name) => stepCount > 6 || name !== "floor")
+                    .map((name, n) => [steps[name].title, n === at && steps[name].detail])
+                : Array.from({ length: things }, (_, n) =>
+                    n === 0
+                      ? ["Take the old keys off the server", afterOldKeys]
+                      : n === things - 2
+                        ? ["Tell the data protection authority", afterAuthority]
+                        : n === things - 1
+                          ? ["Tell customers", <SentenceSkeleton key="c">Within 48 hours, by mail.</SentenceSkeleton>]
+                          : [
+                              <TextSkeleton key="t" className="w-40" />,
+                              <SentenceSkeleton key="d">
+                                API key and webhook signing secret. Stripe dashboard, Developers.
+                              </SentenceSkeleton>,
+                            ],
+                  )
+            }
+          />
+        </Panel>
+        {last === 1 && <KeptPart name="missing" />}
+      </>
+    )
   // No run yet is a 404; anything else is a failure.
   if (latest.error && !run && !(latest.error instanceof ApiError && latest.error.status === 404))
     return <ErrorBlock what="the emergency run" error={latest.error} retry={() => latest.refetch()} />
@@ -92,6 +149,34 @@ export function Emergency() {
       <Before cancelled={run?.state === "cancelled" ? run : undefined} />
       <SigningKeys />
     </>
+  )
+}
+
+/** A list of steps while it loads: a mark, what it is, and what goes with it. */
+function LoadingRows({
+  rows,
+  heightOf,
+}: {
+  rows: [title: React.ReactNode, detail: React.ReactNode][]
+  /** Of things to tick off, whose text may wrap. */
+  heightOf?: (row: number) => number | undefined
+}) {
+  return (
+    <ul className="border-t border-divider text-sm">
+      {rows.map(([title, detail], n) => (
+        <li
+          key={n}
+          style={{ height: heightOf?.(n) }}
+          className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+        >
+          <Skeleton className={cn("shrink-0", heightOf ? "size-4 rounded-sm" : "size-5 rounded-full")} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium">{title}</span>
+            {detail && <span className="text-muted-foreground">{detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -118,16 +203,24 @@ function useStored(key: string): [string, (value: string) => void] {
 function Before({ cancelled }: { cancelled?: Run }) {
   const preview = useApiQuery<Preview>(["emergency", "preview"], "/v1/admin/breakglass/preview", 30_000)
   const p = preview.data
+  const own = useCount("own-keys", p && Number(Boolean(p.own_keys))) === 1
+  // Which keys were ready the last time, a bit each, and what could be done next.
+  const names = Object.keys(keys)
+  const ready = useCount(
+    "ready",
+    p?.checks.reduce((bits, c) => bits + (c.ok ? 1 << names.indexOf(c.name) : 0), 0),
+  )
+  const all = p?.checks.every((c) => c.ok)
+  const next = useCount("next", p && (all ? 1 : p.own_keys ? 2 : 0))
   if (preview.isError && !p)
     return <ErrorBlock what="the emergency check" error={preview.error} retry={() => preview.refetch()} />
-  const missing = p?.checks.filter((c) => !c.ok) ?? []
   return (
     <>
       <Panel title="After a break-in">
         <p className="max-w-prose text-sm text-muted-foreground">
           If somebody got into this server, they may have copied its secret keys, and a new password does not stop
           those. This replaces every key and signs everyone out.{" "}
-          {p?.own_keys
+          {own
             ? "First the server makes the new keys, then you replace the old ones."
             : "First the new keys must be on the server, beside the old ones."}
         </p>
@@ -137,12 +230,20 @@ function Before({ cancelled }: { cancelled?: Run }) {
           </p>
         )}
         {/* A server that makes its keys itself has nothing to prepare by hand. */}
-        {!p?.own_keys && (
+        {!own && (
           <ul className="border-t border-divider text-sm" data-emergency-checks>
             {!p &&
-              [0, 1, 2].map((n) => (
-                <li key={n} className="flex min-h-14 items-center border-b border-divider">
-                  <Skeleton className="h-4 w-64" />
+              names.map((name, n) => (
+                <li key={name} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5">
+                  <Skeleton className="size-5 shrink-0 rounded-full" />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="font-medium">{keys[name].title}</span>
+                    <span className="wrap-anywhere">
+                      <SentenceSkeleton>
+                        {ready & (1 << n) ? "The new one is on the server." : keys[name].step}
+                      </SentenceSkeleton>
+                    </span>
+                  </span>
                 </li>
               ))}
             {p?.checks.map((c) => (
@@ -168,8 +269,8 @@ function Before({ cancelled }: { cancelled?: Run }) {
           </ul>
         )}
       </Panel>
-      {p && missing.length > 0 && p.own_keys && <MakeKeys />}
-      {p && missing.length === 0 && <Start preview={p} />}
+      {next === 2 && <MakeKeys />}
+      {next === 1 && <Start preview={p} />}
     </>
   )
 }
@@ -210,7 +311,24 @@ const startsAgain = (queryClient: QueryClient) => {
     setTimeout(() => void queryClient.invalidateQueries({ queryKey: ["emergency"] }), wait)
 }
 
-function Start({ preview: p }: { preview: Preview }) {
+function Start({ preview: p }: { preview?: Preview }) {
+  if (!p)
+    return (
+      <DangerZone>
+        <DangerRow
+          title="Replace the keys now"
+          description={
+            <SentenceSkeleton>
+              Signs out 1,000 sign-ins and tokens and 2 operators. 1,000 of 1,000 machines are online and get the new
+              keys now, the others when they are back.
+            </SentenceSkeleton>
+          }
+          action="Replace the keys"
+          disabled
+          onAction={() => {}}
+        />
+      </DangerZone>
+    )
   return (
     <DangerZone>
       <StartRow
@@ -294,9 +412,11 @@ function Running({ run }: { run: Run }) {
           />
         }
       >
-        <p className="text-sm text-muted-foreground">
-          Started <Time iso={run.started_at} relative />. {run.reason}
-        </p>
+        <KeptLines name="intro">
+          <p className="text-sm text-muted-foreground">
+            Started <Time iso={run.started_at} relative />. {run.reason}
+          </p>
+        </KeptLines>
         <Steps run={run} />
         {run.last_error && (
           <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
@@ -310,33 +430,39 @@ function Running({ run }: { run: Run }) {
           </p>
         )}
       </Panel>
-      {pickup && (
-        <Panel
-          title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}
-        >
-          <Table
-            items={missing}
-            rowKey={(m) => m.machine_id}
-            empty="None is missing."
-            columns={[
-              {
-                header: "Still missing",
-                cell: (m) => (
-                  <Name
-                    title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>}
-                  />
-                ),
-              },
-              {
-                header: "System",
-                className: "hidden w-40 sm:table-cell xl:w-[16%]",
-                cell: (m) => formatPlatform(m.platform),
-              },
-              { header: "Last asked", className: "w-40 xl:w-[16%]", cell: (m) => <Time iso={m.fetched_at} relative /> },
-            ]}
-          />
-        </Panel>
-      )}
+      <KeptPart name="missing">
+        {pickup ? (
+          <Panel
+            title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}
+          >
+            <Table
+              items={missing}
+              rowKey={(m) => m.machine_id}
+              empty="None is missing."
+              columns={[
+                {
+                  header: "Still missing",
+                  cell: (m) => (
+                    <Name
+                      title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>}
+                    />
+                  ),
+                },
+                {
+                  header: "System",
+                  className: "hidden w-40 sm:table-cell xl:w-[16%]",
+                  cell: (m) => formatPlatform(m.platform),
+                },
+                {
+                  header: "Last asked",
+                  className: "w-40 xl:w-[16%]",
+                  cell: (m) => <Time iso={m.fetched_at} relative />,
+                },
+              ]}
+            />
+          </Panel>
+        ) : null}
+      </KeptPart>
     </>
   )
 }
@@ -372,6 +498,9 @@ function Steps({ run }: { run: Run }) {
   )
 }
 
+const afterOldKeys = "Leave only the new ones in its settings, then deploy."
+const afterAuthority = "Within 72 hours of learning of it, when personal data was affected."
+
 /** What only people can do once the server is done, to tick off. */
 function After({ run, close }: { run: Run; close: () => void }) {
   const queryClient = useQueryClient()
@@ -383,9 +512,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
     {
       id: "old-keys",
       title: "Take the old keys off the server",
-      detail: ownKeys
-        ? "The server removes them and starts again, which takes a few seconds."
-        : "Leave only the new ones in its settings, then deploy.",
+      detail: ownKeys ? "The server removes them and starts again, which takes a few seconds." : afterOldKeys,
     },
     ...run.preview.third_party_checklist.map((p) => ({
       id: p.name,
@@ -396,7 +523,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
     {
       id: "authority",
       title: "Tell the data protection authority",
-      detail: "Within 72 hours of learning of it, when personal data was affected.",
+      detail: afterAuthority,
     },
     {
       id: "customers",
@@ -414,6 +541,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
       ),
     },
   ]
+  const [list] = useKeptRows("things", true)
   const left = items.filter((i) => !done.has(i.id)).length
   const tick = (id: string, on: boolean) => {
     if (on) done.add(id)
@@ -429,11 +557,13 @@ function After({ run, close }: { run: Run; close: () => void }) {
         </Button>
       }
     >
-      <p className="text-sm text-muted-foreground">
-        Done <Time iso={run.finished_at ?? run.updated_at} relative />.{" "}
-        {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
-      </p>
-      <ul className="border-t border-divider text-sm">
+      <KeptLines name="intro">
+        <p className="text-sm text-muted-foreground">
+          Done <Time iso={run.finished_at ?? run.updated_at} relative />.{" "}
+          {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
+        </p>
+      </KeptLines>
+      <ul ref={list} className="border-t border-divider text-sm">
         {items.map((i) => (
           <li key={i.id} className="border-b border-divider">
             <div className="flex min-h-14 items-center gap-3 py-2.5">
@@ -488,7 +618,8 @@ function SigningKeys() {
     "/v1/admin/mint/signing-keys",
   )
   // Only the key in use: nothing here can be revoked.
-  if (signing.data && signing.data.items.every((k) => k.active)) return null
+  const some = useCount("signing", signing.data && Number(signing.data.items.some((k) => !k.active)))
+  if (some === 0 && !signing.isError) return null
   return (
     <Panel
       title="Keys that sign machine credentials"
@@ -536,7 +667,12 @@ function SigningKeys() {
           }
           columns={[
             { header: "Key", cell: (k) => <Name title={k.key_id} /> },
-            { header: "Reason", className: "hidden w-1/3 md:table-cell xl:w-[38%]", cell: (k) => k.reason },
+            {
+              header: "Reason",
+              className: "hidden w-1/3 md:table-cell xl:w-[38%]",
+              empty: true,
+              cell: (k) => k.reason,
+            },
             {
               header: "State",
               className: "w-40 xl:w-[16%]",
@@ -554,6 +690,7 @@ function SigningKeys() {
             {
               header: "Revoked",
               className: "hidden w-36 sm:table-cell xl:w-[15%]",
+              empty: true,
               cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : ""),
             },
           ]}

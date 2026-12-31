@@ -28,16 +28,16 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	database, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err = db.Migrate(ctx, database); err != nil {
+	if err = db.Migrate(context.Background(), database); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(context.Background(), query, args...); err != nil {
@@ -89,7 +89,7 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 		if listed, err := policies.List(ctx, account); err != nil || len(listed) != 0 {
 			t.Errorf("%s lists %+v, %v", who, listed, err)
 		}
-		if err := policies.Delete(ctx, account, p.ID, p.Generation); !errors.Is(err, ErrConflict) {
+		if err := policies.Delete(ctx, account, p.ID, p.Generation); !errors.Is(err, ErrDenied) {
 			t.Errorf("%s removes one: %v", who, err)
 		}
 	}

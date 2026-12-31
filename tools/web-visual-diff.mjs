@@ -3,6 +3,7 @@
 //   node tools/web-visual-diff.mjs BEFORE_DIR AFTER_DIR OUT     both trees built; PW_MODULE, PW_CHROMIUM, PNG_MODULE; ONLY=<pattern of page names>
 // The pages are those of admin/scripts/shots.mjs and console/scripts/shots-selfhost.mjs, plus the console's lists below. BEFORE is
 // photographed twice: a pixel counts only when AFTER differs from both, so what moves by itself is reported apart ("noise").
+// tools/web-loading.mjs takes the lists and the console's stub from here.
 // OUT/summary.md is the table; OUT/visual.tgz holds before | after | differing pixels of every page.
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -447,7 +448,7 @@ async function shoot(tree, look, out, port) {
   process.exit(0);
 }
 
-async function up(origin) {
+export async function up(origin) {
   for (let i = 0; i < 120; i++) {
     try {
       if ((await fetch(`${origin}/login`, { redirect: "manual" })).status < 500)
@@ -520,7 +521,7 @@ const syncForm = (name, dialog) => async (page) => {
 };
 
 /** As in shots-selfhost.mjs, then the pages-stub's scenario; no server name is Paperboat's own cloud. */
-const lists = [
+export const lists = [
   ["machines", "/"],
   ["machines-many", "/", undefined, false, "personal", "", "many"],
   ["machines-empty", "/", undefined, false, "personal", "", "empty"],
@@ -763,7 +764,7 @@ const lists = [
 ];
 
 /** pages-stub.mjs, with rows for the lists it has none for. */
-async function consoleStub() {
+export async function consoleStub() {
   const { server, complete, schemaOf } =
     await import("../console/scripts/pages-stub.mjs");
   const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -1100,7 +1101,7 @@ async function consoleStub() {
   });
 }
 
-const variables = [
+export const variables = [
   { name: "API_TOKEN" },
   { name: "API_TOKEN", machine: "m1" },
   { name: "DATABASE_URL", team: true },
@@ -1111,7 +1112,7 @@ const variables = [
 ];
 
 /** In place of the browser's encryption worker: opens for any password and knows only the names above. */
-function vaultWorker(variables) {
+export function vaultWorker(variables) {
   const replies = {
     unlock: () => ({}),
     "record-names": () => ({ names: variables.map(({ name }) => ({ name })) }),
@@ -1130,5 +1131,7 @@ function vaultWorker(variables) {
   };
 }
 
-if (process.argv[2] === "shoot") await shoot(...process.argv.slice(3));
-else await compare(...process.argv.slice(2).map((path) => resolve(path)));
+if (process.argv[1]?.endsWith("/web-visual-diff.mjs")) {
+  if (process.argv[2] === "shoot") await shoot(...process.argv.slice(3));
+  else await compare(...process.argv.slice(2).map((path) => resolve(path)));
+}

@@ -67,6 +67,7 @@ export function EnvTable({
         {
           header: "Name",
           bar: "w-40",
+          second: places ? "w-24 sm:hidden" : undefined,
           cell: (row) => (
             <div className="flex min-w-0 flex-col items-start">
               <CopyText

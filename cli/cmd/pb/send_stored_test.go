@@ -391,6 +391,44 @@ func TestStoredSendStartsAgainAfterAStorageChange(t *testing.T) {
 	}
 }
 
+// A server that keeps saying so ends the send after a few uploads, with its own words.
+func TestStoredSendGivesUpWhenTheStorageKeepsChanging(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "recipients":
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
+		case "metadata":
+			writeAPIData(t, w, map[string]bool{"stored": true})
+		case "viewers":
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
+		case "upload-urls":
+			asked++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+teambucket.CodeRestart+`","message":"Send the files again."}}`)
+		}
+	}))
+	defer backend.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	content := []byte("file bytes")
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	command := &cobra.Command{}
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
+	if !storageChanged(err) || asked != 1+maximumStorageRestarts {
+		t.Fatalf("%v after %d tries", err, asked)
+	}
+}
+
 // A send to a teammate names no file to the server; one to an own machine says only how many and how large.
 func TestPrepareSendSendsNoFileNames(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)

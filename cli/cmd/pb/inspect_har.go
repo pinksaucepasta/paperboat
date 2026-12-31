@@ -3,14 +3,16 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/url"
-	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
@@ -234,23 +236,25 @@ func captureHAR(records []inspectorCapture, version string, secrets bool) harFil
 	return harFile{Log: log}
 }
 
-// writeCaptureHAR writes the file for its owner only: bodies can carry what the headers no longer do.
+// writeCaptureHAR writes the file for its owner only: bodies can carry what the headers no longer do. A write that fails
+// leaves a file that was there as it was.
 func writeCaptureHAR(path string, records []inspectorCapture, secrets bool) error {
 	content, err := json.MarshalIndent(captureHAR(records, buildinfo.Version, secrets), "", "  ")
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if path, err = filepath.Abs(path); err != nil {
+		return err
+	}
+	// The folder may be behind a link (macOS's /tmp is); the file itself may not be one.
+	folder, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	// A file that was there keeps its mode when it is written over.
-	if err := file.Chmod(0o600); err != nil {
-		return err
+	err = atomicfile.Write(filepath.Join(folder, filepath.Base(path)), append(content, '\n'), atomicfile.CurrentOwnerOptions(0o600))
+	// Its own words don't say what went wrong.
+	if failed := (*atomicfile.Error)(nil); errors.As(err, &failed) {
+		return failed.Err
 	}
-	if _, err := file.Write(append(content, '\n')); err != nil {
-		return err
-	}
-	return file.Close()
+	return err
 }

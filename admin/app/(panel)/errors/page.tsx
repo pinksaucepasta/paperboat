@@ -210,6 +210,7 @@ function Logs({ filter }: { filter: Record<string, string> }) {
       columns={[
         {
           header: "Text",
+          second: "w-56",
           cell: (l) => (
             <div className="min-w-0">
               <Name onOpen={() => window.open(l.url, "_blank", "noopener,noreferrer")} title={l.text} />

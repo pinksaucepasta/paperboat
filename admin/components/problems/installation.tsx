@@ -13,6 +13,7 @@ import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
+import { useCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
@@ -25,11 +26,17 @@ const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-
 /** What the server itself finds wrong with its own installation; nothing where the server does not look. */
 export function InstallationProblems() {
   const query = useApiQuery<Problems>(["installation-problems"], "/v1/admin/problems", 30_000)
-  if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
+  const here = !(query.error instanceof ApiError && query.error.code === "not_on_this_server")
+  const openCount = useCount("installation-open", query.data?.open.length, 1)
+  const fixedCount = useCount("installation-fixed", query.data?.fixed.length)
+  // Remembered too: a server that does not look has no such part, also not while the page loads.
+  const looks = useCount("installation", query.data ? 1 : here ? undefined : 0, 1) > 0
+  if (!looks || !here) return null
   const data = query.data
   return (
     <>
       <NeedsAttention
+        ready={!query.isPending}
         items={[
           data !== undefined &&
             !data.mail && {
@@ -50,11 +57,7 @@ export function InstallationProblems() {
         ) : (
           <>
             <ul className="border-t border-divider" data-installation-problems={data?.open.length}>
-              {!data && (
-                <li className={row}>
-                  <Skeleton className="h-8 w-72 max-w-full" />
-                </li>
-              )}
+              {!data && Array.from({ length: openCount || 1 }, (_, n) => <LoadingRow key={n} />)}
               {data?.open.map((problem) => (
                 <Open key={problem.problem_id} problem={problem} />
               ))}
@@ -69,10 +72,11 @@ export function InstallationProblems() {
           </>
         )}
       </Panel>
-      {data && data.fixed.length > 0 && (
+      {fixedCount > 0 && (
         <Panel title="Fixed">
           <ul className="border-t border-divider">
-            {data.fixed.map((problem) => (
+            {!data && Array.from({ length: fixedCount }, (_, n) => <LoadingRow key={n} />)}
+            {data?.fixed.map((problem) => (
               <li key={problem.problem_id} className={row}>
                 <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden />
                 <What problem={problem} />
@@ -89,6 +93,13 @@ export function InstallationProblems() {
     </>
   )
 }
+
+const LoadingRow = () => (
+  <li className={row}>
+    <Skeleton className="size-2 shrink-0 rounded-full" />
+    <Skeleton className="h-4 w-72 max-w-full" />
+  </li>
+)
 
 function What({ problem }: { problem: Problem }) {
   return (

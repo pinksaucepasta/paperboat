@@ -6,18 +6,19 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField } from "@/components/fields"
 import { Label } from "@/components/label"
-import { Facts, NeedsAttention, Panel } from "@/components/page"
+import { Facts, FactSkeleton, NeedsAttention, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { S3Fields } from "@/components/s3-fields"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
+import { useCount } from "@/lib/last-count"
 import { useEditing } from "@/lib/use-editing"
 
 type Saved = Schemas["FileStorage"]
 
 const path = "/v1/admin/settings/storage"
+const places: Saved["place"][] = ["none", "here", "s3"]
 const onServer = "On the server’s machine"
 
 /** Where recordings, waiting files and support files are kept; a change holds from the next file on. */
@@ -25,30 +26,34 @@ export function FileStorage() {
   const query = useApiQuery<Saved>(["file-storage"], path)
   const [editing, setEditing] = useEditing(query)
   const saved = query.data
+  const place = places[useCount("storage", saved && places.indexOf(saved.place), 1)]
   return (
     <Panel
       title="File storage"
       action={
-        saved && (
-          <Button size="lg" variant={saved.place === "none" ? "default" : "outline"} onClick={() => setEditing(true)}>
-            {saved.place === "none" ? "Set storage" : "Change"}
-          </Button>
-        )
+        <Button
+          size="lg"
+          variant={place === "none" ? "default" : "outline"}
+          disabled={!saved}
+          onClick={() => setEditing(true)}
+        >
+          {place === "none" ? "Set storage" : "Change"}
+        </Button>
       }
     >
       {query.isError && !saved ? (
         <ErrorBlock what="the file storage" error={query.error} retry={() => query.refetch()} />
-      ) : !saved ? (
-        <Skeleton className="h-20 w-full" />
-      ) : saved.place === "none" ? (
+      ) : place === "none" ? (
         <p className="text-sm text-muted-foreground">Files have no place to go until you set a storage.</p>
-      ) : saved.place === "here" ? (
-        <Facts single rows={[["Files are kept", onServer]]} />
+      ) : place === "here" ? (
+        <Facts single rows={[["Files are kept", saved ? onServer : <FactSkeleton key="k" />]]} />
       ) : (
         <>
           <NeedsAttention
+            name="storage-key"
+            ready={Boolean(saved)}
             items={[
-              saved.key_lost && {
+              saved?.key_lost && {
                 key: "key",
                 title: "The saved secret key can no longer be read",
                 detail: "No file is stored or opened until you enter it again.",
@@ -63,8 +68,8 @@ export function FileStorage() {
           <Facts
             single
             rows={[
-              ["Bucket", saved.bucket],
-              ["Endpoint", saved.endpoint],
+              ["Bucket", saved ? saved.bucket : <FactSkeleton key="b" />],
+              ["Endpoint", saved ? saved.endpoint : <FactSkeleton key="e" />],
             ]}
           />
         </>

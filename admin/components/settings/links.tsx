@@ -5,9 +5,8 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { TextField } from "@/components/fields"
-import { Facts, Panel } from "@/components/page"
+import { Facts, FactSkeleton, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
-import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, useFeature, type Schemas } from "@/lib/api"
 import { useEditing } from "@/lib/use-editing"
 
@@ -24,24 +23,20 @@ export function Links() {
     <Panel
       title="Links"
       action={
-        links && (
-          <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
-            Change
-          </Button>
-        )
+        <Button size="lg" variant="outline" disabled={!links} onClick={() => setEditing(true)}>
+          Change
+        </Button>
       }
     >
       {query.isError && !links ? (
         <ErrorBlock what="the links" error={query.error} retry={() => query.refetch()} />
-      ) : !links ? (
-        <Skeleton className="h-32 w-full" />
       ) : (
         <Facts
           single
           rows={[
-            ["Support email", links.support_email || "Not set"],
-            ["Privacy policy", links.privacy_url || "Not set"],
-            ["Status page", links.status_url || "Not set"],
+            ["Support email", links ? links.support_email || "Not set" : <FactSkeleton key="support_email" />],
+            ["Privacy policy", links ? links.privacy_url || "Not set" : <FactSkeleton key="privacy_url" />],
+            ["Status page", links ? links.status_url || "Not set" : <FactSkeleton key="status_url" />],
           ]}
         />
       )}

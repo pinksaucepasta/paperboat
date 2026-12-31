@@ -79,10 +79,15 @@ func sendHeldBatch(ctx context.Context, native *filetransfer.NativeClient, batch
 }
 
 // moveSealed puts the sealed file of a held send on the next machine: the one that keeps it or, with holder (this
-// machine), the computer it is for. A repeated call resumes, and one after the last byte changes nothing.
+// machine), the computer it is for. A repeated call resumes, and one after the last byte changes nothing. With waiting
+// somebody watches the send: it waits for a company sign-in that ran out.
 func moveSealed(ctx context.Context, client *api.Client, peer *localapi.Client, requestID, holder, name string, sealed filetransfer.Source, committed func(string, int64), waiting func(string)) error {
 	describe := func(ctx context.Context) (api.AppDeliveryGrant, error) {
-		return client.HeldFilesDescriptor(ctx, requestID, holder)
+		ask := func() (api.AppDeliveryGrant, error) { return client.HeldFilesDescriptor(ctx, requestID, holder) }
+		if waiting == nil {
+			return ask()
+		}
+		return afterCompanySignIn(ctx, waiting, ask)
 	}
 	for attempt := 0; ; attempt++ {
 		grant, err := describe(ctx)

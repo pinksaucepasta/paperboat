@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Requests" }
 
 export default function Page({ params }: PageProps<"/tunnels/[id]/inspect">) {
   return (
-    <Suspense>
+    <Suspense fallback={<InspectorPage />}>
       <Inspect params={params} />
     </Suspense>
   )
