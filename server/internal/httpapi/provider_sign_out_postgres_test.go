@@ -27,6 +27,9 @@ func TestAProviderSignsOutThroughTheWholeRouter(t *testing.T) {
 	})
 	accounts.Store = store
 	ctx := context.Background()
+	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,role,status) VALUES('operator_test','operator_test@test.invalid','unused test login','admin','disabled') ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	secret := "client secret"
 	p, err := accounts.AddProvider(ctx, "operator_test", signin.ProviderInput{Name: "Company", Issuer: f.URL, ClientID: "client", ClientSecret: &secret, On: true})
 	if err != nil {
