@@ -48,7 +48,7 @@ const invited = (token) => async (p) => {
   await p.getByLabel("Your name").fill("Nadia Brandt")
   await p.getByLabel("Choose a password").fill("a sufficiently long password")
   await p.getByRole("button", { name: "Set password and continue" }).click()
-  await (token ? p.getByAltText("Code for your authenticator app") : p.getByRole("alert")).waitFor()
+  await (token ? p.getByAltText("Code for your authenticator app") : p.getByText("This link does not work")).waitFor()
 }
 const invitation = (token) => `/login#invite=${token}&email=nadia%40example.test`
 /** The next request to `path` fails. */

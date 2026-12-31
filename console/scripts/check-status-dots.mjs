@@ -157,13 +157,22 @@ async function run(scale) {
           measured.push("its name could not be measured")
           break
         }
-        const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
-        const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
         const middle = async ({ left, right }) => {
+          const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
+          const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
           const clip = { x: Math.floor(left) - 1, y: top, width: Math.ceil(right) - Math.floor(left) + 2, height }
           return (await reader.evaluate(inkMiddle, (await page.screenshot({ clip })).toString("base64"))) / scale
         }
-        const off = (await middle(at.dot)) - (await middle(at.text))
+        let off = (await middle(at.dot)) - (await middle(at.text))
+        // A page still arriving can move, or draw the name again, between the reading of the places and the pictures: then
+        // both are taken again.
+        for (let tries = 0; tries < 5; tries++) {
+          const now = await page.evaluate(place, { index, letter, size })
+          if (now && now.dot.top === at.dot.top && now.dot.left === at.dot.left) break
+          if (!now) await page.evaluate(findDots)
+          at = now ?? (await page.evaluate(place, { index, letter, size })) ?? at
+          off = (await middle(at.dot)) - (await middle(at.text))
+        }
         if (!(Math.abs(off) <= tolerance(scale)) || !(Math.abs(at.gap - distance) <= 1)) bad++
         measured.push(`${size ?? "own"}: ${off.toFixed(2)} at ${at.gap.toFixed(1)}`)
         if (out && !size && seen.size <= 3) {
