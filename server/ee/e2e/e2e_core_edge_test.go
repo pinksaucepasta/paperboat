@@ -467,12 +467,13 @@ func (e *e2eCore) pebbleRoots() error {
 // blockDirect drops traffic between every pair of machines, so native connections must go through the relay. All UDP but a
 // name lookup and what goes to the relay, the edge and a published LAN: a direct path was still found over an address
 // other than the machine's own one (2026-12-24: pb ping said direct with only those blocked).
-func (e *e2eCore) blockDirect() error { return e.directRules("-I") }
+func (e *e2eCore) blockDirect() error { return e.directRules("-I", e.machines...) }
 
 // unblockDirect removes blockDirect's rules.
-func (e *e2eCore) unblockDirect() error { return e.directRules("-D") }
+func (e *e2eCore) unblockDirect() error { return e.directRules("-D", e.machines...) }
 
-func (e *e2eCore) directRules(action string) error {
+// directRules adds or removes, on the given machines, what leaves them no way to another machine but the relay.
+func (e *e2eCore) directRules(action string, machines ...string) error {
 	addresses := map[string]string{}
 	for _, name := range e.machines {
 		out, err := e.run(time.Minute, "docker", "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", e.ctr(name)) // Docker 29 dropped the top-level field
@@ -481,7 +482,7 @@ func (e *e2eCore) directRules(action string) error {
 		}
 		addresses[name] = strings.TrimSpace(out)
 	}
-	for _, machine := range e.machines {
+	for _, machine := range machines {
 		allowed := []string{"53", e.ports.relayQUIC, e.ports.tunnelQUIC, fmt.Sprintf("%d:%d", edgeports.NodeMin, edgeports.NodeMax)}
 		rules := [][]string{{"ip6tables", action, "OUTPUT", "!", "-o", "lo", "-p", "udp", "-j", "DROP"}, {"iptables", action, "OUTPUT", "!", "-o", "lo", "-p", "udp", "-j", "DROP"}}
 		for _, port := range allowed { // inserted later, so before the drop
